@@ -21,6 +21,10 @@ final class RequestTest extends TestCase
             ['/api/', '/'],
             ['/api/items/12', '/items/12'],
             ['/api/a%20b', '/a b'],
+            ['/api/items/api', '/items/api'],
+            ['/api/items/api/', '/items/api'],
+            ['/apix', '/apix'],
+            ['/health', '/health'],
         ];
     }
 

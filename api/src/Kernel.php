@@ -36,7 +36,8 @@ final class Kernel
         try {
             ($this->pdoFactory)();
             $db = true;
-        } catch (\PDOException) {
+        } catch (\PDOException $e) {
+            error_log('health: DB に接続できません: ' . $e->getMessage());
             $db = false;
         }
         return Response::json(

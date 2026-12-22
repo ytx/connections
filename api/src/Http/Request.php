@@ -36,13 +36,8 @@ final class Request
     public static function pathFromUri(string $uri): string
     {
         $path = rawurldecode(explode('?', $uri, 2)[0]);
-        if (str_ends_with($path, '/api')) {
-            $path = '/';
-        } else {
-            $pos = strpos($path, '/api/');
-            if ($pos !== false) {
-                $path = substr($path, $pos + 4);
-            }
+        if (preg_match('#/api(?=/|$)#', $path, $m, PREG_OFFSET_CAPTURE) === 1) {
+            $path = substr($path, $m[0][1] + 4);
         }
         $path = rtrim($path, '/');
         return $path === '' ? '/' : $path;

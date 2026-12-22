@@ -14,14 +14,28 @@ final class Response
         return new self($status, $body);
     }
 
+    /** 副作用なしで、送る状態と本文を返す。encode できなければ固定の 500 にする
+     * @return array{0:int,1:string} */
+    public function encode(): array
+    {
+        $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
+        $json = json_encode($this->body, $flags);
+        if ($json !== false) {
+            return [$this->status, $json];
+        }
+        error_log('JSON encode failed: ' . json_last_error_msg());
+        return [500, '{"error":{"code":"INTERNAL","message":"サーバでエラーが起きました"}}'];
+    }
+
     public function send(): void
     {
-        http_response_code($this->status);
+        [$status, $json] = $this->encode();
+        http_response_code($status);
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store');
         foreach ($this->headers as $name => $value) {
             header("$name: $value");
         }
-        echo json_encode($this->body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        echo $json;
     }
 }

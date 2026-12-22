@@ -29,7 +29,13 @@ final class KernelTest extends TestCase
 
     public function testHealthDbDown(): void
     {
-        $res = $this->kernel(fn () => throw new \PDOException('down'))->handle($this->get('/health'));
+        $prev = ini_set('error_log', '/dev/null');
+        try {
+            $res = $this->kernel(fn () => throw new \PDOException('down-secret'))->handle($this->get('/health'));
+        } finally {
+            ini_set('error_log', $prev === false ? '' : $prev);
+        }
+        $this->assertStringNotContainsString('down-secret', json_encode($res->body));
         $this->assertSame(503, $res->status);
         $this->assertSame(['ok' => false, 'db' => false, 'release' => 'test'], $res->body);
     }
