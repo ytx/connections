@@ -27,10 +27,13 @@ fi
 if [ -f scripts/build-dist.sh ] && [ -f scripts/smoke.sh ]; then
   echo "== dist =="
   source .env.dev
+  dc="docker compose --env-file .env.dev --profile dist"
   {
     scripts/build-dist.sh \
-      && docker compose --env-file .env.dev --profile dist up -d --build --force-recreate --wait dist \
-      && curl -sf -X POST -H 'X-Deploy-Token: dev-token' "http://localhost:${DIST_PORT}/api/_ops/migrate" > /dev/null \
+      && $dc up -d --build dist \
+      && $dc restart dist \
+      && $dc up -d --wait dist \
+      && curl -sS -f -X POST -H 'X-Deploy-Token: dev-token' "http://localhost:${DIST_PORT}/api/_ops/migrate" > /dev/null \
       && scripts/smoke.sh "http://localhost:${DIST_PORT}" dev-token
   } || status=1
 fi

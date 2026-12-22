@@ -12,3 +12,4 @@ dist/
 web/dist/
 *.local
 .phpunit.result.cache
+dist.tmp.*/

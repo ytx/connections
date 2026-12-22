@@ -9,29 +9,51 @@ echo "== web =="
 pnpm --dir web install --frozen-lockfile
 pnpm --dir web build
 
-rm -rf dist
-mkdir -p dist/api dist/_private
+# 一時フォルダに組み立て、最後まで終わってから dist/ に置き換える。失敗したら dist/ も残さない
+tmp="$(mktemp -d "$root/dist.tmp.XXXXXX")"
+cleanup() {
+  status=$?
+  rm -rf "$tmp"
+  if [ "$status" -ne 0 ]; then
+    rm -rf "$root/dist"
+    echo "失敗したので dist/ を残しません" >&2
+  fi
+}
+trap cleanup EXIT
+rm -rf "$root/dist"
+
+mkdir -p "$tmp/api" "$tmp/_private"
 
 # 画面（web/public/.htaccess もビルドで web/dist に入っている）
-cp -R web/dist/. dist/
+cp -R web/dist/. "$tmp/"
 
 # API
-cp api/public/index.php api/public/.htaccess dist/api/
-cp api/private.htaccess dist/_private/.htaccess
-cp -R api/src dist/_private/src
-cp -R api/migrations dist/_private/migrations
-find dist -name '.gitkeep' -delete
+cp api/public/index.php api/public/.htaccess "$tmp/api/"
+cp api/private.htaccess "$tmp/_private/.htaccess"
+cp -R api/src "$tmp/_private/src"
+cp -R api/migrations "$tmp/_private/migrations"
+find "$tmp" -name '.gitkeep' -delete
 
 # 本番用のライブラリ（Docker の中の Composer。所有者は自分のまま）
 echo "== composer install --no-dev =="
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+work="$tmp/.composer-work"
+mkdir "$work"
 cp api/composer.json api/composer.lock "$work/"
 cp -R api/src "$work/src"
 docker compose --env-file .env.dev --profile dist run --rm --no-deps -T \
   --user "$(id -u):$(id -g)" -e COMPOSER_HOME=/tmp/composer \
   -v "$work:/work" -w /work --entrypoint composer api \
   install --no-dev --optimize-autoloader --no-interaction
-cp -R "$work/vendor" dist/_private/vendor
+cp -R "$work/vendor" "$tmp/_private/vendor"
+rm -rf "$work"
 
+# 置き換えの前に、要るものが揃っているか確かめる
+for f in index.html .htaccess api/index.php api/.htaccess _private/.htaccess \
+         _private/vendor/autoload.php _private/src/Kernel.php; do
+  [ -f "$tmp/$f" ] || { echo "足りないファイル: $f" >&2; exit 1; }
+done
+ls "$tmp"/_private/migrations/*.sql > /dev/null 2>&1 || { echo "migrations に .sql がありません" >&2; exit 1; }
+
+chmod -R a+rX "$tmp"
+mv "$tmp" "$root/dist"
 echo "dist/ を作りました"

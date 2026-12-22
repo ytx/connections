@@ -43,6 +43,8 @@ services:
   dist:
     profiles: ["dist"]
     build: ./docker/php
+    # 起動のたびに /dist から docroot を作り直す（dist/ を作り直したら restart で反映される）
+    command: ["/dist-start.sh"]
     environment:
       TZ: Asia/Tokyo
     depends_on:
@@ -50,16 +52,15 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:${DIST_PORT}:80"
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1/api/health') === false ? 1 : 0);"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 3s
     volumes:
-      # dist/ の中身を 1 つずつ読み取り専用で置く（読み取り専用の下に config.php と var を重ねられないため）
-      - ./dist/.htaccess:/var/www/html/.htaccess:ro
-      - ./dist/index.html:/var/www/html/index.html:ro
-      - ./dist/assets:/var/www/html/assets:ro
-      - ./dist/api:/var/www/html/api:ro
-      - ./dist/_private/.htaccess:/var/www/html/_private/.htaccess:ro
-      - ./dist/_private/src:/var/www/html/_private/src:ro
-      - ./dist/_private/vendor:/var/www/html/_private/vendor:ro
-      - ./dist/_private/migrations:/var/www/html/_private/migrations:ro
+      - ./dist:/dist:ro
+      - ./docker/php/dist-start.sh:/dist-start.sh:ro
       - ./api/config.dev.php:/var/www/html/_private/config.php:ro
       - dist-var:/var/www/html/_private/var
 
