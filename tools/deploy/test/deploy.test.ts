@@ -14,6 +14,9 @@ class FakeRemote implements Remote {
   failManifestAt: number | null = null; // n 回目（1 始まり）のマニフェストの write を失敗させる
   private manifestCount = 0;
   failRemove: string | null = null;    // このパスの remove を失敗させる
+  chmods: Array<[string, string]> = [];
+  events: string[] = [];               // write / chmod / remove の呼ばれた順
+  failChmod = false;
   private count = 0;
   async read(p: string) { return this.files.get(p) ?? null; }
   async write(p: string, d: Buffer) {
@@ -25,7 +28,13 @@ class FakeRemote implements Remote {
       if (this.failOnWrite === this.count) { this.files.set(p, Buffer.from('partial')); throw new Error('boom'); }
     }
     this.writes.push(p);
+    this.events.push(`write ${p}`);
     this.files.set(p, d);
+  }
+  async chmod(p: string, mode: string) {
+    this.events.push(`chmod ${p} ${mode}`);
+    if (this.failChmod) throw new Error('chmod failed');
+    this.chmods.push([p, mode]);
   }
   async remove(p: string) {
     if (p === this.failRemove) throw new Error('remove failed');
@@ -117,12 +126,12 @@ test('途中で失敗したら、本当のハッシュを持つのは送れた�
   const r = new FakeRemote(); r.marker(); r.failOnWrite = 3;
   await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow('boom');
   const real = (await buildManifest(dist)).files;
-  const order = ['_private/src/x.php', 'api/index.php', '.htaccess', 'assets/a.js', 'index.html'];
+  const order = ['.htaccess', '_private/src/x.php', 'api/index.php', 'assets/a.js', 'index.html'];
   const got = r.manifest().files;
   expect(Object.keys(got).sort()).toEqual([...order].sort());
+  expect(got['.htaccess']).toBe(real['.htaccess']);
   expect(got['_private/src/x.php']).toBe(real['_private/src/x.php']);
-  expect(got['api/index.php']).toBe(real['api/index.php']);
-  for (const p of ['.htaccess', 'assets/a.js', 'index.html']) expect(got[p], p).toBe('');
+  for (const p of ['api/index.php', 'assets/a.js', 'index.html']) expect(got[p], p).toBe('');
   expect(r.removes).toHaveLength(0);
 });
 
@@ -258,4 +267,85 @@ test('log にホスト名やフォルダ名が出ない', async () => {
     expect(ok, l).toBe(true);
     expect(l).not.toContain(tmpdir());
   }
+});
+
+const CONFIG = '_private/config.php';
+
+test('config.php は書いた直後に chmod 600 を 1 回だけ呼ぶ', async () => {
+  await put(CONFIG, '<?php return [];');
+  const r = new FakeRemote(); r.marker();
+  await deploy({ distDir: dist, remote: r, log: noop });
+  expect(r.chmods).toEqual([[CONFIG, '600']]);
+  const i = r.events.indexOf(`write ${CONFIG}`);
+  expect(i).toBeGreaterThanOrEqual(0);
+  expect(r.events[i + 1]).toBe(`chmod ${CONFIG} 600`);
+  expect(r.manifest().files[CONFIG]).toBe((await buildManifest(dist)).files[CONFIG]);
+});
+
+test('config.php が変わっていなければ、2 回目は chmod しない', async () => {
+  await put(CONFIG, '<?php return [];');
+  const r = new FakeRemote(); r.marker();
+  await deploy({ distDir: dist, remote: r, log: noop });
+  r.chmods = [];
+  await deploy({ distDir: dist, remote: r, log: noop });
+  expect(r.chmods).toHaveLength(0);
+});
+
+test('chmod が失敗したら deploy は失敗し、config.php は印のまま（次回また送る）', async () => {
+  await put(CONFIG, '<?php return [];');
+  const r = new FakeRemote(); r.marker(); r.failChmod = true;
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow('chmod failed');
+  expect(r.manifest().files[CONFIG]).toBe('');
+  r.failChmod = false; r.writes = [];
+  await deploy({ distDir: dist, remote: r, log: noop });
+  expect(r.writes).toContain(CONFIG);
+  expect(r.chmods).toEqual([[CONFIG, '600']]);
+  expect(r.manifest().files[CONFIG]).toBe((await buildManifest(dist)).files[CONFIG]);
+});
+
+test('送る順: _private/.htaccess → 他の .htaccess → _private/ → api/ → そのほか → index.html', async () => {
+  await put('_private/.htaccess', 'deny'); await put('api/.htaccess', 'h'); await put('assets/.htaccess', 'h');
+  await put('api/public.php', 'p'); await put('zzz.txt', 'z');
+  const r = new FakeRemote(); r.marker();
+  await deploy({ distDir: dist, remote: r, log: noop });
+  const order = r.writes.filter((w) => w !== MANIFEST_PATH);
+  expect(order).toEqual([
+    '_private/.htaccess',
+    '.htaccess', 'api/.htaccess', 'assets/.htaccess',
+    '_private/src/x.php',
+    'api/index.php', 'api/public.php',
+    'assets/a.js', 'zzz.txt',
+    'index.html',
+  ]);
+});
+
+test('初回: 最初の書き込みは _private/.htaccess、2 番目がマニフェスト', async () => {
+  await put('_private/.htaccess', 'deny');
+  const r = new FakeRemote(); r.marker();
+  await deploy({ distDir: dist, remote: r, log: noop });
+  expect(r.writes[0]).toBe('_private/.htaccess');
+  expect(r.writes[1]).toBe(MANIFEST_PATH);
+  expect(r.manifest().files).toEqual((await buildManifest(dist)).files);
+});
+
+test('初回で _private/.htaccess が送れなければ、ほかには何も書かない', async () => {
+  await put('_private/.htaccess', 'deny');
+  const r = new FakeRemote(); r.marker(); r.failOnWrite = 1;
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow('boom');
+  expect(r.writes).toHaveLength(0);
+  expect(r.files.has(MANIFEST_PATH)).toBe(false);
+  // 次回は、初回として、また最初から送れる
+  r.failOnWrite = null;
+  await deploy({ distDir: dist, remote: r, log: noop });
+  expect(r.manifest().files).toEqual((await buildManifest(dist)).files);
+});
+
+test('初回で _private/.htaccess のあとに途中で止まっても、次回は dist と同じになる', async () => {
+  await put('_private/.htaccess', 'deny');
+  const r = new FakeRemote(); r.marker(); r.failOnWrite = 3;   // .htaccess（1）、次（2）、その次（3）で失敗
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow('boom');
+  expect(r.manifest().files['_private/.htaccess']).toBe((await buildManifest(dist)).files['_private/.htaccess']);
+  r.failOnWrite = null;
+  await deploy({ distDir: dist, remote: r, log: noop });
+  expect(r.manifest().files).toEqual((await buildManifest(dist)).files);
 });

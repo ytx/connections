@@ -5,6 +5,17 @@ cd "$(dirname "$0")/.."
 
 status=0
 
+# X-Powered-By が応答に出ていないこと（PHP のバージョンを知らせない）
+no_powered_by() {
+  local headers
+  headers="$(curl -q -sS -D - -o /dev/null "$1")" || return 1
+  if printf '%s' "$headers" | grep -qi '^x-powered-by:'; then
+    echo "NG /api/health の応答に X-Powered-By がある" >&2
+    return 1
+  fi
+  echo "OK /api/health の応答に X-Powered-By がない"
+}
+
 [ -f .env.dev ] || cp .env.dev.example .env.dev
 
 if [ -f api/composer.json ]; then
@@ -45,7 +56,8 @@ if [ -f scripts/build-dist.sh ] && [ -f scripts/smoke.sh ]; then
       && $dc restart dist \
       && $dc up -d --wait dist \
       && curl -sS -f -X POST -H 'X-Deploy-Token: dev-token' "http://localhost:${DIST_PORT}/api/_ops/migrate" > /dev/null \
-      && scripts/smoke.sh "http://localhost:${DIST_PORT}" dev-token
+      && scripts/smoke.sh "http://localhost:${DIST_PORT}" dev-token \
+      && no_powered_by "http://localhost:${DIST_PORT}/api/health"
   } || status=1
 fi
 

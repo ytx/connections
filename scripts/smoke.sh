@@ -25,7 +25,8 @@ req() {
   local args=(-s -o "$tmp" -w '%{http_code}' --connect-timeout 5 --max-time 20 -X "$method")
   [ -n "$tk" ] && args+=(-H "@$hdr")
   [ -n "$body" ] && args+=(-H 'Content-Type: application/json' --data-binary "$body")
-  code="$(curl "${args[@]}" "$base$path" 2>/dev/null)" || code=000
+  # -q は最初の引数（~/.curlrc を読ませない）
+  code="$(curl -q "${args[@]}" "$base$path" 2>/dev/null)" || code=000
 }
 
 report() { # report <成否 0/1> <名前>
@@ -69,6 +70,9 @@ if [ -n "$token" ]; then
     '{"url":"https://example.com/a?b=1&c=<script>alert(1)</script>"}'
     '{"note":"select * from users where 1=1; drop table x"}'
   )
+  # 1 KB ほどの本文（どのホストでも、確実に通る大きさ）。巨大な本文は、ホストごとに結果が違うのでここでは試さない
+  pad="$(head -c 1024 /dev/zero | tr '\0' 'a')"
+  bodies+=("{\"pad\":\"$pad\"}")
   i=0
   for b in "${bodies[@]}"; do
     i=$((i + 1))
@@ -78,6 +82,8 @@ if [ -n "$token" ]; then
     body_has "\"received_bytes\":${#b}" || ok=1
     report "$ok" "POST /api/_ops/echo 本文 $i は長さが一致"
   done
+else
+  echo "SKIP POST /api/_ops/echo（合言葉が渡されていないので確認しない）"
 fi
 
 exit "$failed"

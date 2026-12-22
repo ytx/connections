@@ -14,7 +14,7 @@ const password = process.env.FTP_TEST_PASSWORD ?? 'deploy-pass';
 describe.skipIf(!host)('FTP 結合テスト', () => {
   let dist: string;
   const open = (baseDir: string): Promise<Remote> =>
-    connectFtps({ host: host!, user, password, baseDir, secure: false });
+    connectFtps({ host: host!, user, password, baseDir, secure: false, allowLoginRoot: baseDir === '.' });
 
   beforeAll(async () => {
     dist = await mkdtemp(join(tmpdir(), 'ftp-dist-'));
@@ -25,6 +25,8 @@ describe.skipIf(!host)('FTP 結合テスト', () => {
     await writeFile(join(dist, 'assets/a.js'), 'a');
     await writeFile(join(dist, 'assets/b.js'), 'b');
     await writeFile(join(dist, '_private/src/x.php'), 'x');
+    await writeFile(join(dist, '_private/.htaccess'), 'deny');
+    await writeFile(join(dist, '_private/config.php'), '<?php return [];');
   });
   afterAll(async () => { await rm(dist, { recursive: true, force: true }); });
 
@@ -59,6 +61,15 @@ describe.skipIf(!host)('FTP 結合テスト', () => {
     const mf = JSON.parse((await r2.read(MANIFEST_PATH))!.toString());
     expect(mf.files).toEqual(expected.files);
     await r2.close();
+
+    // config.php は、デプロイ後に rw-------（600）になっている
+    const c = new Client();
+    await c.access({ host: host!, user, password, secure: false });
+    const list = await c.list(`${target}/_private`);
+    const cfg = list.find((f) => f.name === 'config.php');
+    expect(cfg?.permissions).toEqual({ user: 6, group: 0, world: 0 });
+    expect(list.find((f) => f.name === '.htaccess')).toBeDefined();
+    c.close();
 
     expect((await root.read(`${neighbour}/index.html`))!.toString()).toBe('neighbour');
     expect((await root.read(`${neighbour}/sub/keep.txt`))!.toString()).toBe('keep');

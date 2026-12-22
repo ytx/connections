@@ -6,6 +6,8 @@ import { isSafeRelPath, type Remote } from './remote.js';
 export const MARKER_FILE = '.connections-app';
 export const MARKER_PREFIX = 'connections-app';
 export const MANIFEST_PATH = '_private/var/deploy-manifest.json';
+export const CONFIG_PATH = '_private/config.php';
+export const PRIVATE_HTACCESS = '_private/.htaccess';
 export const PROTECTED = ['.connections-app', '_private/var/'];
 export class MarkerMissingError extends Error {}
 
@@ -56,12 +58,14 @@ export async function planDeploy(o: { distDir: string; remote: Remote }):
   return { plan, prev, next };
 }
 
-// _private/ → api/ → そのほか → index.html の順
+// _private/.htaccess → ほかの .htaccess → _private/ → api/ → そのほか → index.html の順
 function rank(p: string): number {
-  if (p === 'index.html') return 3;
-  if (p.startsWith('_private/')) return 0;
-  if (p.startsWith('api/')) return 1;
-  return 2;
+  if (p === PRIVATE_HTACCESS) return 0;
+  if (p === 'index.html') return 5;
+  if (p === '.htaccess' || p.endsWith('/.htaccess')) return 1;
+  if (p.startsWith('_private/')) return 2;
+  if (p.startsWith('api/')) return 3;
+  return 4;
 }
 function sendOrder(paths: string[]): string[] {
   return [...paths].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
@@ -94,12 +98,23 @@ export async function deploy(o: { distDir: string; remote: Remote; log: (line: s
   // 5. 送る。まず、今回送るすべてのパスを「どのハッシュとも一致しない印」（''）にして記録する。
   // 送信の途中で止まっても（強制終了も含む）、半分だけ上書きされたかもしれないファイルを、
   // 次回は必ず送り直す（dist にもう無ければ消す）ため
-  const order = sendOrder(plan.upload);
+  let order = sendOrder(plan.upload);
+  // 初回（記録がない）は、_private/ の deny 規則を、マニフェスト（_private/var/ に入る）より先に送る。
+  // これが送れなければ、まだ何も書いていないので、そのまま止まる。送れたあとで止まっても、
+  // 記録に本当のハッシュで残るので、次回は残りだけを送ればよい（記録が書けなかったときは、次回も初回として送り直す）
+  if (prev === null && order[0] === PRIVATE_HTACCESS) {
+    await remote.write(PRIVATE_HTACCESS, await readFile(join(distDir, PRIVATE_HTACCESS)));
+    current[PRIVATE_HTACCESS] = next.files[PRIVATE_HTACCESS]!;
+    log(`送った: ${PRIVATE_HTACCESS}`);
+    order = order.slice(1);
+  }
   for (const p of order) current[p] = '';
   if (order.length > 0) await writeManifest(current);   // 書けなければ、まだ何も送っていないので、そのまま止まる
   for (const p of order) {
     try {
       await remote.write(p, await readFile(join(distDir, p)));
+      // 設定ファイル（秘密を含む）は、FTP サーバの既定の権限のままにしない。失敗したら印のまま止まる
+      if (p === CONFIG_PATH) await remote.chmod(p, '600');
     } catch (e) {
       return failWith(e);   // 送れた分は本当のハッシュ、失敗した分とまだの分は印のまま
     }

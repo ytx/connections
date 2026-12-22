@@ -17,12 +17,7 @@ final class Request
 
     public static function fromGlobals(): self
     {
-        $headers = [];
-        foreach ($_SERVER as $key => $value) {
-            if (str_starts_with($key, 'HTTP_') && is_string($value)) {
-                $headers[strtolower(str_replace('_', '-', substr($key, 5)))] = $value;
-            }
-        }
+        $headers = self::headersFromServer($_SERVER);
         return new self(
             strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')),
             self::pathFromUri((string) ($_SERVER['REQUEST_URI'] ?? '/')),
@@ -30,6 +25,28 @@ final class Request
             $headers,
             (string) file_get_contents('php://input'),
         );
+    }
+
+    /**
+     * $_SERVER からヘッダを集める。Content-Type と Content-Length は、CGI では HTTP_ が付かないので別に拾う
+     *
+     * @return array<string,string> キーは小文字
+     */
+    public static function headersFromServer(array $server): array
+    {
+        $headers = [];
+        foreach ($server as $key => $value) {
+            if (!is_string($key) || !is_string($value)) {
+                continue;
+            }
+            if (str_starts_with($key, 'HTTP_')) {
+                $headers[strtolower(str_replace('_', '-', substr($key, 5)))] = $value;
+            } elseif ($key === 'CONTENT_TYPE' || $key === 'CONTENT_LENGTH') {
+                $name = strtolower(str_replace('_', '-', $key));
+                $headers[$name] ??= $value;   // HTTP_ 付きがあれば、そちらを優先
+            }
+        }
+        return $headers;
     }
 
     /** '/api' の手前までを捨てる（サブフォルダ配置でも動くように） */

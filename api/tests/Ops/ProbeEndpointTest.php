@@ -65,7 +65,9 @@ final class ProbeEndpointTest extends TestCase
         $this->assertSame(200, $res->status);
         $b = $res->body;
         foreach (['php_version', 'sapi', 'max_execution_time', 'memory_limit', 'upload_max_filesize', 'post_max_size', 'timezone',
-            'extensions', 'authorization_header_received', 'outbound_https', 'mysql_version', 'private_var_writable'] as $key) {
+            'extensions', 'authorization_header_received', 'outbound_https', 'mysql_version', 'private_var_writable',
+            'display_errors', 'display_startup_errors', 'log_errors', 'error_log_set', 'opcache_enabled', 'opcache_revalidate_freq',
+            'server_timezone', 'config_mode', 'config_owner_matches'] as $key) {
             $this->assertArrayHasKey($key, $b);
         }
         $this->assertSame(PHP_VERSION, $b['php_version']);
@@ -132,10 +134,65 @@ final class ProbeEndpointTest extends TestCase
     {
         $config = new Config(['release' => 'test', 'deploy_token' => 'secret-token', 'db' => ['host' => 'db-host-x', 'password' => 'db-pass-x']]);
         $kernel = new Kernel($config, fn () => TestDb::connect(), $this->privateDir, fn (string $u, int $t): int => 200);
-        $json = json_encode($kernel->handle($this->probe('secret-token'))->body);
-        foreach (['secret-token', 'db-host-x', 'db-pass-x', $this->privateDir, sys_get_temp_dir()] as $needle) {
+        // スラッシュをエスケープしない形にして、パスの文字列がそのまま検索に掛かるようにする
+        $json = json_encode($kernel->handle($this->probe('secret-token'))->body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('"mysql_version"', $json);
+        foreach (['secret-token', 'db-host-x', 'db-pass-x', $this->privateDir, sys_get_temp_dir(), dirname(__DIR__, 2), '/tmp/', '/var/www'] as $needle) {
             $this->assertStringNotContainsString($needle, $json);
         }
+        // 検索の仕組みが効いていること（パスが入っていれば見つかる）
+        $this->assertStringContainsString($this->privateDir, json_encode(['p' => $this->privateDir], JSON_UNESCAPED_SLASHES));
+    }
+
+    public function testProbeReportsErrorHandlingAndHostFields(): void
+    {
+        $prevLog = ini_set('log_errors', '1');
+        $prevErr = ini_set('error_log', '/dev/null');
+        $prevDisp = ini_set('display_errors', '0');
+        $prevStart = ini_set('display_startup_errors', '0');
+        try {
+            $b = $this->kernel()->handle($this->probe('secret-token'))->body;
+        } finally {
+            ini_set('log_errors', (string) $prevLog);
+            ini_set('error_log', (string) $prevErr);
+            ini_set('display_errors', (string) $prevDisp);
+            ini_set('display_startup_errors', (string) $prevStart);
+        }
+        $this->assertSame('0', $b['display_errors']);
+        $this->assertSame('0', $b['display_startup_errors']);
+        $this->assertTrue($b['log_errors']);
+        $this->assertTrue($b['error_log_set']);
+        
+        $this->assertIsBool($b['opcache_enabled']);
+        $this->assertTrue($b['opcache_revalidate_freq'] === null || is_int($b['opcache_revalidate_freq']));
+        $this->assertSame('Asia/Tokyo', $b['timezone']);
+        $this->assertSame(['default', 'ini'], array_keys($b['server_timezone']));
+        $this->assertNull($b['config_mode'], 'config.php が無いときは null');
+        $this->assertNull($b['config_owner_matches']);
+    }
+
+    public function testProbeReportsServerTimezonePassedIn(): void
+    {
+        $kernel = new Kernel(
+            new Config(['release' => 'test', 'deploy_token' => 'secret-token']),
+            fn () => TestDb::connect(),
+            $this->privateDir,
+            fn (string $u, int $t): int => 200,
+            ['default' => 'UTC', 'ini' => ''],
+        );
+        $this->assertSame(['default' => 'UTC', 'ini' => ''], $kernel->handle($this->probe('secret-token'))->body['server_timezone']);
+    }
+
+    public function testProbeReportsConfigModeAndOwner(): void
+    {
+        $file = $this->privateDir . '/config.php';
+        file_put_contents($file, '<?php return [];');
+        chmod($file, 0600);
+        $b = $this->kernel()->handle($this->probe('secret-token'))->body;
+        $this->assertSame('600', $b['config_mode']);
+        $this->assertTrue($b['config_owner_matches']);
+        chmod($file, 0644);
+        $this->assertSame('644', $this->kernel()->handle($this->probe('secret-token'))->body['config_mode']);
     }
 
     public function testProbePostIs405(): void

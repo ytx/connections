@@ -35,7 +35,7 @@ final class HttpGet
     private static function withStream(string $url, int $timeoutSec): int
     {
         $context = stream_context_create([
-            'http' => ['method' => 'GET', 'timeout' => $timeoutSec, 'ignore_errors' => true],
+            'http' => ['method' => 'GET', 'timeout' => $timeoutSec, 'ignore_errors' => true, 'follow_location' => 0, 'max_redirects' => 0],
             'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
         ]);
         $body = @file_get_contents($url, false, $context);

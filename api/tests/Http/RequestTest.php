@@ -34,6 +34,25 @@ final class RequestTest extends TestCase
         $this->assertSame($expected, Request::pathFromUri($uri));
     }
 
+    public function testHeadersFromServerWithHttpPrefix(): void
+    {
+        $h = Request::headersFromServer(['HTTP_CONTENT_TYPE' => 'application/json', 'HTTP_CONTENT_LENGTH' => '12', 'HTTP_X_DEPLOY_TOKEN' => 't']);
+        $r = new Request('POST', '/', [], $h, '');
+        $this->assertSame('application/json', $r->header('Content-Type'));
+        $this->assertSame('12', $r->header('Content-Length'));
+        $this->assertSame('t', $r->header('X-Deploy-Token'));
+    }
+
+    public function testHeadersFromServerWithoutHttpPrefixAsInCgi(): void
+    {
+        $h = Request::headersFromServer(['CONTENT_TYPE' => 'application/json', 'CONTENT_LENGTH' => '12', 'REQUEST_METHOD' => 'POST', 'SERVER_PORT' => 80]);
+        $r = new Request('POST', '/', [], $h, '');
+        $this->assertSame('application/json', $r->header('Content-Type'));
+        $this->assertSame('12', $r->header('Content-Length'));
+        $this->assertNull($r->header('Request-Method'));
+        $this->assertNull($r->header('Server-Port'));
+    }
+
     public function testHeaderIsCaseInsensitive(): void
     {
         $r = new Request('GET', '/', [], ['x-deploy-token' => 't'], '');

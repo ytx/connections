@@ -72,6 +72,11 @@ if ! grep -Eq '^送る [01] 件、消す 0 件' .rehearse-run2.log; then
 fi
 rm -f .rehearse-run*.log
 
+echo "== 設定ファイルの権限 =="
+mode="$("${dc[@]}" exec -T trial-ftp stat -c '%a' /ftp/deploy/trial.example.com/_private/config.php)"
+[ "$mode" = 600 ] || { echo "config.php の権限が 600 ではありません（$mode）" >&2; exit 1; }
+echo "config.php は 600"
+
 echo "== 隣のフォルダが変わっていないこと =="
 now="$("${dc[@]}" exec -T trial-ftp cat "/ftp/deploy/$neighbor")"
 [ "$now" = "$neighbor_text" ] || { echo "隣のフォルダの中身が変わっています" >&2; exit 1; }

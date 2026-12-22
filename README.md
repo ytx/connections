@@ -6,6 +6,15 @@
 - 設計書: [docs/superpowers/specs/2026-12-23-connections-design.md](docs/superpowers/specs/2026-12-23-connections-design.md)
 - 計画（土台とデプロイ）: [docs/superpowers/plans/2026-12-23-foundation-and-deploy.md](docs/superpowers/plans/2026-12-23-foundation-and-deploy.md)
 
+## 初回の準備
+
+Node.js のライブラリを入れる（`scripts/test.sh` と `scripts/deploy.sh` は、自動では入れない。CI も同じ手順）。
+
+```bash
+pnpm --dir web install --frozen-lockfile
+pnpm --dir tools/deploy install --frozen-lockfile
+```
+
 ## 手元での起動
 
 Docker（Compose）と Node.js、pnpm が要る。

@@ -22,6 +22,8 @@ final class OpsController
         private readonly string $privateDir,
         /** @var \Closure(string,int):int 状態コードを返す。失敗は例外 */
         private readonly \Closure $httpGet,
+        /** @var array{default:string,ini:string} アプリが変える前の、ホストのタイムゾーン */
+        private readonly array $serverTimezone,
     ) {
     }
 
@@ -55,6 +57,15 @@ final class OpsController
             'upload_max_filesize' => (string) ini_get('upload_max_filesize'),
             'post_max_size' => (string) ini_get('post_max_size'),
             'timezone' => date_default_timezone_get(),
+            'server_timezone' => $this->serverTimezone,
+            'display_errors' => (string) ini_get('display_errors'),
+            'display_startup_errors' => (string) ini_get('display_startup_errors'),
+            'log_errors' => filter_var(ini_get('log_errors'), FILTER_VALIDATE_BOOLEAN),
+            'error_log_set' => (string) ini_get('error_log') !== '',
+            'opcache_enabled' => $this->opcacheEnabled(),
+            'opcache_revalidate_freq' => extension_loaded('Zend OPcache') ? (int) ini_get('opcache.revalidate_freq') : null,
+            'config_mode' => $this->configMode(),
+            'config_owner_matches' => $this->configOwnerMatches(),
             'extensions' => $extensions,
             'authorization_header_received' => $request->header('Authorization') !== null,
             'outbound_https' => $this->outbound(),
@@ -103,6 +114,27 @@ final class OpsController
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    private function opcacheEnabled(): bool
+    {
+        return extension_loaded('Zend OPcache') && filter_var(ini_get('opcache.enable'), FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /** 設定ファイルの権限（8 進数の文字列。例 "600"）。分からなければ null */
+    private function configMode(): ?string
+    {
+        $perms = @fileperms($this->privateDir . '/config.php');
+        return $perms === false ? null : sprintf('%o', $perms & 0777);
+    }
+
+    /** PHP を動かしているユーザーが、設定ファイルの持ち主か。分からなければ null */
+    private function configOwnerMatches(): ?bool
+    {
+        $owner = @fileowner($this->privateDir . '/config.php');
+        // PHP を動かしているユーザー。posix が無ければ、スクリプトの持ち主（getmyuid）で代える
+        $me = function_exists('posix_geteuid') ? posix_geteuid() : getmyuid();
+        return $owner === false || $me === false ? null : $me === $owner;
     }
 
     private function varWritable(): bool

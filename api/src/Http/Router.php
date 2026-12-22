@@ -10,7 +10,7 @@ final class Router
 
     public function add(string $method, string $pattern, callable $handler): void
     {
-        $regex = '#^' . preg_replace('#\\\{(\w+)\\\}#', '(?P<$1>[^/]+)', preg_quote($pattern, '#')) . '$#';
+        $regex = '#^' . preg_replace('#\\\{(\w+)\\\}#', '(?P<$1>[^/]+)', preg_quote($pattern, '#')) . '$#D';   // D: $ を、末尾の改行の手前にも一致させない
         $this->routes[] = [strtoupper($method), $regex, $handler];
     }
 

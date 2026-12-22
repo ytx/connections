@@ -16,7 +16,9 @@ test.each([
 });
 
 test('エラーのメッセージに入力値を含めない', () => {
+  expect.assertions(2);
   try { validateDeployDir('secret.example.com/x'); } catch (e) {
+    expect(e).toBeInstanceOf(DeployDirError);
     expect((e as Error).message).not.toContain('secret');
   }
 });

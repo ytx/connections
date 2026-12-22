@@ -74,7 +74,8 @@ services:
   # 結合テストは、同じネットワークの ftp-test-runner の中から ftp:21 につなぐ
   ftp:
     profiles: ["ftp-test"]
-    image: delfer/alpine-ftp-server
+    # delfer/alpine-ftp-server（タグなし = latest）を、ダイジェストで固定する
+    image: delfer/alpine-ftp-server@sha256:b27013e7436cea343826ba7edb77aa3a8b2d22df14e366b82d10a3b0b5ecc880
     environment:
       USERS: "deploy|deploy-pass|/ftp/deploy"
       MIN_PORT: "21000"
@@ -107,7 +108,8 @@ services:
   # 結合テスト用の ftp とは別のボリューム・別のポートにして、scripts/test.sh の後片付けと干渉しないようにする
   trial-ftp:
     profiles: ["ftp-test"]
-    image: delfer/alpine-ftp-server
+    # delfer/alpine-ftp-server（タグなし = latest）を、ダイジェストで固定する
+    image: delfer/alpine-ftp-server@sha256:b27013e7436cea343826ba7edb77aa3a8b2d22df14e366b82d10a3b0b5ecc880
     environment:
       USERS: "deploy|deploy-pass|/ftp/deploy"
       MIN_PORT: "20408"
@@ -129,6 +131,10 @@ services:
     build: ./docker/php
     environment:
       TZ: Asia/Tokyo
+      # 本物のサーバと同じく、PHP を FTP のアカウントの持ち主（trial-ftp の deploy）として動かす。
+      # デプロイの道具が 600 にする config.php を、読めるようにするため（deploy の uid は 1000 の前提）
+      APACHE_RUN_USER: "#1000"
+      APACHE_RUN_GROUP: "#1000"
     depends_on:
       db:
         condition: service_healthy

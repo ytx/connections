@@ -24,6 +24,18 @@ final class RouterTest extends TestCase
         $this->assertSame(['id' => '12'], $res->body);
     }
 
+    public function testTrailingNewlineIs404(): void
+    {
+        $router = $this->router();
+        $router->add('GET', '/health', fn (Request $r, array $p): Response => Response::json(['ok' => true]));
+        try {
+            $router->dispatch(new Request('GET', "/health\n", [], [], ''));
+            $this->fail('末尾の改行つきのパスが一致してしまった');
+        } catch (HttpError $e) {
+            $this->assertSame(404, $e->status);
+        }
+    }
+
     public function testUnknownPathIs404(): void
     {
         try {

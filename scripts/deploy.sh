@@ -40,6 +40,8 @@ get() { local kv v=""; for kv in "${conn[@]}"; do [ "${kv%%=*}" = "$1" ] && v="$
 for key in $required; do [ -n "$(get "$key")" ] || die "$envfile に $key の値がありません"; done
 APP_URL="$(get APP_URL)"; DEPLOY_TOKEN="$(get DEPLOY_TOKEN)"
 [[ "$APP_URL" =~ ^https?://[A-Za-z0-9.:/_-]+$ ]] || die "APP_URL の形が正しくありません"
+# 稽古（trial）のほかは https:// だけ。合言葉を平文で送らないため（値は出さない）
+[ "$target" = trial ] || [[ "$APP_URL" == https://* ]] || die "APP_URL は https:// で始めてください（trial 以外では http:// は使えません）"
 [[ "$DEPLOY_TOKEN" =~ ^[A-Za-z0-9_-]{32,}$ ]] || die "DEPLOY_TOKEN は 32 文字以上の英数字（openssl rand -hex 32）にしてください"
 # 同じ文字ばかり（例の 0 など）や、文字の種類が 8 未満の値は、推測できるので使わない（値は出さない）
 [ "$(printf '%s' "$DEPLOY_TOKEN" | fold -w1 | sort -u | wc -l)" -ge 8 ] \
@@ -49,7 +51,9 @@ APP_URL="${APP_URL%/}"
 with_conn() { ( export "${conn[@]}"; exec "$@" ); }
 
 # 3. 作業ツリーが空であること。production は main で、手元の origin/main と同じコミット（fetch はしない）
-[ -z "$(git status --porcelain)" ] || die "作業中の変更があります。コミットするか片付けてから実行してください"
+# 変数に入れてから調べる（git status が失敗したときに、きれいな状態とみなさず set -e で止めるため）
+status_out="$(git status --porcelain)"
+[ -z "$status_out" ] || die "作業中の変更があります。コミットするか片付けてから実行してください"
 sha="$(git rev-parse HEAD)"
 if [ "$target" = production ]; then
   [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "production は main ブランチからだけ出せます"
@@ -90,23 +94,41 @@ fi
 # 9. 送る
 cli deploy
 
-# 10. migrate。合言葉は curl の設定を標準入力から渡す（引数に載せない）。失敗の文に URL を出さない
+# 10〜12 は、送り終わったあとの手順。失敗したときは、サーバがどんな状態かを必ず伝えて終わる
+post_fail() { # post_fail <失敗した手順> [追加の文]
+  {
+    echo "新しいファイルは、すでにサーバに送り終わっています。失敗した手順: $1。"
+    [ -z "${2:-}" ] || echo "$2"
+    echo "同じコマンドをもう一度実行しても安全です（送り済みのファイルは送り直しません）。"
+  } >&2
+  exit 1
+}
+
+# 10. migrate。合言葉は curl の設定を標準入力から渡す（引数に載せない）。失敗の文に URL を出さない。
+# -q は最初の引数（~/.curlrc を読ませない）。本文のない POST にも Content-Length: 0 を付ける
 out="$(mktemp)"
 fetch() { # fetch <メソッド> <パス> [合言葉]: 状態コードを出力し、本文を $out に入れる
-  { printf 'url = "%s%s"\n' "$APP_URL" "$2"; [ -z "${3:-}" ] || printf 'header = "X-Deploy-Token: %s"\n' "$3"; } \
-    | curl -s --config - -X "$1" -o "$out" -w '%{http_code}' --connect-timeout 10 --max-time 120 2> /dev/null || true
+  {
+    printf 'url = "%s%s"\n' "$APP_URL" "$2"
+    [ -z "${3:-}" ] || printf 'header = "X-Deploy-Token: %s"\n' "$3"
+    [ "$1" != POST ] || printf 'header = "Content-Length: 0"\n'
+  } | curl -q -s --config - -X "$1" -o "$out" -w '%{http_code}' --connect-timeout 10 --max-time 120 2> /dev/null || true
 }
 code="$(fetch POST /api/_ops/migrate "$DEPLOY_TOKEN")"
-[ "$code" = 200 ] || die "migrate に失敗しました（状態コード ${code:-000}）"
+[ "$code" = 200 ] || post_fail "migrate（状態コード ${code:-000}）" "データベースは更新されていない（または途中までしか更新されていない）可能性があります。"
 echo "migrate: $(grep -o '"applied":\[[^]]*\]' "$out" || echo '適用した一覧を読み取れませんでした')"
 
 # 11. 外からの確認
-SMOKE_TOKEN="$DEPLOY_TOKEN" scripts/smoke.sh "$APP_URL"
+SMOKE_TOKEN="$DEPLOY_TOKEN" scripts/smoke.sh "$APP_URL" || post_fail "外からの確認（smoke）" "migrate は成功しています。"
 
-# 12. 動いているのが、いま出したコミットであること
-code="$(fetch GET /api/health)"
-[ "$code" = 200 ] || die "health に失敗しました（状態コード ${code:-000}）"
-grep -qF "\"release\":\"$sha\"" "$out" || die "サーバの release が、いま出したコミットと違います"
+# 12. 動いているのが、いま出したコミットであること。opcache が古いファイルを少しの間返すことがあるので、2 秒おきに 5 回まで確かめる
+matched=0
+for attempt in 1 2 3 4 5; do
+  code="$(fetch GET /api/health)"
+  if [ "$code" = 200 ] && grep -qF "\"release\":\"$sha\"" "$out"; then matched=1; break; fi
+  [ "$attempt" -eq 5 ] || sleep 2
+done
+[ "$matched" -eq 1 ] || post_fail "動いている版の確認（health の状態コード ${code:-000}、または release が、いま出したコミットと違う）" "migrate と smoke は成功しています。"
 
 # 13. 完了（URL は出さない）
 echo "$target に ${sha:0:7} を出しました"

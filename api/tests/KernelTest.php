@@ -82,4 +82,37 @@ final class KernelTest extends TestCase
         $this->assertStringContainsString('KernelTest.php', $out);
         $this->assertStringNotContainsString('arg-secret-9f3k', $out);
     }
+
+    public function testUnhandledExceptionLogIncludesPrevious(): void
+    {
+        $log = tempnam(sys_get_temp_dir(), 'errlog');
+        $prev = ini_set('error_log', $log);
+        try {
+            $this->kernel(fn () => throw new \RuntimeException('外側', 0, new \PDOException('SQLSTATE[HY000] 内側')))
+                ->handle($this->get('/health'));
+        } finally {
+            ini_set('error_log', $prev === false ? '' : $prev);
+        }
+        $out = (string) file_get_contents($log);
+        unlink($log);
+        $this->assertStringContainsString('外側', $out);
+        $this->assertStringContainsString('previous: PDOException: SQLSTATE[HY000] 内側', $out);
+        $this->assertSame(1, substr_count(rtrim($out), "\n") + 1, 'ログは 1 行');
+    }
+
+    public function testBodyShorterThanContentLengthIs413(): void
+    {
+        $req = new Request('POST', '/_ops/echo', [], ['content-length' => '2000000', 'x-deploy-token' => 'x'], '');
+        $res = $this->kernel(fn () => new \PDO('sqlite::memory:'))->handle($req);
+        $this->assertSame(413, $res->status);
+        $this->assertSame('PAYLOAD_TOO_LARGE', $res->body['error']['code']);
+    }
+
+    public function testMatchingContentLengthIsNotRejected(): void
+    {
+        $req = new Request('GET', '/health', [], ['content-length' => '3'], 'abc');
+        $this->assertSame(200, $this->kernel(fn () => new \PDO('sqlite::memory:'))->handle($req)->status);
+        $req = new Request('GET', '/health', [], ['content-length' => '0'], '');
+        $this->assertSame(200, $this->kernel(fn () => new \PDO('sqlite::memory:'))->handle($req)->status);
+    }
 }
