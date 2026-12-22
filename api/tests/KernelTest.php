@@ -12,7 +12,7 @@ final class KernelTest extends TestCase
 {
     private function kernel(\Closure $pdoFactory): Kernel
     {
-        return new Kernel(new Config(['release' => 'test']), $pdoFactory);
+        return new Kernel(new Config(['release' => 'test']), $pdoFactory, sys_get_temp_dir());
     }
 
     private function get(string $path): Request

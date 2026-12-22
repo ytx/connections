@@ -9,14 +9,7 @@ require $private . '/vendor/autoload.php';
 
 $config = App\Config::load($private . '/config.php');
 
-// DB のコードは次の Task で App\Db::connect に置き換える
-$pdoFactory = static fn (): PDO => new PDO(
-    sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
-        $config->get('db.host'), $config->get('db.port'), $config->get('db.name')),
-    (string) $config->get('db.user'),
-    (string) $config->get('db.password'),
-    [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION],
-);
+$pdoFactory = static fn (): PDO => App\Db::connect($config);
 
-$kernel = new App\Kernel($config, $pdoFactory);
+$kernel = new App\Kernel($config, $pdoFactory, "$private/migrations");
 $kernel->handle(App\Http\Request::fromGlobals())->send();

@@ -7,15 +7,21 @@ use App\Http\HttpError;
 use App\Http\Request;
 use App\Http\Response;
 use App\Http\Router;
+use App\Ops\OpsController;
 
 final class Kernel
 {
     private readonly Router $router;
 
     /** @param \Closure():\PDO $pdoFactory 呼ばれるまでつながない */
-    public function __construct(private readonly Config $config, private readonly \Closure $pdoFactory)
-    {
+    public function __construct(
+        private readonly Config $config,
+        private readonly \Closure $pdoFactory,
+        string $migrationsDir,
+    ) {
         $this->router = new Router();
+        $ops = new OpsController($config, $pdoFactory, $migrationsDir);
+        $this->router->add('POST', '/_ops/migrate', fn (Request $r, array $p): Response => $ops->migrate($r));
         $this->router->add('GET', '/health', fn (Request $r, array $p): Response => $this->health());
     }
 
@@ -34,7 +40,7 @@ final class Kernel
     private function health(): Response
     {
         try {
-            ($this->pdoFactory)();
+            ($this->pdoFactory)()->query('SELECT 1');
             $db = true;
         } catch (\PDOException $e) {
             error_log('health: DB に接続できません: ' . $e->getMessage());
