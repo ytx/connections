@@ -41,7 +41,7 @@ export async function connectFtps(o: {
 
   const notFound = (e: unknown) => e instanceof FTPError && e.code === 550;
 
-  return {
+  const impl: Remote = {
     async read(path) {
       assertSafe(path);
       await backHome();
@@ -73,10 +73,38 @@ export async function connectFtps(o: {
     async remove(path) {
       assertSafe(path);
       await backHome();
-      await client.remove(path, true);   // ない（550）ときはエラーにしない
+      // 親の一覧で、あるかどうかを先に確かめる。ないなら何もしない。あるなら消し、エラーはすべて投げる
+      // （550 だけを握りつぶすと、「ない」と「権限がない」を区別できない）
+      const slash = path.lastIndexOf('/');
+      const dir = slash < 0 ? '.' : path.slice(0, slash);
+      let listing;
+      try {
+        listing = await client.list(dir);
+      } catch (e) {
+        if (notFound(e)) return;   // 親のフォルダがない
+        throw e;
+      }
+      if (!listing.some((f) => f.name === path.slice(slash + 1))) return;
+      await client.remove(path);
     },
     async close() {
       client.close();
     },
+  };
+
+  // pwd が返す絶対パスにはアカウントの識別子が入りうるので、エラーのメッセージの中のそれを置き換える
+  const hide = (e: unknown): never => {
+    if (e instanceof Error && home.length > 1) {
+      const err = new Error(e.message.split(home).join('<base>'));
+      if ('code' in e) (err as Error & { code?: unknown }).code = (e as { code?: unknown }).code;
+      throw err;
+    }
+    throw e;
+  };
+  return {
+    read: (p) => impl.read(p).catch(hide),
+    write: (p, d) => impl.write(p, d).catch(hide),
+    remove: (p) => impl.remove(p).catch(hide),
+    close: () => impl.close(),
   };
 }

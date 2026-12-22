@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { renderConfigPhp } from './configPhp.js';
 import { deploy, planDeploy } from './deploy.js';
 import { validateDeployDir } from './deployDir.js';
+import { deployDirSecrets, maskSecrets } from './mask.js';
 import { connectFtps } from './remote.js';
 
 // リポジトリの直下の dist（cli.ts の場所から決める。カレントディレクトリに頼らない）
@@ -18,15 +19,19 @@ function need(names: string[]): Record<string, string> {
   return Object.fromEntries(names.map((n) => [n, process.env[n]!]));
 }
 
-// 出力にホスト名・利用者名・フォルダ名・パスワードや、接続先の IP アドレスが混ざらないようにする
-function makeMask(secrets: string[]): (s: string) => string {
-  const list = secrets.filter((s) => s.length > 0).sort((a, b) => b.length - a.length);
-  return (s) => {
-    let out = s;
-    for (const x of list) out = out.split(x).join('***');
-    return out.replace(/\b\d{1,3}(\.\d{1,3}){3}(:\d+)?\b/g, '***').replace(/\[[0-9a-f:]+\](:\d+)?/gi, '***');
-  };
+// 出力は、必ず伏せ字を通す。環境変数の秘密の値と、DEPLOY_DIR から作った候補が対象
+const SECRET_ENV = ['FTP_HOST', 'FTP_USER', 'FTP_PASSWORD', 'DB_PASSWORD', 'DEPLOY_TOKEN'];
+const secrets: string[] = [
+  ...SECRET_ENV.map((n) => process.env[n] ?? ''),
+  ...deployDirSecrets(process.env.DEPLOY_DIR ?? ''),
+];
+const mask = (s: string) => maskSecrets(s, secrets);
+function fail(err: unknown): never {
+  console.error(mask(err instanceof Error ? err.message : String(err)));   // メッセージだけ（スタックは出さない）
+  process.exit(1);
 }
+process.on('unhandledRejection', fail);
+process.on('uncaughtException', fail);
 
 async function renderConfig(): Promise<void> {
   const e = need(['APP_ENV', 'APP_URL', 'RELEASE', 'DEPLOY_TOKEN', 'DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD']);
@@ -48,9 +53,9 @@ async function renderConfig(): Promise<void> {
 
 async function remoteDeploy(dryRun: boolean): Promise<void> {
   const e = need(['FTP_HOST', 'FTP_USER', 'FTP_PASSWORD', 'DEPLOY_DIR']);
-  const mask = makeMask([e.FTP_HOST!, e.FTP_USER!, e.FTP_PASSWORD!, e.DEPLOY_DIR!]);
   try {
     const baseDir = validateDeployDir(e.DEPLOY_DIR!);
+    secrets.push(baseDir, ...deployDirSecrets(baseDir));
     const remote = await connectFtps({ host: e.FTP_HOST!, user: e.FTP_USER!, password: e.FTP_PASSWORD!, baseDir, secure: true });
     try {
       if (dryRun) {
@@ -64,8 +69,7 @@ async function remoteDeploy(dryRun: boolean): Promise<void> {
       await remote.close();
     }
   } catch (err) {
-    console.error(mask(err instanceof Error ? err.message : String(err)));
-    process.exit(1);
+    fail(err);
   }
 }
 
@@ -76,6 +80,5 @@ try {
   else if (cmd === 'dry-run') await remoteDeploy(true);
   else { console.error('使い方: cli.ts render-config | deploy | dry-run'); process.exit(2); }
 } catch (err) {
-  console.error(err instanceof Error ? err.message : String(err));   // render-config のエラー（接続情報を含まない）
-  process.exit(1);
+  fail(err);
 }

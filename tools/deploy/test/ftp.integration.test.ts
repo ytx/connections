@@ -1,6 +1,7 @@
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Client } from 'basic-ftp';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { deploy, MANIFEST_PATH } from '../src/deploy.js';
 import { buildManifest } from '../src/manifest.js';
@@ -72,5 +73,25 @@ describe.skipIf(!host)('FTP 結合テスト', () => {
     await expect(r.remove('../other-site/x')).rejects.toThrow();
     await expect(r.read('/etc/passwd')).rejects.toThrow();
     await r.close();
+  });
+
+  test('remove は、ないファイルは成功、消せないファイルはエラーにする', async () => {
+    const run = Date.now().toString(36);
+    const dir = `rm${run}.example.com`;
+    const root = await open('.');
+    await root.write(`${dir}/ro/f.txt`, Buffer.from('x'));
+    await root.write(`${dir}/ok.txt`, Buffer.from('x'));
+    await root.remove(`${dir}/nothing.txt`);          // ない → 成功
+    await root.remove(`${dir}/nodir/nothing.txt`);    // 親もない → 成功
+    await root.remove(`${dir}/ok.txt`);
+    expect(await root.read(`${dir}/ok.txt`)).toBeNull();
+    // フォルダを書き込み禁止にして、消せない状況を作る（basic-ftp で直接）
+    const c = new Client(); 
+    await c.access({ host: host!, user, password, secure: false });
+    await c.send(`SITE CHMOD 555 ${dir}/ro`);
+    c.close();
+    await expect(root.remove(`${dir}/ro/f.txt`)).rejects.toThrow();
+    expect(await root.read(`${dir}/ro/f.txt`)).not.toBeNull();   // サーバに残っている
+    await root.close();
   });
 });

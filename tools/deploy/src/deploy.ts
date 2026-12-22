@@ -91,23 +91,28 @@ export async function deploy(o: { distDir: string; remote: Remote; log: (line: s
     throw err;
   };
 
-  // 5. 送る。途中で失敗したら、そこまでの分を記録して止まる（消す処理には進まない）
-  for (const p of sendOrder(plan.upload)) {
+  // 5. 送る。まず、今回送るすべてのパスを「どのハッシュとも一致しない印」（''）にして記録する。
+  // 送信の途中で止まっても（強制終了も含む）、半分だけ上書きされたかもしれないファイルを、
+  // 次回は必ず送り直す（dist にもう無ければ消す）ため
+  const order = sendOrder(plan.upload);
+  for (const p of order) current[p] = '';
+  if (order.length > 0) await writeManifest(current);   // 書けなければ、まだ何も送っていないので、そのまま止まる
+  for (const p of order) {
     try {
       await remote.write(p, await readFile(join(distDir, p)));
     } catch (e) {
-      return failWith(e);
+      return failWith(e);   // 送れた分は本当のハッシュ、失敗した分とまだの分は印のまま
     }
     current[p] = next.files[p]!;
     log(`送った: ${p}`);
   }
 
-  // 6. 消す。今回の記録に載っているものは消さない（plan.remove は載っていないものだけ）
+  // 6. 消す。失敗したら、消せた分を外した記録を書いて止まる（失敗した分と残りは記録に残る）
   for (const p of plan.remove) {
     try {
       await remote.remove(p);
     } catch (e) {
-      return failWith(e);   // 消せなかったものは current に残る
+      return failWith(e);
     }
     delete current[p];
     log(`消した: ${p}`);

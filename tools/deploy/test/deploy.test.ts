@@ -11,20 +11,26 @@ class FakeRemote implements Remote {
   writes: string[] = [];
   removes: string[] = [];
   failOnWrite: number | null = null;   // n 回目（1 始まり）の write を失敗させる（マニフェスト以外）
-  failManifest = false;
+  failManifestAt: number | null = null; // n 回目（1 始まり）のマニフェストの write を失敗させる
+  private manifestCount = 0;
+  failRemove: string | null = null;    // このパスの remove を失敗させる
   private count = 0;
   async read(p: string) { return this.files.get(p) ?? null; }
   async write(p: string, d: Buffer) {
     if (p === MANIFEST_PATH) {
-      if (this.failManifest) throw new Error('manifest write failed');
+      this.manifestCount++;
+      if (this.failManifestAt === this.manifestCount) throw new Error('manifest write failed');
     } else {
       this.count++;
-      if (this.failOnWrite === this.count) throw new Error('boom');
+      if (this.failOnWrite === this.count) { this.files.set(p, Buffer.from('partial')); throw new Error('boom'); }
     }
     this.writes.push(p);
     this.files.set(p, d);
   }
-  async remove(p: string) { this.removes.push(p); this.files.delete(p); }
+  async remove(p: string) {
+    if (p === this.failRemove) throw new Error('remove failed');
+    this.removes.push(p); this.files.delete(p);
+  }
   async close() {}
   marker(content = 'connections-app') { this.files.set(MARKER_FILE, Buffer.from(content)); }
   manifest() { return JSON.parse(this.files.get(MANIFEST_PATH)!.toString()) as { files: Record<string, string> }; }
@@ -107,11 +113,86 @@ test('dist に目印があれば止まる', async () => {
   expect(r.writes).toHaveLength(0);
 });
 
-test('途中で失敗したら、送れた分だけを記録する', async () => {
+test('途中で失敗したら、本当のハッシュを持つのは送れた分だけ', async () => {
   const r = new FakeRemote(); r.marker(); r.failOnWrite = 3;
   await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow('boom');
-  expect(Object.keys(r.manifest().files)).toHaveLength(2);
+  const real = (await buildManifest(dist)).files;
+  const order = ['_private/src/x.php', 'api/index.php', '.htaccess', 'assets/a.js', 'index.html'];
+  const got = r.manifest().files;
+  expect(Object.keys(got).sort()).toEqual([...order].sort());
+  expect(got['_private/src/x.php']).toBe(real['_private/src/x.php']);
+  expect(got['api/index.php']).toBe(real['api/index.php']);
+  for (const p of ['.htaccess', 'assets/a.js', 'index.html']) expect(got[p], p).toBe('');
   expect(r.removes).toHaveLength(0);
+});
+
+test('送信の前に、全パスを印（空文字）にしたマニフェストを書く', async () => {
+  const r = new FakeRemote(); r.marker(); r.failOnWrite = 1;
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow('boom');
+  const got = r.manifest().files;
+  expect(Object.keys(got).sort()).toEqual(['.htaccess', '_private/src/x.php', 'api/index.php', 'assets/a.js', 'index.html']);
+  expect(Object.values(got).every((h) => h === '')).toBe(true);
+  expect(r.writes[0]).toBe(MANIFEST_PATH);   // 最初の書き込みはマニフェスト
+});
+
+test('送信の前の印のマニフェストが書けなければ、何も送らない', async () => {
+  const r = new FakeRemote(); r.marker(); r.failManifestAt = 1;
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow();
+  expect(r.writes.filter((w) => w !== MANIFEST_PATH)).toHaveLength(0);
+});
+
+test('中断された版のあとで dist を前の版に戻しても、壊れたファイルを送り直す', async () => {
+  const r = new FakeRemote(); r.marker();
+  await deploy({ distDir: dist, remote: r, log: noop });          // v1
+  await put('api/index.php', 'v2p'); await put('assets/a.js', 'v2a');
+  r.failOnWrite = 2; (r as unknown as { count: number }).count = 0;   // api → assets の順。assets/a.js で失敗
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow('boom');
+  expect(r.files.get('assets/a.js')!.toString()).toBe('partial');
+  await put('api/index.php', 'p'); await put('assets/a.js', 'a');  // v1 に戻す
+  r.failOnWrite = null; r.writes = [];
+  await deploy({ distDir: dist, remote: r, log: noop });
+  expect(r.writes).toContain('assets/a.js');
+  expect(r.files.get('assets/a.js')!.toString()).toBe('a');
+  expect(r.files.get('api/index.php')!.toString()).toBe('p');
+});
+
+test('印のついたパスが dist から無くなっていれば、消す', async () => {
+  const r = new FakeRemote(); r.marker(); r.failOnWrite = 3;
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow('boom');
+  await rm(join(dist, 'assets/a.js'));
+  r.failOnWrite = null;
+  await deploy({ distDir: dist, remote: r, log: noop });
+  expect(r.removes).toContain('assets/a.js');
+});
+
+test('消すのに失敗したら、失敗した分と残りを記録に残して止まる', async () => {
+  const r = new FakeRemote(); r.marker();
+  await deploy({ distDir: dist, remote: r, log: noop });
+  await rm(join(dist, 'assets/a.js')); await rm(join(dist, 'api/index.php')); await rm(join(dist, '.htaccess'));
+  r.failRemove = 'assets/a.js';   // 消す順は '.htaccess', 'api/index.php', 'assets/a.js' の並び（辞書順）
+  r.writes = [];
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow('remove failed');
+  expect(r.removes).toEqual(['.htaccess', 'api/index.php']);        // 先に消せた分
+  const files = r.manifest().files;
+  expect(files['assets/a.js']).toBeDefined();                       // 失敗した分は残る
+  expect(files['.htaccess']).toBeUndefined();                       // 消せた分は残らない
+  expect(files['api/index.php']).toBeUndefined();
+  r.failRemove = null;
+  await deploy({ distDir: dist, remote: r, log: noop });
+  expect(r.removes).toContain('assets/a.js');
+  expect(r.manifest().files).toEqual((await buildManifest(dist)).files);
+});
+
+test('消す順で、あとのパスが失敗したとき、まだ消していないパスも記録に残る', async () => {
+  const r = new FakeRemote(); r.marker();
+  await deploy({ distDir: dist, remote: r, log: noop });
+  await rm(join(dist, 'assets/a.js')); await rm(join(dist, 'api/index.php')); await rm(join(dist, '.htaccess'));
+  r.failRemove = 'api/index.php';
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow('remove failed');
+  const files = r.manifest().files;
+  expect(files['api/index.php']).toBeDefined();
+  expect(files['assets/a.js']).toBeDefined();     // まだ消していない
+  expect(files['.htaccess']).toBeUndefined();     // 先に消せた
 });
 
 test('失敗のとき、前回の記録のうち上書きしていないものは残る', async () => {
@@ -162,7 +243,7 @@ test('マニフェストが読めなかったら（通信エラー）初回と�
 });
 
 test('マニフェストの書き込みが失敗したら、元のエラーとあわせて伝える', async () => {
-  const r = new FakeRemote(); r.marker(); r.failOnWrite = 2; r.failManifest = true;
+  const r = new FakeRemote(); r.marker(); r.failOnWrite = 2; r.failManifestAt = 2;
   await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow(/boom[\s\S]*manifest write failed|manifest write failed[\s\S]*boom/);
 });
 
