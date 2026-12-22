@@ -1,0 +1,180 @@
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { deploy, MANIFEST_PATH, MARKER_FILE, MarkerMissingError } from '../src/deploy.js';
+import { buildManifest } from '../src/manifest.js';
+import type { Remote } from '../src/remote.js';
+
+class FakeRemote implements Remote {
+  files = new Map<string, Buffer>();
+  writes: string[] = [];
+  removes: string[] = [];
+  failOnWrite: number | null = null;   // n 回目（1 始まり）の write を失敗させる（マニフェスト以外）
+  failManifest = false;
+  private count = 0;
+  async read(p: string) { return this.files.get(p) ?? null; }
+  async write(p: string, d: Buffer) {
+    if (p === MANIFEST_PATH) {
+      if (this.failManifest) throw new Error('manifest write failed');
+    } else {
+      this.count++;
+      if (this.failOnWrite === this.count) throw new Error('boom');
+    }
+    this.writes.push(p);
+    this.files.set(p, d);
+  }
+  async remove(p: string) { this.removes.push(p); this.files.delete(p); }
+  async close() {}
+  marker(content = 'connections-app') { this.files.set(MARKER_FILE, Buffer.from(content)); }
+  manifest() { return JSON.parse(this.files.get(MANIFEST_PATH)!.toString()) as { files: Record<string, string> }; }
+  nonMeta() { return [...this.files.keys()].filter((k) => k !== MANIFEST_PATH && k !== MARKER_FILE).sort(); }
+}
+
+let dist: string;
+async function put(rel: string, content: string) {
+  const f = join(dist, rel);
+  await mkdir(join(f, '..'), { recursive: true });
+  await writeFile(f, content);
+}
+beforeEach(async () => {
+  dist = await mkdtemp(join(tmpdir(), 'dist-'));
+  await put('index.html', 'idx'); await put('.htaccess', 'ht');
+  await put('assets/a.js', 'a'); await put('api/index.php', 'p'); await put('_private/src/x.php', 'x');
+});
+afterEach(async () => { await rm(dist, { recursive: true, force: true }); });
+const noop = () => {};
+
+test('目印がなければ何も書かない', async () => {
+  const r = new FakeRemote();
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow(MarkerMissingError);
+  expect(r.writes).toHaveLength(0); expect(r.removes).toHaveLength(0);
+});
+
+test('目印の中身が違えば何も書かない', async () => {
+  const r = new FakeRemote(); r.marker('other');
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow(MarkerMissingError);
+  expect(r.writes).toHaveLength(0); expect(r.removes).toHaveLength(0);
+});
+
+test('初回は全部を送り、マニフェストを書く', async () => {
+  const r = new FakeRemote(); r.marker();
+  const plan = await deploy({ distDir: dist, remote: r, log: noop });
+  expect(plan.upload).toHaveLength(5);
+  expect(r.nonMeta()).toEqual(['.htaccess', '_private/src/x.php', 'api/index.php', 'assets/a.js', 'index.html']);
+  expect(r.manifest().files).toEqual((await buildManifest(dist)).files);
+  expect(r.removes).toHaveLength(0);
+});
+
+test('2 回目は変わった分だけ送り、なくなった分を消す', async () => {
+  const r = new FakeRemote(); r.marker();
+  await deploy({ distDir: dist, remote: r, log: noop });
+  r.writes = [];
+  await rm(join(dist, 'assets/a.js')); await put('index.html', 'idx2');
+  await deploy({ distDir: dist, remote: r, log: noop });
+  expect(r.writes.filter((w) => w !== MANIFEST_PATH)).toEqual(['index.html']);
+  expect(r.removes).toEqual(['assets/a.js']);
+  expect(r.manifest().files).toEqual((await buildManifest(dist)).files);
+});
+
+test('_private/var/ と目印は消さない', async () => {
+  const r = new FakeRemote(); r.marker();
+  const prev = { version: 1, files: { '_private/var/x.log': 'h', '.connections-app': 'h', 'old.txt': 'h' } };
+  r.files.set(MANIFEST_PATH, Buffer.from(JSON.stringify(prev)));
+  await deploy({ distDir: dist, remote: r, log: noop });
+  expect(r.removes).toEqual(['old.txt']);
+});
+
+test('マニフェストの細工されたパスは消さない', async () => {
+  const r = new FakeRemote(); r.marker();
+  const prev = { version: 1, files: { '../other/x': 'h', '/etc/x': 'h', 'a/../../y': 'h', './z': 'h', 'ok.txt': 'h' } };
+  r.files.set(MANIFEST_PATH, Buffer.from(JSON.stringify(prev)));
+  await deploy({ distDir: dist, remote: r, log: noop });
+  expect(r.removes).toEqual(['ok.txt']);
+});
+
+test('dist に _private/var/ のファイルがあれば止まる', async () => {
+  const r = new FakeRemote(); r.marker();
+  await put('_private/var/leak.txt', 'x');
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow();
+  expect(r.writes).toHaveLength(0);
+});
+
+test('dist に目印があれば止まる', async () => {
+  const r = new FakeRemote(); r.marker();
+  await put('.connections-app', 'x');
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow();
+  expect(r.writes).toHaveLength(0);
+});
+
+test('途中で失敗したら、送れた分だけを記録する', async () => {
+  const r = new FakeRemote(); r.marker(); r.failOnWrite = 3;
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow('boom');
+  expect(Object.keys(r.manifest().files)).toHaveLength(2);
+  expect(r.removes).toHaveLength(0);
+});
+
+test('失敗のとき、前回の記録のうち上書きしていないものは残る', async () => {
+  const r = new FakeRemote(); r.marker();
+  await deploy({ distDir: dist, remote: r, log: noop });
+  await put('index.html', 'new'); await put('api/index.php', 'new'); await rm(join(dist, 'assets/a.js'));
+  r.failOnWrite = 2; // 1 回目の呼び出しカウントは累積なので、現在値から数える
+  (r as unknown as { count: number }).count = 0;
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow('boom');
+  const files = r.manifest().files;
+  expect(files['assets/a.js']).toBeDefined();   // まだ消していないので記録に残る
+  expect(r.removes).toHaveLength(0);
+});
+
+test('失敗の後でやり直すと、最後は dist と同じになる', async () => {
+  const r = new FakeRemote(); r.marker(); r.failOnWrite = 3;
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow();
+  r.failOnWrite = null;
+  await deploy({ distDir: dist, remote: r, log: noop });
+  expect(r.manifest().files).toEqual((await buildManifest(dist)).files);
+  expect(r.nonMeta()).toEqual(Object.keys((await buildManifest(dist)).files).sort());
+});
+
+test('index.html は最後に送る', async () => {
+  const r = new FakeRemote(); r.marker();
+  await deploy({ distDir: dist, remote: r, log: noop });
+  const order = r.writes.filter((w) => w !== MANIFEST_PATH);
+  expect(order.at(-1)).toBe('index.html');
+  const idx = (p: string) => order.indexOf(p);
+  expect(idx('_private/src/x.php')).toBeLessThan(idx('api/index.php'));
+  expect(idx('api/index.php')).toBeLessThan(idx('assets/a.js'));
+  expect(r.writes.at(-1)).toBe(MANIFEST_PATH);
+});
+
+test('壊れたマニフェストでは止まる', async () => {
+  const r = new FakeRemote(); r.marker();
+  r.files.set(MANIFEST_PATH, Buffer.from('not json'));
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow();
+  expect(r.writes).toHaveLength(0);
+});
+
+test('マニフェストが読めなかったら（通信エラー）初回とみなさず止まる', async () => {
+  const r = new FakeRemote(); r.marker();
+  const orig = r.read.bind(r);
+  r.read = async (p: string) => { if (p === MANIFEST_PATH) throw new Error('net'); return orig(p); };
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow('net');
+  expect(r.writes).toHaveLength(0);
+});
+
+test('マニフェストの書き込みが失敗したら、元のエラーとあわせて伝える', async () => {
+  const r = new FakeRemote(); r.marker(); r.failOnWrite = 2; r.failManifest = true;
+  await expect(deploy({ distDir: dist, remote: r, log: noop })).rejects.toThrow(/boom[\s\S]*manifest write failed|manifest write failed[\s\S]*boom/);
+});
+
+test('log にホスト名やフォルダ名が出ない', async () => {
+  const r = new FakeRemote(); r.marker();
+  const lines: string[] = [];
+  await deploy({ distDir: dist, remote: r, log: (l) => lines.push(l) });
+  const known = ['.htaccess', '_private/src/x.php', 'api/index.php', 'assets/a.js', 'index.html'];
+  expect(lines.length).toBeGreaterThan(0);
+  for (const l of lines) {
+    const ok = known.some((k) => l.includes(k)) || /^[^/]*\d+[^/]*$/.test(l);
+    expect(ok, l).toBe(true);
+    expect(l).not.toContain(tmpdir());
+  }
+});

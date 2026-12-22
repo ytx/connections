@@ -1,0 +1,82 @@
+import { Readable, Writable } from 'node:stream';
+import { Client, FTPError } from 'basic-ftp';
+
+export interface Remote {
+  read(path: string): Promise<Buffer | null>;     // なければ null
+  write(path: string, data: Buffer): Promise<void>; // 親のフォルダは自動で作る
+  remove(path: string): Promise<void>;            // なくてもエラーにしない
+  close(): Promise<void>;
+}
+
+// baseDir からの相対パスとして安全か。'..'、絶対パス、空、バックスラッシュ、NUL、'./' で始まるもの、
+// 空の部分（//）、末尾の / は安全でない
+export function isSafeRelPath(p: string): boolean {
+  if (typeof p !== 'string' || p === '') return false;
+  if (p.startsWith('/') || p.endsWith('/') || p.includes('\\') || p.includes('\0')) return false;
+  return p.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..');
+}
+
+function assertSafe(p: string): void {
+  if (!isSafeRelPath(p)) throw new Error('送り先の外を指す、または不正なパスは使えない');
+}
+
+export async function connectFtps(o: {
+  host: string; user: string; password: string; baseDir: string; secure: boolean;
+}): Promise<Remote> {
+  const client = new Client(30_000);
+  try {
+    await client.access({ host: o.host, user: o.user, password: o.password, secure: o.secure });
+    // '.' は「ログイン直後のフォルダ」（結合テスト用）。それ以外は、検査済みのフォルダへ移る
+    if (o.baseDir !== '.') {
+      assertSafe(o.baseDir);
+      await client.cd(o.baseDir);
+    }
+  } catch (e) {
+    client.close();
+    throw e;
+  }
+  // 以降、毎回ここへ戻ってから、相対パスだけを使う
+  const home = await client.pwd();
+  const backHome = () => client.cd(home);
+
+  const notFound = (e: unknown) => e instanceof FTPError && e.code === 550;
+
+  return {
+    async read(path) {
+      assertSafe(path);
+      await backHome();
+      const slash = path.lastIndexOf('/');
+      const dir = slash < 0 ? '.' : path.slice(0, slash);
+      const name = path.slice(slash + 1);
+      // 「ない」と「読めなかった」を分ける。親の一覧にあるときだけ取りに行き、取れなければエラーにする
+      let listing;
+      try {
+        listing = await client.list(dir);
+      } catch (e) {
+        if (notFound(e)) return null;   // 親のフォルダがない
+        throw e;
+      }
+      if (!listing.some((f) => f.name === name)) return null;
+      const chunks: Buffer[] = [];
+      const sink = new Writable({ write(c: Buffer, _enc, cb) { chunks.push(c); cb(); } });
+      await client.downloadTo(sink, path);
+      return Buffer.concat(chunks);
+    },
+    async write(path, data) {
+      assertSafe(path);
+      await backHome();
+      const slash = path.lastIndexOf('/');
+      if (slash >= 0) await client.ensureDir(path.slice(0, slash));
+      await client.uploadFrom(Readable.from([data]), path.slice(slash + 1));
+      await backHome();
+    },
+    async remove(path) {
+      assertSafe(path);
+      await backHome();
+      await client.remove(path, true);   // ない（550）ときはエラーにしない
+    },
+    async close() {
+      client.close();
+    },
+  };
+}

@@ -21,7 +21,18 @@ fi
 
 if [ -f tools/deploy/package.json ]; then
   echo "== tools/deploy =="
-  pnpm --dir tools/deploy test || status=1
+  pnpm --dir tools/deploy exec vitest run || status=1
+  pnpm --dir tools/deploy exec tsc --noEmit || status=1
+  # FTP の結合テスト。テスト用の FTP サーバと、同じネットワークの node のコンテナで実行する。
+  # 後片付けは、このテスト用のコンテナとボリュームだけ（down -v は他のボリュームも消すので使わない）
+  echo "== tools/deploy (FTP 結合テスト) =="
+  ftp="docker compose --env-file .env.dev --profile ftp-test"
+  {
+    $ftp up -d --wait ftp \
+      && $ftp run --rm --user "$(id -u):$(id -g)" ftp-test-runner
+  } || status=1
+  $ftp rm -sf ftp ftp-test-runner > /dev/null 2>&1 || true
+  docker volume rm -f connections_ftp-data > /dev/null 2>&1 || true
 fi
 
 if [ -f scripts/build-dist.sh ] && [ -f scripts/smoke.sh ]; then

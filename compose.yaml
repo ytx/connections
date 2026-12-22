@@ -70,7 +70,41 @@ services:
       - ./api/config.dev.php:/var/www/html/_private/config.php:ro
       - dist-var:/var/www/html/_private/var
 
+  # テスト用の FTP サーバ（profile ftp-test）。ホストにポートは公開しない。
+  # 結合テストは、同じネットワークの ftp-test-runner の中から ftp:21 につなぐ
+  ftp:
+    profiles: ["ftp-test"]
+    image: delfer/alpine-ftp-server
+    environment:
+      USERS: "deploy|deploy-pass|/ftp/deploy"
+      MIN_PORT: "21000"
+      MAX_PORT: "21010"
+    volumes:
+      - ftp-data:/ftp/deploy
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 21"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  ftp-test-runner:
+    profiles: ["ftp-test"]
+    image: node:24
+    working_dir: /repo/tools/deploy
+    command: ["node_modules/.bin/vitest", "run", "test/ftp.integration.test.ts"]
+    environment:
+      FTP_TEST_HOST: ftp
+      FTP_TEST_USER: deploy
+      FTP_TEST_PASSWORD: deploy-pass
+      HOME: /tmp
+    depends_on:
+      ftp:
+        condition: service_healthy
+    volumes:
+      - ./tools/deploy:/repo/tools/deploy:ro
+
 volumes:
   db-data:
   api-var:
   dist-var:
+  ftp-data:
