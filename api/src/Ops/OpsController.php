@@ -13,22 +13,22 @@ use App\Http\Response;
 
 final class OpsController
 {
+    private const OUTBOUND_URL = 'https://www.googleapis.com/oauth2/v3/certs';
+
     /** @param \Closure():\PDO $pdoFactory */
     public function __construct(
         private readonly Config $config,
         private readonly \Closure $pdoFactory,
-        private readonly string $migrationsDir,
+        private readonly string $privateDir,
+        /** @var \Closure(string,int):int 状態コードを返す。失敗は例外 */
+        private readonly \Closure $httpGet,
     ) {
     }
 
     public function migrate(Request $request): Response
     {
-        $expected = (string) $this->config->get('deploy_token');
-        $given = $request->header('X-Deploy-Token');
-        if ($expected === '' || $given === null || !hash_equals($expected, $given)) {
-            throw new HttpError(403, 'FORBIDDEN', '許可されていません');
-        }
-        $migrator = new Migrator(($this->pdoFactory)(), $this->migrationsDir);
+        $this->authorize($request);
+        $migrator = new Migrator(($this->pdoFactory)(), $this->privateDir . '/migrations');
         try {
             $applied = $migrator->run();
         } catch (MigrationRecordError $e) {
@@ -37,5 +37,85 @@ final class OpsController
             throw new HttpError(500, 'MIGRATION_FAILED', $e->migrationFile !== '' ? $e->migrationFile : $e->getMessage());
         }
         return Response::json(['applied' => $applied, 'version' => $migrator->currentVersion()]);
+    }
+
+    /** 共用サーバの実際の設定を、外から調べる。設定の値や、サーバ上のパスは返さない */
+    public function probe(Request $request): Response
+    {
+        $this->authorize($request);
+        $extensions = [];
+        foreach (['curl', 'openssl', 'pdo_mysql', 'mbstring', 'sodium', 'json'] as $name) {
+            $extensions[$name] = extension_loaded($name);
+        }
+        return Response::json([
+            'php_version' => PHP_VERSION,
+            'sapi' => php_sapi_name(),
+            'max_execution_time' => (int) ini_get('max_execution_time'),
+            'memory_limit' => (string) ini_get('memory_limit'),
+            'upload_max_filesize' => (string) ini_get('upload_max_filesize'),
+            'post_max_size' => (string) ini_get('post_max_size'),
+            'timezone' => date_default_timezone_get(),
+            'extensions' => $extensions,
+            'authorization_header_received' => $request->header('Authorization') !== null,
+            'outbound_https' => $this->outbound(),
+            'mysql_version' => $this->mysqlVersion(),
+            'private_var_writable' => $this->varWritable(),
+        ]);
+    }
+
+    /** 本文を解釈せず、長さと sha256 だけを返す。WAF が本文で遮るかを調べるため */
+    public function echo(Request $request): Response
+    {
+        $this->authorize($request);
+        return Response::json([
+            'received_bytes' => strlen($request->body),
+            'sha256' => hash('sha256', $request->body),
+        ]);
+    }
+
+    private function authorize(Request $request): void
+    {
+        $expected = (string) $this->config->get('deploy_token');
+        $given = $request->header('X-Deploy-Token');
+        if ($expected === '' || $given === null || !hash_equals($expected, $given)) {
+            throw new HttpError(403, 'FORBIDDEN', '許可されていません');
+        }
+    }
+
+    /** @return array{ok:bool,status?:int,error?:string} */
+    private function outbound(): array
+    {
+        try {
+            $status = ($this->httpGet)(self::OUTBOUND_URL, 5);
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'error' => mb_substr($e->getMessage(), 0, 200)];
+        }
+        return $status >= 200 && $status < 300
+            ? ['ok' => true, 'status' => $status]
+            : ['ok' => false, 'error' => "HTTP $status"];
+    }
+
+    private function mysqlVersion(): ?string
+    {
+        try {
+            $version = ($this->pdoFactory)()->query('SELECT VERSION()')->fetchColumn();
+            return is_string($version) ? $version : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function varWritable(): bool
+    {
+        $dir = $this->privateDir . '/var';
+        if (!is_dir($dir)) {
+            return false;
+        }
+        $file = $dir . '/.probe-' . bin2hex(random_bytes(6));
+        if (@file_put_contents($file, 'probe') === false) {
+            return false;
+        }
+        @unlink($file);
+        return true;
     }
 }

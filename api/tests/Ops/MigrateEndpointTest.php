@@ -7,6 +7,7 @@ use App\Config;
 use App\Http\Request;
 use App\Kernel;
 use PHPUnit\Framework\TestCase;
+use Tests\PrivateDir;
 use Tests\TestDb;
 
 final class MigrateEndpointTest extends TestCase
@@ -18,13 +19,24 @@ final class MigrateEndpointTest extends TestCase
 
     protected function tearDown(): void
     {
+        foreach ($this->dirs as $dir) {
+            PrivateDir::remove($dir);
+        }
         TestDb::dropAll(TestDb::connect());
     }
 
-    private function kernel(string $token = 'secret-token', string $dir = __DIR__ . '/../../migrations'): Kernel
+    /** @var list<string> */
+    private array $dirs = [];
+
+    private function privateDir(): string
+    {
+        return $this->dirs[] = PrivateDir::create(true);
+    }
+
+    private function kernel(string $token = 'secret-token', ?string $privateDir = null): Kernel
     {
         $config = new Config(['release' => 'test', 'deploy_token' => $token]);
-        return new Kernel($config, fn () => TestDb::connect(), $dir);
+        return new Kernel($config, fn () => TestDb::connect(), $privateDir ?? $this->privateDir());
     }
 
     private function post(?string $token, string $method = 'POST'): Request
@@ -83,16 +95,13 @@ final class MigrateEndpointTest extends TestCase
 
     public function testRecordFailureIs500NotRecorded(): void
     {
-        $dir = sys_get_temp_dir() . '/ops-test-' . bin2hex(random_bytes(6));
-        mkdir($dir);
-        file_put_contents($dir . '/0001_rename.sql', 'RENAME TABLE migrations TO t_renamed');
+        $dir = $this->dirs[] = PrivateDir::create();
+        file_put_contents($dir . '/migrations/0001_rename.sql', 'RENAME TABLE migrations TO t_renamed');
         $prev = ini_set('error_log', '/dev/null');
         try {
             $res = $this->kernel('secret-token', $dir)->handle($this->post('secret-token'));
         } finally {
             ini_set('error_log', $prev === false ? '' : $prev);
-            unlink($dir . '/0001_rename.sql');
-            rmdir($dir);
         }
         $this->assertSame(500, $res->status);
         $this->assertSame('MIGRATION_NOT_RECORDED', $res->body['error']['code']);

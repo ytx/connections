@@ -12,7 +12,7 @@ final class KernelTest extends TestCase
 {
     private function kernel(\Closure $pdoFactory): Kernel
     {
-        return new Kernel(new Config(['release' => 'test']), $pdoFactory, sys_get_temp_dir());
+        return new Kernel(new Config(['release' => 'test']), $pdoFactory, sys_get_temp_dir() . '/no-private');
     }
 
     private function get(string $path): Request
@@ -58,5 +58,28 @@ final class KernelTest extends TestCase
         $this->assertSame(500, $res->status);
         $this->assertSame('INTERNAL', $res->body['error']['code']);
         $this->assertStringNotContainsString('secret', json_encode($res->body));
+    }
+
+    public function testUnhandledExceptionLogHasNoArguments(): void
+    {
+        $log = tempnam(sys_get_temp_dir(), 'errlog');
+        $prev = ini_set('error_log', $log);
+        try {
+            $res = $this->kernel(function (): \PDO {
+                $connect = static function (string $password): void {
+                    throw new \RuntimeException('接続できません');
+                };
+                $connect('arg-secret-9f3k');
+            })->handle($this->get('/health'));
+        } finally {
+            ini_set('error_log', $prev === false ? '' : $prev);
+        }
+        $out = (string) file_get_contents($log);
+        unlink($log);
+        $this->assertSame(500, $res->status);
+        $this->assertStringContainsString('RuntimeException', $out);
+        $this->assertStringContainsString('接続できません', $out);
+        $this->assertStringContainsString('KernelTest.php', $out);
+        $this->assertStringNotContainsString('arg-secret-9f3k', $out);
     }
 }

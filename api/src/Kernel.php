@@ -7,6 +7,7 @@ use App\Http\HttpError;
 use App\Http\Request;
 use App\Http\Response;
 use App\Http\Router;
+use App\Ops\HttpGet;
 use App\Ops\OpsController;
 
 final class Kernel
@@ -17,11 +18,14 @@ final class Kernel
     public function __construct(
         private readonly Config $config,
         private readonly \Closure $pdoFactory,
-        string $migrationsDir,
+        string $privateDir,
+        ?\Closure $httpGet = null,
     ) {
         $this->router = new Router();
-        $ops = new OpsController($config, $pdoFactory, $migrationsDir);
+        $ops = new OpsController($config, $pdoFactory, $privateDir, $httpGet ?? HttpGet::create());
         $this->router->add('POST', '/_ops/migrate', fn (Request $r, array $p): Response => $ops->migrate($r));
+        $this->router->add('GET', '/_ops/probe', fn (Request $r, array $p): Response => $ops->probe($r));
+        $this->router->add('POST', '/_ops/echo', fn (Request $r, array $p): Response => $ops->echo($r));
         $this->router->add('GET', '/health', fn (Request $r, array $p): Response => $this->health());
     }
 
@@ -32,7 +36,8 @@ final class Kernel
         } catch (HttpError $e) {
             return self::error($e->status, $e->errorCode, $e->getMessage());
         } catch (\Throwable $e) {
-            error_log((string) $e);
+            // 引数を含むスタックトレースは残さない（接続の引数に DB のパスワードが入りうる）
+            error_log(sprintf('%s: %s in %s:%d', $e::class, $e->getMessage(), $e->getFile(), $e->getLine()));
             return self::error(500, 'INTERNAL', 'サーバでエラーが起きました');
         }
     }
