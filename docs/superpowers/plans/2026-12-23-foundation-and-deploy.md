@@ -311,7 +311,7 @@ final class Db {
     public static function connect(Config $config): \PDO;
     // utf8mb4、ERRMODE_EXCEPTION、FETCH_ASSOC、EMULATE_PREPARES false、MULTI_STATEMENTS false
 }
-final class MigrationError extends \RuntimeException { public readonly string $file; }
+final class MigrationError extends \RuntimeException { public readonly string $migrationFile; }
 final class Migrator {
     public function __construct(\PDO $pdo, string $dir);
     public function currentVersion(): int;      // 適用済みの最大の番号。なければ 0
@@ -335,7 +335,7 @@ public function testRunAppliesInOrderAndRecords(): void
     // 0002_b.sql, 0001_a.sql を置く → run() === ['0001_a.sql','0002_b.sql'], currentVersion() === 2
 public function testSecondRunAppliesNothing(): void          // run() を 2 回 → 2 回目は []
 public function testFailureStopsAndKeepsEarlier(): void
-    // 0001 は正しい、0002 は壊れた SQL、0003 は正しい → MigrationError（file === '0002_bad.sql'）
+    // 0001 は正しい、0002 は壊れた SQL、0003 は正しい → MigrationError（migrationFile === '0002_bad.sql'）
     // currentVersion() === 1、0003 のテーブルは存在しない
 public function testRerunAfterFixContinues(): void           // 上の後で 0002 を直す → run() === ['0002_bad.sql','0003_c.sql']
 public function testIgnoresFilesWithBadNames(): void         // 'readme.md', '1_a.sql' は pending() に出ない
