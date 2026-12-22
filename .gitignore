@@ -1,2 +1,13 @@
 # note の記事の下書き。公開するかどうかを決めるまで、Git の管理から外す
 /articles/
+.private-names
+.env.dev
+.env.staging
+.env.production
+.env.trial
+node_modules/
+api/vendor/*
+!api/vendor/.gitkeep
+dist/
+web/dist/
+*.local
