@@ -5,6 +5,7 @@ namespace App\Ops;
 
 use App\Config;
 use App\MigrationError;
+use App\MigrationRecordError;
 use App\Migrator;
 use App\Http\HttpError;
 use App\Http\Request;
@@ -30,8 +31,10 @@ final class OpsController
         $migrator = new Migrator(($this->pdoFactory)(), $this->migrationsDir);
         try {
             $applied = $migrator->run();
+        } catch (MigrationRecordError $e) {
+            throw new HttpError(500, 'MIGRATION_NOT_RECORDED', $e->migrationFile);
         } catch (MigrationError $e) {
-            throw new HttpError(500, 'MIGRATION_FAILED', $e->migrationFile !== '' ? $e->migrationFile : 'lock');
+            throw new HttpError(500, 'MIGRATION_FAILED', $e->migrationFile !== '' ? $e->migrationFile : $e->getMessage());
         }
         return Response::json(['applied' => $applied, 'version' => $migrator->currentVersion()]);
     }

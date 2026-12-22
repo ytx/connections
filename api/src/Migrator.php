@@ -3,13 +3,18 @@ declare(strict_types=1);
 
 namespace App;
 
-final class MigrationError extends \RuntimeException
+class MigrationError extends \RuntimeException
 {
     /** @param string $migrationFile 失敗したファイル名。ロックを取れなかったときなど、ファイルに関係ないときは空 */
     public function __construct(public readonly string $migrationFile, string $message, ?\Throwable $previous = null)
     {
         parent::__construct($message, 0, $previous);
     }
+}
+
+/** SQL は成功したが、migrations への記録に失敗した。手で行を足すまで、次の実行は同じファイルをもう一度流してしまう */
+final class MigrationRecordError extends MigrationError
+{
 }
 
 final class Migrator
@@ -47,7 +52,7 @@ final class Migrator
         $st = $this->pdo->prepare('SELECT GET_LOCK(?, ?)');
         $st->execute([self::LOCK, $this->lockWaitSeconds]);
         if ((int) $st->fetchColumn() !== 1) {
-            throw new MigrationError('', 'ほかでテーブルの変更が実行中です');
+            throw new MigrationError('', 'lock');
         }
         try {
             $applied = [];
@@ -68,13 +73,18 @@ final class Migrator
             throw new MigrationError($name, "読めません: $name");
         }
         try {
-            // DDL は暗黙にコミットされるので、1 ファイルごとに記録する
             $this->pdo->exec($sql);
-            $this->pdo->prepare('INSERT INTO migrations (version, name, applied_at) VALUES (?, ?, NOW())')
-                ->execute([(int) substr($name, 0, 4), $name]);
         } catch (\PDOException $e) {
             error_log("migration failed: $name: " . $e->getMessage());
             throw new MigrationError($name, "適用に失敗しました: $name", $e);
+        }
+        // DDL は暗黙にコミットされるので、1 ファイルごとに記録する
+        try {
+            $this->pdo->prepare('INSERT INTO migrations (version, name, applied_at) VALUES (?, ?, NOW())')
+                ->execute([(int) substr($name, 0, 4), $name]);
+        } catch (\PDOException $e) {
+            error_log("APPLIED BUT NOT RECORDED: $name — migrations に手で行を足す必要があります: " . $e->getMessage());
+            throw new MigrationRecordError($name, "記録に失敗しました: $name", $e);
         }
     }
 
@@ -83,7 +93,12 @@ final class Migrator
     {
         $files = [];
         $byVersion = [];
-        foreach (scandir($this->dir) ?: [] as $name) {
+        $names = is_dir($this->dir) ? scandir($this->dir) : false;
+        if ($names === false) {
+            error_log('migrations directory not found: ' . $this->dir);
+            throw new MigrationError('', 'directory');
+        }
+        foreach ($names as $name) {
             if (preg_match(self::NAME_PATTERN, $name, $m) !== 1) {
                 continue;
             }

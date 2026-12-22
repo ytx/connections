@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Tests;
 
 use App\MigrationError;
+use App\MigrationRecordError;
 use App\Migrator;
 use PHPUnit\Framework\TestCase;
 
@@ -127,5 +128,40 @@ final class MigratorTest extends TestCase
         }
         $this->assertFalse(TestDb::tableExists($this->pdo, 't_a'));
         $this->assertSame(['0001_a.sql'], $this->migrator()->run());
+    }
+
+    public function testMissingDirectoryThrows(): void
+    {
+        $m = new Migrator($this->pdo, $this->dir . '/nope', 0);
+        $prev = ini_set('error_log', '/dev/null');
+        try {
+            foreach ([fn () => $m->pending(), fn () => $m->run()] as $call) {
+                try {
+                    $call();
+                    $this->fail('MigrationError が出るはず');
+                } catch (MigrationError $e) {
+                    $this->assertSame('', $e->migrationFile);
+                    $this->assertStringNotContainsString('nope', $e->getMessage());
+                }
+            }
+        } finally {
+            ini_set('error_log', $prev === false ? '' : $prev);
+        }
+    }
+
+    public function testRecordFailureIsDistinguished(): void
+    {
+        // SQL は成功するが、migrations の名前を変えてしまうので記録（INSERT）が失敗する
+        $this->put('0001_rename.sql', 'RENAME TABLE migrations TO t_renamed');
+        $prev = ini_set('error_log', '/dev/null');
+        try {
+            $this->migrator()->run();
+            $this->fail('MigrationRecordError が出るはず');
+        } catch (MigrationRecordError $e) {
+            $this->assertSame('0001_rename.sql', $e->migrationFile);
+        } finally {
+            ini_set('error_log', $prev === false ? '' : $prev);
+        }
+        $this->assertTrue(TestDb::tableExists($this->pdo, 't_renamed'));
     }
 }
