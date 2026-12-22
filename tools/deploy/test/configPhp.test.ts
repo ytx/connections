@@ -4,7 +4,7 @@ import { expect, test } from 'vitest';
 import { renderConfigPhp, type ConfigValues } from '../src/configPhp.js';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
-const token = 'a'.repeat(32);
+const token = '0123456789abcdef'.repeat(2);
 
 function base(password = 'pw'): ConfigValues {
   return {
@@ -35,8 +35,10 @@ test.each(["p'ass", 'p\\ass', 'p$ass', 'p"ass', 'p\nass', "'); system('id'); //"
   });
 
 test('短い合言葉は拒否する', () => {
-  expect(() => renderConfigPhp({ ...base(), deployToken: 'a'.repeat(31) })).toThrow();
-  expect(() => renderConfigPhp({ ...base(), deployToken: 'a'.repeat(32) })).not.toThrow();
+  expect(() => renderConfigPhp({ ...base(), deployToken: token.slice(1) })).toThrow();
+  expect(() => renderConfigPhp({ ...base(), deployToken: token })).not.toThrow();
+  expect(() => renderConfigPhp({ ...base(), deployToken: '0'.repeat(64) })).toThrow();
+  expect(() => renderConfigPhp({ ...base(), deployToken: 'abcdefg'.repeat(10) })).toThrow();   // 7 種類
 });
 
 test('設定の形が Config の期待どおり', () => {

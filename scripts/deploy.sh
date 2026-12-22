@@ -41,6 +41,9 @@ for key in $required; do [ -n "$(get "$key")" ] || die "$envfile に $key の値
 APP_URL="$(get APP_URL)"; DEPLOY_TOKEN="$(get DEPLOY_TOKEN)"
 [[ "$APP_URL" =~ ^https?://[A-Za-z0-9.:/_-]+$ ]] || die "APP_URL の形が正しくありません"
 [[ "$DEPLOY_TOKEN" =~ ^[A-Za-z0-9_-]{32,}$ ]] || die "DEPLOY_TOKEN は 32 文字以上の英数字（openssl rand -hex 32）にしてください"
+# 同じ文字ばかり（例の 0 など）や、文字の種類が 8 未満の値は、推測できるので使わない（値は出さない）
+[ "$(printf '%s' "$DEPLOY_TOKEN" | fold -w1 | sort -u | wc -l)" -ge 8 ] \
+  || die "DEPLOY_TOKEN の文字の種類が少なすぎます。openssl rand -hex 32 で作り直してください"
 APP_URL="${APP_URL%/}"
 # 子のプロセスに接続情報を渡して実行する（export は組み込みなので、引数に載らない）
 with_conn() { ( export "${conn[@]}"; exec "$@" ); }
@@ -62,7 +65,11 @@ scripts/test.sh
 # 5. dist/ を作る
 scripts/build-dist.sh
 
-# 6. 設定ファイルを dist/_private/config.php に書く
+# 6. 設定ファイルを dist/_private/config.php に書く。どんな終わり方でも（成功・失敗・シグナル）、秘密を含むこのファイルと一時ファイルを消す
+out=""
+cleanup() { rm -f "$out" dist/_private/config.php; }
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
 app_env=staging; [ "$target" != production ] || app_env=production
 cli() { with_conn env APP_ENV="$app_env" RELEASE="$sha" pnpm --dir tools/deploy exec tsx src/cli.ts "$@"; }
 cli render-config
@@ -84,7 +91,7 @@ fi
 cli deploy
 
 # 10. migrate。合言葉は curl の設定を標準入力から渡す（引数に載せない）。失敗の文に URL を出さない
-out="$(mktemp)"; trap 'rm -f "$out"' EXIT
+out="$(mktemp)"
 fetch() { # fetch <メソッド> <パス> [合言葉]: 状態コードを出力し、本文を $out に入れる
   { printf 'url = "%s%s"\n' "$APP_URL" "$2"; [ -z "${3:-}" ] || printf 'header = "X-Deploy-Token: %s"\n' "$3"; } \
     | curl -s --config - -X "$1" -o "$out" -w '%{http_code}' --connect-timeout 10 --max-time 120 2> /dev/null || true

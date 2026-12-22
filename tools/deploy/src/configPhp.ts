@@ -14,6 +14,8 @@ function q(s: string): string {
 
 export function renderConfigPhp(v: ConfigValues): string {
   if (v.deployToken.length < 32) throw new Error('DEPLOY_TOKEN は 32 文字以上にする');
+  // 1 種類の文字だけ（例の 0 ばかり）や、文字の種類が少ない値は、推測できるので使わない（値は出さない）
+  if (new Set(v.deployToken).size < 8) throw new Error('DEPLOY_TOKEN の文字の種類が少ない。openssl rand -hex 32 で作る');
   if (!Number.isInteger(v.db.port) || v.db.port < 1 || v.db.port > 65535) {
     throw new Error('DB_PORT は 1〜65535 の整数にする');
   }
