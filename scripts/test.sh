@@ -15,7 +15,8 @@ fi
 
 if [ -f web/package.json ]; then
   echo "== web =="
-  pnpm --dir web test || status=1
+  pnpm --dir web exec vitest run || status=1
+  pnpm --dir web exec tsc -b || status=1
 fi
 
 if [ -f tools/deploy/package.json ]; then
