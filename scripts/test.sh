@@ -5,9 +5,12 @@ cd "$(dirname "$0")/.."
 
 status=0
 
+[ -f .env.dev ] || cp .env.dev.example .env.dev
+
 if [ -f api/composer.json ]; then
   echo "== api =="
-  docker compose --env-file .env.dev run --rm api sh -c 'cd /var/www/html/_private && vendor/bin/phpunit' || status=1
+  docker compose --env-file .env.dev up -d --wait
+  docker compose --env-file .env.dev exec -T api sh -c 'cd /app && vendor/bin/phpunit' || status=1
 fi
 
 if [ -f web/package.json ]; then

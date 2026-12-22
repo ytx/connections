@@ -1,0 +1,56 @@
+<?php
+declare(strict_types=1);
+
+namespace Tests;
+
+use App\Config;
+use App\Http\Request;
+use App\Kernel;
+use PHPUnit\Framework\TestCase;
+
+final class KernelTest extends TestCase
+{
+    private function kernel(\Closure $pdoFactory): Kernel
+    {
+        return new Kernel(new Config(['release' => 'test']), $pdoFactory);
+    }
+
+    private function get(string $path): Request
+    {
+        return new Request('GET', $path, [], [], '');
+    }
+
+    public function testHealthOk(): void
+    {
+        $res = $this->kernel(fn () => new \PDO('sqlite::memory:'))->handle($this->get('/health'));
+        $this->assertSame(200, $res->status);
+        $this->assertSame(['ok' => true, 'db' => true, 'release' => 'test'], $res->body);
+    }
+
+    public function testHealthDbDown(): void
+    {
+        $res = $this->kernel(fn () => throw new \PDOException('down'))->handle($this->get('/health'));
+        $this->assertSame(503, $res->status);
+        $this->assertSame(['ok' => false, 'db' => false, 'release' => 'test'], $res->body);
+    }
+
+    public function testUnknownRouteIsJson404(): void
+    {
+        $res = $this->kernel(fn () => new \PDO('sqlite::memory:'))->handle($this->get('/nope'));
+        $this->assertSame(404, $res->status);
+        $this->assertSame('NOT_FOUND', $res->body['error']['code']);
+    }
+
+    public function testUnhandledExceptionIs500WithoutDetails(): void
+    {
+        $prev = ini_set('error_log', '/dev/null');
+        try {
+            $res = $this->kernel(fn () => throw new \RuntimeException('secret'))->handle($this->get('/health'));
+        } finally {
+            ini_set('error_log', $prev === false ? '' : $prev);
+        }
+        $this->assertSame(500, $res->status);
+        $this->assertSame('INTERNAL', $res->body['error']['code']);
+        $this->assertStringNotContainsString('secret', json_encode($res->body));
+    }
+}
