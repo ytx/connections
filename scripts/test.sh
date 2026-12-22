@@ -9,7 +9,7 @@ status=0
 
 if [ -f api/composer.json ]; then
   echo "== api =="
-  docker compose --env-file .env.dev up -d --wait
+  docker compose --env-file .env.dev up -d --build --wait
   docker compose --env-file .env.dev exec -T api sh -c 'cd /app && vendor/bin/phpunit' || status=1
 fi
 
@@ -22,6 +22,17 @@ fi
 if [ -f tools/deploy/package.json ]; then
   echo "== tools/deploy =="
   pnpm --dir tools/deploy test || status=1
+fi
+
+if [ -f scripts/build-dist.sh ] && [ -f scripts/smoke.sh ]; then
+  echo "== dist =="
+  source .env.dev
+  {
+    scripts/build-dist.sh \
+      && docker compose --env-file .env.dev --profile dist up -d --build --force-recreate --wait dist \
+      && curl -sf -X POST -H 'X-Deploy-Token: dev-token' "http://localhost:${DIST_PORT}/api/_ops/migrate" > /dev/null \
+      && scripts/smoke.sh "http://localhost:${DIST_PORT}" dev-token
+  } || status=1
 fi
 
 exit $status

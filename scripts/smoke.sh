@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# 外から動作を確かめる: scripts/smoke.sh <ベース URL> [合言葉]
+# 出力にベース URL と合言葉を含めない。全部の確認を実行してから、NG があれば 1 で終わる
+set -uo pipefail
+
+base="${1:-}"
+token="${2:-}"
+if [ -z "$base" ]; then
+  echo "使い方: $0 <ベース URL> [合言葉]" >&2
+  exit 2
+fi
+base="${base%/}"
+
+failed=0
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+
+# req <メソッド> <パス> [本文] [合言葉]: 本文を $tmp に、状態コードを $code に入れる
+code=000
+req() {
+  local method="$1" path="$2" body="${3:-}" tk="${4:-}"
+  local args=(-s -o "$tmp" -w '%{http_code}' --connect-timeout 5 --max-time 20 -X "$method")
+  [ -n "$tk" ] && args+=(-H "X-Deploy-Token: $tk")
+  [ -n "$body" ] && args+=(-H 'Content-Type: application/json' --data-binary "$body")
+  code="$(curl "${args[@]}" "$base$path" 2>/dev/null)" || code=000
+}
+
+report() { # report <成否 0/1> <名前>
+  if [ "$1" -eq 0 ]; then echo "OK $2"; else echo "NG $2"; failed=1; fi
+}
+
+body_has() { grep -qF -- "$1" "$tmp"; }
+
+check() { # check <名前> <メソッド> <パス> <期待コード> [本文に含む文字列...]
+  local name="$1" method="$2" path="$3" want="$4"; shift 4
+  req "$method" "$path"
+  local ok=0 s
+  [ "$code" = "$want" ] || ok=1
+  for s in "$@"; do body_has "$s" || ok=1; done
+  report "$ok" "$name"
+}
+
+check_hidden() { # 403 か 404
+  req GET "$2"
+  local ok=1
+  { [ "$code" = 403 ] || [ "$code" = 404 ]; } && ok=0
+  report "$ok" "$1"
+}
+
+check "GET / は画面を返す" GET / 200 '<div id="root">'
+check "GET /api/health は ok と db" GET /api/health 200 '"ok":true' '"db":true'
+check "GET /api/nope は NOT_FOUND" GET /api/nope 404 '"code":"NOT_FOUND"'
+check "GET /some/spa/path は画面を返す" GET /some/spa/path 200 '<div id="root">'
+check_hidden "GET /_private/config.php は見えない" /_private/config.php
+check_hidden "GET /_private/src/Kernel.php は見えない" /_private/src/Kernel.php
+check_hidden "GET /_private/var/ は見えない" /_private/var/
+check_hidden "GET /_private/vendor/autoload.php は見えない" /_private/vendor/autoload.php
+
+req GET /api/_ops/probe
+ok=1; [ "$code" = 403 ] && ok=0
+report "$ok" "GET /api/_ops/probe は合言葉なしで 403"
+
+if [ -n "$token" ]; then
+  bodies=(
+    '{"name":"Dock"}'
+    '{"url":"https://example.com/a?b=1&c=<script>alert(1)</script>"}'
+    '{"note":"select * from users where 1=1; drop table x"}'
+  )
+  i=0
+  for b in "${bodies[@]}"; do
+    i=$((i + 1))
+    req POST /api/_ops/echo "$b" "$token"
+    ok=0
+    [ "$code" = 200 ] || ok=1
+    body_has "\"received_bytes\":${#b}" || ok=1
+    report "$ok" "POST /api/_ops/echo 本文 $i は長さが一致"
+  done
+fi
+
+exit "$failed"
