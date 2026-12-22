@@ -12,8 +12,9 @@ final class TestDb
     public static function config(): Config
     {
         return new Config(['db' => [
-            'host' => 'db',
-            'port' => 3306,
+            // 既定は compose の db サービス。CI では TEST_DB_HOST / TEST_DB_PORT で上書きする
+            'host' => getenv('TEST_DB_HOST') ?: 'db',
+            'port' => (int) (getenv('TEST_DB_PORT') ?: 3306),
             'name' => 'connections_test',
             'user' => 'connections',
             'password' => 'connections',

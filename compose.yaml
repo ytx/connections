@@ -103,8 +103,54 @@ services:
     volumes:
       - ./tools/deploy:/repo/tools/deploy:ro
 
+  # 通し稽古（scripts/rehearse-deploy.sh）用の FTP サーバ（profile ftp-test）。127.0.0.1 にだけ公開する（制御とパッシブ 1 本）。
+  # 結合テスト用の ftp とは別のボリューム・別のポートにして、scripts/test.sh の後片付けと干渉しないようにする
+  trial-ftp:
+    profiles: ["ftp-test"]
+    image: delfer/alpine-ftp-server
+    environment:
+      USERS: "deploy|deploy-pass|/ftp/deploy"
+      MIN_PORT: "20408"
+      MAX_PORT: "20408"
+    ports:
+      - "127.0.0.1:${FTP_TEST_PORT:-21408}:21"
+      - "127.0.0.1:${FTP_TEST_PASV_PORT:-20408}:20408"
+    volumes:
+      - trial-ftp-data:/ftp/deploy
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 21"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # 通し稽古の送り先を Apache で配る（profile ftp-test）。trial-ftp のボリュームの中の稽古用のフォルダを、読み取り専用で見る
+  trial-web:
+    profiles: ["ftp-test"]
+    build: ./docker/php
+    environment:
+      TZ: Asia/Tokyo
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${TRIAL_PORT:-26408}:80"
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1/api/health') === false ? 1 : 0);"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 3s
+    volumes:
+      - type: volume
+        source: trial-ftp-data
+        target: /var/www/html
+        read_only: true
+        volume:
+          subpath: trial.example.com
+
 volumes:
   db-data:
   api-var:
   dist-var:
   ftp-data:
+  trial-ftp-data:

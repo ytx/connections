@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# 手元だけで、デプロイの通し稽古をする（本物のサーバには一切つながない）。
+# 手元の FTP サーバ（trial-ftp）に送り、Apache（trial-web）で配って、deploy.sh の 13 の手順を最後まで通す。
+# 作業ツリーがきれい（コミット済み）なときだけ動く（deploy.sh がそう要求する）。失敗しても、後片付けは必ず行う
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+[ -f .env.dev ] || cp .env.dev.example .env.dev
+# shellcheck disable=SC1091
+source .env.dev
+ftp_port="${FTP_TEST_PORT:-21408}"
+trial_port="${TRIAL_PORT:-26408}"
+dc=(docker compose --env-file .env.dev --profile ftp-test)
+neighbor="other-site.example.com/index.html"
+neighbor_text="other-site-original-content"
+[ ! -e .env.trial ] || { echo ".env.trial が既にあります。消してから実行してください" >&2; exit 1; }
+
+cleanup() {
+  local status=$?
+  set +e
+  echo "== 後片付け =="
+  rm -f .env.trial
+  "${dc[@]}" rm -sf trial-web trial-ftp > /dev/null 2>&1
+  docker volume rm -f connections_trial-ftp-data > /dev/null 2>&1
+  # connections_test の中身だけを消す（DB は作り直す）
+  "${dc[@]}" exec -T -e MYSQL_PWD=root db mysql -uroot \
+    -e 'DROP DATABASE IF EXISTS connections_test; CREATE DATABASE connections_test CHARACTER SET utf8mb4;' > /dev/null 2>&1
+  [ "$status" -eq 0 ] && echo "稽古: 成功" || echo "稽古: 失敗（終了コード $status）"
+  exit "$status"
+}
+trap cleanup EXIT
+
+echo "== 稽古の準備 =="
+"${dc[@]}" up -d --wait db trial-ftp
+# 送り先（目印つき）と、隣のサイトに見立てたフォルダを作る。送り先は Apache が読めるようにする
+"${dc[@]}" exec -T trial-ftp sh -c "
+  set -e
+  cd /ftp/deploy
+  mkdir -p trial.example.com other-site.example.com
+  echo connections-app > trial.example.com/.connections-app
+  printf '%s' '$neighbor_text' > $neighbor
+  chown -R deploy:deploy trial.example.com other-site.example.com
+  chmod 755 trial.example.com other-site.example.com
+  chmod 644 trial.example.com/.connections-app $neighbor"
+"${dc[@]}" up -d trial-web
+
+( umask 077
+  {
+    echo "FTP_HOST=127.0.0.1"
+    echo "FTP_PORT=$ftp_port"
+    echo "FTP_INSECURE=1"
+    echo "FTP_USER=deploy"
+    echo "FTP_PASSWORD=deploy-pass"
+    echo "DEPLOY_DIR=trial.example.com"
+    echo "APP_URL=http://localhost:$trial_port"
+    echo "DEPLOY_TOKEN=$(openssl rand -hex 32)"
+    echo "DB_HOST=db"
+    echo "DB_PORT=3306"
+    echo "DB_NAME=connections_test"
+    echo "DB_USER=connections"
+    echo "DB_PASSWORD=connections"
+  } > .env.trial )
+chmod 600 .env.trial
+
+for run in 1 2; do
+  echo "== 稽古のデプロイ $run 回目 =="
+  scripts/deploy.sh trial --yes 2>&1 | tee ".rehearse-run$run.log"
+  [ "${PIPESTATUS[0]}" -eq 0 ] || { rm -f .rehearse-run*.log; exit 1; }
+done
+if ! grep -Eq '^送る [01] 件、消す 0 件' .rehearse-run2.log; then
+  echo "2 回目の件数が想定と違います（送る 0 件か 1 件、消す 0 件のはず）" >&2; rm -f .rehearse-run*.log; exit 1
+fi
+rm -f .rehearse-run*.log
+
+echo "== 隣のフォルダが変わっていないこと =="
+now="$("${dc[@]}" exec -T trial-ftp cat "/ftp/deploy/$neighbor")"
+[ "$now" = "$neighbor_text" ] || { echo "隣のフォルダの中身が変わっています" >&2; exit 1; }
+listing="$("${dc[@]}" exec -T trial-ftp ls -A /ftp/deploy/other-site.example.com)"
+[ "$listing" = "index.html" ] || { echo "隣のフォルダにファイルが増減しています" >&2; exit 1; }
+echo "隣のフォルダは元のまま"

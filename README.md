@@ -31,6 +31,16 @@ scripts/test.sh
 
 `api`、`web`、`tools/deploy` のテストを順に実行する。存在しないものは飛ばす。
 
+`dist` サービス（配布物の確認）は、`scripts/build-dist.sh` で `dist/` を作った後でないと起動しない。
+
+## デプロイ
+
+共用サーバ（ロリポップ！）へ、手元から FTPS で出す。準備は [docs/setup-lolipop.md](docs/setup-lolipop.md)。
+
+- `scripts/deploy.sh staging`: ステージングに出す（`.env.staging` が要る）
+- `scripts/deploy.sh production`: 本番に出す。main を push した後、端末で実行し、件数を見て `yes` と入力する
+- `scripts/rehearse-deploy.sh`: 手元の FTP サーバで、通し稽古をする
+
 ## ライセンス
 
 MIT

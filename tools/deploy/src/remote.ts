@@ -21,11 +21,11 @@ function assertSafe(p: string): void {
 }
 
 export async function connectFtps(o: {
-  host: string; user: string; password: string; baseDir: string; secure: boolean;
+  host: string; user: string; password: string; baseDir: string; secure: boolean; port?: number;
 }): Promise<Remote> {
   const client = new Client(30_000);
   try {
-    await client.access({ host: o.host, user: o.user, password: o.password, secure: o.secure });
+    await client.access({ host: o.host, port: o.port ?? 21, user: o.user, password: o.password, secure: o.secure });
     // '.' は「ログイン直後のフォルダ」（結合テスト用）。それ以外は、検査済みのフォルダへ移る
     if (o.baseDir !== '.') {
       assertSafe(o.baseDir);

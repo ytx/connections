@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # 外から動作を確かめる: scripts/smoke.sh <ベース URL> [合言葉]
-# 出力にベース URL と合言葉を含めない。全部の確認を実行してから、NG があれば 1 で終わる
+# 合言葉は、環境変数 SMOKE_TOKEN でも渡せる（コマンドの引数は ps で見えるので、こちらを勧める）
+# 出力にベース URL と合言葉を含めない。curl の引数にも合言葉を載せない。全部の確認を実行してから、NG があれば 1 で終わる
 set -uo pipefail
 
 base="${1:-}"
-token="${2:-}"
+token="${2:-${SMOKE_TOKEN:-}}"
 if [ -z "$base" ]; then
   echo "使い方: $0 <ベース URL> [合言葉]" >&2
   exit 2
@@ -13,14 +14,16 @@ base="${base%/}"
 
 failed=0
 tmp="$(mktemp)"
-trap 'rm -f "$tmp"' EXIT
+hdr="$(mktemp)"   # 合言葉のヘッダを入れる一時ファイル（権限 600）
+trap 'rm -f "$tmp" "$hdr"' EXIT
+[ -z "$token" ] || printf 'X-Deploy-Token: %s\n' "$token" > "$hdr"
 
 # req <メソッド> <パス> [本文] [合言葉]: 本文を $tmp に、状態コードを $code に入れる
 code=000
 req() {
   local method="$1" path="$2" body="${3:-}" tk="${4:-}"
   local args=(-s -o "$tmp" -w '%{http_code}' --connect-timeout 5 --max-time 20 -X "$method")
-  [ -n "$tk" ] && args+=(-H "X-Deploy-Token: $tk")
+  [ -n "$tk" ] && args+=(-H "@$hdr")
   [ -n "$body" ] && args+=(-H 'Content-Type: application/json' --data-binary "$body")
   code="$(curl "${args[@]}" "$base$path" 2>/dev/null)" || code=000
 }

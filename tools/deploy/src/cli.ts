@@ -6,6 +6,7 @@ import { deploy, planDeploy } from './deploy.js';
 import { validateDeployDir } from './deployDir.js';
 import { deployDirSecrets, maskSecrets } from './mask.js';
 import { connectFtps } from './remote.js';
+import { resolveSecure } from './secureMode.js';
 
 // リポジトリの直下の dist（cli.ts の場所から決める。カレントディレクトリに頼らない）
 const DIST = fileURLToPath(new URL('../../../dist', import.meta.url));
@@ -20,7 +21,7 @@ function need(names: string[]): Record<string, string> {
 }
 
 // 出力は、必ず伏せ字を通す。環境変数の秘密の値と、DEPLOY_DIR から作った候補が対象
-const SECRET_ENV = ['FTP_HOST', 'FTP_USER', 'FTP_PASSWORD', 'DB_PASSWORD', 'DEPLOY_TOKEN'];
+const SECRET_ENV = ['FTP_HOST', 'FTP_USER', 'FTP_PASSWORD', 'DB_HOST', 'DB_USER', 'DB_NAME', 'DB_PASSWORD', 'DEPLOY_TOKEN', 'APP_URL'];
 const secrets: string[] = [
   ...SECRET_ENV.map((n) => process.env[n] ?? ''),
   ...deployDirSecrets(process.env.DEPLOY_DIR ?? ''),
@@ -56,7 +57,10 @@ async function remoteDeploy(dryRun: boolean): Promise<void> {
   try {
     const baseDir = validateDeployDir(e.DEPLOY_DIR!);
     secrets.push(baseDir, ...deployDirSecrets(baseDir));
-    const remote = await connectFtps({ host: e.FTP_HOST!, user: e.FTP_USER!, password: e.FTP_PASSWORD!, baseDir, secure: true });
+    const secure = resolveSecure({ FTP_INSECURE: process.env.FTP_INSECURE, APP_URL: process.env.APP_URL });
+    const portText = process.env.FTP_PORT ?? '21';
+    if (!/^\d{1,5}$/.test(portText)) throw new Error('FTP_PORT は整数');
+    const remote = await connectFtps({ host: e.FTP_HOST!, user: e.FTP_USER!, password: e.FTP_PASSWORD!, baseDir, secure, port: Number(portText) });
     try {
       if (dryRun) {
         const { plan } = await planDeploy({ distDir: DIST, remote });
