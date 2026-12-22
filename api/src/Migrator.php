@@ -5,16 +5,10 @@ namespace App;
 
 final class MigrationError extends \RuntimeException
 {
-    /**
-     * 失敗したファイル名。ロックを取れなかったときなど、ファイルに関係ないときは空。
-     * Exception::$file（protected）を public に広げて使う。readonly にはできない
-     */
-    public string $file;
-
-    public function __construct(string $file, string $message, ?\Throwable $previous = null)
+    /** @param string $migrationFile 失敗したファイル名。ロックを取れなかったときなど、ファイルに関係ないときは空 */
+    public function __construct(public readonly string $migrationFile, string $message, ?\Throwable $previous = null)
     {
         parent::__construct($message, 0, $previous);
-        $this->file = $file;
     }
 }
 

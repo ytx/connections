@@ -67,7 +67,7 @@ final class MigratorTest extends TestCase
             $m->run();
             $this->fail('MigrationError が出るはず');
         } catch (MigrationError $e) {
-            $this->assertSame('0002_bad.sql', $e->file);
+            $this->assertSame('0002_bad.sql', $e->migrationFile);
         } finally {
             ini_set('error_log', $prev === false ? '' : $prev);
         }

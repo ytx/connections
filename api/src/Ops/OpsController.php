@@ -31,7 +31,7 @@ final class OpsController
         try {
             $applied = $migrator->run();
         } catch (MigrationError $e) {
-            throw new HttpError(500, 'MIGRATION_FAILED', $e->file !== '' ? $e->file : 'lock');
+            throw new HttpError(500, 'MIGRATION_FAILED', $e->migrationFile !== '' ? $e->migrationFile : 'lock');
         }
         return Response::json(['applied' => $applied, 'version' => $migrator->currentVersion()]);
     }
