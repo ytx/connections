@@ -59,7 +59,13 @@ services:
       retries: 30
       start_period: 3s
     volumes:
-      - ./dist:/dist:ro
+      # dist/ が無いときは、Docker に root のフォルダを作らせず、起動を失敗させる
+      - type: bind
+        source: ./dist
+        target: /dist
+        read_only: true
+        bind:
+          create_host_path: false
       - ./docker/php/dist-start.sh:/dist-start.sh:ro
       - ./api/config.dev.php:/var/www/html/_private/config.php:ro
       - dist-var:/var/www/html/_private/var

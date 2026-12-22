@@ -5,15 +5,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$PWD"
 
-echo "== web =="
-pnpm --dir web install --frozen-lockfile
-pnpm --dir web build
-
 # 一時フォルダに組み立て、最後まで終わってから dist/ に置き換える。失敗したら dist/ も残さない
-tmp="$(mktemp -d "$root/dist.tmp.XXXXXX")"
+tmp=""
 cleanup() {
   status=$?
-  rm -rf "$tmp"
+  [ -z "$tmp" ] || rm -rf "$tmp"
   if [ "$status" -ne 0 ]; then
     rm -rf "$root/dist"
     echo "失敗したので dist/ を残しません" >&2
@@ -21,6 +17,11 @@ cleanup() {
 }
 trap cleanup EXIT
 rm -rf "$root/dist"
+tmp="$(mktemp -d "$root/dist.tmp.XXXXXX")"
+
+echo "== web =="
+pnpm --dir web install --frozen-lockfile
+pnpm --dir web build
 
 mkdir -p "$tmp/api" "$tmp/_private"
 
