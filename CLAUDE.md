@@ -6,11 +6,17 @@
 
 - 設計書: `docs/superpowers/specs/2026-12-23-connections-design.md`
 - 計画: `docs/superpowers/plans/2026-12-23-foundation-and-deploy.md`
+- 記録: `docs/journal/`（区切りごと。公開される。実名を書かない）
+- デプロイの手引き: `docs/setup-lolipop.md`
 
 ## 手元の開発
 
 - 起動: `scripts/dev.sh`（`.env.dev` は `.env.dev.example` から作る。Git の管理外）
 - テスト: `scripts/test.sh`
+- デプロイの通し稽古: `scripts/rehearse-deploy.sh`（手元の FTP サーバを相手に、`deploy.sh` を最初から最後まで試す）
+- デプロイ: `scripts/deploy.sh <staging|production>`。本番は、利用者が端末で実行する（エージェントからは実行できない）
+- サーバの環境の調査: `scripts/probe.sh <staging|production|trial>`
+- 手元で使うポートは、台帳の 22408〜25408 に加えて、稽古用の 20408、21408、26408（127.0.0.1 だけ）
 - PHP と Composer は Docker の中で動かす（この機械には無い）。
 
 ## Global Constraints
