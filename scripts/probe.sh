@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # サーバの環境を調べる: scripts/probe.sh <staging|production|trial>
 # .env.<環境> の APP_URL と DEPLOY_TOKEN だけを読み、GET /api/_ops/probe の応答（JSON）だけを出す。
-# URL と合言葉は、出力にも、コマンドの引数にも載せない
+# URL と合言葉は、出力にも、コマンドの引数にも載せない。
+# Authorization ヘッダが PHP に届くかを測るために、意味のない値（probe-dummy）を付けて送る
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -32,7 +33,7 @@ APP_URL="${APP_URL%/}"
 
 out="$(mktemp)"
 trap 'rm -f "$out"' EXIT
-code="$(printf 'url = "%s/api/_ops/probe"\nheader = "X-Deploy-Token: %s"\n' "$APP_URL" "$DEPLOY_TOKEN" \
+code="$(printf 'url = "%s/api/_ops/probe"\nheader = "X-Deploy-Token: %s"\nheader = "Authorization: Bearer probe-dummy"\n' "$APP_URL" "$DEPLOY_TOKEN" \
   | curl -q -s -o "$out" -w '%{http_code}' --connect-timeout 10 --max-time 60 --config - 2> /dev/null || true)"
 [ "$code" = 200 ] || die "probe に失敗しました（状態コード $code）"
 cat "$out"
