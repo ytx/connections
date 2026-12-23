@@ -132,6 +132,24 @@ final class GuardTest extends TestCase
         $this->assertRejected($this->req('PATCH', '/x'), 403);
     }
 
+    public function testUnknownMethodNeedsHeader(): void
+    {
+        foreach (['PROPFIND', 'QUERY', 'FOO'] as $m) {
+            $this->assertRejected($this->req($m, '/x'), 403, 'CSRF');
+        }
+    }
+
+    public function testUnknownMethodWithHeaderPasses(): void
+    {
+        $this->assertPasses($this->req('QUERY', '/x', self::W));
+    }
+
+    public function testHeadAndOptionsPassWithoutHeader(): void
+    {
+        $this->assertPasses($this->req('HEAD', '/x'));
+        $this->assertPasses($this->req('OPTIONS', '/x'));
+    }
+
     public function testOpsPathSkipsWriteCheck(): void
     {
         $this->assertPasses($this->req('POST', '/_ops/migrate'));

@@ -33,6 +33,63 @@ main {
   padding: 0 1rem;
 }
 
+/* ログインしているときの枠。ページは、一覧を置けるよう広めにする */
+.layout {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 0 1rem 2rem;
+}
+
+.layout main {
+  max-width: none;
+  margin: 1.5rem 0;
+  padding: 0;
+}
+
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.app-name {
+  font-weight: 700;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.app-header nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+/* 指で押しやすい大きさ（高さ 44px） */
+.app-header nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border-radius: 0.5rem;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.app-header nav a[aria-current='page'] {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
+a {
+  color: var(--accent);
+}
+
 h1 {
   font-size: 1.5rem;
   margin: 0 0 1rem;
@@ -141,8 +198,11 @@ button.danger-outline {
   border-color: var(--danger);
 }
 
+a:focus-visible,
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
@@ -170,4 +230,472 @@ input {
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 0.5rem;
+}
+
+select,
+textarea {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+select {
+  min-height: 40px;
+  padding: 0 0.25rem;
+}
+
+textarea {
+  padding: 0.5rem;
+  resize: vertical;
+}
+
+/* ボタンの形のリンク */
+.button-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+  text-decoration: none;
+}
+
+button.primary {
+  color: var(--bg);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.page-head h1 {
+  margin: 0;
+}
+
+/* 定義の一覧 */
+.def-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.def-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.def-title {
+  flex: 1 1 12rem;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.kind,
+.badge {
+  display: inline-block;
+  padding: 0 0.5rem;
+  font-size: 0.8rem;
+  line-height: 1.6;
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.kind {
+  color: var(--muted);
+}
+
+.badge {
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.empty {
+  padding: 1rem;
+  border: 1px dashed var(--line);
+  border-radius: 0.5rem;
+}
+
+/* 定義のフォーム */
+.definition-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.form-top:focus {
+  outline: none;
+}
+
+.form-top:empty {
+  display: none;
+}
+
+.definition-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.definition-form legend {
+  padding: 0 0.25rem;
+  font-weight: 600;
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+  min-width: 0;
+}
+
+.field input,
+.field select,
+.field textarea {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.field-label,
+.field > span:first-child {
+  font-size: 0.9rem;
+}
+
+.required-mark {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.field-error {
+  display: block;
+  color: var(--danger);
+  font-size: 0.85rem;
+}
+
+/* ほかの利用者に見えることの案内 */
+.form-note {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.field-hint {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+}
+
+.radio {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  min-height: 44px;
+}
+
+input[type='radio'] {
+  width: 1.2rem;
+  height: 1.2rem;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.sizes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 0.75rem;
+}
+
+.ports-editor {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+}
+
+.port-rows {
+  display: grid;
+  gap: 0.75rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.port-row legend {
+  font-weight: 600;
+}
+
+.port-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.5rem 0.75rem;
+}
+
+.port-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+/* 定義の表示 */
+.def-heading {
+  overflow-wrap: anywhere;
+}
+
+.def-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 1rem 0 1.5rem;
+}
+
+.def-fields dt {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.def-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.def-fields .wide {
+  grid-column: 1 / -1;
+}
+
+.memo {
+  white-space: pre-wrap;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.port-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.port-table th,
+.port-table td {
+  padding: 0.4rem 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.port-table th {
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+/* 印のリンク（一覧の「更新があります」→ 差分の画面） */
+a.badge {
+  padding: 0.3rem 0.6rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* 探す */
+.catalog-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.5rem 0.75rem;
+  align-items: end;
+  margin-bottom: 1rem;
+}
+
+@media (max-width: 30rem) {
+  .catalog-form {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .catalog-form .field:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.pager {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: center;
+  margin: 1rem 0;
+}
+
+/* 定義の表示の、取り込みの節 */
+.import-box,
+.def-section {
+  margin: 1rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.def-section {
+  margin-top: 1.5rem;
+}
+
+.import-box p {
+  margin-top: 0;
+}
+
+.copy-links {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.def-section .def-list .button-link {
+  margin-left: auto;
+}
+
+/* 差分の画面 */
+.merge-names {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0 0 1rem;
+}
+
+.merge-names div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+
+.merge-names dt {
+  min-width: 6rem;
+  color: var(--muted);
+}
+
+.merge-names dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.merge-section {
+  margin: 1.5rem 0;
+}
+
+.merge-rows {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merge-row {
+  min-width: 0;
+  padding: 0.5rem 0.75rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.merge-check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+input[type='checkbox'] {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* 自分の値と相手の値。広ければ横に並べ、狭ければ縦に積む */
+.merge-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.5rem;
+}
+
+.side {
+  min-width: 0;
+  padding: 0.25rem 0.75rem;
+  border-left: 4px solid var(--line);
+}
+
+.side-other {
+  border-left-color: var(--accent);
+}
+
+.side-label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.side-other .side-label {
+  color: var(--accent);
+}
+
+.side-value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.port-attrs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  white-space: normal;
+}
+
+.port-attrs dt {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.port-attrs dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 違う属性 */
+.port-attrs .changed {
+  margin: -0.1rem -0.25rem;
+  padding: 0.1rem 0.25rem;
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  border-radius: 0.25rem;
+}
+
+.def-section .actions {
+  align-items: center;
 }

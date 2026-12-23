@@ -68,7 +68,7 @@ final class ProbeEndpointTest extends TestCase
         foreach (['php_version', 'sapi', 'max_execution_time', 'memory_limit', 'upload_max_filesize', 'post_max_size', 'timezone',
             'extensions', 'authorization_header_received', 'outbound_https', 'mysql_version', 'private_var_writable',
             'display_errors', 'display_startup_errors', 'log_errors', 'error_log_set', 'opcache_enabled', 'opcache_revalidate_freq',
-            'server_timezone', 'config_mode', 'config_owner_matches'] as $key) {
+            'server_timezone', 'config_mode', 'config_owner_matches', 'transaction_isolation', 'serialize_precision'] as $key) {
             $this->assertArrayHasKey($key, $b);
         }
         $this->assertSame(PHP_VERSION, $b['php_version']);
@@ -84,6 +84,8 @@ final class ProbeEndpointTest extends TestCase
         $this->assertIsString($b['mysql_version']);
         $this->assertNotSame('', $b['mysql_version']);
         $this->assertTrue($b['private_var_writable']);
+        $this->assertContains($b['transaction_isolation'], ['READ-UNCOMMITTED', 'READ-COMMITTED', 'REPEATABLE-READ', 'SERIALIZABLE']);
+        $this->assertSame((string) ini_get('serialize_precision'), $b['serialize_precision']);
         $this->assertSame([], array_values(array_diff(scandir($this->privateDir . '/var') ?: [], ['.', '..'])), '一時ファイルが残っている');
     }
 
@@ -120,6 +122,7 @@ final class ProbeEndpointTest extends TestCase
         }
         $this->assertSame(200, $res->status);
         $this->assertNull($res->body['mysql_version']);
+        $this->assertNull($res->body['transaction_isolation']);
         $this->assertStringNotContainsString('db-down-secret', json_encode($res->body));
     }
 
@@ -170,6 +173,17 @@ final class ProbeEndpointTest extends TestCase
         $this->assertSame(['default', 'ini'], array_keys($b['server_timezone']));
         $this->assertNull($b['config_mode'], 'config.php が無いときは null');
         $this->assertNull($b['config_owner_matches']);
+    }
+
+    public function testProbeReportsSerializePrecisionAsSet(): void
+    {
+        $prev = ini_set('serialize_precision', '17');
+        try {
+            $b = $this->kernel()->handle($this->probe('secret-token'))->body;
+        } finally {
+            ini_set('serialize_precision', $prev === false ? '-1' : $prev);
+        }
+        $this->assertSame('17', $b['serialize_precision']);
     }
 
     public function testProbeReportsServerTimezonePassedIn(): void

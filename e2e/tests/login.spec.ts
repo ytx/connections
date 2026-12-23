@@ -17,7 +17,11 @@ test('未ログインの画面', async ({ page }) => {
 
 test('ログインして、ログアウトする', async ({ page, account, signIn }) => {
   await signIn(page)
+  // / は定義の一覧に移る。アカウントの画面へは、上のリンクから行く
   await page.goto('/')
+  await expect(page).toHaveURL(/\/definitions$/)
+  await page.getByRole('link', { name: 'アカウント' }).click()
+  await expect(page).toHaveURL(/\/account$/)
   await expect(page.getByText(account.name)).toBeVisible()
   await expect(page.getByText(account.email)).toBeVisible()
 
@@ -31,7 +35,7 @@ test('ログインして、ログアウトする', async ({ page, account, signI
 
 test('退会する', async ({ page, account, signIn }) => {
   const before = await signIn(page)
-  await page.goto('/')
+  await page.goto('/account')
   await expect(page.getByText(account.email)).toBeVisible()
 
   await page.getByRole('button', { name: '退会する' }).click()
@@ -46,7 +50,7 @@ test('退会する', async ({ page, account, signIn }) => {
   // 同じアドレスで、新しい利用者として入れる
   const after = await signIn(page)
   expect(after).not.toBe(before)
-  await page.goto('/')
+  await page.goto('/account')
   await expect(page.getByText(account.email)).toBeVisible()
 })
 
@@ -62,7 +66,7 @@ test('別サイトからの書き込みは通らない', async ({ page }) => {
 
 test('Cookie は、スクリプトから読めない', async ({ page, context, signIn }) => {
   await signIn(page)
-  await page.goto('/')
+  await page.goto('/account')
   await expect(page.getByRole('button', { name: 'ログアウト' })).toBeVisible()
   expect(await page.evaluate(() => document.cookie)).not.toContain('cx_session')
 

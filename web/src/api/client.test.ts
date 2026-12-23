@@ -66,4 +66,41 @@ describe('apiFetch', () => {
     expect((err as ApiFailure).error.status).toBe(0)
     expect((err as ApiFailure).error.code).toBe('NETWORK')
   })
+
+  test('422 の error.fields は ApiFailure.error.fields に入る', async () => {
+    const body = { error: { code: 'VALIDATION', message: 'x', fields: { name: '名前を入れてください' } } }
+    const { fetchImpl } = recorder(() => new Response(JSON.stringify(body), { status: 422 }))
+    const err = await apiFetch('/definitions', { method: 'POST' }, fetchImpl).catch((e: unknown) => e)
+    expect((err as ApiFailure).error.code).toBe('VALIDATION')
+    expect((err as ApiFailure).error.fields).toEqual({ name: '名前を入れてください' })
+  })
+
+  test('error.fields が無ければ fields は {}', async () => {
+    const body = { error: { code: 'NOT_FOUND', message: 'x' } }
+    const { fetchImpl } = recorder(() => new Response(JSON.stringify(body), { status: 404 }))
+    const err = await apiFetch('/definitions/9', undefined, fetchImpl).catch((e: unknown) => e)
+    expect((err as ApiFailure).error.fields).toEqual({})
+  })
+
+  test('つながらないとき、HTML の 500 のときも fields は {}', async () => {
+    const { fetchImpl } = recorder(() => new Response('<html>', { status: 500 }))
+    const err = await apiFetch('/me', undefined, fetchImpl).catch((e: unknown) => e)
+    expect((err as ApiFailure).error.fields).toEqual({})
+  })
+
+  test('403 で本文が HTML なら code BLOCKED（サーバの手前の防御が止めた）', async () => {
+    const { fetchImpl } = recorder(() => new Response('<html><body>Forbidden</body></html>', { status: 403 }))
+    const err = await apiFetch('/definitions', { method: 'POST', body: { name: 'x' } }, fetchImpl).catch(
+      (e: unknown) => e,
+    )
+    expect((err as ApiFailure).error.status).toBe(403)
+    expect((err as ApiFailure).error.code).toBe('BLOCKED')
+  })
+
+  test('403 で本文がこのアプリの誤りの形なら、そのコード', async () => {
+    const body = { error: { code: 'CSRF', message: 'x' } }
+    const { fetchImpl } = recorder(() => new Response(JSON.stringify(body), { status: 403 }))
+    const err = await apiFetch('/auth/logout', { method: 'POST' }, fetchImpl).catch((e: unknown) => e)
+    expect((err as ApiFailure).error.code).toBe('CSRF')
+  })
 })

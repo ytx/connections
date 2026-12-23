@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
-import { defineConfig, loadEnv } from 'vite'
+import { loadEnv } from 'vite'
+import { defineConfig } from 'vitest/config'
 
 // 開発用のポートは、リポジトリの直下の .env.dev から読む（無ければ .env.dev.example）
 const root = resolve(import.meta.dirname, '..')
@@ -21,5 +22,22 @@ export default defineConfig({
     port: webPort,
     strictPort: true,
     proxy: { '/api': `http://localhost:${apiPort}` },
+  },
+  test: {
+    // vi.stubGlobal で差し替えたもの（fetch、window）を、テストごとに元に戻す
+    unstubGlobals: true,
+    projects: [
+      // これまでのテスト（*.test.ts）は node のまま。部品のテスト（*.test.tsx）だけ jsdom で動かす
+      { extends: true, test: { name: 'node', include: ['src/**/*.test.ts'], environment: 'node' } },
+      {
+        extends: true,
+        test: {
+          name: 'dom',
+          include: ['src/**/*.test.tsx'],
+          environment: 'jsdom',
+          setupFiles: ['./src/test/setup.ts'],
+        },
+      },
+    ],
   },
 })

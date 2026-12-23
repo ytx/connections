@@ -22,6 +22,19 @@ final class ResponseTest extends TestCase
         $this->assertSame(['a' => "x\u{FFFD}y"], json_decode($json, true));
     }
 
+    public function testEncodeKeepsShortFloatsEvenWithSerializePrecision17(): void
+    {
+        $prev = ini_set('serialize_precision', '17');
+        try {
+            [, $json] = Response::json([12.3, 0.1])->encode();
+            $after = ini_get('serialize_precision');
+        } finally {
+            ini_set('serialize_precision', $prev === false ? '-1' : $prev);
+        }
+        $this->assertSame('[12.3,0.1]', $json);
+        $this->assertSame('17', $after, 'encode の後は、もとの設定に戻す');
+    }
+
     public function testEncodeFailureBecomes500(): void
     {
         $prev = ini_set('error_log', '/dev/null');

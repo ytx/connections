@@ -37,7 +37,15 @@ final class Response
     public function encode(): array
     {
         $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
-        $json = json_encode($this->body, $flags);
+        // JSON の小数を 12.3 のまま出す。PHP の設定（serialize_precision）に頼らず、encode の間だけ -1 にする
+        $prev = ini_set('serialize_precision', '-1');
+        try {
+            $json = json_encode($this->body, $flags);
+        } finally {
+            if ($prev !== false) {
+                ini_set('serialize_precision', $prev);
+            }
+        }
         if ($json !== false) {
             return [$this->status, $json];
         }

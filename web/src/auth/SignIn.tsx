@@ -11,6 +11,8 @@ export default function SignIn({ clientId, busy, onCredential }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const handler = useRef(onCredential)
   const [loadFailed, setLoadFailed] = useState(false)
+  // 「もう一度試す」を押すたびに増やし、読み込みをやり直す
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     handler.current = onCredential
@@ -38,7 +40,12 @@ export default function SignIn({ clientId, busy, onCredential }: Props) {
       cancelled = true
       el.replaceChildren()
     }
-  }, [clientId])
+  }, [clientId, attempt])
+
+  const retry = () => {
+    setLoadFailed(false)
+    setAttempt((n) => n + 1)
+  }
 
   return (
     <section>
@@ -46,7 +53,12 @@ export default function SignIn({ clientId, busy, onCredential }: Props) {
       {!clientId ? (
         <p className="notice">このサーバでは、Google ログインが設定されていません</p>
       ) : loadFailed ? (
-        <p className="notice">Google のログインを読み込めません</p>
+        <div className="notice">
+          <p>Google のログインを読み込めません</p>
+          <button type="button" onClick={retry}>
+            もう一度試す
+          </button>
+        </div>
       ) : (
         <div ref={box} className={busy ? 'google-button busy' : 'google-button'} aria-busy={busy} />
       )}

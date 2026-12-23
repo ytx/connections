@@ -7,6 +7,7 @@
 - 設計書: `docs/superpowers/specs/2026-12-23-connections-design.md`
 - 計画: `docs/superpowers/plans/2026-12-23-foundation-and-deploy.md`
 - 計画（区切り 3、Google ログイン）: `docs/superpowers/plans/2026-12-23-google-login.md`
+- 計画（区切り 4、機器の定義と取り込み）: `docs/superpowers/plans/2026-12-23-definitions.md`
 - 記録: `docs/journal/`（区切りごと。公開される。実名を書かない）
 - デプロイの手引き: `docs/setup-lolipop.md`
 
@@ -35,8 +36,9 @@
 - 接続情報は `.env.staging` と `.env.production`（Git の管理外）に置く。エージェントは、これらのファイルの中身を表示しない、会話に書かない。
 - デプロイ用の道具は、ホスト名、アカウント名、デプロイ先のフォルダ名を出力しない（出力が記録や記事に貼られても困らないようにするため）。
 - 本番へのデプロイは、毎回、利用者の承認を得てから実行する。
+- 本番へのデプロイは、区切りごとには行わない。最後の区切りで、まとめて行う（利用者の決定、2026-12-23）。区切りごとの確認は確認用の環境で行い、main へのマージは区切りごとに続ける。本番は、区切り 3（Google ログイン）の状態。
 - 画面と API は同じドメイン。API は `/api/` の下。
 - 公開されないファイルは `_private/` に置く。
 - Composer で入れる実行時のライブラリは `firebase/php-jwt` の 1 個だけ。開発用は PHPUnit だけ。
-- コミットは、実行中の計画に書かれたブランチに行う（区切り 3 の計画なら `feat/google-login`）。main へのマージと push は、利用者の指示を受けてから行う。
+- コミットは、実行中の計画に書かれたブランチに行う（区切り 4 の計画なら `feat/definitions`）。main へのマージと push は、利用者の指示を受けてから行う。
 - `articles/` は Git の管理外。下書きはそこに書くが、コミットしない。

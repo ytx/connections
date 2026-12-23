@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Tests;
 
 use App\Config;
+use App\Http\HttpError;
 use App\Http\Request;
 use App\Kernel;
 use PHPUnit\Framework\TestCase;
@@ -134,5 +135,34 @@ final class KernelTest extends TestCase
         $this->assertSame(200, $this->kernel(fn () => new \PDO('sqlite::memory:'))->handle($req)->status);
         $req = new Request('GET', '/health', [], ['host' => TestHost::HOST, 'content-length' => '0'], '');
         $this->assertSame(200, $this->kernel(fn () => new \PDO('sqlite::memory:'))->handle($req)->status);
+    }
+
+    public function testWrongHostWinsOverPayloadTooLarge(): void
+    {
+        $r = new Request('POST', '/health', [], ['host' => 'other.example.net', 'content-length' => '100'], '');
+        $res = $this->kernel(fn () => new \PDO('sqlite::memory:'))->handle($r);
+        $this->assertSame(421, $res->status);
+    }
+
+    public function testCsrfWinsOverPayloadTooLarge(): void
+    {
+        $r = new Request('POST', '/health', [], ['host' => TestHost::HOST, 'content-length' => '100'], '');
+        $res = $this->kernel(fn () => new \PDO('sqlite::memory:'))->handle($r);
+        $this->assertSame(403, $res->status);
+        $this->assertSame('CSRF', $res->body['error']['code']);
+    }
+
+    public function testValidationErrorCarriesFields(): void
+    {
+        $res = Kernel::errorResponse(new HttpError(422, 'VALIDATION', '入力を確かめてください', ['name' => '名前を入れてください']));
+        $this->assertSame(422, $res->status);
+        $this->assertSame('VALIDATION', $res->body['error']['code']);
+        $this->assertSame('名前を入れてください', $res->body['error']['fields']['name']);
+    }
+
+    public function testErrorWithoutFieldsHasNoFieldsKey(): void
+    {
+        $res = Kernel::errorResponse(new HttpError(404, 'NOT_FOUND', 'ない'));
+        $this->assertSame(['error' => ['code' => 'NOT_FOUND', 'message' => 'ない']], $res->body);
     }
 }

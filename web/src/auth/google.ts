@@ -38,6 +38,11 @@ export function disableGoogleAutoSelect(): void {
   window.google?.accounts.id.disableAutoSelect()
 }
 
+// initialize はページにつき 1 回だけ呼ぶ（何度も呼ぶと Google が警告を出す）。
+// どのクライアント ID で済ませたかを、google.accounts.id ごとに覚える。コールバックは、最後に渡されたものを呼ぶ
+const initialized = new WeakMap<GoogleId, string>()
+let latestCallback: (credential: string) => void = () => {}
+
 export function renderGoogleButton(
   el: HTMLElement,
   clientId: string,
@@ -45,6 +50,10 @@ export function renderGoogleButton(
 ): void {
   const id = window.google?.accounts.id
   if (!id) throw new Error('Google のログインを読み込めません')
-  id.initialize({ client_id: clientId, callback: (r) => onCredential(r.credential) })
+  latestCallback = onCredential
+  if (initialized.get(id) !== clientId) {
+    id.initialize({ client_id: clientId, callback: (r) => latestCallback(r.credential) })
+    initialized.set(id, clientId)
+  }
   id.renderButton(el, { theme: 'outline', size: 'large', type: 'standard', text: 'signin_with', locale: 'ja' })
 }

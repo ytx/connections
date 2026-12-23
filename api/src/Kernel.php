@@ -4,6 +4,9 @@ declare(strict_types=1);
 namespace App;
 
 use App\Auth\AuthController;
+use App\Definitions\DefinitionController;
+use App\Definitions\Definitions;
+use App\Definitions\ImportController;
 use App\Http\Guard;
 use App\Http\HttpError;
 use App\Http\Request;
@@ -16,6 +19,11 @@ final class Kernel
 {
     private readonly Router $router;
     private readonly AuthController $auth;
+    /** @var \Closure(): \PDO 1 回のリクエストの中で、つなぐのは 1 回だけにする */
+    private readonly \Closure $sharedPdo;
+    private ?\PDO $pdo = null;
+    private ?DefinitionController $definitions = null;
+    private ?ImportController $imports = null;
 
     /** @param \Closure():\PDO $pdoFactory 呼ばれるまでつながない */
     public function __construct(
@@ -42,7 +50,8 @@ final class Kernel
         $this->router->add('GET', '/health', fn (Request $r, array $p): Response => $this->health());
 
         $clock ??= static fn (): \DateTimeImmutable => new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
-        $auth = $this->auth = new AuthController($config, $pdoFactory, $privateDir, $clock, $httpFetch);
+        $this->sharedPdo = fn (): \PDO => $this->pdo ??= ($pdoFactory)();
+        $auth = $this->auth = new AuthController($config, $this->sharedPdo, $privateDir, $clock, $httpFetch);
         $this->router->add('GET', '/me', fn (Request $r, array $p): Response => $auth->me($r));
         $this->router->add('DELETE', '/me', fn (Request $r, array $p): Response => $auth->deleteMe($r));
         $this->router->add('POST', '/auth/google', fn (Request $r, array $p): Response => $auth->google($r));
@@ -50,6 +59,33 @@ final class Kernel
         if ($auth->devLoginEnabled()) {
             $this->router->add('POST', '/auth/dev-login', fn (Request $r, array $p): Response => $auth->devLogin($r));
         }
+
+        // ログインしていなければ、DB につながずに 401 を返す（Cookie が無いときは、requireUser は DB に触れない）
+        $controllers = function () use ($auth, $clock): array {
+            if ($this->definitions === null || $this->imports === null) {
+                $repo = new Definitions(($this->sharedPdo)(), $clock);
+                $this->definitions = new DefinitionController($repo, $auth);
+                $this->imports = new ImportController($repo, $auth, $this->definitions);
+            }
+            return [$this->definitions, $this->imports];
+        };
+        $definitions = fn (\Closure $call): \Closure => function (Request $r, array $p) use ($call, $auth, $controllers): Response {
+            $auth->requireUser($r);
+            return $call($controllers()[0], $r, $p);
+        };
+        $imports = fn (\Closure $call): \Closure => function (Request $r, array $p) use ($call, $auth, $controllers): Response {
+            $auth->requireUser($r);
+            return $call($controllers()[1], $r, $p);
+        };
+        $this->router->add('GET', '/definitions', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->list($r)));
+        $this->router->add('POST', '/definitions', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->create($r)));
+        $this->router->add('GET', '/definitions/{id}', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->show($r, $p['id'])));
+        $this->router->add('PUT', '/definitions/{id}', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
+        $this->router->add('DELETE', '/definitions/{id}', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
+        $this->router->add('GET', '/catalog', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->catalog($r)));
+        $this->router->add('POST', '/definitions/{id}/copy', $imports(fn (ImportController $c, Request $r, array $p): Response => $c->copy($r, $p['id'])));
+        $this->router->add('GET', '/definitions/{id}/diff', $imports(fn (ImportController $c, Request $r, array $p): Response => $c->diff($r, $p['id'])));
+        $this->router->add('POST', '/definitions/{id}/merge', $imports(fn (ImportController $c, Request $r, array $p): Response => $c->merge($r, $p['id'])));
     }
 
     /** 後の API が requireUser / currentUser を使うための、1 つだけの AuthController */
@@ -71,7 +107,7 @@ final class Kernel
             }
             return $this->router->dispatch($request);
         } catch (HttpError $e) {
-            return self::error($e->status, $e->errorCode, $e->getMessage());
+            return self::errorResponse($e);
         } catch (\Throwable $e) {
             // 引数を含むスタックトレースは残さない（接続の引数に DB のパスワードが入りうる）
             $line = sprintf('%s: %s in %s:%d', $e::class, $e->getMessage(), $e->getFile(), $e->getLine());
@@ -98,8 +134,18 @@ final class Kernel
         );
     }
 
+    /** 誤りの応答。`fields` があるときだけ、本文に足す */
+    public static function errorResponse(HttpError $e): Response
+    {
+        $error = ['code' => $e->errorCode, 'message' => $e->getMessage()];
+        if ($e->fields !== []) {
+            $error['fields'] = $e->fields;
+        }
+        return Response::json(['error' => $error], $e->status);
+    }
+
     private static function error(int $status, string $code, string $message): Response
     {
-        return Response::json(['error' => ['code' => $code, 'message' => $message]], $status);
+        return self::errorResponse(new HttpError($status, $code, $message));
     }
 }

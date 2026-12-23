@@ -49,6 +49,7 @@ final class OpsController
         foreach (['curl', 'openssl', 'pdo_mysql', 'mbstring', 'sodium', 'json'] as $name) {
             $extensions[$name] = extension_loaded($name);
         }
+        $db = $this->dbInfo();
         return Response::json([
             'php_version' => PHP_VERSION,
             'sapi' => php_sapi_name(),
@@ -69,7 +70,10 @@ final class OpsController
             'extensions' => $extensions,
             'authorization_header_received' => $request->header('Authorization') !== null,
             'outbound_https' => $this->outbound(),
-            'mysql_version' => $this->mysqlVersion(),
+            'mysql_version' => $db['mysql_version'],
+            'transaction_isolation' => $db['transaction_isolation'],
+            // アプリは encode の間だけ変える（Response::encode）ので、ここではホストの設定のまま
+            'serialize_precision' => (string) ini_get('serialize_precision'),
             'private_var_writable' => $this->varWritable(),
         ]);
     }
@@ -106,11 +110,29 @@ final class OpsController
             : ['ok' => false, 'error' => "HTTP $status"];
     }
 
-    private function mysqlVersion(): ?string
+    /**
+     * DB の版と分離レベル（例 REPEATABLE-READ）。1 回だけつなぐ。つながらなければ、どちらも null
+     *
+     * @return array{mysql_version:?string, transaction_isolation:?string}
+     */
+    private function dbInfo(): array
     {
         try {
-            $version = ($this->pdoFactory)()->query('SELECT VERSION()')->fetchColumn();
-            return is_string($version) ? $version : null;
+            $pdo = ($this->pdoFactory)();
+        } catch (\Throwable) {
+            return ['mysql_version' => null, 'transaction_isolation' => null];
+        }
+        return [
+            'mysql_version' => self::scalar($pdo, 'SELECT VERSION()'),
+            'transaction_isolation' => self::scalar($pdo, 'SELECT @@transaction_isolation'),
+        ];
+    }
+
+    private static function scalar(\PDO $pdo, string $sql): ?string
+    {
+        try {
+            $value = $pdo->query($sql)->fetchColumn();
+            return is_string($value) ? $value : null;
         } catch (\Throwable) {
             return null;
         }

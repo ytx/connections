@@ -1,4 +1,7 @@
-export type ApiError = { status: number; code: string; message: string }
+import { z } from 'zod/mini'
+
+// fields は入力の誤り（422 VALIDATION）のときの、欄の名前 → 文。ほかのときは {}
+export type ApiError = { status: number; code: string; message: string; fields: Record<string, string> }
 
 export class ApiFailure extends Error {
   readonly error: ApiError
@@ -11,13 +14,14 @@ export class ApiFailure extends Error {
 
 type Init = { method?: string; body?: unknown }
 
-function errorBody(v: unknown): { code: string; message: string } | null {
-  if (typeof v !== 'object' || v === null) return null
-  const e = (v as Record<string, unknown>).error
-  if (typeof e !== 'object' || e === null) return null
-  const { code, message } = e as Record<string, unknown>
-  return typeof code === 'string' && typeof message === 'string' ? { code, message } : null
-}
+// このアプリの誤りの形 {"error":{"code","message","fields"?}}
+const ErrorBody = z.object({
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+    fields: z.optional(z.record(z.string(), z.string())),
+  }),
+})
 
 // /api + path を呼ぶ。GET 以外には CSRF 対策のヘッダを付ける
 export async function apiFetch<T>(path: string, init: Init = {}, fetchImpl: typeof fetch = fetch): Promise<T> {
@@ -35,7 +39,7 @@ export async function apiFetch<T>(path: string, init: Init = {}, fetchImpl: type
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     })
   } catch {
-    throw new ApiFailure({ status: 0, code: 'NETWORK', message: '' })
+    throw new ApiFailure({ status: 0, code: 'NETWORK', message: '', fields: {} })
   }
 
   let parsed: unknown = null
@@ -46,8 +50,14 @@ export async function apiFetch<T>(path: string, init: Init = {}, fetchImpl: type
   }
 
   if (!res.ok) {
-    const e = errorBody(parsed)
-    throw new ApiFailure({ status: res.status, code: e?.code ?? 'UNKNOWN', message: e?.message ?? '' })
+    const r = ErrorBody.safeParse(parsed)
+    if (r.success) {
+      const { code, message, fields = {} } = r.data.error
+      throw new ApiFailure({ status: res.status, code, message, fields })
+    }
+    // 403 で本文がこのアプリの形でなければ、サーバの手前の防御（WAF）が止めた
+    const code = res.status === 403 ? 'BLOCKED' : 'UNKNOWN'
+    throw new ApiFailure({ status: res.status, code, message: '', fields: {} })
   }
   return parsed as T
 }

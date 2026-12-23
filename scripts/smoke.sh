@@ -88,12 +88,21 @@ req POST /api/nope
 ok=1; [ "$code" = 403 ] && body_has '"code":"CSRF"' && ok=0
 report "$ok" "POST /api/nope（ヘッダなし）は 403 CSRF"
 
+# PUT が、サーバの手前で止められずにアプリまで届く（更新の API が PUT を使うため）
+req PUT /api/nope '{"name":"x"}' "" 1
+ok=1; [ "$code" = 404 ] && body_has '"code":"NOT_FOUND"' && ok=0
+report "$ok" "PUT /api/nope は 404 NOT_FOUND（アプリまで届く）"
+
 # --- ログイン ---
 req GET /api/me
 ok=1; [ "$code" = 200 ] && body_has '"user":null' && ok=0
 report "$ok" "GET /api/me はログインなしで user が null"
 # サーバのクライアント ID が空かどうかで、にせのトークンへの答えが変わる（空: 503 LOGIN_UNAVAILABLE、あり: 401 INVALID_CREDENTIAL）。値は出さない
 if grep -q '"google_client_id":""' "$tmp"; then want_code=503; want_err=LOGIN_UNAVAILABLE; else want_code=401; want_err=INVALID_CREDENTIAL; fi
+
+req GET /api/definitions
+ok=1; [ "$code" = 401 ] && body_has '"code":"UNAUTHENTICATED"' && ok=0
+report "$ok" "GET /api/definitions はログインなしで 401"
 
 req POST /api/auth/logout
 ok=1; [ "$code" = 403 ] && body_has '"code":"CSRF"' && ok=0
@@ -124,6 +133,23 @@ else
   jreq GET /api/me
   ok=1; [ "$code" = 200 ] && body_has '"email":"user@example.com"' && ok=0
   report "$ok" "代替のログインの Cookie で GET /api/me が利用者を返す"
+  # 定義を登録し、検索で見つけ、消す。名前に、実行ごとに違う印を入れる（ほかの定義と混ざらない）
+  mark="smoke-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+  def_name="確認用の定義 $mark"
+  jreq POST /api/definitions "{\"kind\":\"device\",\"name\":\"$def_name\",\"ports\":[{\"label\":\"入力\",\"shape\":\"usb-c\",\"gender\":\"female\"}]}" "" 1
+  def_id="$(sed -n 's/^{"definition":{"id":\([0-9][0-9]*\),.*/\1/p' "$tmp")"
+  ok=1; [ "$code" = 201 ] && [ -n "$def_id" ] && ok=0
+  report "$ok" "POST /api/definitions で定義を登録できる"
+  jreq GET "/api/catalog?q=$mark"
+  ok=1; [ "$code" = 200 ] && body_has "\"name\":\"$def_name\"" && ok=0
+  report "$ok" "GET /api/catalog で登録した定義が見つかる"
+  if [ -n "$def_id" ]; then
+    jreq DELETE "/api/definitions/$def_id" "" "" 1
+    ok=1; [ "$code" = 200 ] && ok=0
+  else
+    ok=1
+  fi
+  report "$ok" "DELETE /api/definitions/<id> で定義を消せる"
   # 確認で作った利用者を消す（何度実行しても、利用者が残らない）
   jreq DELETE /api/me "" "" 1
   ok=1; [ "$code" = 200 ] && ok=0
@@ -141,6 +167,7 @@ if [ -n "$token" ]; then
     '{"name":"Dock"}'
     '{"url":"https://example.com/products/tb4-dock?ref=top&color=black#spec"}'
     '{"name":"USB-C ケーブル (1.8m / 240W) \"E-Marker\" 付き","note":"机の裏 → 右奥。HDMI 2.1 と DP 1.4 を select して使う"}'
+    '{"kind":"device","maker":"サンプル電機","model":"XD-100","name":"USB-C ドッキングステーション & 充電器 #2","purchase_url":"https://example.com/item?id=12&color=black#spec","manual_url":null,"memo":"机の下に置く。\n電源は 100W 以上を使う","width_cm":12.5,"depth_cm":4,"height_cm":null,"cable_length_cm":null,"ports":[{"label":"入力 (PD)","shape":"usb-c","gender":"female","standard":"USB PD 3.0"},{"label":"映像","shape":"hdmi","gender":"female","standard":"HDMI 2.0"},{"label":"有線 LAN","shape":"rj45","gender":"female","standard":"1000BASE-T"}]}'
   )
   # 1 KB ほどの本文（どのホストでも、確実に通る大きさ）。巨大な本文は、ホストごとに結果が違うのでここでは試さない
   pad="$(head -c 1024 /dev/zero | tr '\0' 'a')"

@@ -1,0 +1,295 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Definitions;
+
+use App\Auth\AuthController;
+use App\Http\HttpError;
+use App\Http\Request;
+use App\Http\Response;
+
+/**
+ * 定義の API（登録、表示、直す、消す、探す）。
+ * ほかの人の定義についての応答には、持ち主を示すもの（owner_id など）と系統（source、copies）を入れない。
+ *
+ * @phpstan-import-type Row from Definitions
+ * @phpstan-import-type ListRow from Definitions
+ */
+final class DefinitionController
+{
+    public const MAX_QUERY_LENGTH = 100;
+    public const MAX_QUERY_WORDS = 5;
+    public const MAX_PAGE = 100;
+
+    public function __construct(
+        private readonly Definitions $definitions,
+        private readonly AuthController $auth,
+    ) {
+    }
+
+    public function list(Request $request): Response
+    {
+        $viewerId = $this->viewer($request);
+        return Response::json(['definitions' => $this->summaries($this->definitions->listByOwner($viewerId), $viewerId)]);
+    }
+
+    public function create(Request $request): Response
+    {
+        $viewerId = $this->viewer($request);
+        $input = DefinitionInput::parse($request->json());
+        // 登録では、送られた port_key を使わない（サーバが新しく振る）
+        $input['ports'] = array_map(static fn (array $p): array => ['port_key' => null] + $p, $input['ports']);
+        try {
+            $id = $this->definitions->create($viewerId, $input);
+        } catch (TooManyDefinitions) {
+            throw self::tooMany();
+        }
+        $row = $this->definitions->find($id) ?? throw self::notFound();
+        return Response::json(['definition' => $this->detail($row, $viewerId)], 201);
+    }
+
+    public function show(Request $request, string $id): Response
+    {
+        $viewerId = $this->viewer($request);
+        return Response::json(['definition' => $this->detail($this->visible(self::id($id), $viewerId), $viewerId)]);
+    }
+
+    public function update(Request $request, string $id): Response
+    {
+        $viewerId = $this->viewer($request);
+        $row = $this->owned(self::id($id), $viewerId);
+        $body = $request->json();
+
+        $errors = [];
+        $input = null;
+        try {
+            $input = DefinitionInput::parse($body);
+        } catch (HttpError $e) {
+            $errors = $e->fields;
+        }
+        $version = $body['version'] ?? null;
+        if (!is_int($version) || $version < 1) {
+            $errors['version'] = '版番号が正しくありません';
+        }
+        if ($input !== null) {
+            // 画面から直すときは、その定義にあるポートの識別子だけを受け付ける
+            $known = array_flip(array_column($row['ports'], 'port_key'));
+            foreach ($input['ports'] as $i => $port) {
+                if ($port['port_key'] !== null && !isset($known[$port['port_key']])) {
+                    $errors["ports.$i.port_key"] = 'ポートの識別子が正しくありません';
+                }
+            }
+        }
+        // $input === null と !is_int($version) は、$errors が空なら起きない。下で使う型を絞るために書く
+        if ($errors !== [] || $input === null || !is_int($version)) {
+            throw new HttpError(422, 'VALIDATION', '入力を確かめてください', $errors);
+        }
+
+        try {
+            $updated = $this->definitions->replace($row['id'], $version, $input);
+        } catch (VersionConflict) {
+            throw self::versionConflict();
+        } catch (\OutOfBoundsException) {
+            throw self::notFound();
+        }
+        return Response::json(['definition' => $this->detail($updated, $viewerId)]);
+    }
+
+    public function delete(Request $request, string $id): Response
+    {
+        $viewerId = $this->viewer($request);
+        $row = $this->owned(self::id($id), $viewerId);
+        $this->definitions->delete($row['id']);
+        return Response::json(['ok' => true]);
+    }
+
+    public function catalog(Request $request): Response
+    {
+        $viewerId = $this->viewer($request);
+        $errors = [];
+
+        $q = $request->query['q'] ?? '';
+        $words = [];
+        if (!is_string($q) || !mb_check_encoding($q, 'UTF-8')) {
+            $errors['q'] = '検索の言葉が正しくありません';
+        } elseif (mb_strlen($q) > self::MAX_QUERY_LENGTH) {
+            $errors['q'] = '検索の言葉は ' . self::MAX_QUERY_LENGTH . ' 文字以内で入れてください';
+        } else {
+            $split = preg_split('/[\s\x{3000}]+/u', $q, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $words = array_slice($split, 0, self::MAX_QUERY_WORDS);
+        }
+
+        $kind = $request->query['kind'] ?? '';
+        if ($kind === '') {
+            $kind = null;
+        } elseif (!is_string($kind) || !in_array($kind, DefinitionInput::KINDS, true)) {
+            $errors['kind'] = '種類を選んでください';
+            $kind = null;
+        }
+
+        $rawPage = $request->query['page'] ?? '1';
+        $page = 1;
+        if (!is_string($rawPage) || preg_match('/\A[1-9][0-9]{0,2}\z/', $rawPage) !== 1 || (int) $rawPage > self::MAX_PAGE) {
+            $errors['page'] = 'ページは 1 から ' . self::MAX_PAGE . ' の数字で指定してください';
+        } else {
+            $page = (int) $rawPage;
+        }
+
+        if ($errors !== []) {
+            throw new HttpError(422, 'VALIDATION', '入力を確かめてください', $errors);
+        }
+        $found = $this->definitions->search($words, $kind, $page);
+        return Response::json([
+            'definitions' => $this->summaries($found['rows'], $viewerId),
+            'page' => $page,
+            // 次のページ（MAX_PAGE + 1）は 422 になるので、最後のページでは続きを示さない
+            'has_more' => $found['has_more'] && $page < self::MAX_PAGE,
+        ]);
+    }
+
+    /**
+     * 応答の Detail を作る
+     *
+     * @param Row $row
+     * @return array<string,mixed>
+     */
+    public function detail(array $row, int $viewerId): array
+    {
+        $mine = $row['owner_id'] === $viewerId;
+        $latest = $mine && $row['source_definition_id'] !== null
+            ? $this->definitions->latestVersions([$row['source_definition_id']])
+            : [];
+        $copyIds = $mine ? [] : $this->definitions->copyIdsOf($viewerId, [$row['id']]);
+        return self::summary($row, $mine, $latest, $copyIds) + [
+            'purchase_url' => $row['purchase_url'],
+            'manual_url' => $row['manual_url'],
+            'memo' => $row['memo'],
+            'width_cm' => $row['width_cm'],
+            'depth_cm' => $row['depth_cm'],
+            'height_cm' => $row['height_cm'],
+            'cable_length_cm' => $row['cable_length_cm'],
+            'ports' => $row['ports'],
+            'copies' => $mine ? $this->definitions->copiesOf($row['id']) : [],
+        ];
+    }
+
+    /**
+     * 見てよい定義。無い、または、隠されていて持ち主でない → 404
+     *
+     * @return Row
+     */
+    public function visible(int $id, int $viewerId): array
+    {
+        $row = $this->definitions->find($id);
+        if ($row === null || ($row['hidden'] && $row['owner_id'] !== $viewerId)) {
+            throw self::notFound();
+        }
+        return $row;
+    }
+
+    /**
+     * 直してよい定義。visible に加えて、持ち主でない → 403
+     *
+     * @return Row
+     */
+    public function owned(int $id, int $viewerId): array
+    {
+        $row = $this->visible($id, $viewerId);
+        if ($row['owner_id'] !== $viewerId) {
+            throw new HttpError(403, 'FORBIDDEN', 'この定義は直せません');
+        }
+        return $row;
+    }
+
+    /**
+     * @param list<ListRow> $rows
+     * @return list<array<string,mixed>>
+     */
+    private function summaries(array $rows, int $viewerId): array
+    {
+        $sourceIds = [];
+        $othersIds = [];
+        foreach ($rows as $r) {
+            if ($r['owner_id'] === $viewerId) {
+                if ($r['source_definition_id'] !== null) {
+                    $sourceIds[] = $r['source_definition_id'];
+                }
+            } else {
+                $othersIds[] = $r['id'];
+            }
+        }
+        $latest = $this->definitions->latestVersions($sourceIds);
+        $copyIds = $this->definitions->copyIdsOf($viewerId, $othersIds);
+        return array_map(function (array $r) use ($viewerId, $latest, $copyIds): array {
+            $s = self::summary($r, $r['owner_id'] === $viewerId, $latest, $copyIds);
+            // port_count は、応答の型の並びのとおり、name と version の間に置く
+            return array_slice($s, 0, 5, true) + ['port_count' => $r['port_count']] + array_slice($s, 5, null, true);
+        }, $rows);
+    }
+
+    /**
+     * Summary から port_count を除いたもの
+     *
+     * @param Row|ListRow $r
+     * @param array<int,int> $latest 取り込み元の id → いまの版番号
+     * @param array<int,list<int>> $copyIds 取り込み元の id → 見る人の写しの id
+     * @return array<string,mixed>
+     */
+    private static function summary(array $r, bool $mine, array $latest, array $copyIds): array
+    {
+        $source = null;
+        $sid = $r['source_definition_id'];
+        if ($mine && $sid !== null && isset($latest[$sid])) {
+            $remembered = (int) $r['source_version'];
+            $source = [
+                'id' => $sid,
+                'version' => $remembered,
+                'latest_version' => $latest[$sid],
+                'has_update' => $latest[$sid] > $remembered,
+            ];
+        }
+        return [
+            'id' => $r['id'],
+            'kind' => $r['kind'],
+            'maker' => $r['maker'],
+            'model' => $r['model'],
+            'name' => $r['name'],
+            'version' => $r['version'],
+            'updated_at' => $r['updated_at'],
+            'import_count' => $r['import_count'],
+            'mine' => $mine,
+            'hidden' => $mine && $r['hidden'],
+            'source' => $source,
+            'my_copy_ids' => $mine ? [] : ($copyIds[$r['id']] ?? []),
+        ];
+    }
+
+    private function viewer(Request $request): int
+    {
+        return $this->auth->requireUser($request)['id'];
+    }
+
+    /** 1〜18 桁の数字だけを id として読む。ほかは 404 */
+    public static function id(string $raw): int
+    {
+        if (preg_match('/\A[0-9]{1,18}\z/', $raw) !== 1) {
+            throw self::notFound();
+        }
+        return (int) $raw;
+    }
+
+    public static function tooMany(): HttpError
+    {
+        return new HttpError(409, 'TOO_MANY', '定義は ' . Definitions::MAX_PER_OWNER . ' 個までです');
+    }
+
+    public static function versionConflict(): HttpError
+    {
+        return new HttpError(409, 'VERSION_CONFLICT', 'ほかの画面で変更されています。読み込み直してください');
+    }
+
+    public static function notFound(): HttpError
+    {
+        return new HttpError(404, 'NOT_FOUND', '見つかりません');
+    }
+}
