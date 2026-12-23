@@ -56,9 +56,26 @@ if [ -f scripts/build-dist.sh ] && [ -f scripts/smoke.sh ]; then
       && $dc restart dist \
       && $dc up -d --wait dist \
       && curl -sS -f -X POST -H 'X-Deploy-Token: dev-token' "http://localhost:${DIST_PORT}/api/_ops/migrate" > /dev/null \
-      && scripts/smoke.sh "http://localhost:${DIST_PORT}" dev-token \
+      && SMOKE_DEV_LOGIN=present scripts/smoke.sh "http://localhost:${DIST_PORT}" dev-token \
       && no_powered_by "http://localhost:${DIST_PORT}/api/health"
   } || status=1
+
+  # 通しの確認（Playwright）。dist が立っているうちに、同じネットワークの名前空間のコンテナで実行する
+  echo "== e2e =="
+  if [ ! -d e2e/node_modules ]; then
+    echo "e2e の依存が入っていません: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 pnpm --dir e2e install --frozen-lockfile" >&2
+    status=1
+  elif ! $dc --profile e2e run --rm --user "$(id -u):$(id -g)" e2e; then
+    echo "e2e が失敗しました。画像と記録は e2e/test-results/ にあります" >&2
+    status=1
+  fi
+  # 後片付けの確認: テスト用の利用者（e2e-）が残っていないこと
+  left="$($dc exec -T db mysql -N -uconnections -pconnections connections -e "SELECT COUNT(*) FROM users WHERE email LIKE 'e2e-%'" 2>/dev/null || echo '?')"
+  if [ "$left" != "0" ]; then
+    echo "e2e のテスト用の利用者が残っています（${left} 件）" >&2
+    status=1
+  fi
+  $dc --profile e2e rm -sf e2e > /dev/null 2>&1 || true
 fi
 
 exit $status

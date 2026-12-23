@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # 外から動作を確かめる: scripts/smoke.sh <ベース URL> [合言葉]
+# 環境変数 SMOKE_DEV_LOGIN: absent（既定。代替のログインが無いこと）か present（手元の dist。あること。確認で作った利用者は、終わりに消す）
 # 合言葉は、環境変数 SMOKE_TOKEN でも渡せる（コマンドの引数は ps で見えるので、こちらを勧める）
 # 出力にベース URL と合言葉を含めない。curl の引数にも合言葉を載せない。全部の確認を実行してから、NG があれば 1 で終わる
 set -uo pipefail
@@ -15,19 +16,28 @@ base="${base%/}"
 failed=0
 tmp="$(mktemp)"
 hdr="$(mktemp)"   # 合言葉のヘッダを入れる一時ファイル（権限 600）
-trap 'rm -f "$tmp" "$hdr"' EXIT
+jar="$(mktemp)"   # Cookie の入れ物（権限 600。中身は出力しない）
+trap 'rm -f "$tmp" "$hdr" "$jar"' EXIT
+dev_login="${SMOKE_DEV_LOGIN:-absent}"
+case "$dev_login" in absent | present) ;; *) echo "SMOKE_DEV_LOGIN は absent か present" >&2; exit 2 ;; esac
 [ -z "$token" ] || printf 'X-Deploy-Token: %s\n' "$token" > "$hdr"
 
-# req <メソッド> <パス> [本文] [合言葉]: 本文を $tmp に、状態コードを $code に入れる
+# req <メソッド> <パス> [本文] [合言葉] [独自のヘッダ 1 か空]: 本文を $tmp に、状態コードを $code に入れる
+# 独自のヘッダ（X-Connections-Request: 1）は書き込みに付ける。jreq は、Cookie の入れ物（$jar）を読み書きして req を呼ぶ
 code=000
+use_jar=0
 req() {
-  local method="$1" path="$2" body="${3:-}" tk="${4:-}"
+  local method="$1" path="$2" body="${3:-}" tk="${4:-}" xh="${5:-}"
   local args=(-s -o "$tmp" -w '%{http_code}' --connect-timeout 5 --max-time 20 -X "$method")
   [ -n "$tk" ] && args+=(-H "@$hdr")
+  [ -n "$xh" ] && args+=(-H 'X-Connections-Request: 1')
+  [ "$use_jar" -eq 1 ] && args+=(-b "$jar" -c "$jar")
   [ -n "$body" ] && args+=(-H 'Content-Type: application/json' --data-binary "$body")
   # -q は最初の引数（~/.curlrc を読ませない）
   code="$(curl -q "${args[@]}" "$base$path" 2>/dev/null)" || code=000
 }
+
+jreq() { use_jar=1; req "$@"; use_jar=0; }
 
 report() { # report <成否 0/1> <名前>
   if [ "$1" -eq 0 ]; then echo "OK $2"; else echo "NG $2"; failed=1; fi
@@ -72,6 +82,58 @@ check_hidden "GET /_private/vendor/autoload.php は見えない" /_private/vendo
 req GET /api/_ops/probe
 ok=1; [ "$code" = 403 ] && ok=0
 report "$ok" "GET /api/_ops/probe は合言葉なしで 403"
+
+# 独自のヘッダのない書き込みは、アプリが 403 CSRF で断る
+req POST /api/nope
+ok=1; [ "$code" = 403 ] && body_has '"code":"CSRF"' && ok=0
+report "$ok" "POST /api/nope（ヘッダなし）は 403 CSRF"
+
+# --- ログイン ---
+req GET /api/me
+ok=1; [ "$code" = 200 ] && body_has '"user":null' && ok=0
+report "$ok" "GET /api/me はログインなしで user が null"
+# サーバのクライアント ID が空かどうかで、にせのトークンへの答えが変わる（空: 503 LOGIN_UNAVAILABLE、あり: 401 INVALID_CREDENTIAL）。値は出さない
+if grep -q '"google_client_id":""' "$tmp"; then want_code=503; want_err=LOGIN_UNAVAILABLE; else want_code=401; want_err=INVALID_CREDENTIAL; fi
+
+req POST /api/auth/logout
+ok=1; [ "$code" = 403 ] && body_has '"code":"CSRF"' && ok=0
+report "$ok" "POST /api/auth/logout は独自のヘッダなしで 403"
+
+# ID トークンの形をした、でたらめの文字列（約 900 文字。3 つの部分、base64url の文字だけ）。WAF に、本物のトークンと同じに見せる
+b64url() { base64 | tr -d '\n' | tr '+/' '-_' | tr -d '='; }
+fake_token="$(printf '%s' '{"alg":"RS256","kid":"smoke","typ":"JWT"}' | b64url).$(head -c 390 /dev/urandom | b64url).$(head -c 256 /dev/urandom | b64url)"
+if [ "${#fake_token}" -lt 800 ]; then
+  report 1 "にせのトークンを作れなかった"
+else
+  req POST /api/auth/google "{\"credential\":\"$fake_token\"}" "" 1
+  ok=1; [ "$code" = "$want_code" ] && body_has "\"code\":\"$want_err\"" && ok=0
+  [ "$code" = 403 ] && echo "INFO にせのトークンが 403 で止まった（WAF が止めている可能性）"
+  report "$ok" "POST /api/auth/google は、にせのトークンを $want_code で断る"
+fi
+
+dev_body='{"email":"user@example.com","name":"x"}'
+if [ "$dev_login" = absent ]; then
+  req POST /api/auth/dev-login "$dev_body" "" 1
+  ok=1; [ "$code" = 404 ] && body_has '"code":"NOT_FOUND"' && ok=0
+  report "$ok" "代替のログインが無い"
+else
+  : > "$jar"
+  jreq POST /api/auth/dev-login "$dev_body" "" 1
+  ok=1; [ "$code" = 200 ] && ok=0
+  report "$ok" "代替のログインがある"
+  jreq GET /api/me
+  ok=1; [ "$code" = 200 ] && body_has '"email":"user@example.com"' && ok=0
+  report "$ok" "代替のログインの Cookie で GET /api/me が利用者を返す"
+  # 確認で作った利用者を消す（何度実行しても、利用者が残らない）
+  jreq DELETE /api/me "" "" 1
+  ok=1; [ "$code" = 200 ] && ok=0
+  report "$ok" "DELETE /api/me で確認用の利用者を消せる"
+fi
+
+# Host を別の名前にすると、アプリは 421 で断る。ホスティングによっては、手前の仕組みが別のサイトへ振り分けるので、200 でなければよい
+code="$(curl -q -s -o "$tmp" -w '%{http_code}' --connect-timeout 5 --max-time 20 -H 'Host: other.example.net' "$base/api/health" 2>/dev/null)" || code=000
+ok=1; [ "$code" != 200 ] && [ "$code" != 000 ] && ok=0
+report "$ok" "別の Host の GET /api/health は 200 にならない"
 
 if [ -n "$token" ]; then
   # 実際に登録されそうな本文。これが止められるなら、アプリが使えないので NG にする

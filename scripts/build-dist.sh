@@ -23,6 +23,12 @@ echo "== web =="
 pnpm --dir web install --frozen-lockfile
 pnpm --dir web build
 
+# 開発用のログインが、どのファイル（遅れて読み込まれる部分も含む）にも入っていないこと
+if grep -rlF 'dev-login' web/dist > /dev/null 2>&1; then
+  echo "本番のビルドに、開発用のログインが含まれています" >&2
+  exit 1
+fi
+
 mkdir -p "$tmp/api" "$tmp/_private"
 
 # 画面（web/public/.htaccess もビルドで web/dist に入っている）

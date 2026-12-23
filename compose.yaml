@@ -53,7 +53,7 @@ services:
     ports:
       - "127.0.0.1:${DIST_PORT}:80"
     healthcheck:
-      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1/api/health') === false ? 1 : 0);"]
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1/api/health', false, stream_context_create(['http' => ['header' => 'Host: localhost']])) === false ? 1 : 0);"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -125,7 +125,7 @@ services:
       timeout: 3s
       retries: 30
 
-  # 通し稽古の送り先を Apache で配る（profile ftp-test）。trial-ftp のボリュームの中の稽古用のフォルダを、読み取り専用で見る
+  # 通し稽古の送り先を Apache で配る（profile ftp-test）。trial-ftp のボリュームの中の稽古用のフォルダを見る（本物のサーバと同じく、PHP が _private/var/ に書ける）
   trial-web:
     profiles: ["ftp-test"]
     build: ./docker/php
@@ -141,7 +141,7 @@ services:
     ports:
       - "127.0.0.1:${TRIAL_PORT:-26408}:80"
     healthcheck:
-      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1/api/health') === false ? 1 : 0);"]
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1/api/health', false, stream_context_create(['http' => ['header' => 'Host: localhost']])) === false ? 1 : 0);"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -150,9 +150,26 @@ services:
       - type: volume
         source: trial-ftp-data
         target: /var/www/html
-        read_only: true
         volume:
           subpath: trial.example.com
+
+  # 通しの確認（profile e2e）。dist と同じネットワークの名前空間に入り、http://localhost（dist の Apache のポート 80）を開く。
+  # ホストにポートは公開しない。Playwright の版は e2e/package.json の @playwright/test と同じにする
+  e2e:
+    profiles: ["e2e"]
+    # mcr.microsoft.com/playwright:v1.62.1-noble をダイジェストで固定する
+    image: mcr.microsoft.com/playwright@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+    network_mode: "service:dist"
+    working_dir: /e2e
+    command: ["npx", "--no-install", "playwright", "test"]
+    environment:
+      HOME: /tmp
+      CI: "1"
+    depends_on:
+      dist:
+        condition: service_healthy
+    volumes:
+      - ./e2e:/e2e
 
 volumes:
   db-data:

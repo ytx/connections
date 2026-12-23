@@ -14,3 +14,5 @@ web/dist/
 .phpunit.result.cache
 dist.tmp.*/
 .rehearse-run*.log
+e2e/test-results/
+e2e/playwright-report/

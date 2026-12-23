@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { deployDirSecrets, maskSecrets } from '../src/mask.js';
+import { allowedEmailsSecrets, deployDirSecrets, maskSecrets } from '../src/mask.js';
 
 const secrets = ['ftp.host-name.example', 'acct-user', 'S3cret!pw', ...deployDirSecrets('web/x.example.com/')];
 const leaks = (out: string) => secrets.filter((s) => s.length > 3 && out.includes(s));
@@ -40,4 +40,26 @@ test('長い値から先に置き換える', () => {
 test('deployDirSecrets は、検査後の値、ドメイン、web/ を除いた部分を含む', () => {
   const s = deployDirSecrets('web/x.example.com/');
   expect(s).toEqual(expect.arrayContaining(['web/x.example.com/', 'web/x.example.com', 'x.example.com']));
+});
+
+test('ALLOWED_EMAILS は、全体と、カンマで分けたそれぞれを伏せる', () => {
+  const list = ' user@example.com ,other@example.org,, ';
+  const s = ['000000000000-trial.apps.googleusercontent.com', ...allowedEmailsSecrets(list)];
+  const out = maskSecrets('a user@example.com b other@example.org c 000000000000-trial.apps.googleusercontent.com d', s);
+  expect(out).not.toMatch(/example|googleusercontent/);
+  expect(out).toBe('a *** b *** c *** d');
+});
+
+test('allowedEmailsSecrets は空の値と空の要素を返さない。全体も返す', () => {
+  expect(allowedEmailsSecrets('')).toEqual([]);
+  const r = allowedEmailsSecrets('a@example.com, ,b@example.com');
+  expect(r).toEqual(expect.arrayContaining(['a@example.com, ,b@example.com', 'a@example.com', 'b@example.com']));
+  expect(r).not.toContain('');
+  expect(r).not.toContain(' ');
+});
+
+test('短い要素は誤爆を避けて伏せない。長いものを含むアドレスは長い方から伏せる', () => {
+  expect(maskSecrets('a@b ok', ['a@b'])).toBe('a@b ok');
+  const out = maskSecrets('xx user@example.com yy', ['user@example.com', 'example.com']);
+  expect(out).toBe('xx *** yy');
 });

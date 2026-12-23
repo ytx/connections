@@ -86,4 +86,12 @@ final class RequestTest extends TestCase
             $this->assertSame('INVALID_JSON', $e->errorCode);
         }
     }
+
+    public function testCookie(): void
+    {
+        $r = new Request('GET', '/', [], [], '', ['a' => 'v1']);
+        $this->assertSame('v1', $r->cookie('a'));
+        $this->assertNull($r->cookie('b'));
+        $this->assertNull((new Request('GET', '/', [], [], ''))->cookie('a'));
+    }
 }

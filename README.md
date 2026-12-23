@@ -13,7 +13,10 @@ Node.js のライブラリを入れる（`scripts/test.sh` と `scripts/deploy.s
 ```bash
 pnpm --dir web install --frozen-lockfile
 pnpm --dir tools/deploy install --frozen-lockfile
+PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 pnpm --dir e2e install --frozen-lockfile   # ブラウザはホストに入れない（Docker の中で動く）
 ```
+
+通しの確認（Playwright）だけを動かすには、`dist` を立てた状態（`scripts/test.sh` の dist の段）で `docker compose --env-file .env.dev --profile dist --profile e2e run --rm --user "$(id -u):$(id -g)" e2e` を実行する。失敗した画像と記録は `e2e/test-results/`。
 
 ## 手元での起動
 

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace App;
 
+use App\Auth\AuthController;
+use App\Http\Guard;
 use App\Http\HttpError;
 use App\Http\Request;
 use App\Http\Response;
@@ -13,6 +15,7 @@ use App\Ops\OpsController;
 final class Kernel
 {
     private readonly Router $router;
+    private readonly AuthController $auth;
 
     /** @param \Closure():\PDO $pdoFactory 呼ばれるまでつながない */
     public function __construct(
@@ -22,6 +25,8 @@ final class Kernel
         ?\Closure $httpGet = null,
         /** @var array{default:string,ini:string}|null アプリが変える前の、ホストのタイムゾーン */
         ?array $serverTimezone = null,
+        ?\Closure $httpFetch = null,
+        ?\Closure $clock = null,
     ) {
         $this->router = new Router();
         $ops = new OpsController(
@@ -35,14 +40,33 @@ final class Kernel
         $this->router->add('GET', '/_ops/probe', fn (Request $r, array $p): Response => $ops->probe($r));
         $this->router->add('POST', '/_ops/echo', fn (Request $r, array $p): Response => $ops->echo($r));
         $this->router->add('GET', '/health', fn (Request $r, array $p): Response => $this->health());
+
+        $clock ??= static fn (): \DateTimeImmutable => new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $auth = $this->auth = new AuthController($config, $pdoFactory, $privateDir, $clock, $httpFetch);
+        $this->router->add('GET', '/me', fn (Request $r, array $p): Response => $auth->me($r));
+        $this->router->add('DELETE', '/me', fn (Request $r, array $p): Response => $auth->deleteMe($r));
+        $this->router->add('POST', '/auth/google', fn (Request $r, array $p): Response => $auth->google($r));
+        $this->router->add('POST', '/auth/logout', fn (Request $r, array $p): Response => $auth->logout($r));
+        if ($auth->devLoginEnabled()) {
+            $this->router->add('POST', '/auth/dev-login', fn (Request $r, array $p): Response => $auth->devLogin($r));
+        }
+    }
+
+    /** 後の API が requireUser / currentUser を使うための、1 つだけの AuthController */
+    public function auth(): AuthController
+    {
+        return $this->auth;
     }
 
     public function handle(Request $request): Response
     {
         try {
-            // 宣言した長さより受け取った本文が短いのは、post_max_size などで本文が捨てられたとき
+            Guard::check($request, (string) $this->config->get('app_url'));
+            // 宣言した長さより受け取った本文が短いのは、post_max_size などで本文が捨てられたとき。
+            // multipart は PHP が本文を先に読んで php://input が空になるので、判定しない
             $declared = $request->header('Content-Length');
-            if ($declared !== null && ctype_digit($declared) && (int) $declared > strlen($request->body)) {
+            $multipart = str_starts_with(strtolower($request->header('Content-Type') ?? ''), 'multipart/');
+            if (!$multipart && $declared !== null && ctype_digit($declared) && (int) $declared > strlen($request->body)) {
                 throw new HttpError(413, 'PAYLOAD_TOO_LARGE', '送られたデータが大きすぎます');
             }
             return $this->router->dispatch($request);

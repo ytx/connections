@@ -33,5 +33,7 @@ if ($configError !== null) {
 
 $pdoFactory = static fn (): PDO => App\Db::connect($config);
 
-$kernel = new App\Kernel($config, $pdoFactory, $private, null, $serverTimezone);
+// 時刻は UTC（DB に入れる日時と、トークンの期限の比べ方をそろえる）
+$clock = static fn (): DateTimeImmutable => new DateTimeImmutable('now', new DateTimeZone('UTC'));
+$kernel = new App\Kernel($config, $pdoFactory, $private, null, $serverTimezone, App\Net\HttpFetch::create(), $clock);
 $kernel->handle(App\Http\Request::fromGlobals())->send();
