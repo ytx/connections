@@ -311,6 +311,75 @@ final class GoogleIdTokenTest extends TestCase
         $this->assertSame(0, $this->fetches);
     }
 
+    public function testJunkInSignatureSegmentIsRejected(): void
+    {
+        $jwt = self::$keys->sign($this->claims());
+        [$h, $p, $s] = explode('.', $jwt);
+        $cases = [
+            $h . '.' . $p . '.' . substr($s, 0, 10) . '!!' . substr($s, 10),
+            $h . '.' . $p . '.' . substr($s, 0, 10) . "\n" . substr($s, 10),
+            $h . '.' . $p . '.' . substr($s, 0, 10) . ' ' . substr($s, 10),
+            $h . '.' . $p . '.' . $s . '==',
+        ];
+        $v = $this->verifier();
+        foreach ($cases as $bad) {
+            try {
+                $v->verify($bad);
+                $this->fail('InvalidIdToken が出るはず');
+            } catch (InvalidIdToken) {
+            }
+        }
+        $this->assertSame(0, $this->fetches);
+    }
+
+    public function testPaddingInPayloadSegmentIsRejected(): void
+    {
+        [$h, $p, $s] = explode('.', self::$keys->sign($this->claims()));
+        $v = $this->verifier();
+        try {
+            $v->verify($h . '.' . $p . '==.' . $s);
+            $this->fail('InvalidIdToken が出るはず');
+        } catch (InvalidIdToken) {
+        }
+        $this->assertSame(0, $this->fetches);
+    }
+
+    public function testBadSignatureAndExpiredAreNotLogged(): void
+    {
+        $v = $this->verifier();
+        $log = $this->dir . '/php.log';
+        error_log('canary');
+        $now = $this->clock->closure()()->getTimestamp();
+        foreach ([self::$other->sign($this->claims()), self::$keys->sign($this->claims(['exp' => $now - 100]))] as $jwt) {
+            try {
+                $v->verify($jwt);
+                $this->fail('InvalidIdToken が出るはず');
+            } catch (InvalidIdToken) {
+            }
+        }
+        $lines = array_values(array_filter(explode("\n", (string) file_get_contents($log))));
+        $this->assertCount(1, $lines);
+        $this->assertStringContainsString('canary', $lines[0]);
+    }
+
+    public function testUnexpectedFailureIsStillLogged(): void
+    {
+        $v = $this->verifier();
+        $log = $this->dir . '/php.log';
+        // 鍵の n が壊れている（想定外の失敗）
+        $jwks = self::$keys->jwks();
+        $jwks['keys'][0]['n'] = '!!';
+        $this->jwksQueue = [$jwks];
+        try {
+            $v->verify(self::$keys->sign($this->claims()));
+            $this->fail('InvalidIdToken が出るはず');
+        } catch (InvalidIdToken) {
+        }
+        $out = (string) file_get_contents($log);
+        $this->assertStringContainsString('GoogleIdToken: 検証に失敗', $out);
+        $this->assertStringNotContainsString('user@example.com', $out);
+    }
+
     public function testUnknownKidRefreshesOnce(): void
     {
         $newKeys = new TestKeys('kid-new');

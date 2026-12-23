@@ -103,9 +103,9 @@ send="$(printf '%s' "$plan" | sed -n 's/^送る \([0-9]*\) 件、消す \([0-9]*
 del="$(printf '%s' "$plan" | sed -n 's/^送る \([0-9]*\) 件、消す \([0-9]*\) 件.*/\2/p')"
 [ -n "$send" ] && [ -n "$del" ] || die "dry-run の結果を読み取れませんでした"
 
-# 8. production は、人が端末で yes と入力したときだけ進む
+# 8. production は、人が端末で yes と入力したときだけ進む（ステージングもインターネットに出ているので、空の警告はどちらにも出す）
+[ -n "$ALLOWED_EMAILS" ] || echo "ALLOWED_EMAILS が空です。だれでもログインできます"
 if [ "$target" = production ]; then
-  [ -n "$ALLOWED_EMAILS" ] || echo "ALLOWED_EMAILS が空です。だれでもログインできます"
   read -r -p "本番に、送る $send 件、消す $del 件。続けますか（yes と入力）: " answer < /dev/tty
   [ "$answer" = yes ] || die "中止しました"
 fi

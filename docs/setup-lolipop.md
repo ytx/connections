@@ -27,7 +27,7 @@
 
 ## 4. データベースを作る
 
-管理画面のデータベースの設定で、MySQL のデータベースを作ります。次の 4 つを控えます。
+管理画面のデータベースの設定で、MySQL のデータベースを作ります。次の 4 つを控えます。サーバの MySQL は **8.0.19 以降**が要ります（ログインの利用者の登録に `VALUES … AS 別名` の書き方を使うため。MariaDB は対応しません。ロリポップ！の MySQL 8.4 は条件を満たします）。
 
 - ホスト名（`DB_HOST`）
 - データベース名（`DB_NAME`）
@@ -64,7 +64,7 @@ chmod 600 .env.staging
 - 値を、会話・記事・Issue などに貼らないでください。
 - `.env.staging` / `.env.production` を、エージェント（Claude など）に開かせたり、表示させたりしません。
 
-書くキーは 12 個と、省略できる 1 個（`ALLOWED_EMAILS`）です。
+書くキーは 12 個です。省略できるのは `ALLOWED_EMAILS` の 1 個です（`FTP_PORT` と `FTP_INSECURE` もありますが、手元の稽古だけで使うので、実際のサーバでは書きません）。
 
 | キー | 内容 |
 | --- | --- |
@@ -75,8 +75,8 @@ chmod 600 .env.staging
 | `APP_URL` | 公開する URL（例: `https://connections.example.com`） |
 | `DEPLOY_TOKEN` | 手順 6 の合言葉 |
 | `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASSWORD` | 手順 4 の控え |
-| `GOOGLE_CLIENT_ID` | Google のクライアント ID（次の「Google のログインの準備」） |
-| `ALLOWED_EMAILS` | ログインできるメールアドレス（カンマ区切り。省略できる。意味は下の節） |
+| `GOOGLE_CLIENT_ID` | Google のクライアント ID（手順 10「Google のログインの準備」） |
+| `ALLOWED_EMAILS` | ログインできるメールアドレス（カンマ区切り。省略できる。意味は手順 10 の「`ALLOWED_EMAILS`」） |
 
 ## 8. `DEPLOY_DIR` の決め方
 
@@ -98,7 +98,7 @@ git grep -nFf .private-names ; echo "exit=$?"
 
 何も出ず、`exit=1` なら問題ありません。何か出たら、そのファイルから該当の文字列を取り除きます。
 
-## Google のログインの準備
+## 10. Google のログインの準備
 
 このアプリは、Google のアカウントでログインします。Google Cloud で「クライアント ID」を作り、`.env.<環境>` の `GOOGLE_CLIENT_ID` に書きます。
 画面のメニューの名前や配置は、変わることがあります。見つからないときは、名前の近い項目を探してください。
@@ -127,9 +127,9 @@ git grep -nFf .private-names ; echo "exit=$?"
 
 - 空でないなら、アドレスの形（`名前@ドメイン.末尾`）の要素が 1 つ以上必要です。`,` だけのような値は、デプロイの道具が止めます（そのままだと「だれも入れない」になるため）。
 - 英数字と `. _ % + - @ ,` と空白だけ使えます。それ以外の文字があると、デプロイの道具が止めます。
-- `production` で空のままデプロイすると、確認の問いの前に「ALLOWED_EMAILS が空です。だれでもログインできます」と表示されます（止まりはしません）。
+- 空のままデプロイすると、どの環境（`staging` も `production` も）でも「ALLOWED_EMAILS が空です。だれでもログインできます」と表示されます（止まりはしません）。`production` では、確認の問いの前に出ます。
 
-## 10. WAF が API を遮ったとき
+## 11. WAF が API を遮ったとき
 
 このサーバには WAF（SiteGuard）があり、初期設定で有効です。JSON を送る API が誤って遮られると、403 が返ります。
 **WAF は有効のままにして、遮った規則だけを除外します**（WAF を丸ごと無効にしません）。

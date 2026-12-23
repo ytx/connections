@@ -3,8 +3,11 @@ declare(strict_types=1);
 
 namespace App\Auth;
 
+use Firebase\JWT\BeforeValidException;
+use Firebase\JWT\ExpiredException;
 use Firebase\JWT\JWK;
 use Firebase\JWT\JWT;
+use Firebase\JWT\SignatureInvalidException;
 
 /** Google の ID トークン（JWT）の検証。迷ったら断る */
 final class GoogleIdToken
@@ -37,6 +40,12 @@ final class GoogleIdToken
         $parts = explode('.', $jwt);
         if (count($parts) !== 3 || $parts[0] === '' || $parts[1] === '' || $parts[2] === '') {
             throw new InvalidIdToken('トークンの形が違います');
+        }
+        // 3 つの部分とも base64url の文字だけ（ライブラリは寛容に読むので、署名や中身に紛れた文字をここで断る）
+        foreach ($parts as $part) {
+            if (preg_match('/\A[A-Za-z0-9_-]+\z/', $part) !== 1) {
+                throw new InvalidIdToken('トークンの形が違います');
+            }
         }
         // (2) ヘッダ
         $header = self::decodeObject($parts[0]);
@@ -84,6 +93,9 @@ final class GoogleIdToken
             JWT::$leeway = self::LEEWAY_SECONDS;
             $keySet = JWK::parseKeySet(['keys' => [$entry]], 'RS256');
             return JWT::decode($jwt, $keySet);
+        } catch (SignatureInvalidException | ExpiredException | BeforeValidException $e) {
+            // 想定内の断り。誰でも起こせるので、ログに書かない（ログの大きさに上限が無い）
+            throw new InvalidIdToken('署名または期限が正しくありません');
         } catch (\Throwable $e) {
             // トークンの中身は書かない（ライブラリのメッセージには入らない）
             error_log('GoogleIdToken: 検証に失敗: ' . get_class($e) . ': ' . $e->getMessage());

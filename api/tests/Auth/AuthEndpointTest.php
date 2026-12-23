@@ -447,6 +447,22 @@ final class AuthEndpointTest extends TestCase
         $this->assertSame(0, $this->rows('users'));
     }
 
+    public function testSessionStopsWorkingWhenEmailLeavesAllowList(): void
+    {
+        $k = $this->kernel(['auth' => ['allowed_emails' => '']]);
+        $token = $this->login($k);
+        $strict = $this->kernel(['auth' => ['allowed_emails' => 'someone-else@example.com']]);
+        $res = $this->me($strict, $token);
+        $this->assertSame(200, $res->status);
+        $this->assertNull($res->body['user']);
+        $this->assertCount(1, $res->cookies);
+        $this->assertStringContainsString('Max-Age=0', $res->cookies[0]);
+        $this->assertError($strict->handle($this->req('DELETE', '/me', null, [self::COOKIE => $token])), 401, 'UNAUTHENTICATED');
+        // セッションは消さない。元の設定に戻せば、また使える
+        $this->assertSame(1, $this->rows('sessions'));
+        $this->assertSame('owner@example.com', $this->me($k, $token)->body['user']['email']);
+    }
+
     public function testSeparatorOnlyAllowListAllowsNobody(): void
     {
         foreach ([',', ' ', ' , '] as $raw) {

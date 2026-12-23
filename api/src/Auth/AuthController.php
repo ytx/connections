@@ -116,6 +116,10 @@ final class AuthController
         }
         $token = $this->sessionToken($request);
         $user = $token === null ? null : $this->sessions()->findUser($token);
+        // 絞り込みは毎回確かめる（後から絞っても、発行済みのセッションが使えなくなる。行は消さない）
+        if ($user !== null && !$this->isAllowed($user['email'])) {
+            $user = null;
+        }
         $this->users[$request] = $user;
         return $user;
     }
@@ -158,7 +162,11 @@ final class AuthController
         return in_array(mb_strtolower(trim($email), 'UTF-8'), $allowed, true);
     }
 
-    /** 無い設定は '' として扱う（古い設定ファイルでも、/health と /me は答える） */
+    /**
+     * 無い設定は '' として扱う（古い設定ファイルでも、/health と /me は答える）。
+     * auth.allowed_emails が無いと「誰でも」になるが、デプロイの道具は必ずこのキーを書く。
+     * 無い場合を許すのは、このキーができる前の設定のサーバが答え続けるため。
+     */
     private function setting(string $key): string
     {
         try {

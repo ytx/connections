@@ -100,12 +100,16 @@ ok=1; [ "$code" = 403 ] && body_has '"code":"CSRF"' && ok=0
 report "$ok" "POST /api/auth/logout は独自のヘッダなしで 403"
 
 # ID トークンの形をした、でたらめの文字列（約 900 文字。3 つの部分、base64url の文字だけ）。WAF に、本物のトークンと同じに見せる
-b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
+b64url() { base64 | tr -d '\n' | tr '+/' '-_' | tr -d '='; }
 fake_token="$(printf '%s' '{"alg":"RS256","kid":"smoke","typ":"JWT"}' | b64url).$(head -c 390 /dev/urandom | b64url).$(head -c 256 /dev/urandom | b64url)"
-req POST /api/auth/google "{\"credential\":\"$fake_token\"}" "" 1
-ok=1; [ "$code" = "$want_code" ] && body_has "\"code\":\"$want_err\"" && ok=0
-[ "$code" = 403 ] && echo "INFO にせのトークンが 403 で止まった（WAF が止めている可能性）"
-report "$ok" "POST /api/auth/google は、にせのトークンを $want_code で断る"
+if [ "${#fake_token}" -lt 800 ]; then
+  report 1 "にせのトークンを作れなかった"
+else
+  req POST /api/auth/google "{\"credential\":\"$fake_token\"}" "" 1
+  ok=1; [ "$code" = "$want_code" ] && body_has "\"code\":\"$want_err\"" && ok=0
+  [ "$code" = 403 ] && echo "INFO にせのトークンが 403 で止まった（WAF が止めている可能性）"
+  report "$ok" "POST /api/auth/google は、にせのトークンを $want_code で断る"
+fi
 
 dev_body='{"email":"user@example.com","name":"x"}'
 if [ "$dev_login" = absent ]; then
