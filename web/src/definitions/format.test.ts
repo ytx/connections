@@ -1,0 +1,34 @@
+import { describe, expect, test } from 'vitest'
+import { formatCm, formatDate, genderLabel, kindLabel, titleOf } from './format'
+import { shapeLabel } from './portShapes'
+
+describe('format', () => {
+  test('titleOf は、空でないものを空白でつなぐ', () => {
+    expect(titleOf({ maker: '', model: 'X-1', name: 'USB ハブ' })).toBe('X-1 USB ハブ')
+    expect(titleOf({ maker: 'メーカー', model: 'X-1', name: 'USB ハブ' })).toBe('メーカー X-1 USB ハブ')
+    expect(titleOf({ maker: ' ', model: '', name: 'ハブ' })).toBe('ハブ')
+  })
+
+  test('formatCm', () => {
+    expect(formatCm(12.5)).toBe('12.5 cm')
+    expect(formatCm(4)).toBe('4 cm')
+    expect(formatCm(null)).toBe('—')
+  })
+
+  test('kindLabel と genderLabel', () => {
+    expect(kindLabel('device')).toBe('機器')
+    expect(kindLabel('cable')).toBe('ケーブル')
+    expect(kindLabel('adapter')).toBe('アダプタ')
+    expect(genderLabel('male')).toBe('オス')
+    expect(genderLabel('female')).toBe('メス')
+  })
+
+  test('知らない形のコードは、コードのまま', () => {
+    expect(shapeLabel('usb-z')).toBe('usb-z')
+  })
+
+  test('formatDate は 年/月/日', () => {
+    expect(formatDate('2026-01-01T12:00:00Z')).toBe('2026/01/01')
+    expect(formatDate('2026-11-09T12:00:00Z')).toBe('2026/11/09')
+  })
+})

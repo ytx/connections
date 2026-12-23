@@ -1,0 +1,33 @@
+import type { Kind } from './types'
+
+const KIND_LABELS: Record<Kind, string> = { device: '機器', cable: 'ケーブル', adapter: 'アダプタ' }
+const GENDER_LABELS: Record<string, string> = { male: 'オス', female: 'メス' }
+
+export function kindLabel(kind: Kind): string {
+  return KIND_LABELS[kind]
+}
+
+// 知らない値は、そのまま
+export function genderLabel(gender: string): string {
+  return Object.hasOwn(GENDER_LABELS, gender) ? GENDER_LABELS[gender] : gender
+}
+
+// 定義の名前。メーカー、型番、製品名のうち、空でないものを空白でつなぐ
+export function titleOf({ maker, model, name }: { maker: string; model: string; name: string }): string {
+  return [maker, model, name]
+    .map((s) => s.trim())
+    .filter((s) => s !== '')
+    .join(' ')
+}
+
+export function formatCm(n: number | null): string {
+  return n === null ? '—' : `${n} cm`
+}
+
+// 2026-01-01T00:00:00Z（UTC）→ 2026/01/01（見ている人の時刻で）
+export function formatDate(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`
+}

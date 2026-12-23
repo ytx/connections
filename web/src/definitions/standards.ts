@@ -1,0 +1,21 @@
+// ポートの規格の候補（<datalist> で出す。一覧に無いものも自由に入力できる）
+export const STANDARDS: readonly string[] = [
+  'USB 2.0',
+  'USB 3.2 Gen 1',
+  'USB 3.2 Gen 2',
+  'USB4',
+  'Thunderbolt 3',
+  'Thunderbolt 4',
+  'Thunderbolt 5',
+  'USB PD 100W',
+  'USB PD 240W',
+  'HDMI 2.0',
+  'HDMI 2.1',
+  'DisplayPort 1.4',
+  'DisplayPort 2.1',
+  '1000BASE-T',
+  '2.5GBASE-T',
+  '10GBASE-T',
+  'PoE',
+  'PoE+',
+]

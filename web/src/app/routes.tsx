@@ -1,8 +1,11 @@
 import { Link, Navigate, Route, Routes } from 'react-router'
+import DefinitionPage from '../definitions/DefinitionPage'
+import { EditDefinitionPage, NewDefinitionPage } from '../definitions/DefinitionFormPage'
+import MyDefinitionsPage from '../definitions/MyDefinitionsPage'
 import AccountPage from './AccountPage'
 import Layout from './Layout'
 
-// 中身は Task 6 と Task 7 で作る。いまは見出しだけ
+// 中身は Task 7 で作る。いまは見出しだけ
 function Placeholder({ title }: { title: string }) {
   return <h1>{title}</h1>
 }
@@ -25,10 +28,10 @@ export function AppRoutes() {
       <Route element={<Layout />}>
         <Route index element={<Navigate to="/definitions" replace />} />
         <Route path="definitions">
-          <Route index element={<Placeholder title="定義" />} />
-          <Route path="new" element={<Placeholder title="定義を登録" />} />
-          <Route path=":id" element={<Placeholder title="定義" />} />
-          <Route path=":id/edit" element={<Placeholder title="定義を変更" />} />
+          <Route index element={<MyDefinitionsPage />} />
+          <Route path="new" element={<NewDefinitionPage />} />
+          <Route path=":id" element={<DefinitionPage />} />
+          <Route path=":id/edit" element={<EditDefinitionPage />} />
           <Route path=":id/merge" element={<Placeholder title="取り込む" />} />
         </Route>
         <Route path="catalog" element={<Placeholder title="探す" />} />

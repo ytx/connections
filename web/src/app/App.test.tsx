@@ -16,7 +16,12 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 // 「METHOD /api/...」ごとに応答を決めた fetch のにせもの。呼ばれた順に記録する
 function stubApi(handlers: Record<string, Handler>) {
   const calls: string[] = []
-  const all: Record<string, Handler> = { 'GET /api/health': () => json({ ok: true, db: true, release: 'r1' }), ...handlers }
+  const all: Record<string, Handler> = {
+    'GET /api/health': () => json({ ok: true, db: true, release: 'r1' }),
+    // /definitions を開くと、一覧のページが自分の定義を問い合わせる
+    'GET /api/definitions': () => json({ definitions: [] }),
+    ...handlers,
+  }
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
