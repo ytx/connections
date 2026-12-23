@@ -117,6 +117,70 @@ describe('DefinitionForm', () => {
     expect(screen.getByLabelText('ポート 1 の表示名')).not.toHaveAccessibleDescription()
   })
 
+  describe('サーバの 422 のポートの誤りは、番号ではなく行に付いたまま', () => {
+    const message = 'ポートの名前を入れてください'
+    function setupWithError() {
+      const ports = [
+        { ...newPort(), label: 'A' },
+        { ...newPort(), label: '' },
+        { ...newPort(), label: 'C' },
+      ]
+      const r = setup({ ...emptyForm(), name: 'モニタ', ports })
+      r.rerenderWith({ error: failure(422, 'VALIDATION', { 'ports.1.label': message }) })
+      expect(screen.getByLabelText('ポート 2 の表示名')).toHaveAccessibleDescription(message)
+      return r
+    }
+    const labelInputs = () => screen.getAllByLabelText(/^ポート \d+ の表示名$/) as HTMLInputElement[]
+
+    test('誤りのある 2 行目を消すと、残った行のどれにも、文と aria-invalid が無い', async () => {
+      const r = setupWithError()
+      await r.user.click(screen.getByRole('button', { name: 'ポート 2 を消す' }))
+      expect(labelInputs().map((e) => e.value)).toEqual(['A', 'C'])
+      for (const input of labelInputs()) {
+        expect(input).not.toHaveAccessibleDescription()
+        expect(input).not.toHaveAttribute('aria-invalid')
+      }
+      expect(screen.queryByText(message)).not.toBeInTheDocument()
+    })
+
+    test('2 行目を「上へ」動かすと、文は動かした行（いまの 1 行目）の下に出る', async () => {
+      const r = setupWithError()
+      await r.user.click(screen.getByRole('button', { name: 'ポート 2 を上へ' }))
+      expect(labelInputs().map((e) => e.value)).toEqual(['', 'A', 'C'])
+      expect(screen.getByLabelText('ポート 1 の表示名')).toHaveAccessibleDescription(message)
+      expect(screen.getByLabelText('ポート 1 の表示名')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByLabelText('ポート 2 の表示名')).not.toHaveAccessibleDescription()
+      expect(screen.getByLabelText('ポート 2 の表示名')).not.toHaveAttribute('aria-invalid')
+    })
+
+    test('1 行目を消すと、文は元の 2 行目（いまの 1 行目）の下に出る', async () => {
+      const r = setupWithError()
+      await r.user.click(screen.getByRole('button', { name: 'ポート 1 を消す' }))
+      expect(labelInputs().map((e) => e.value)).toEqual(['', 'C'])
+      expect(screen.getByLabelText('ポート 1 の表示名')).toHaveAccessibleDescription(message)
+      expect(screen.getByLabelText('ポート 2 の表示名')).not.toHaveAccessibleDescription()
+      expect(screen.getByLabelText('ポート 2 の表示名')).not.toHaveAttribute('aria-invalid')
+    })
+
+    test('行そのものの誤り（ports.1）も、行を足したり複製したりしても、元の行に付いたまま', async () => {
+      const ports = [{ ...newPort(), label: 'A' }, { ...newPort(), label: 'B' }]
+      const r = setup({ ...emptyForm(), name: 'モニタ', ports })
+      r.rerenderWith({ error: failure(422, 'VALIDATION', { 'ports.1': 'ポートの形が正しくありません' }) })
+      await r.user.click(screen.getByRole('button', { name: 'ポート 1 を複製' }))
+      await r.user.click(screen.getByRole('button', { name: 'ポートを足す' }))
+      expect(labelInputs().map((e) => e.value)).toEqual(['A', 'A 2', 'B', ''])
+      expect(screen.getByLabelText('ポート 3 の表示名')).toHaveAccessibleDescription('ポートの形が正しくありません')
+      expect(screen.getAllByText('ポートの形が正しくありません')).toHaveLength(1)
+    })
+
+    test('ポートの数を超える行の誤りは、フォームの上に出す', () => {
+      const r = setup({ ...emptyForm(), name: 'モニタ', ports: [{ ...newPort(), label: 'A' }] })
+      r.rerenderWith({ error: failure(422, 'VALIDATION', { 'ports.5.label': message }) })
+      expect(screen.getByRole('alert')).toHaveTextContent(message)
+      expect(screen.getByLabelText('ポート 1 の表示名')).not.toHaveAccessibleDescription()
+    })
+  })
+
   test('欄に結び付かない 422 の文は、フォームの上に出す', async () => {
     const r = setup({ ...emptyForm(), name: 'モニタ' })
     r.rerenderWith({ error: failure(422, 'VALIDATION', { version: '版番号が正しくありません' }) })

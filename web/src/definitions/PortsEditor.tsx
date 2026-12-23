@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from 'react'
-import { duplicatePort, movePort, newPort, removePort, type FieldErrors, type PortRow } from './form'
+import { duplicatePort, movePort, newPort, removePort, rowErrorKey, type FieldErrors, type PortRow } from './form'
 import { PORT_SHAPES } from './portShapes'
 import { STANDARDS } from './standards'
 
@@ -65,17 +65,19 @@ export default function PortsEditor({ ports, errors, onChange }: Props) {
       <ol className="port-rows">
         {ports.map((p, i) => {
           const n = i + 1
-          const rowError = errors[`ports.${i}`] ?? errors[`ports.${i}.port_key`]
+          // 誤りは、番号ではなく行の key で引く（DefinitionForm が結び付け直している）
+          const rowError = errors[rowErrorKey(p.key)]
+          const errorOf = (f: Field) => errors[rowErrorKey(p.key, f)]
           const errId = (f: string) => `${id}-${p.key}-${f}-error`
           const described = (f: Field) => {
-            const ids = [errors[`ports.${i}.${f}`] ? errId(f) : null, f === 'label' && rowError ? errId('row') : null]
+            const ids = [errorOf(f) ? errId(f) : null, f === 'label' && rowError ? errId('row') : null]
             return ids.filter((x) => x !== null).join(' ') || undefined
           }
-          const invalid = (f: Field) => Boolean(errors[`ports.${i}.${f}`] || (f === 'label' && rowError))
+          const invalid = (f: Field) => Boolean(errorOf(f) || (f === 'label' && rowError))
           const fieldError = (f: Field) =>
-            errors[`ports.${i}.${f}`] && (
+            errorOf(f) && (
               <span id={errId(f)} className="field-error">
-                {errors[`ports.${i}.${f}`]}
+                {errorOf(f)}
               </span>
             )
           return (

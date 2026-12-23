@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
+  bindPortErrors,
   duplicatePort,
   emptyForm,
   fieldErrorTarget,
@@ -7,6 +8,7 @@ import {
   movePort,
   newPort,
   removePort,
+  rowErrorKey,
   toInput,
   type FormState,
   type PortRow,
@@ -141,5 +143,31 @@ describe('fieldErrorTarget', () => {
     expect(fieldErrorTarget('ports.4')).toEqual({ row: 4, field: null })
     expect(fieldErrorTarget('name')).toEqual({ row: null, field: 'name' })
     expect(fieldErrorTarget('ports')).toEqual({ row: null, field: 'ports' })
+  })
+})
+
+describe('bindPortErrors', () => {
+  test('ports.<i>.* を、その時点の行の key に結び付け直す。数を超える行と、上の欄は、そのまま', () => {
+    const ports = [row('A'), row('B')]
+    expect(
+      bindPortErrors(
+        {
+          name: '名前を入れてください',
+          ports: 'ポートは 100 個までです',
+          'ports.1.label': 'ポートの名前を入れてください',
+          'ports.0': 'ポートの形が正しくありません',
+          'ports.1.port_key': 'ポートの識別子が正しくありません',
+          'ports.7.shape': '形を選んでください',
+        },
+        ports,
+      ),
+    ).toEqual({
+      name: '名前を入れてください',
+      ports: 'ポートは 100 個までです',
+      [rowErrorKey(ports[1].key, 'label')]: 'ポートの名前を入れてください',
+      [rowErrorKey(ports[0].key)]: 'ポートの形が正しくありません',
+      [rowErrorKey(ports[1].key)]: 'ポートの識別子が正しくありません',
+      'ports.7.shape': '形を選んでください',
+    })
   })
 })

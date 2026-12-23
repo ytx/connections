@@ -159,3 +159,27 @@ export function fieldErrorTarget(key: string): { row: number | null; field: stri
   if (!m) return { row: null, field: key }
   return { row: Number(m[1]), field: m[2] ?? null }
 }
+
+// 行に結び付けた誤りの欄の名前。field を省くと、行そのものの誤り（ports.<i>、ports.<i>.port_key）
+export function rowErrorKey(rowKey: string, field?: string): string {
+  return field === undefined ? `row:${rowKey}` : `row:${rowKey}.${field}`
+}
+
+// サーバの誤り（ports.<i>.*）を、受け取った時点の行の key に結び付け直す。
+// 並べ替え・削除・追加・複製の後も、誤りは元の行に付いたまま（消した行の誤りは、行と一緒に見えなくなる）。
+// 行の番号がポートの数を超えるものは、そのまま残す（フォームの上に出す）
+export function bindPortErrors(fields: FieldErrors, ports: PortRow[]): FieldErrors {
+  const out: FieldErrors = {}
+  for (const [key, message] of Object.entries(fields)) {
+    const t = fieldErrorTarget(key)
+    if (t.row === null || t.row >= ports.length) {
+      out[key] = message
+      continue
+    }
+    const rowKey = ports[t.row].key
+    // 識別子の誤りは、行そのものの誤りとして出す（入力の欄が無いため）
+    const target = t.field === null || t.field === 'port_key' ? rowErrorKey(rowKey) : rowErrorKey(rowKey, t.field)
+    out[target] = out[target] ?? message
+  }
+  return out
+}

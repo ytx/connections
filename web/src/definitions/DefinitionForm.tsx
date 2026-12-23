@@ -3,7 +3,7 @@ import { ApiFailure } from '../api/client'
 import { messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
 import { kindLabel } from './format'
-import { fieldErrorTarget, toInput, type FieldErrors, type FormState } from './form'
+import { bindPortErrors, fieldErrorTarget, toInput, type FieldErrors, type FormState } from './form'
 import PortsEditor from './PortsEditor'
 import { KINDS, type DefinitionInput } from './types'
 
@@ -46,14 +46,25 @@ export default function DefinitionForm({ initial, submitLabel, busy, error, onSu
   const formRef = useRef<HTMLFormElement>(null)
   const topRef = useRef<HTMLDivElement>(null)
 
-  const failure = error instanceof ApiFailure ? error : null
   const code = error ? codeOf(error) : null
-  const serverFields = failure && code === 'VALIDATION' ? failure.error.fields : {}
-  const errors = clientErrors ?? serverFields
+  // サーバの 422 の欄ごとの文。ポートの誤りは、受け取った時点の行の key に結び付け直して持つ
+  // （番号のままだと、並べ替えや削除の後に、別の行の下に出る）
+  const bindServer = (e: unknown, ports: FormState['ports']): FieldErrors =>
+    e instanceof ApiFailure && e.error.code === 'VALIDATION' ? bindPortErrors(e.error.fields, ports) : {}
+  const [serverErrors, setServerErrors] = useState(() => bindServer(error, initial.ports))
+  const [boundError, setBoundError] = useState(error)
+  if (error !== boundError) {
+    setBoundError(error)
+    setServerErrors(bindServer(error, state.ports))
+  }
+  const errors = clientErrors ?? serverErrors
+  // 結び付け直せなかった誤り（上の欄の名前以外、ポートの数を超える行）は、フォームの上に出す。
+  // 行に結び付けた誤り（row:…）は、その行が消えていれば出さない
   const unplaced = Object.entries(errors).filter(([key]) => {
+    if (key.startsWith('row:')) return false
     const t = fieldErrorTarget(key)
     if (t.row === null) return !PLACED.has(key) || (key === 'cable_length_cm' && state.kind !== 'cable')
-    return t.row >= state.ports.length
+    return true
   })
   // ログインが切れたときは、ログインの画面に移るので、ここでは出さない
   const topMessage = code && code !== 'VALIDATION' && code !== 'UNAUTHENTICATED' ? messageFor(code) : null
