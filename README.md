@@ -15,7 +15,7 @@
 | React | 画面 |
 | React Router（`react-router`） | ページの切り替え（`web/src/app/routes.tsx`） |
 | TanStack Query（`@tanstack/react-query`） | サーバのデータの取得と保持（`web/src/app/queryClient.ts`） |
-| zod | 応答の形の検査 |
+| zod（軽い版の `zod/mini` から読む。関数の形の書き方: `z.optional(z.string())`） | 応答の形の検査 |
 | Vitest、Testing Library、jsdom（開発用） | テスト。部品のテスト（`*.test.tsx`）だけ jsdom で動かす |
 
 ## 初回の準備

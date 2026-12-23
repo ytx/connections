@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from 'zod/mini'
 
 // fields は入力の誤り（422 VALIDATION）のときの、欄の名前 → 文。ほかのときは {}
 export type ApiError = { status: number; code: string; message: string; fields: Record<string, string> }
@@ -19,7 +19,7 @@ const ErrorBody = z.object({
   error: z.object({
     code: z.string(),
     message: z.string(),
-    fields: z.record(z.string(), z.string()).optional(),
+    fields: z.optional(z.record(z.string(), z.string())),
   }),
 })
 
