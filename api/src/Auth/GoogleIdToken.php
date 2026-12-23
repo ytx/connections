@@ -27,6 +27,9 @@ final class GoogleIdToken
      */
     public function verify(string $jwt): array
     {
+        if ($this->clientId === '') {
+            throw new InvalidIdToken('クライアント ID が設定されていません');
+        }
         // (1) 長さと形
         if (strlen($jwt) > self::MAX_LENGTH) {
             throw new InvalidIdToken('トークンが長すぎます');

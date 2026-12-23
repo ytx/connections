@@ -216,9 +216,83 @@ final class GoogleKeysTest extends TestCase
     {
         $this->cache = $this->dir . '/missing-dir/keys.json';
         $log = $this->dir . '/php.log';
-        $got = $this->keys()->get();
+        $before = glob(sys_get_temp_dir() . '/gkeys*') ?: [];
+        $keys = $this->keys();
+        $got = $keys->get();
+        $this->assertSame($before, glob(sys_get_temp_dir() . '/gkeys*') ?: []); // 置き場の外に何も作らない
+        $this->assertFileDoesNotExist($this->cache);
         $this->assertSame('k1', $got['keys'][0]['kid']);
         $this->assertStringNotContainsString('k1', (string) file_get_contents($log));
         $this->assertNotSame('', (string) file_get_contents($log));
+    }
+
+    private function makeStaleThenFail(): GoogleKeys
+    {
+        $keys = $this->keys();
+        $keys->get();
+        $this->clock->advance(1000);
+        $this->response = new \RuntimeException('down');
+        return $keys;
+    }
+
+    public function testFailedFetchIsNotRetriedWithin60Seconds(): void
+    {
+        $keys = $this->makeStaleThenFail();
+        for ($i = 0; $i < 5; $i++) {
+            $this->assertSame('k1', $keys->get()['keys'][0]['kid']);
+        }
+        $this->assertSame(2, $this->calls); // 最初の成功 1 + 失敗 1
+        $this->clock->advance(61);
+        $keys->get();
+        $this->assertSame(3, $this->calls);
+        // 別のインスタンス（別のリクエスト）でも、ファイルの記録で控える
+        $this->keys()->get();
+        $this->assertSame(3, $this->calls);
+    }
+
+    public function testNoCacheFailedFetchIsNotRetriedWithin60Seconds(): void
+    {
+        $this->response = new \RuntimeException('down');
+        $keys = $this->keys();
+        for ($i = 0; $i < 5; $i++) {
+            try {
+                $keys->get();
+                $this->fail('KeysUnavailable が出るはず');
+            } catch (KeysUnavailable) {
+            }
+        }
+        $this->assertSame(1, $this->calls);
+        try {
+            $this->keys()->get(); // 別のリクエスト
+            $this->fail('KeysUnavailable が出るはず');
+        } catch (KeysUnavailable) {
+        }
+        $this->assertSame(1, $this->calls);
+        $this->clock->advance(61);
+        $this->response = $this->ok(100);
+        $this->assertSame('k1', $this->keys()->get()['keys'][0]['kid']);
+        $this->assertSame(2, $this->calls);
+    }
+
+    public function testGetThenRefreshFetchesOnceWhenFailing(): void
+    {
+        $keys = $this->makeStaleThenFail();
+        $keys->get();
+        $keys->refresh();
+        $this->assertSame(2, $this->calls);
+    }
+
+    public function testUnwritableCacheLimitsFetchesInMemory(): void
+    {
+        $this->cache = $this->dir . '/missing-dir/keys.json';
+        $this->response = new \RuntimeException('down');
+        $keys = $this->keys();
+        for ($i = 0; $i < 3; $i++) {
+            try {
+                $keys->get();
+            } catch (KeysUnavailable) {
+            }
+        }
+        $this->assertSame(1, $this->calls);
     }
 }

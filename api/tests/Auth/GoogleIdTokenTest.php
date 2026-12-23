@@ -377,4 +377,36 @@ final class GoogleIdTokenTest extends TestCase
         $this->expectException(KeysUnavailable::class);
         $this->verifier()->verify(self::$keys->sign($this->claims()));
     }
+
+    public function testRandomKidWithFailingFetchFetchesAtMostOncePerVerify(): void
+    {
+        $v = $this->verifier();
+        $v->verify(self::$keys->sign($this->claims())); // 取得 1 回
+        $this->clock->advance(4000); // キャッシュは期限切れ
+        $this->fetchFails = true;
+        for ($i = 0; $i < 5; $i++) {
+            $other = new TestKeys('random-kid-' . $i);
+            try {
+                $v->verify($other->sign($this->claims()));
+                $this->fail('例外が出るはず');
+            } catch (InvalidIdToken | KeysUnavailable) {
+            }
+        }
+        $this->assertSame(2, $this->fetches); // 最初の成功 + 失敗 1 回だけ
+    }
+
+    public function testEmptyClientIdRejectsEverything(): void
+    {
+        $keys = new GoogleKeys(function (): array {
+            $this->fetches++;
+            return ['status' => 200, 'body' => json_encode(self::$keys->jwks()), 'max_age' => 3600];
+        }, $this->dir . '/keys.json', $this->clock->closure());
+        $v = new GoogleIdToken($keys, '', $this->clock->closure());
+        $this->expectException(InvalidIdToken::class);
+        try {
+            $v->verify(self::$keys->sign($this->claims(['aud' => ''])));
+        } finally {
+            $this->assertSame(0, $this->fetches);
+        }
+    }
 }
