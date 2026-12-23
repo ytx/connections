@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { Link, Navigate, Route, Routes } from 'react-router'
+import { Link, Navigate, Route, Routes, useParams } from 'react-router'
 import CatalogPage from '../definitions/CatalogPage'
 import DefinitionPage from '../definitions/DefinitionPage'
 import { EditDefinitionPage, NewDefinitionPage } from '../definitions/DefinitionFormPage'
@@ -13,9 +13,11 @@ import LoadBoundary from './LoadBoundary'
 // 結線図のページ（React Flow を含む）は、開いたときに読み込む（最初に読み込む JavaScript を小さくする）
 const DiagramPage = lazy(() => import('../places/DiagramPage'))
 
+// 場所の id ごとに受け止めの状態を分ける（場所 1 で誤りになった後に、場所 2 へ移ると、誤りの表示が消える）
 function LazyDiagramPage() {
+  const { id } = useParams()
   return (
-    <LoadBoundary message="図を読み込めませんでした">
+    <LoadBoundary key={id} message="図を表示できませんでした">
       <Suspense fallback={<p>読み込み中…</p>}>
         <DiagramPage />
       </Suspense>

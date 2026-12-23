@@ -2,7 +2,7 @@ import { Component, type ReactNode } from 'react'
 
 type Props = {
   children: ReactNode
-  // 失敗したときの文
+  // 失敗したときの文（取得の失敗にも、描画の誤りにも当たる言い方にする）
   message: string
   // 「読み込み直す」の動き（テスト用。既定はページの読み込み直し）
   onReload?: () => void

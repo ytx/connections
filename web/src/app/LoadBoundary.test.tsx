@@ -16,23 +16,37 @@ describe('LoadBoundary', () => {
     render(
       <div>
         <p>外側</p>
-        <LoadBoundary message="図を読み込めませんでした" onReload={onReload}>
+        <LoadBoundary message="図を表示できませんでした" onReload={onReload}>
           <Suspense fallback={<p>読み込み中…</p>}>
             <Broken />
           </Suspense>
         </LoadBoundary>
       </div>,
     )
-    expect(await screen.findByRole('alert')).toHaveTextContent('図を読み込めませんでした')
+    expect(await screen.findByRole('alert')).toHaveTextContent('図を表示できませんでした')
     expect(screen.getByText('外側')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '読み込み直す' }))
     expect(onReload).toHaveBeenCalledTimes(1)
   })
 
+  test('中の描画の誤りも受け止める', () => {
+    quiet()
+    function Throws(): never {
+      throw new Error('描画の誤り')
+    }
+    render(
+      <LoadBoundary message="図を表示できませんでした">
+        <Throws />
+      </LoadBoundary>,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('図を表示できませんでした')
+    expect(screen.getByRole('button', { name: '読み込み直す' })).toBeInTheDocument()
+  })
+
   test('失敗しなければ、中身をそのまま出す', async () => {
     const Fine = lazy(async () => ({ default: () => <p>中身</p> }))
     render(
-      <LoadBoundary message="図を読み込めませんでした">
+      <LoadBoundary message="図を表示できませんでした">
         <Suspense fallback={<p>読み込み中…</p>}>
           <Fine />
         </Suspense>
