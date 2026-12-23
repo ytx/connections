@@ -6,6 +6,7 @@
 
 - 設計書: `docs/superpowers/specs/2026-12-23-connections-design.md`
 - 計画: `docs/superpowers/plans/2026-12-23-foundation-and-deploy.md`
+- 計画（区切り 3、Google ログイン）: `docs/superpowers/plans/2026-12-23-google-login.md`
 - 記録: `docs/journal/`（区切りごと。公開される。実名を書かない）
 - デプロイの手引き: `docs/setup-lolipop.md`
 
