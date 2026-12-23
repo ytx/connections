@@ -113,6 +113,25 @@ final class ItemEndpointTest extends PlaceCase
         $this->assertSame('元', $this->itemRows()[0]['name']);
     }
 
+    public function testUpdateRequiresBothKeys(): void
+    {
+        // 名前だけを送って、長さが黙って消えないように、両方の欄を求める（値の null は許す）
+        $place = $this->place($this->a['cookies']);
+        $cable = $this->cable($this->a['cookies']);
+        $item = $this->item($this->a['cookies'], $place['id'], $cable['id'], ['name' => '元', 'cable_length_cm' => 50]);
+        $before = $this->itemRows();
+        $res = $this->call('PUT', "/items/{$item['id']}", ['name' => 'x'], $this->a['cookies']);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertSame(['cable_length_cm' => 'この欄を送ってください'], $res->body['error']['fields']);
+        $res = $this->call('PUT', "/items/{$item['id']}", ['cable_length_cm' => null], $this->a['cookies']);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertSame(['name' => 'この欄を送ってください'], $res->body['error']['fields']);
+        $this->assertSame($before, $this->itemRows());
+        $res = $this->call('PUT', "/items/{$item['id']}", ['name' => null, 'cable_length_cm' => null], $this->a['cookies']);
+        $this->assertSame(200, $res->status);
+        $this->assertSame([null, null], [$res->body['item']['name'], $res->body['item']['cable_length_cm']]);
+    }
+
     public function testLengthOnDeviceIsDropped(): void
     {
         $place = $this->place($this->a['cookies']);

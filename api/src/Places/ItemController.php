@@ -81,18 +81,27 @@ final class ItemController
         $item = $this->owned(Ids::path($itemId), $viewerId);
         $body = $request->json();
 
+        // 両方の欄を求める（値の null は許す）。欠けた欄を null にすると、名前だけを送ったときに長さが黙って消える
         $e = [];
         $name = null;
         $length = null;
-        try {
-            $name = ItemInput::name($body['name'] ?? null);
-        } catch (\InvalidArgumentException $ex) {
-            $e['name'] = $ex->getMessage();
+        if (!array_key_exists('name', $body)) {
+            $e['name'] = 'この欄を送ってください';
+        } else {
+            try {
+                $name = ItemInput::name($body['name']);
+            } catch (\InvalidArgumentException $ex) {
+                $e['name'] = $ex->getMessage();
+            }
         }
-        try {
-            $length = ItemInput::cableLength($body['cable_length_cm'] ?? null, $item['kind']);
-        } catch (\InvalidArgumentException $ex) {
-            $e['cable_length_cm'] = $ex->getMessage();
+        if (!array_key_exists('cable_length_cm', $body)) {
+            $e['cable_length_cm'] = 'この欄を送ってください';
+        } else {
+            try {
+                $length = ItemInput::cableLength($body['cable_length_cm'], $item['kind']);
+            } catch (\InvalidArgumentException $ex) {
+                $e['cable_length_cm'] = $ex->getMessage();
+            }
         }
         if ($e !== []) {
             throw ItemInput::invalid($e);

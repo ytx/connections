@@ -5,8 +5,14 @@ namespace App\Places;
 
 /**
  * 実物のテーブルの読み書き。HTTP のことは知らない。
- * 実物の持ち主は、場所の持ち主で決まる（items に持ち主の列は無い）。書き換えは、場所の持ち主を条件に入れる。
+ * 実物の持ち主は、場所の持ち主で決まる（items に持ち主の列は無い）。
  * 実物を消すと、その実物の結線は外部キーで一緒に消える。
+ *
+ * ロックの順の決まり（場所の中のものを書き換えるときは、すべてこの順）：
+ *   トランザクションを開く → Places::ownedBy($placeId, $ownerId, true) で場所の行を押さえる → 実物・結線などの行を読み書きする。
+ * 実物の id しか分からないときは、先に実物の place_id をロックなしで読み、場所の行を押さえてから、
+ * WHERE id = ? AND place_id = ? で書き換える（lockPlaceOf）。JOIN で場所と実物を一度に書き換えると、
+ * 実物 → 場所の順にロックを取り、逆の順の書き込み（位置の保存、実物の追加）とデッドロックになる。
  *
  * @phpstan-type Item array{id:int, definition_id:int, name:?string, x:int, y:int, cable_length_cm:?float}
  * @phpstan-type Found array{id:int, definition_id:int, name:?string, x:int, y:int, cable_length_cm:?float, place_id:int, kind:string}
@@ -89,24 +95,38 @@ final class Items
         });
     }
 
-    /** @return bool その人の実物があったか */
+    /** @return bool その人の実物があったか（場所の行を先にロックする） */
     public function update(int $itemId, int $ownerId, ?string $name, ?float $cableLengthCm): bool
     {
-        $st = $this->pdo->prepare(
-            'UPDATE items i JOIN places p ON p.id = i.place_id SET i.name = ?, i.cable_length_cm = ?, i.updated_at = ?
-             WHERE i.id = ? AND p.owner_id = ?'
-        );
-        $st->execute([$name, self::decimal($cableLengthCm), $this->now(), $itemId, $ownerId]);
-        // 同じ内容・同じ時刻では、変わった行の数が 0 になるので、あるかどうかは別に確かめる
-        return $st->rowCount() > 0 || $this->ownedBy($itemId, $ownerId);
+        return $this->transaction(function () use ($itemId, $ownerId, $name, $cableLengthCm): bool {
+            $placeId = $this->lockPlaceOf($itemId, $ownerId);
+            if ($placeId === null) {
+                return false;
+            }
+            $st = $this->pdo->prepare('UPDATE items SET name = ?, cable_length_cm = ?, updated_at = ? WHERE id = ? AND place_id = ?');
+            $st->execute([$name, self::decimal($cableLengthCm), $this->now(), $itemId, $placeId]);
+            if ($st->rowCount() > 0) {
+                return true;
+            }
+            // 同じ内容・同じ時刻では、変わった行の数が 0 になるので、あるかどうかは別に確かめる
+            $st = $this->pdo->prepare('SELECT 1 FROM items WHERE id = ? AND place_id = ?');
+            $st->execute([$itemId, $placeId]);
+            return $st->fetchColumn() !== false;
+        });
     }
 
-    /** @return bool 消したか（結線は外部キーで一緒に消える）。ほかの人の実物は消さない */
+    /** @return bool 消したか（結線は外部キーで一緒に消える）。ほかの人の実物は消さない。場所の行を先にロックする */
     public function delete(int $itemId, int $ownerId): bool
     {
-        $st = $this->pdo->prepare('DELETE i FROM items i JOIN places p ON p.id = i.place_id WHERE i.id = ? AND p.owner_id = ?');
-        $st->execute([$itemId, $ownerId]);
-        return $st->rowCount() > 0;
+        return $this->transaction(function () use ($itemId, $ownerId): bool {
+            $placeId = $this->lockPlaceOf($itemId, $ownerId);
+            if ($placeId === null) {
+                return false;
+            }
+            $st = $this->pdo->prepare('DELETE FROM items WHERE id = ? AND place_id = ?');
+            $st->execute([$itemId, $placeId]);
+            return $st->rowCount() > 0;
+        });
     }
 
     /**
@@ -145,11 +165,19 @@ final class Items
         });
     }
 
-    private function ownedBy(int $itemId, int $ownerId): bool
+    /**
+     * 実物の場所の行を押さえる（トランザクションの中で呼ぶ）。実物の place_id はロックなしで読む（実物は場所を移らない）。
+     * 実物が無い、その人の場所でない → null
+     */
+    private function lockPlaceOf(int $itemId, int $ownerId): ?int
     {
-        $st = $this->pdo->prepare('SELECT 1 FROM items i JOIN places p ON p.id = i.place_id WHERE i.id = ? AND p.owner_id = ?');
-        $st->execute([$itemId, $ownerId]);
-        return $st->fetchColumn() !== false;
+        $st = $this->pdo->prepare('SELECT place_id FROM items WHERE id = ?');
+        $st->execute([$itemId]);
+        $placeId = $st->fetchColumn();
+        if ($placeId === false || $this->places->ownedBy((int) $placeId, $ownerId, true) === null) {
+            return null;
+        }
+        return (int) $placeId;
     }
 
     /** @param array<string,mixed> $r @return Item */
