@@ -88,6 +88,11 @@ req POST /api/nope
 ok=1; [ "$code" = 403 ] && body_has '"code":"CSRF"' && ok=0
 report "$ok" "POST /api/nope（ヘッダなし）は 403 CSRF"
 
+# PUT が、サーバの手前で止められずにアプリまで届く（更新の API が PUT を使うため）
+req PUT /api/nope '{"name":"x"}' "" 1
+ok=1; [ "$code" = 404 ] && body_has '"code":"NOT_FOUND"' && ok=0
+report "$ok" "PUT /api/nope は 404 NOT_FOUND（アプリまで届く）"
+
 # --- ログイン ---
 req GET /api/me
 ok=1; [ "$code" = 200 ] && body_has '"user":null' && ok=0

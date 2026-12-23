@@ -71,7 +71,7 @@ final class Kernel
             }
             return $this->router->dispatch($request);
         } catch (HttpError $e) {
-            return self::error($e->status, $e->errorCode, $e->getMessage());
+            return self::errorResponse($e);
         } catch (\Throwable $e) {
             // 引数を含むスタックトレースは残さない（接続の引数に DB のパスワードが入りうる）
             $line = sprintf('%s: %s in %s:%d', $e::class, $e->getMessage(), $e->getFile(), $e->getLine());
@@ -98,8 +98,18 @@ final class Kernel
         );
     }
 
+    /** 誤りの応答。`fields` があるときだけ、本文に足す */
+    public static function errorResponse(HttpError $e): Response
+    {
+        $error = ['code' => $e->errorCode, 'message' => $e->getMessage()];
+        if ($e->fields !== []) {
+            $error['fields'] = $e->fields;
+        }
+        return Response::json(['error' => $error], $e->status);
+    }
+
     private static function error(int $status, string $code, string $message): Response
     {
-        return Response::json(['error' => ['code' => $code, 'message' => $message]], $status);
+        return self::errorResponse(new HttpError($status, $code, $message));
     }
 }

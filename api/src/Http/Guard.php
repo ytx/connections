@@ -8,7 +8,8 @@ final class Guard
 {
     public const WRITE_HEADER = 'X-Connections-Request';
 
-    private const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
+    /** 独自のヘッダを求めないメソッド（許可リスト）。これ以外は、知らないメソッドも書き込みとして扱う */
+    private const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
 
     public static function check(Request $request, string $appUrl): void
     {
@@ -19,7 +20,7 @@ final class Guard
             throw new HttpError(421, 'WRONG_HOST', 'このホスト名では使えません');
         }
 
-        if (!in_array($request->method, self::WRITE_METHODS, true) || str_starts_with($request->path, '/_ops/')) {
+        if (in_array($request->method, self::SAFE_METHODS, true) || str_starts_with($request->path, '/_ops/')) {
             return;
         }
         if ($request->header(self::WRITE_HEADER) !== '1') {

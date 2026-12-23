@@ -7,6 +7,7 @@
 - 設計書: `docs/superpowers/specs/2026-12-23-connections-design.md`
 - 計画: `docs/superpowers/plans/2026-12-23-foundation-and-deploy.md`
 - 計画（区切り 3、Google ログイン）: `docs/superpowers/plans/2026-12-23-google-login.md`
+- 計画（区切り 4、機器の定義と取り込み）: `docs/superpowers/plans/2026-12-23-definitions.md`
 - 記録: `docs/journal/`（区切りごと。公開される。実名を書かない）
 - デプロイの手引き: `docs/setup-lolipop.md`
 
@@ -38,5 +39,5 @@
 - 画面と API は同じドメイン。API は `/api/` の下。
 - 公開されないファイルは `_private/` に置く。
 - Composer で入れる実行時のライブラリは `firebase/php-jwt` の 1 個だけ。開発用は PHPUnit だけ。
-- コミットは、実行中の計画に書かれたブランチに行う（区切り 3 の計画なら `feat/google-login`）。main へのマージと push は、利用者の指示を受けてから行う。
+- コミットは、実行中の計画に書かれたブランチに行う（区切り 4 の計画なら `feat/definitions`）。main へのマージと push は、利用者の指示を受けてから行う。
 - `articles/` は Git の管理外。下書きはそこに書くが、コミットしない。
