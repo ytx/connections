@@ -1,4 +1,5 @@
-import { test as base, expect, type Page } from '@playwright/test'
+import { basename } from 'node:path'
+import { test as base, expect, type Page, type TestInfo } from '@playwright/test'
 
 const HEADERS = { 'X-Connections-Request': '1' }
 
@@ -34,11 +35,14 @@ async function cleanup(page: Page, account: Account, annotate: (description: str
   }
 }
 
+// テストを見分ける印（ファイルの名前と行）。ファイルが違えば、同じ行でも別のアドレスになる
+// （2 つの worker が別のファイルの同じ行のテストを同時に動かしても、利用者が重ならないように）
+const idOf = (testInfo: TestInfo) => `${basename(testInfo.file, '.spec.ts')}-l${testInfo.line}`
+
 // テストごとに別のメールアドレスを使い、終わったら（失敗しても）退会で消す
 export const test = base.extend<Fixtures>({
   account: async ({}, use, testInfo) => {
-    const id = `l${testInfo.line}`
-    const account = { email: `e2e-${id}-${testInfo.project.name}@example.com`, name: '通し 太郎' }
+    const account = { email: `e2e-${idOf(testInfo)}-${testInfo.project.name}@example.com`, name: '通し 太郎' }
     await use(account)
   },
   signIn: async ({ account, page }, use, testInfo) => {
@@ -57,7 +61,7 @@ export const test = base.extend<Fixtures>({
     const context = await browser.newContext({ baseURL, viewport, isMobile, hasTouch, userAgent })
     const page = await context.newPage()
     const account = {
-      email: `e2e-l${testInfo.line}-${testInfo.project.name}-b@example.com`,
+      email: `e2e-${idOf(testInfo)}-${testInfo.project.name}-b@example.com`,
       name: '寿限無寿限無五劫の擦り切れ',
     }
     let signedIn = false
@@ -149,4 +153,56 @@ export async function getDefinition(page: Page, id: number) {
     version: number
     ports: { port_key: string; label: string; shape: string; gender: string; standard: string; direction: string }[]
   } & Record<string, unknown>
+}
+
+// ---- 場所と結線図の準備（API で。画面の確かめには使わない） ----
+
+export type GraphPort = { id: number; port_key: string; label: string; shape: string; gender: string; direction: string }
+export type Graph = {
+  place: { id: number; name: string }
+  definitions: { id: number; kind: string; name: string; cable_length_cm: number | null; ports: GraphPort[] }[]
+  items: { id: number; definition_id: number; name: string | null; x: number; y: number; cable_length_cm: number | null }[]
+  connections: { id: number; a: End; b: End; warning: null | 'shape' | 'gender' }[]
+}
+export type End = { item_id: number; port_id: number }
+export type AddedItem = { item: Graph['items'][number]; definition: Graph['definitions'][number] }
+export type Via = null | { item_id: number } | { definition_id: number; x: number; y: number }
+
+// API で場所を作り、id を返す
+export async function createPlace(page: Page, name: string): Promise<number> {
+  const res = await page.request.post('/api/places', { headers: HEADERS, data: { name } })
+  expect(res.status()).toBe(201)
+  return (await res.json()).place.id as number
+}
+
+// API で実物を置く
+export async function addItem(
+  page: Page,
+  placeId: number,
+  item: { definition_id: number; name?: string | null; x?: number; y?: number; cable_length_cm?: number | null },
+): Promise<AddedItem> {
+  const data = { name: null, x: 0, y: 0, cable_length_cm: null, ...item }
+  const res = await page.request.post(`/api/places/${placeId}/items`, { headers: HEADERS, data })
+  expect(res.status()).toBe(201)
+  return (await res.json()) as AddedItem
+}
+
+// API でつなぐ。状態コードと本文を返す（409 を確かめるテストもあるので、ここでは決めつけない）
+export async function connect(page: Page, placeId: number, a: End, b: End, via: Via = null) {
+  const res = await page.request.post(`/api/places/${placeId}/connections`, { headers: HEADERS, data: { a, b, via } })
+  return { status: res.status(), body: await res.json() }
+}
+
+// API で場所の中身を読む
+export async function getGraph(page: Page, placeId: number): Promise<Graph> {
+  const res = await page.request.get(`/api/places/${placeId}/graph`)
+  expect(res.status()).toBe(200)
+  return (await res.json()) as Graph
+}
+
+// 実物のポートの id を、表示名で探す（定義は graph か、置いたときの応答のもの）
+export function portOf(added: AddedItem, label: string): End {
+  const port = added.definition.ports.find((p) => p.label === label)
+  if (!port) throw new Error(`ポート「${label}」がありません`)
+  return { item_id: added.item.id, port_id: port.id }
 }
