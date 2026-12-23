@@ -132,6 +132,23 @@ final class CatalogEndpointTest extends ApiCase
         $this->assertFalse($p3->body['has_more']);
     }
 
+    public function testLastPageHasNoMore(): void
+    {
+        // 101 ページ目は 422 なので、100 ページ目の後に続きがあっても has_more は false
+        $this->pdo->prepare(
+            'INSERT INTO definitions (owner_id, kind, maker, model, name, memo, created_at, updated_at)
+             WITH RECURSIVE seq (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 100)
+             SELECT ?, \'device\', \'\', \'\', \'Dock\', \'\', \'2026-01-01 00:00:00\', \'2026-01-01 00:00:00\'
+             FROM seq a CROSS JOIN seq b WHERE b.n <= 31'
+        )->execute([$this->b['id']]);
+        $p99 = $this->search(['page' => '99']);
+        $this->assertTrue($p99->body['has_more']);
+        $p100 = $this->search(['page' => '100']);
+        $this->assertSame(200, $p100->status);
+        $this->assertCount(30, $p100->body['definitions']);
+        $this->assertFalse($p100->body['has_more']);
+    }
+
     public function testInvalidQueryIs422(): void
     {
         foreach ([

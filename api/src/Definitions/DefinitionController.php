@@ -37,10 +37,11 @@ final class DefinitionController
     {
         $viewerId = $this->viewer($request);
         $input = DefinitionInput::parse($request->json());
-        if ($this->definitions->countByOwner($viewerId) >= Definitions::MAX_PER_OWNER) {
-            throw new HttpError(409, 'TOO_MANY', '定義は ' . Definitions::MAX_PER_OWNER . ' 個までです');
+        try {
+            $id = $this->definitions->create($viewerId, $input);
+        } catch (TooManyDefinitions) {
+            throw self::tooMany();
         }
-        $id = $this->definitions->create($viewerId, $input);
         $row = $this->definitions->find($id) ?? throw self::notFound();
         return Response::json(['definition' => $this->detail($row, $viewerId)], 201);
     }
@@ -77,6 +78,7 @@ final class DefinitionController
                 }
             }
         }
+        // $input === null と !is_int($version) は、$errors が空なら起きない。下で使う型を絞るために書く
         if ($errors !== [] || $input === null || !is_int($version)) {
             throw new HttpError(422, 'VALIDATION', '入力を確かめてください', $errors);
         }
@@ -138,7 +140,8 @@ final class DefinitionController
         return Response::json([
             'definitions' => $this->summaries($found['rows'], $viewerId),
             'page' => $page,
-            'has_more' => $found['has_more'],
+            // 次のページ（MAX_PAGE + 1）は 422 になるので、最後のページでは続きを示さない
+            'has_more' => $found['has_more'] && $page < self::MAX_PAGE,
         ]);
     }
 
@@ -271,6 +274,11 @@ final class DefinitionController
             throw self::notFound();
         }
         return (int) $raw;
+    }
+
+    public static function tooMany(): HttpError
+    {
+        return new HttpError(409, 'TOO_MANY', '定義は ' . Definitions::MAX_PER_OWNER . ' 個までです');
     }
 
     private static function notFound(): HttpError

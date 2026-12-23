@@ -38,10 +38,19 @@ final class Definitions
         return $this->load($id, false);
     }
 
-    /** @param Input $input @return int 新しい定義の id */
+    /**
+     * @param Input $input
+     * @return int 新しい定義の id
+     * @throws TooManyDefinitions 持ち主の定義が、すでに上限の数ある
+     */
     public function create(int $ownerId, array $input, ?int $sourceId = null, ?int $sourceVersion = null): int
     {
         return $this->transaction(function () use ($ownerId, $input, $sourceId, $sourceVersion): int {
+            // 持ち主の行をロックしてから数える。同じ人の同時の登録は、ここで順に並ぶ
+            $this->pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$ownerId]);
+            if ($this->countByOwner($ownerId) >= self::MAX_PER_OWNER) {
+                throw new TooManyDefinitions('定義の数が上限です');
+            }
             $now = $this->now();
             $cols = ['owner_id', ...DefinitionInput::FIELDS, 'source_definition_id', 'source_version', 'created_at', 'updated_at'];
             $values = [$ownerId, ...self::fieldValues($input), $sourceId, $sourceVersion, $now, $now];

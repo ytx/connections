@@ -5,6 +5,7 @@ namespace Tests\Definitions;
 
 use App\Definitions\DefinitionInput;
 use App\Definitions\Definitions;
+use App\Definitions\TooManyDefinitions;
 use App\Definitions\VersionConflict;
 
 final class DefinitionEndpointTest extends ApiCase
@@ -293,6 +294,14 @@ final class DefinitionEndpointTest extends ApiCase
         $this->assertSame(500, $this->rows('definitions'));
         // ほかの人は登録できる
         $this->create($this->b['cookies']);
+
+        // 数えるのは create のトランザクションの中（コントローラの外から呼んでも超えない）
+        try {
+            $this->definitions()->create($this->a['id'], DefinitionInput::parse($this->sample()));
+            $this->fail('TooManyDefinitions が投げられない');
+        } catch (TooManyDefinitions) {
+        }
+        $this->assertSame(500, $this->definitions()->countByOwner($this->a['id']));
     }
 
     public function testDeleteAccountRemovesDefinitions(): void
