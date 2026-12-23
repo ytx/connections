@@ -59,6 +59,8 @@ echo "== 稽古の準備 =="
     echo "DB_NAME=connections_test"
     echo "DB_USER=connections"
     echo "DB_PASSWORD=connections"
+    echo "GOOGLE_CLIENT_ID=000000000000-trial.apps.googleusercontent.com"
+    echo "ALLOWED_EMAILS=user@example.com"
   } > .env.trial )
 chmod 600 .env.trial
 

@@ -64,7 +64,7 @@ chmod 600 .env.staging
 - 値を、会話・記事・Issue などに貼らないでください。
 - `.env.staging` / `.env.production` を、エージェント（Claude など）に開かせたり、表示させたりしません。
 
-書くキーは 11 個です。
+書くキーは 12 個と、省略できる 1 個（`ALLOWED_EMAILS`）です。
 
 | キー | 内容 |
 | --- | --- |
@@ -75,6 +75,8 @@ chmod 600 .env.staging
 | `APP_URL` | 公開する URL（例: `https://connections.example.com`） |
 | `DEPLOY_TOKEN` | 手順 6 の合言葉 |
 | `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASSWORD` | 手順 4 の控え |
+| `GOOGLE_CLIENT_ID` | Google のクライアント ID（次の「Google のログインの準備」） |
+| `ALLOWED_EMAILS` | ログインできるメールアドレス（カンマ区切り。省略できる。意味は下の節） |
 
 ## 8. `DEPLOY_DIR` の決め方
 
@@ -95,6 +97,37 @@ git grep -nFf .private-names ; echo "exit=$?"
 ```
 
 何も出ず、`exit=1` なら問題ありません。何か出たら、そのファイルから該当の文字列を取り除きます。
+
+## Google のログインの準備
+
+このアプリは、Google のアカウントでログインします。Google Cloud で「クライアント ID」を作り、`.env.<環境>` の `GOOGLE_CLIENT_ID` に書きます。
+画面のメニューの名前や配置は、変わることがあります。見つからないときは、名前の近い項目を探してください。
+
+1. [Google Cloud のコンソール](https://console.cloud.google.com/)で、プロジェクトを作ります（名前は自由です）。
+2. 同意画面（ブランディング）を設定します: <https://console.cloud.google.com/auth/overview>。ユーザーの種類は「外部」、アプリ名と連絡先のメールアドレスを入れます。
+3. 認証情報を作ります: <https://console.cloud.google.com/apis/credentials>。「認証情報を作成」から「OAuth クライアント ID」を選び、アプリケーションの種類を「ウェブ アプリケーション」にします。
+4. 「承認済みの JavaScript 生成元」に、そのサイトの URL を入れます。スキーム（`https://`）から書き、末尾のスラッシュとパスは付けません（例: `https://connections.example.com`）。
+   「承認済みのリダイレクト URI」は、空のままにします。
+5. 作ると、`xxxx.apps.googleusercontent.com` で終わるクライアント ID が出ます。これを `.env.<環境>` の `GOOGLE_CLIENT_ID` に書きます。
+   クライアントの秘密（シークレット）は、このアプリでは使いません。どこにも書かず、保存もしません。
+
+- ステージング用と本番用で、クライアントを別々に作っても、1 つのクライアントに両方の生成元を入れてもかまいません。
+- 手元の開発機で、本物の Google のボタンを試すときは、生成元に `http://localhost` と `http://localhost:<ポート>`（`.env.dev` のポート）の両方を入れます。試さないなら、手元には要りません（手元では代替のログインが使えます）。
+- 同意画面が「テスト」の状態のあいだは、テストユーザーに登録したアカウントだけがログインできます。公開する前に、テストユーザーに自分のアドレスを入れてください。
+- クライアント ID と、Google Cloud のプロジェクトの名前は、リポジトリに入れません。手順 9 の `.private-names` に 1 行ずつ足します。
+
+### `ALLOWED_EMAILS`（ログインできる人）
+
+`.env.<環境>` の `ALLOWED_EMAILS` は、ログインできるメールアドレスの一覧です。
+
+| 値 | 意味 |
+| --- | --- |
+| 空（省略も同じ） | Google のアカウントを持つ人なら、だれでもログインできる |
+| `user@example.com, other@example.com` | カンマで区切ったアドレスの人だけ |
+
+- 空でないなら、アドレスの形（`名前@ドメイン.末尾`）の要素が 1 つ以上必要です。`,` だけのような値は、デプロイの道具が止めます（そのままだと「だれも入れない」になるため）。
+- 英数字と `. _ % + - @ ,` と空白だけ使えます。それ以外の文字があると、デプロイの道具が止めます。
+- `production` で空のままデプロイすると、確認の問いの前に「ALLOWED_EMAILS が空です。だれでもログインできます」と表示されます（止まりはしません）。
 
 ## 10. WAF が API を遮ったとき
 

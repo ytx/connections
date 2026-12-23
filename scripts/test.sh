@@ -56,7 +56,7 @@ if [ -f scripts/build-dist.sh ] && [ -f scripts/smoke.sh ]; then
       && $dc restart dist \
       && $dc up -d --wait dist \
       && curl -sS -f -X POST -H 'X-Deploy-Token: dev-token' "http://localhost:${DIST_PORT}/api/_ops/migrate" > /dev/null \
-      && scripts/smoke.sh "http://localhost:${DIST_PORT}" dev-token \
+      && SMOKE_DEV_LOGIN=present scripts/smoke.sh "http://localhost:${DIST_PORT}" dev-token \
       && no_powered_by "http://localhost:${DIST_PORT}/api/health"
   } || status=1
 fi

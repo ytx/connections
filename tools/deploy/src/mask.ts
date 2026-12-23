@@ -19,3 +19,9 @@ export function deployDirSecrets(dir: string): string[] {
   const last = trimmed.split('/').pop() ?? '';
   return [dir, trimmed, noWeb, last];
 }
+
+// ALLOWED_EMAILS から、伏せ字にする候補を作る：値の全体と、カンマで分けた前後の空白なしのそれぞれ（空は除く）
+export function allowedEmailsSecrets(list: string): string[] {
+  if (list.trim() === '') return [];
+  return [list, ...list.split(',').map((e) => e.trim()).filter((e) => e !== '')];
+}

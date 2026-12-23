@@ -10,6 +10,7 @@ function base(password = 'pw'): ConfigValues {
   return {
     env: 'staging', appUrl: 'https://connections.example.com', release: 'r1', deployToken: token,
     db: { host: 'db.example.com', port: 3306, name: 'connections', user: 'u', password },
+    googleClientId: '000000000000-test.apps.googleusercontent.com', allowedEmails: 'user@example.com',
   };
 }
 
@@ -46,6 +47,8 @@ test('設定の形が Config の期待どおり', () => {
   expect(got).toEqual({
     env: 'staging', app_url: 'https://connections.example.com', release: 'r1', deploy_token: token,
     db: { host: 'db.example.com', port: 3306, name: 'connections', user: 'u', password: 'pw' },
+    google: { client_id: '000000000000-test.apps.googleusercontent.com' },
+    auth: { allowed_emails: 'user@example.com' },
   });
   expect(typeof (got as { db: { port: unknown } }).db.port).toBe('number');
 });
@@ -53,4 +56,28 @@ test('設定の形が Config の期待どおり', () => {
 test('port が整数でなければ拒否する', () => {
   expect(() => renderConfigPhp({ ...base(), db: { ...base().db, port: 1.5 } })).toThrow();
   expect(() => renderConfigPhp({ ...base(), db: { ...base().db, port: NaN } })).toThrow();
+});
+
+test('google.client_id と auth.allowed_emails が元の値と一致する', () => {
+  const got = evalPhp(renderConfigPhp({ ...base(), allowedEmails: 'a@example.com, b@example.com' })) as
+    { google: { client_id: string }; auth: { allowed_emails: string } };
+  expect(got.google.client_id).toBe('000000000000-test.apps.googleusercontent.com');
+  expect(got.auth.allowed_emails).toBe('a@example.com, b@example.com');
+});
+
+test('allowedEmails の引用符や空の値が、そのまま戻る', () => {
+  for (const v of ['a\'b@example.com, "c"@example.com', '', "x'); system('id'); //", 'a\\b']) {
+    const got = evalPhp(renderConfigPhp({ ...base(), allowedEmails: v })) as { auth: { allowed_emails: string } };
+    expect(got.auth.allowed_emails).toBe(v);
+  }
+});
+
+test('googleClientId が形に合わなければ拒否する。メッセージに値を入れない', () => {
+  for (const bad of ["'; phpinfo(); //", '', 'abc.apps.googleusercontent.com.evil', 'A-1.apps.googleusercontent.com', ' 1-a.apps.googleusercontent.com']) {
+    let msg = '';
+    try { renderConfigPhp({ ...base(), googleClientId: bad }); } catch (e) { msg = (e as Error).message; }
+    expect(msg, JSON.stringify(bad)).not.toBe('');
+    if (bad) expect(msg).not.toContain(bad.trim() || 'x');
+    expect(msg).toContain('GOOGLE_CLIENT_ID');
+  }
 });
