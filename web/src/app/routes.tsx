@@ -4,6 +4,8 @@ import DefinitionPage from '../definitions/DefinitionPage'
 import { EditDefinitionPage, NewDefinitionPage } from '../definitions/DefinitionFormPage'
 import MergePage from '../definitions/MergePage'
 import MyDefinitionsPage from '../definitions/MyDefinitionsPage'
+import PlacePage from '../places/PlacePage'
+import PlacesPage from '../places/PlacesPage'
 import AccountPage from './AccountPage'
 import Layout from './Layout'
 
@@ -23,7 +25,11 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route index element={<Navigate to="/definitions" replace />} />
+        <Route index element={<Navigate to="/places" replace />} />
+        <Route path="places">
+          <Route index element={<PlacesPage />} />
+          <Route path=":id" element={<PlacePage />} />
+        </Route>
         <Route path="definitions">
           <Route index element={<MyDefinitionsPage />} />
           <Route path="new" element={<NewDefinitionPage />} />

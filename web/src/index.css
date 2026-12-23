@@ -79,6 +79,21 @@ main {
   text-decoration: none;
 }
 
+/* 狭い画面では、アプリの名前とナビを 1 行に収めるため、リンクの左右を詰める（幅は 44px 以上のまま） */
+@media (max-width: 30rem) {
+  .app-header {
+    column-gap: 0.5rem;
+  }
+
+  .app-header nav {
+    gap: 0;
+  }
+
+  .app-header nav a {
+    padding: 0 0.5rem;
+  }
+}
+
 .app-header nav a[aria-current='page'] {
   color: var(--accent);
   font-weight: 600;
@@ -704,4 +719,105 @@ input[type='checkbox'] {
 
 .def-section .actions {
   align-items: center;
+}
+
+/* 場所の一覧 */
+.place-list {
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.place-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.place-name {
+  flex: 1 1 10rem;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.place-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+/* 行の中で、次の行に回すもの（誤りの文、消す確かめ） */
+.place-row-wide {
+  flex-basis: 100%;
+}
+
+.place-list .confirm {
+  margin-top: 0.25rem;
+}
+
+.place-list .confirm p {
+  margin-top: 0;
+}
+
+.place-list .confirm .actions {
+  margin-bottom: 0;
+}
+
+/* 名前を変える欄。欄が残りの幅を取り、ボタンは右に並ぶ */
+.place-rename {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+/* 幅 390px でも、欄と 2 つのボタンが 1 行に収まる幅から */
+.place-rename input {
+  box-sizing: border-box;
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+
+.place-rename .error {
+  margin: 0;
+}
+
+/* 場所を作るフォーム。欄とボタンを横に並べ、狭ければ積む */
+.place-create {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.75rem;
+}
+
+.place-create .error {
+  margin: 0 0 0.25rem;
+}
+
+.place-create-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.place-create-row input {
+  box-sizing: border-box;
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.place-new {
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.place-new .place-create {
+  margin-top: 0;
 }

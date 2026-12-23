@@ -1,5 +1,5 @@
 import { MutationObserver } from '@tanstack/react-query'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import { apiFetch } from '../api/client'
 import type { Me } from '../api/session'
@@ -20,6 +20,8 @@ function stubApi(handlers: Record<string, Handler>) {
     'GET /api/health': () => json({ ok: true, db: true, release: 'r1' }),
     // /definitions を開くと、一覧のページが自分の定義を問い合わせる
     'GET /api/definitions': () => json({ definitions: [] }),
+    // / と /places を開くと、場所の一覧を問い合わせる
+    'GET /api/places': () => json({ places: [] }),
     ...handlers,
   }
   vi.stubGlobal(
@@ -44,12 +46,17 @@ describe('App', () => {
     expect(r.path()).toBe('/definitions/5')
   })
 
-  test('起動したら「確認中…」。ログインしていれば / は /definitions に移り、「定義」が今のページ', async () => {
+  test('起動したら「確認中…」。ログインしていれば / は /places に移り、「場所」が今のページ', async () => {
     stubApi({ 'GET /api/me': () => json(signedIn) })
     const r = renderWithProviders(<App />, { route: '/' })
     expect(screen.getByText('確認中…')).toBeInTheDocument()
-    expect(await screen.findByRole('link', { name: '定義' })).toHaveAttribute('aria-current', 'page')
-    expect(r.path()).toBe('/definitions')
+    // 移った後の状態を待つ（移る前のナビを拾わないように）
+    await screen.findByRole('link', { name: '場所', current: 'page' })
+    expect(r.path()).toBe('/places')
+    // ナビの並び
+    const nav = screen.getByRole('navigation', { name: 'メニュー' })
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['場所', '定義', '探す', 'アカウント'])
+    expect(screen.getByRole('link', { name: '定義' })).not.toHaveAttribute('aria-current')
     expect(screen.getByRole('link', { name: '探す' })).not.toHaveAttribute('aria-current')
     expect(screen.getByRole('link', { name: 'アカウント' })).not.toHaveAttribute('aria-current')
     expect(await screen.findByText('release: r1')).toBeInTheDocument()
