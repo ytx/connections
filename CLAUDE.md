@@ -15,7 +15,7 @@
 - テスト: `scripts/test.sh`
 - デプロイの通し稽古: `scripts/rehearse-deploy.sh`（手元の FTP サーバを相手に、`deploy.sh` を最初から最後まで試す）
 - デプロイ: `scripts/deploy.sh <staging|production>`。本番は、利用者が端末で実行する（エージェントからは実行できない）
-- サーバの環境の調査: `scripts/probe.sh <staging|production>`
+- サーバの環境の調査: `scripts/probe.sh <staging|production|trial>`
 - 手元で使うポートは、台帳の 22408〜25408 に加えて、稽古用の 20408、21408、26408（127.0.0.1 だけ）
 - PHP と Composer は Docker の中で動かす（この機械には無い）。
 
