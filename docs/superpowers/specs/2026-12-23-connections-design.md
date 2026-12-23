@@ -499,7 +499,7 @@ system-support は、4each のアプリが共通で使うサポート用のサ�
 - CGI 版の値は、php.ini を変えていないときの初期値。CGI 版では、管理画面の php.ini の設定で上限を変えられる（利用者の指摘。変えた後の値は測っていない）。モジュール版では変えられない。**このアプリは php.ini の変更に頼らず、初期値のままで動くように作る**（どちらの版でも、手引きどおりに置くだけで動くようにするため）。
 - 切り替えの反映には、10分以上かかった（1 回目の確認の時点では、まだ切り替わっていなかった）。
 - どちらの版でも、タイムゾーンの初期値は Asia/Tokyo、エラーの画面への表示は無効、OPcache は無効。デプロイの直後に古いコードが動き続けることはない。
-- `Authorization` ヘッダは、CGI 版では PHP に届かなかった（公式の FAQ のとおり）。モジュール版では AUTH_MODULE_RESULT。`X-Deploy-Token` は、どちらの版でも届く。
+- `Authorization` ヘッダは、CGI 版では PHP に届かなかった（公式の FAQ のとおり）。モジュール版でも、`$_SERVER` には現れなかった（手元の Docker の Apache + モジュール版でも同じ。`apache_request_headers()` では試していない）。`X-Deploy-Token` は、どちらの版でも届く。
 - 拡張は、curl、openssl、pdo_mysql、mbstring、sodium、json がそろっている。
 - MySQL は 8.4.13。
 
