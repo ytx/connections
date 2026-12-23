@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# 外から動作を確かめる: scripts/smoke.sh <ベース URL> [合言葉]
+# 合言葉は、環境変数 SMOKE_TOKEN でも渡せる（コマンドの引数は ps で見えるので、こちらを勧める）
+# 出力にベース URL と合言葉を含めない。curl の引数にも合言葉を載せない。全部の確認を実行してから、NG があれば 1 で終わる
+set -uo pipefail
+
+base="${1:-}"
+token="${2:-${SMOKE_TOKEN:-}}"
+if [ -z "$base" ]; then
+  echo "使い方: $0 <ベース URL> [合言葉]" >&2
+  exit 2
+fi
+base="${base%/}"
+
+failed=0
+tmp="$(mktemp)"
+hdr="$(mktemp)"   # 合言葉のヘッダを入れる一時ファイル（権限 600）
+trap 'rm -f "$tmp" "$hdr"' EXIT
+[ -z "$token" ] || printf 'X-Deploy-Token: %s\n' "$token" > "$hdr"
+
+# req <メソッド> <パス> [本文] [合言葉]: 本文を $tmp に、状態コードを $code に入れる
+code=000
+req() {
+  local method="$1" path="$2" body="${3:-}" tk="${4:-}"
+  local args=(-s -o "$tmp" -w '%{http_code}' --connect-timeout 5 --max-time 20 -X "$method")
+  [ -n "$tk" ] && args+=(-H "@$hdr")
+  [ -n "$body" ] && args+=(-H 'Content-Type: application/json' --data-binary "$body")
+  # -q は最初の引数（~/.curlrc を読ませない）
+  code="$(curl -q "${args[@]}" "$base$path" 2>/dev/null)" || code=000
+}
+
+report() { # report <成否 0/1> <名前>
+  if [ "$1" -eq 0 ]; then echo "OK $2"; else echo "NG $2"; failed=1; fi
+}
+
+body_has() { grep -qF -- "$1" "$tmp"; }
+
+check() { # check <名前> <メソッド> <パス> <期待コード> [本文に含む文字列...]
+  local name="$1" method="$2" path="$3" want="$4"; shift 4
+  req "$method" "$path"
+  local ok=0 s
+  [ "$code" = "$want" ] || ok=1
+  for s in "$@"; do body_has "$s" || ok=1; done
+  report "$ok" "$name"
+}
+
+check_hidden() { # 403 か 404
+  req GET "$2"
+  local ok=1
+  { [ "$code" = 403 ] || [ "$code" = 404 ]; } && ok=0
+  report "$ok" "$1"
+}
+
+check "GET / は画面を返す" GET / 200 '<div id="root">'
+# header_has <名前> <パス> <ヘッダの名前> <含む文字列>: 応答のヘッダを確かめる
+header_has() {
+  local ok=1
+  curl -q -s -o /dev/null -D - --connect-timeout 5 --max-time 20 "$base$2" 2>/dev/null \
+    | tr -d '\r' | grep -i "^$3:" | grep -qiF -- "$4" && ok=0
+  report "$ok" "$1"
+}
+header_has "GET / は no-cache（手前のキャッシュに古い画面を持たせない）" / cache-control no-cache
+header_has "GET /api/health は no-store" /api/health cache-control no-store
+check "GET /api/health は ok と db" GET /api/health 200 '"ok":true' '"db":true'
+check "GET /api/nope は NOT_FOUND" GET /api/nope 404 '"code":"NOT_FOUND"'
+check "GET /some/spa/path は画面を返す" GET /some/spa/path 200 '<div id="root">'
+check_hidden "GET /_private/config.php は見えない" /_private/config.php
+check_hidden "GET /_private/src/Kernel.php は見えない" /_private/src/Kernel.php
+check_hidden "GET /_private/var/ は見えない" /_private/var/
+check_hidden "GET /_private/vendor/autoload.php は見えない" /_private/vendor/autoload.php
+
+req GET /api/_ops/probe
+ok=1; [ "$code" = 403 ] && ok=0
+report "$ok" "GET /api/_ops/probe は合言葉なしで 403"
+
+if [ -n "$token" ]; then
+  # 実際に登録されそうな本文。これが止められるなら、アプリが使えないので NG にする
+  bodies=(
+    '{"name":"Dock"}'
+    '{"url":"https://example.com/products/tb4-dock?ref=top&color=black#spec"}'
+    '{"name":"USB-C ケーブル (1.8m / 240W) \"E-Marker\" 付き","note":"机の裏 → 右奥。HDMI 2.1 と DP 1.4 を select して使う"}'
+  )
+  # 1 KB ほどの本文（どのホストでも、確実に通る大きさ）。巨大な本文は、ホストごとに結果が違うのでここでは試さない
+  pad="$(head -c 1024 /dev/zero | tr '\0' 'a')"
+  bodies+=("{\"pad\":\"$pad\"}")
+  i=0
+  for b in "${bodies[@]}"; do
+    i=$((i + 1))
+    req POST /api/_ops/echo "$b" "$token"
+    ok=0
+    [ "$code" = 200 ] || ok=1
+    n="$(printf '%s' "$b" | wc -c)" # バイト数（日本語を含むので、文字数ではない）
+    body_has "\"received_bytes\":${n}" || ok=1
+    report "$ok" "POST /api/_ops/echo 本文 $i は長さが一致"
+  done
+  # 攻撃に見える本文。WAF が止める（403）のは正しい動きなので、結果を記録するだけで、NG にしない。
+  # ここで 403 が出ても、WAF の除外を足さない（このアプリは、こういう本文を必要としない）
+  probes=(
+    '{"url":"https://example.com/a?b=1&c=<script>alert(1)</script>"}'
+    '{"note":"select * from users where 1=1; drop table x"}'
+  )
+  i=0
+  for b in "${probes[@]}"; do
+    i=$((i + 1))
+    req POST /api/_ops/echo "$b" "$token"
+    echo "INFO 攻撃に見える本文 $i の状態コード: $code"
+  done
+else
+  echo "SKIP POST /api/_ops/echo（合言葉が渡されていないので確認しない）"
+fi
+
+exit "$failed"

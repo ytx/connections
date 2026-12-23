@@ -1,0 +1,162 @@
+name: connections
+
+services:
+  db:
+    image: mysql:8.4
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: connections
+      MYSQL_USER: connections
+      MYSQL_PASSWORD: connections
+      TZ: Asia/Tokyo
+    ports:
+      - "127.0.0.1:${DB_PORT}:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+      - ./docker/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uconnections -pconnections --silent"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: ./docker/php
+    environment:
+      TZ: Asia/Tokyo
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${API_PORT}:80"
+    volumes:
+      - ./api:/app
+      - ./api/public:/var/www/html/api
+      - ./api/src:/var/www/html/_private/src
+      - ./api/vendor:/var/www/html/_private/vendor
+      - ./api/migrations:/var/www/html/_private/migrations
+      - ./api/private.htaccess:/var/www/html/_private/.htaccess:ro
+      - ./api/config.dev.php:/var/www/html/_private/config.php:ro
+      - api-var:/var/www/html/_private/var
+
+  dist:
+    profiles: ["dist"]
+    build: ./docker/php
+    # 起動のたびに /dist から docroot を作り直す（dist/ を作り直したら restart で反映される）
+    command: ["/dist-start.sh"]
+    environment:
+      TZ: Asia/Tokyo
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${DIST_PORT}:80"
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1/api/health') === false ? 1 : 0);"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 3s
+    volumes:
+      # dist/ が無いときは、Docker に root のフォルダを作らせず、起動を失敗させる
+      - type: bind
+        source: ./dist
+        target: /dist
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./docker/php/dist-start.sh:/dist-start.sh:ro
+      - ./api/config.dev.php:/var/www/html/_private/config.php:ro
+      - dist-var:/var/www/html/_private/var
+
+  # テスト用の FTP サーバ（profile ftp-test）。ホストにポートは公開しない。
+  # 結合テストは、同じネットワークの ftp-test-runner の中から ftp:21 につなぐ
+  ftp:
+    profiles: ["ftp-test"]
+    # delfer/alpine-ftp-server（タグなし = latest）を、ダイジェストで固定する
+    image: delfer/alpine-ftp-server@sha256:b27013e7436cea343826ba7edb77aa3a8b2d22df14e366b82d10a3b0b5ecc880
+    environment:
+      USERS: "deploy|deploy-pass|/ftp/deploy"
+      MIN_PORT: "21000"
+      MAX_PORT: "21010"
+    volumes:
+      - ftp-data:/ftp/deploy
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 21"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  ftp-test-runner:
+    profiles: ["ftp-test"]
+    image: node:24
+    working_dir: /repo/tools/deploy
+    command: ["node_modules/.bin/vitest", "run", "test/ftp.integration.test.ts"]
+    environment:
+      FTP_TEST_HOST: ftp
+      FTP_TEST_USER: deploy
+      FTP_TEST_PASSWORD: deploy-pass
+      HOME: /tmp
+    depends_on:
+      ftp:
+        condition: service_healthy
+    volumes:
+      - ./tools/deploy:/repo/tools/deploy:ro
+
+  # 通し稽古（scripts/rehearse-deploy.sh）用の FTP サーバ（profile ftp-test）。127.0.0.1 にだけ公開する（制御とパッシブ 1 本）。
+  # 結合テスト用の ftp とは別のボリューム・別のポートにして、scripts/test.sh の後片付けと干渉しないようにする
+  trial-ftp:
+    profiles: ["ftp-test"]
+    # delfer/alpine-ftp-server（タグなし = latest）を、ダイジェストで固定する
+    image: delfer/alpine-ftp-server@sha256:b27013e7436cea343826ba7edb77aa3a8b2d22df14e366b82d10a3b0b5ecc880
+    environment:
+      USERS: "deploy|deploy-pass|/ftp/deploy"
+      MIN_PORT: "20408"
+      MAX_PORT: "20408"
+    ports:
+      - "127.0.0.1:${FTP_TEST_PORT:-21408}:21"
+      - "127.0.0.1:${FTP_TEST_PASV_PORT:-20408}:20408"
+    volumes:
+      - trial-ftp-data:/ftp/deploy
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 21"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # 通し稽古の送り先を Apache で配る（profile ftp-test）。trial-ftp のボリュームの中の稽古用のフォルダを、読み取り専用で見る
+  trial-web:
+    profiles: ["ftp-test"]
+    build: ./docker/php
+    environment:
+      TZ: Asia/Tokyo
+      # 本物のサーバと同じく、PHP を FTP のアカウントの持ち主（trial-ftp の deploy）として動かす。
+      # デプロイの道具が 600 にする config.php を、読めるようにするため（deploy の uid は 1000 の前提）
+      APACHE_RUN_USER: "#1000"
+      APACHE_RUN_GROUP: "#1000"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${TRIAL_PORT:-26408}:80"
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1/api/health') === false ? 1 : 0);"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 3s
+    volumes:
+      - type: volume
+        source: trial-ftp-data
+        target: /var/www/html
+        read_only: true
+        volume:
+          subpath: trial.example.com
+
+volumes:
+  db-data:
+  api-var:
+  dist-var:
+  ftp-data:
+  trial-ftp-data:

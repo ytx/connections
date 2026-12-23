@@ -1,0 +1,111 @@
+# テストだけを実行する。デプロイはしない（デプロイは手元から行う）。Secrets は使わない
+name: ci
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: api (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.3", "8.4", "8.5"]
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: connections_test
+          MYSQL_USER: connections
+          MYSQL_PASSWORD: connections
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uconnections -pconnections --silent"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      TEST_DB_HOST: 127.0.0.1
+      TEST_DB_PORT: "3306"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_mysql
+          tools: composer:v2
+      - run: composer install --no-interaction --prefer-dist
+        working-directory: api
+      - run: vendor/bin/phpunit
+        working-directory: api
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: pnpm --dir web exec tsc --noEmit -p tsconfig.app.json
+      - run: pnpm --dir web exec vitest run
+
+  deploy-tool:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: tools/deploy/pnpm-lock.yaml
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+      - run: pnpm --dir tools/deploy install --frozen-lockfile
+      - name: 単体のテストと型の検査（configPhp は、この機械の PHP で確かめる）
+        run: |
+          pnpm --dir tools/deploy exec vitest run
+          pnpm --dir tools/deploy exec tsc --noEmit
+        env:
+          PHP_CMD: php
+      - name: FTP の結合テスト（scripts/test.sh と同じやり方）
+        run: |
+          cp .env.dev.example .env.dev
+          ftp="docker compose --env-file .env.dev --profile ftp-test"
+          $ftp up -d --wait ftp
+          $ftp run --rm --user "$(id -u):$(id -g)" ftp-test-runner
+
+  dist:
+    name: dist（scripts/test.sh を通す）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          tools: composer:v2
+      - run: composer install --no-interaction --prefer-dist
+        working-directory: api
+      - run: pnpm --dir web install --frozen-lockfile
+      - run: pnpm --dir tools/deploy install --frozen-lockfile
+      - run: scripts/test.sh

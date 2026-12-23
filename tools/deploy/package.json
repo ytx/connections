@@ -1,0 +1,21 @@
+{
+  "name": "connections-deploy",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run && tsc --noEmit",
+    "deploy": "tsx src/cli.ts deploy",
+    "dry-run": "tsx src/cli.ts dry-run",
+    "render-config": "tsx src/cli.ts render-config"
+  },
+  "dependencies": {
+    "basic-ftp": "^6.2.6"
+  },
+  "devDependencies": {
+    "@types/node": "24",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

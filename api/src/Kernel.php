@@ -1,0 +1,81 @@
+<?php
+declare(strict_types=1);
+
+namespace App;
+
+use App\Http\HttpError;
+use App\Http\Request;
+use App\Http\Response;
+use App\Http\Router;
+use App\Ops\HttpGet;
+use App\Ops\OpsController;
+
+final class Kernel
+{
+    private readonly Router $router;
+
+    /** @param \Closure():\PDO $pdoFactory 呼ばれるまでつながない */
+    public function __construct(
+        private readonly Config $config,
+        private readonly \Closure $pdoFactory,
+        string $privateDir,
+        ?\Closure $httpGet = null,
+        /** @var array{default:string,ini:string}|null アプリが変える前の、ホストのタイムゾーン */
+        ?array $serverTimezone = null,
+    ) {
+        $this->router = new Router();
+        $ops = new OpsController(
+            $config,
+            $pdoFactory,
+            $privateDir,
+            $httpGet ?? HttpGet::create(),
+            $serverTimezone ?? ['default' => date_default_timezone_get(), 'ini' => (string) ini_get('date.timezone')],
+        );
+        $this->router->add('POST', '/_ops/migrate', fn (Request $r, array $p): Response => $ops->migrate($r));
+        $this->router->add('GET', '/_ops/probe', fn (Request $r, array $p): Response => $ops->probe($r));
+        $this->router->add('POST', '/_ops/echo', fn (Request $r, array $p): Response => $ops->echo($r));
+        $this->router->add('GET', '/health', fn (Request $r, array $p): Response => $this->health());
+    }
+
+    public function handle(Request $request): Response
+    {
+        try {
+            // 宣言した長さより受け取った本文が短いのは、post_max_size などで本文が捨てられたとき
+            $declared = $request->header('Content-Length');
+            if ($declared !== null && ctype_digit($declared) && (int) $declared > strlen($request->body)) {
+                throw new HttpError(413, 'PAYLOAD_TOO_LARGE', '送られたデータが大きすぎます');
+            }
+            return $this->router->dispatch($request);
+        } catch (HttpError $e) {
+            return self::error($e->status, $e->errorCode, $e->getMessage());
+        } catch (\Throwable $e) {
+            // 引数を含むスタックトレースは残さない（接続の引数に DB のパスワードが入りうる）
+            $line = sprintf('%s: %s in %s:%d', $e::class, $e->getMessage(), $e->getFile(), $e->getLine());
+            for ($prev = $e->getPrevious(); $prev !== null; $prev = $prev->getPrevious()) {
+                $line .= sprintf(' (previous: %s: %s)', $prev::class, $prev->getMessage());
+            }
+            error_log(preg_replace('/[\r\n]+/', ' ', $line) ?? $line);
+            return self::error(500, 'INTERNAL', 'サーバでエラーが起きました');
+        }
+    }
+
+    private function health(): Response
+    {
+        try {
+            ($this->pdoFactory)()->query('SELECT 1');
+            $db = true;
+        } catch (\PDOException $e) {
+            error_log('health: DB に接続できません: ' . $e->getMessage());
+            $db = false;
+        }
+        return Response::json(
+            ['ok' => $db, 'db' => $db, 'release' => (string) $this->config->get('release')],
+            $db ? 200 : 503,
+        );
+    }
+
+    private static function error(int $status, string $code, string $message): Response
+    {
+        return Response::json(['error' => ['code' => $code, 'message' => $message]], $status);
+    }
+}
