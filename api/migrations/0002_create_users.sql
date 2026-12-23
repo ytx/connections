@@ -1,0 +1,11 @@
+CREATE TABLE users (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  google_sub VARCHAR(255) NOT NULL,
+  email VARCHAR(320) NOT NULL,
+  name VARCHAR(255) NOT NULL,
+  picture_url VARCHAR(2048) NULL,
+  suspended_at DATETIME NULL,
+  created_at DATETIME NOT NULL,
+  last_login_at DATETIME NOT NULL,
+  UNIQUE KEY uq_users_google_sub (google_sub)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
