@@ -125,7 +125,7 @@ services:
       timeout: 3s
       retries: 30
 
-  # 通し稽古の送り先を Apache で配る（profile ftp-test）。trial-ftp のボリュームの中の稽古用のフォルダを、読み取り専用で見る
+  # 通し稽古の送り先を Apache で配る（profile ftp-test）。trial-ftp のボリュームの中の稽古用のフォルダを見る（本物のサーバと同じく、PHP が _private/var/ に書ける）
   trial-web:
     profiles: ["ftp-test"]
     build: ./docker/php
@@ -150,7 +150,6 @@ services:
       - type: volume
         source: trial-ftp-data
         target: /var/www/html
-        read_only: true
         volume:
           subpath: trial.example.com
 

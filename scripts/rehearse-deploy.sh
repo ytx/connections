@@ -42,7 +42,7 @@ echo "== 稽古の準備 =="
   chown -R deploy:deploy trial.example.com other-site.example.com
   chmod 755 trial.example.com other-site.example.com
   chmod 644 trial.example.com/.connections-app $neighbor"
-"${dc[@]}" up -d trial-web
+"${dc[@]}" up -d --build trial-web
 
 ( umask 077
   {
