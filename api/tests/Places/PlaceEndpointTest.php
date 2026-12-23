@@ -90,7 +90,8 @@ final class PlaceEndpointTest extends PlaceCase
     {
         $place = $this->place($this->a['cookies']);
         $res = $this->call('DELETE', '/places/' . $place['id'], null, $this->a['cookies']);
-        $this->assertSame(204, $res->status);
+        $this->assertSame(200, $res->status);
+        $this->assertSame(['ok' => true], $res->body);
         $this->assertSame([], $this->list($this->a['cookies']));
         $this->assertSame(0, $this->rows('places'));
         // もう無いので 404
@@ -105,7 +106,7 @@ final class PlaceEndpointTest extends PlaceCase
             'INSERT INTO items (place_id, definition_id, name, diagram_x, diagram_y, cable_length_cm, created_at, updated_at)
              VALUES (?, ?, NULL, 0, 0, NULL, ?, ?)'
         )->execute([$place['id'], $def, '2026-01-01 00:00:00', '2026-01-01 00:00:00']);
-        $this->assertSame(204, $this->call('DELETE', '/places/' . $place['id'], null, $this->a['cookies'])->status);
+        $this->assertSame(200, $this->call('DELETE', '/places/' . $place['id'], null, $this->a['cookies'])->status);
         $this->assertSame(0, $this->rows('items'));
         $this->assertSame(1, $this->rows('definitions'));
     }
@@ -181,5 +182,19 @@ final class PlaceEndpointTest extends PlaceCase
         $this->pdo->beginTransaction();
         $this->assertSame($place['id'], $places->ownedBy($place['id'], $this->a['id'], true)['id'] ?? null);
         $this->pdo->rollBack();
+    }
+
+    public function testRenameAndDeleteCheckOwner(): void
+    {
+        // 呼ぶ側が持ち主の確かめを忘れても、ほかの人の行には届かない
+        $place = $this->place($this->a['cookies']);
+        $places = new Places($this->pdo, $this->clock->closure());
+        $this->assertFalse($places->rename($place['id'], $this->b['id'], '乗っ取り'));
+        $this->assertFalse($places->delete($place['id'], $this->b['id']));
+        $this->assertSame('自宅', $this->pdo->query('SELECT name FROM places')->fetchColumn());
+        $this->assertTrue($places->rename($place['id'], $this->a['id'], '実家'));
+        $this->assertSame('実家', $this->pdo->query('SELECT name FROM places')->fetchColumn());
+        $this->assertTrue($places->delete($place['id'], $this->a['id']));
+        $this->assertSame(0, $this->rows('places'));
     }
 }

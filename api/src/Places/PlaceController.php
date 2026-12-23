@@ -48,7 +48,7 @@ final class PlaceController
         // 持ち主を先に確かめる（ほかの人の場所に誤った名前を送っても、422 ではなく 404）
         $row = $this->owned(Ids::path($id), $viewerId);
         $name = self::name($request->json());
-        if (!$this->places->rename($row['id'], $name)) {
+        if (!$this->places->rename($row['id'], $viewerId, $name)) {
             throw self::notFound();
         }
         $updated = $this->places->ownedBy($row['id'], $viewerId) ?? throw self::notFound();
@@ -59,10 +59,10 @@ final class PlaceController
     {
         $viewerId = $this->viewer($request);
         $row = $this->owned(Ids::path($id), $viewerId);
-        if (!$this->places->delete($row['id'])) {
+        if (!$this->places->delete($row['id'], $viewerId)) {
             throw self::notFound();
         }
-        return Response::json([], 204);
+        return Response::json(['ok' => true]);
     }
 
     /** @return Row */

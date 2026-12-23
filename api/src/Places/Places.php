@@ -72,28 +72,25 @@ final class Places
         });
     }
 
-    /** @return bool その場所があったか */
-    public function rename(int $id, string $name): bool
+    /**
+     * 持ち主を条件に入れて書き換える（呼ぶ側が確かめを忘れても、ほかの人の行に届かない）
+     *
+     * @return bool その人の場所があったか
+     */
+    public function rename(int $id, int $ownerId, string $name): bool
     {
-        $st = $this->pdo->prepare('UPDATE places SET name = ?, updated_at = ? WHERE id = ?');
-        $st->execute([$name, $this->now(), $id]);
+        $st = $this->pdo->prepare('UPDATE places SET name = ?, updated_at = ? WHERE id = ? AND owner_id = ?');
+        $st->execute([$name, $this->now(), $id, $ownerId]);
         // 同じ名前・同じ時刻では、変わった行の数が 0 になるので、あるかどうかは別に確かめる
-        return $st->rowCount() > 0 || $this->exists($id);
+        return $st->rowCount() > 0 || $this->ownedBy($id, $ownerId) !== null;
     }
 
-    /** @return bool 消したか（実物と結線は、外部キーで一緒に消える） */
-    public function delete(int $id): bool
+    /** @return bool 消したか（実物と結線は、外部キーで一緒に消える）。ほかの人の場所は消さない */
+    public function delete(int $id, int $ownerId): bool
     {
-        $st = $this->pdo->prepare('DELETE FROM places WHERE id = ?');
-        $st->execute([$id]);
+        $st = $this->pdo->prepare('DELETE FROM places WHERE id = ? AND owner_id = ?');
+        $st->execute([$id, $ownerId]);
         return $st->rowCount() > 0;
-    }
-
-    private function exists(int $id): bool
-    {
-        $st = $this->pdo->prepare('SELECT 1 FROM places WHERE id = ?');
-        $st->execute([$id]);
-        return $st->fetchColumn() !== false;
     }
 
     /** @param array<string,mixed> $r @return Row */
