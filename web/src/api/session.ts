@@ -1,0 +1,65 @@
+import { ApiFailure, apiFetch } from './client'
+
+export type User = { id: number; email: string; name: string; picture_url: string | null }
+export type Me = { user: User | null; google_client_id: string; dev_login: boolean }
+
+export function isUser(v: unknown): v is User {
+  if (typeof v !== 'object' || v === null) return false
+  const u = v as Record<string, unknown>
+  return (
+    typeof u.id === 'number' &&
+    typeof u.email === 'string' &&
+    typeof u.name === 'string' &&
+    (u.picture_url === null || typeof u.picture_url === 'string')
+  )
+}
+
+function isMe(v: unknown): v is Me {
+  if (typeof v !== 'object' || v === null) return false
+  const m = v as Record<string, unknown>
+  return (
+    (m.user === null || isUser(m.user)) && typeof m.google_client_id === 'string' && typeof m.dev_login === 'boolean'
+  )
+}
+
+function unknownShape(): ApiFailure {
+  return new ApiFailure({ status: 200, code: 'UNKNOWN', message: '' })
+}
+
+export async function fetchMe(fetchImpl?: typeof fetch): Promise<Me> {
+  const body = await apiFetch<unknown>('/me', undefined, fetchImpl)
+  if (!isMe(body)) throw unknownShape()
+  return { user: body.user, google_client_id: body.google_client_id, dev_login: body.dev_login }
+}
+
+// ログイン系の応答（{ user }）から user を取り出す。他のモジュールからも使う
+export function userFrom(body: unknown): User {
+  const user = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).user : undefined
+  if (!isUser(user)) throw unknownShape()
+  return user
+}
+
+export async function signInWithGoogle(credential: string, fetchImpl?: typeof fetch): Promise<User> {
+  return userFrom(await apiFetch<unknown>('/auth/google', { method: 'POST', body: { credential } }, fetchImpl))
+}
+
+export async function signOut(fetchImpl?: typeof fetch): Promise<void> {
+  await apiFetch<unknown>('/auth/logout', { method: 'POST' }, fetchImpl)
+}
+
+export async function deleteAccount(fetchImpl?: typeof fetch): Promise<void> {
+  await apiFetch<unknown>('/me', { method: 'DELETE' }, fetchImpl)
+}
+
+const MESSAGES: Record<string, string> = {
+  NOT_ALLOWED: 'このアカウントでは、まだ利用できません',
+  SUSPENDED: 'このアカウントは停止されています',
+  LOGIN_UNAVAILABLE: 'いま、ログインできません。しばらくしてから試してください',
+  INVALID_CREDENTIAL: 'ログインを確認できませんでした。もう一度試してください',
+  NETWORK: 'サーバにつながりません',
+}
+
+// 誤りのコードから、画面に出す文。サーバの message は使わない
+export function messageFor(code: string): string {
+  return Object.hasOwn(MESSAGES, code) ? MESSAGES[code] : 'エラーが起きました'
+}
