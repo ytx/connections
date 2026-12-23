@@ -42,6 +42,8 @@
 
 ## Global Constraints
 
+> **読み替え（実行中に決めた）**：本文の「→ 204」（場所・実物・結線の DELETE、位置の PUT、それぞれのテストの期待）は、すべて **200 `{"ok":true}`** と読み替える。既存の `DELETE /definitions/{id}` と同じ形で、実装もテストもそうなっている。本文は、実行の記録として書き換えない。
+
 - SSH、SFTP、サーバ上でのコマンド実行を使わない。サーバに届く手段は、FTPS と HTTPS だけ。
 - cron を使わない（この計画では 0 個）。
 - PHP のコードは 8.3、8.4、8.5 のどれでも、CGI 版でもモジュール版でも動く。PHP の設定を `.htaccess` や php.ini に書かない。サーバの `serialize_precision` は 17（JSON は `Response` が作る。`json_encode` を直接、応答に使わない）。
