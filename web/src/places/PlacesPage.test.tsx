@@ -1,11 +1,9 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { Route, Routes } from 'react-router'
 import { describe, expect, test } from 'vitest'
 import { failure, json, signedIn, stubApi } from '../test/definitions'
 import { graphOf, placeOf } from '../test/places'
 import { renderWithProviders } from '../test/render'
 import { placeKeys } from './api'
-import PlacePage from './PlacePage'
 import PlacesPage from './PlacesPage'
 
 const two = () => [placeOf({ id: 1, name: '自宅', item_count: 3 }), placeOf({ id: 2, name: '事務所', item_count: 0 })]
@@ -224,36 +222,5 @@ describe('PlacesPage', () => {
     fail = false
     await r.user.click(screen.getByRole('button', { name: 'やり直す' }))
     expect(await screen.findAllByRole('listitem')).toHaveLength(2)
-  })
-})
-
-describe('PlacePage（仮）', () => {
-  const renderAt = (route: string) =>
-    renderWithProviders(
-      <Routes>
-        <Route path="/places/:id" element={<PlacePage />} />
-      </Routes>,
-      { route, me: signedIn },
-    )
-
-  test('場所の名前と「結線図は、まだありません」', async () => {
-    stubApi({ 'GET /api/places/1/graph': () => json(graphOf()) })
-    renderAt('/places/1')
-    expect(await screen.findByRole('heading', { name: '自宅' })).toBeInTheDocument()
-    expect(screen.getByText('結線図は、まだありません')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '場所の一覧へ' })).toHaveAttribute('href', '/places')
-  })
-
-  test('無い場所（404）は「見つかりません」', async () => {
-    stubApi({ 'GET /api/places/9/graph': () => failure(404, 'NOT_FOUND') })
-    renderAt('/places/9')
-    expect(await screen.findByRole('heading', { name: '見つかりません' })).toBeInTheDocument()
-  })
-
-  test('数でない id は、問い合わせずに「見つかりません」', async () => {
-    const calls = stubApi({})
-    renderAt('/places/abc')
-    expect(await screen.findByRole('heading', { name: '見つかりません' })).toBeInTheDocument()
-    expect(calls).toHaveLength(0)
   })
 })

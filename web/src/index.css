@@ -821,3 +821,212 @@ input[type='checkbox'] {
 .place-new .place-create {
   margin-top: 0;
 }
+
+/* 結線図（React Flow）。ライブラリの CSS は xyflow の層にあり、ここ（層の外）が優先する */
+.diagram {
+  height: clamp(22rem, 65vh, 45rem);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.diagram .react-flow {
+  --xy-background-color: var(--bg);
+  --xy-edge-label-background-color: var(--bg);
+  --xy-edge-label-color: var(--fg);
+}
+
+.diagram-loading {
+  display: grid;
+  place-items: center;
+  height: clamp(22rem, 65vh, 45rem);
+  margin: 0;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+/* 図の操作（拡大、縮小、全体を収める）。ほかのボタンの決まり（高さ 44px、左右の余白）を、ここでは外す */
+.diagram .react-flow__controls {
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+.diagram .react-flow__controls button {
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 0;
+  padding: 0;
+  color: var(--fg);
+  background: var(--bg);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.diagram .react-flow__controls button:last-child {
+  border-bottom: 0;
+}
+
+.diagram .react-flow__controls button svg {
+  fill: currentColor;
+}
+
+/* 箱。種類は、左上の文字と、枠の形で分かる（機器は実線、ケーブルは破線で角が丸い、アダプタは二重線） */
+.item-node {
+  min-width: 9rem;
+  max-width: 15rem;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--fg);
+  background: var(--bg);
+  border: 2px solid var(--fg);
+  border-radius: 0.375rem;
+}
+
+.item-node-cable {
+  border-style: dashed;
+  border-radius: 1rem;
+}
+
+.item-node-adapter {
+  border-style: double;
+  border-width: 4px;
+}
+
+.react-flow__node.selected .item-node,
+.react-flow__node:focus-visible .item-node {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.react-flow__node:focus-visible {
+  outline: none;
+}
+
+.item-node-head {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.item-node-kind {
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.item-node-title {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.item-node-ports {
+  margin: 0;
+  padding: 0.25rem 0;
+  list-style: none;
+}
+
+/* ポートの行。端子は、行の左（入力と指定なし）か右（出力）の縁に出る */
+.item-node-port {
+  position: relative;
+  display: flex;
+  gap: 0.4rem;
+  align-items: baseline;
+  padding: 0.15rem 0.75rem;
+}
+
+.item-node-port.out {
+  flex-direction: row-reverse;
+  text-align: right;
+}
+
+.item-node-port-shape {
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.diagram .react-flow__handle {
+  width: 0.6rem;
+  height: 0.6rem;
+  background: var(--bg);
+  border: 2px solid var(--fg);
+}
+
+/* 線。警告のある線は、色に加えて破線にする（色だけに頼らない） */
+.diagram .line-edge .react-flow__edge-path {
+  stroke: var(--muted);
+  stroke-width: 2;
+}
+
+.diagram .line-edge-warning .react-flow__edge-path {
+  stroke: var(--danger);
+  stroke-width: 2.5;
+  stroke-dasharray: 8 5;
+}
+
+.diagram .react-flow__edge.selected .react-flow__edge-path,
+.diagram .react-flow__edge:focus-visible .react-flow__edge-path {
+  stroke: var(--accent);
+}
+
+.line-label {
+  position: absolute;
+  /* 箱より上に出す（警告の文が箱に隠れないように）。選んだ箱は、さらに上に出る */
+  z-index: 1;
+  display: grid;
+  max-width: 12rem;
+  padding: 0.1rem 0.4rem;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+}
+
+.line-label-warning {
+  border: 1px dashed var(--danger);
+}
+
+.line-warning {
+  font-weight: 600;
+  color: var(--danger);
+}
+
+/* 図と同じ内容を、文で読める形にしたもの */
+.diagram-list {
+  margin-top: 1rem;
+}
+
+.diagram-list summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--accent);
+}
+
+.diagram-list summary::before {
+  content: '▸';
+  margin-right: 0.4rem;
+}
+
+.diagram-list[open] summary::before {
+  content: '▾';
+}
+
+.diagram-list summary::-webkit-details-marker {
+  display: none;
+}
+
+.diagram-list h2 {
+  font-size: 1rem;
+}
+
+.diagram-list ul {
+  padding-left: 1.25rem;
+}

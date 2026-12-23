@@ -1,0 +1,218 @@
+import { describe, expect, test } from 'vitest'
+import {
+  cableDefinition,
+  connectionOf,
+  graphDefinitionOf,
+  graphOf,
+  itemOf,
+  monitorDefinition,
+} from '../../test/places'
+import type { Connection, Graph } from '../types'
+import { handleId, itemIdOfNode, layoutPositions, nodeId, toDiagram } from './model'
+
+// 実物 1 と 3 は PC（11 HDMI 出力 out、12 LAN none）、2 はモニター（21 HDMI 入力 in、22 USB-C none）、
+// 4 と 5 は HDMI ケーブル（31、32。どちらも none、150 cm）
+const pc1 = itemOf()
+const monitor = itemOf({ id: 2, definition_id: 2, x: 300, y: 0 })
+const pc3 = itemOf({ id: 3, x: 0, y: 200 })
+const cable4 = itemOf({ id: 4, definition_id: 3, x: 150, y: 100 })
+const cable5 = itemOf({ id: 5, definition_id: 3, x: 150, y: 300 })
+
+const conn = (id: number, a: [number, number], b: [number, number], warning: Connection['warning'] = null) =>
+  connectionOf({ id, a: { item_id: a[0], port_id: a[1] }, b: { item_id: b[0], port_id: b[1] }, warning })
+
+function graphWith(connections: Connection[], items = [pc1, monitor, pc3, cable4]): Graph {
+  return graphOf({
+    definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()],
+    items,
+    connections,
+  })
+}
+
+describe('toDiagram の向きの警告', () => {
+  test('出力と出力を直接つなぐ → directionWarning', () => {
+    const { lines } = toDiagram(graphWith([conn(1, [1, 11], [3, 11])]))
+    expect(lines).toHaveLength(1)
+    expect(lines[0].directionWarning).toBe(true)
+  })
+
+  test('出力と出力を、2 ポートのケーブルでつなぐ → directionWarning', () => {
+    const { lines } = toDiagram(graphWith([conn(1, [1, 11], [4, 31]), conn(2, [4, 32], [3, 11])]))
+    expect(lines).toHaveLength(1)
+    expect(lines[0].directionWarning).toBe(true)
+  })
+
+  test('入力と入力も directionWarning', () => {
+    const monitor2 = itemOf({ id: 6, definition_id: 2 })
+    const { lines } = toDiagram(graphWith([conn(1, [2, 21], [6, 21])], [pc1, monitor, monitor2]))
+    expect(lines[0].directionWarning).toBe(true)
+  })
+
+  test('出力と入力、出力と指定なし → false', () => {
+    const { lines } = toDiagram(graphWith([conn(1, [1, 11], [2, 21]), conn(2, [3, 11], [2, 22])]))
+    expect(lines.map((l) => l.directionWarning)).toEqual([false, false])
+  })
+
+  test('片方だけつながったケーブル（箱のまま）の線 → false', () => {
+    const { lines } = toDiagram(graphWith([conn(1, [1, 11], [4, 31])]))
+    expect(lines[0].directionWarning).toBe(false)
+  })
+})
+
+describe('toDiagram の箱と線', () => {
+  test('機器 2 台を直接つなぐ → 箱 2、線 1（cableItemId は null）', () => {
+    const { boxes, lines } = toDiagram(graphWith([conn(7, [1, 11], [2, 21])], [pc1, monitor]))
+    expect(boxes.map((b) => b.itemId)).toEqual([1, 2])
+    expect(lines).toEqual([
+      {
+        key: 'c7',
+        from: { item_id: 1, port_id: 11 },
+        to: { item_id: 2, port_id: 21 },
+        cableItemId: null,
+        connectionIds: [7],
+        label: '',
+        warning: null,
+        directionWarning: false,
+      },
+    ])
+  })
+
+  test('機器 2 台を 2 ポートのケーブルでつなぐ → 箱 2、線 1（cableItemId あり、connectionIds 2 つ、ラベルあり）', () => {
+    const { boxes, lines } = toDiagram(
+      graphWith([conn(1, [1, 11], [4, 31]), conn(2, [4, 32], [2, 21])], [pc1, monitor, cable4]),
+    )
+    expect(boxes.map((b) => b.itemId)).toEqual([1, 2])
+    expect(lines).toEqual([
+      {
+        key: 'k4',
+        from: { item_id: 1, port_id: 11 },
+        to: { item_id: 2, port_id: 21 },
+        cableItemId: 4,
+        connectionIds: [1, 2],
+        label: 'HDMI ケーブル（150 cm）',
+        warning: null,
+        directionWarning: false,
+      },
+    ])
+  })
+
+  test('ケーブルの線の向きは、ケーブルのポートの並びの順（結線の a と b の向きによらない）', () => {
+    // 1 つ目のポート（31）に モニター、2 つ目（32）に PC。結線の a がケーブルの側
+    const { lines } = toDiagram(
+      graphWith([conn(1, [4, 32], [1, 11]), conn(2, [4, 31], [2, 21])], [pc1, monitor, cable4]),
+    )
+    expect(lines[0].from).toEqual({ item_id: 2, port_id: 21 })
+    expect(lines[0].to).toEqual({ item_id: 1, port_id: 11 })
+    expect(lines[0].connectionIds).toEqual([2, 1])
+  })
+
+  test('片方だけつながったケーブル → 箱 3、線 1', () => {
+    const { boxes, lines } = toDiagram(graphWith([conn(1, [1, 11], [4, 31])], [pc1, monitor, cable4]))
+    expect(boxes.map((b) => b.itemId)).toEqual([1, 2, 4])
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatchObject({ cableItemId: null, connectionIds: [1], label: '' })
+  })
+
+  test('3 ポートのケーブル（分岐）→ 箱として残る', () => {
+    const splitter = graphDefinitionOf({
+      id: 5,
+      kind: 'cable',
+      name: '分岐ケーブル',
+      ports: [
+        { ...cableDefinition().ports[0], id: 51 },
+        { ...cableDefinition().ports[0], id: 52 },
+        { ...cableDefinition().ports[0], id: 53 },
+      ],
+    })
+    const s = itemOf({ id: 9, definition_id: 5 })
+    const graph = graphOf({
+      definitions: [graphDefinitionOf(), monitorDefinition(), splitter],
+      items: [pc1, monitor, pc3, s],
+      connections: [conn(1, [1, 11], [9, 51]), conn(2, [9, 52], [2, 21]), conn(3, [9, 53], [3, 11])],
+    })
+    const { boxes, lines } = toDiagram(graph)
+    expect(boxes.map((b) => b.itemId)).toEqual([1, 2, 3, 9])
+    expect(lines.map((l) => l.cableItemId)).toEqual([null, null, null])
+  })
+
+  test('ケーブルどうしをつないだ 2 本は、どちらも箱のまま（端が箱にならないため）', () => {
+    const { boxes, lines } = toDiagram(
+      graphWith(
+        [conn(1, [1, 11], [4, 31]), conn(2, [4, 32], [5, 31]), conn(3, [5, 32], [2, 21])],
+        [pc1, monitor, cable4, cable5],
+      ),
+    )
+    expect(boxes.map((b) => b.itemId)).toEqual([1, 2, 4, 5])
+    expect(lines.map((l) => l.key)).toEqual(['c1', 'c2', 'c3'])
+  })
+
+  test('ケーブルの片方の結線に warning → 線に warning', () => {
+    const { lines } = toDiagram(
+      graphWith([conn(1, [1, 11], [4, 31]), conn(2, [4, 32], [2, 22], 'shape')], [pc1, monitor, cable4]),
+    )
+    expect(lines[0].warning).toBe('shape')
+  })
+
+  test('直接の結線の warning は、そのまま', () => {
+    const { lines } = toDiagram(graphWith([conn(1, [1, 11], [2, 21], 'gender')], [pc1, monitor]))
+    expect(lines[0].warning).toBe('gender')
+  })
+
+  test('箱の中身：題名、種類、位置、ポート。connectionId は、つながっているポートにだけ入る', () => {
+    const named = { ...pc1, name: '書斎の PC' }
+    const { boxes } = toDiagram(graphWith([conn(5, [1, 11], [2, 21])], [named, monitor]))
+    expect(boxes[0]).toEqual({
+      itemId: 1,
+      title: '書斎の PC',
+      kind: 'device',
+      x: 0,
+      y: 0,
+      ports: [
+        { portId: 11, label: 'HDMI 出力', shape: 'hdmi', gender: 'female', direction: 'out', connectionId: 5 },
+        { portId: 12, label: 'LAN', shape: 'rj45', gender: 'female', direction: 'none', connectionId: null },
+      ],
+    })
+    expect(boxes[1]).toMatchObject({ title: 'メーカー MON-27 モニター', x: 300, y: 0 })
+    expect(boxes[1].ports.map((p) => p.connectionId)).toEqual([5, null])
+  })
+
+  test('実物が 0 個 → 箱も線も無い', () => {
+    expect(toDiagram(graphOf({ items: [], definitions: [] }))).toEqual({ boxes: [], lines: [] })
+  })
+
+  test('定義の無い実物 → 投げる', () => {
+    const graph = graphOf({ definitions: [graphDefinitionOf()] })
+    expect(() => toDiagram(graph)).toThrow()
+  })
+
+  test('端の実物が見つからない結線 → 投げる', () => {
+    expect(() => toDiagram(graphWith([conn(1, [1, 11], [99, 21])], [pc1, monitor]))).toThrow()
+  })
+
+  test('端のポートが定義に無い結線 → 投げる', () => {
+    expect(() => toDiagram(graphWith([conn(1, [1, 11], [2, 99])], [pc1, monitor]))).toThrow()
+  })
+})
+
+describe('id と位置', () => {
+  test('nodeId と handleId は、種類ごとに重ならない文字列', () => {
+    expect(nodeId(12)).toBe('item-12')
+    expect(handleId(34)).toBe('port-34')
+    expect(itemIdOfNode(nodeId(12))).toBe(12)
+    expect(itemIdOfNode('port-12')).toBeNull()
+  })
+
+  test('layoutPositions は、整数に丸め、±100000 に収める', () => {
+    expect(
+      layoutPositions([
+        { itemId: 1, x: 10.6, y: -3.2 },
+        { itemId: 2, x: 100000.4, y: -200000 },
+        { itemId: 3, x: -0.4, y: 0.5 },
+      ]),
+    ).toEqual([
+      { id: 1, x: 11, y: -3 },
+      { id: 2, x: 100000, y: -100000 },
+      { id: 3, x: 0, y: 1 },
+    ])
+  })
+})
