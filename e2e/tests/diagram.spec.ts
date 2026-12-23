@@ -117,6 +117,13 @@ async function selectLine(page: Page, name: string) {
 async function expectBoxAt(b: Locator, x: number, y: number) {
   await expect(b).toHaveCSS('transform', `matrix(1, 0, 0, 1, ${x}, ${y})`)
 }
+// いま描かれている箱の位置（図の座標）。transform の matrix(1, 0, 0, 1, x, y) から読む
+async function boxAt(b: Locator): Promise<{ x: number; y: number }> {
+  const m = await b.evaluate((el) => getComputedStyle(el).transform)
+  const v = /^matrix\(1, 0, 0, 1, (-?[\d.]+), (-?[\d.]+)\)$/.exec(m)
+  if (!v) throw new Error(`箱の位置を読めません: ${m}`)
+  return { x: Number(v[1]), y: Number(v[2]) }
+}
 
 // 箱の全体が、図の枠の中に描かれているか（画面の座標で比べる）
 async function insideFrame(page: Page, b: Locator): Promise<boolean> {
@@ -144,9 +151,11 @@ test('置いて、つなぐ', async ({ page, signIn }) => {
     await expect(placed).toBeVisible()
     await expect.poll(() => insideFrame(page, placed), `${name} が図の枠の中にある`).toBe(true)
     if (i === 0) {
-      // 1 台だけのときも、等倍より大きく描かない（画面の幅 ≦ 箱の本来の幅）
+      // 1 台だけのときも、等倍より大きく描かない（画面の幅 ≦ 箱の本来の幅）。
+      // boundingBox は小数、offsetWidth は整数に丸めた値なので、等倍でも 0.5 まで食い違う。1 の許容で比べる
+      // （2 倍に描くと、画面の幅は本来の幅の倍になるので、許容があっても見分けられる）
       const shown = (await placed.boundingBox())?.width ?? Infinity
-      expect(shown).toBeLessThanOrEqual(await placed.evaluate((el) => (el as HTMLElement).offsetWidth))
+      expect(shown).toBeLessThanOrEqual((await placed.evaluate((el) => (el as HTMLElement).offsetWidth)) + 1)
     }
   }
 
@@ -311,7 +320,12 @@ test('箱を動かす', async ({ page, signIn }) => {
   await monitor.focus()
   await page.keyboard.press('Enter')
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown')
-  await expect.poll(async () => (await itemOf(monitorItem.item.id))?.y ?? 0).toBeGreaterThan(0)
+  // 3 回の後に描かれている位置を読み、API の位置が、それに等しくなるまで待つ
+  // （押す間が保存の待ち時間を超えると、1 回ずつ保存される。途中の保存を拾わないように）
+  const shown = await boxAt(monitor)
+  expect(shown.y).toBeGreaterThan(0)
+  expect(shown.x).toBe(400)
+  await expect.poll(async () => (await itemOf(monitorItem.item.id))?.y).toBe(shown.y)
   const keyed = await itemOf(monitorItem.item.id)
   expect(keyed?.x).toBe(400)
 
