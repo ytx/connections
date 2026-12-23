@@ -69,7 +69,7 @@ final class ItemController
             // 確かめた後に、定義が消された
             throw ItemInput::invalid(['definition_id' => ItemInput::DEFINITION_MESSAGE]);
         } catch (TooManyItems) {
-            throw new HttpError(409, 'TOO_MANY', '1 つの場所に置ける実物は ' . Items::MAX_PER_PLACE . ' 個までです');
+            throw new HttpError(409, 'TOO_MANY', Items::TOO_MANY_MESSAGE);
         }
         $item = $this->items->find($id) ?? throw self::notFound();
         return Response::json(['item' => self::item($item), 'definition' => Graph::definition($definition)], 201);
@@ -154,12 +154,12 @@ final class ItemController
     }
 
     /**
-     * 応答の Item（場所の id と種類を除く）
+     * 応答の Item（場所の id と種類を除く）。結線の API も、作ったケーブルの実物を返すのに使う
      *
      * @param Found $f
      * @return array{id:int, definition_id:int, name:?string, x:int, y:int, cable_length_cm:?float}
      */
-    private static function item(array $f): array
+    public static function item(array $f): array
     {
         return [
             'id' => $f['id'],

@@ -5,12 +5,13 @@ namespace App\Places;
 
 /**
  * 場所 1 つぶんの内容（場所、実物が指す定義とポート、実物、結線）を読む。HTTP のことは知らない。
- * 問い合わせの数は、実物の数に比例しない（場所、実物、定義、ポートを 1 回ずつ）。
+ * 問い合わせの数は、実物や結線の数に比例しない（場所、実物、定義、ポート、結線を 1 回ずつ）。
  *
  * @phpstan-import-type Item from Items
+ * @phpstan-import-type Connection from Connections
  * @phpstan-type GraphPort array{id:int, port_key:string, label:string, shape:string, gender:string, standard:string, direction:string}
  * @phpstan-type GraphDefinition array{id:int, kind:string, maker:string, model:string, name:string, cable_length_cm:?float, ports:list<GraphPort>}
- * @phpstan-type GraphData array{place:array{id:int, name:string}, definitions:list<GraphDefinition>, items:list<Item>, connections:list<array<string,mixed>>}
+ * @phpstan-type GraphData array{place:array{id:int, name:string}, definitions:list<GraphDefinition>, items:list<Item>, connections:list<Connection>}
  */
 final class Graph
 {
@@ -18,6 +19,7 @@ final class Graph
         private readonly \PDO $pdo,
         private readonly Places $places,
         private readonly Items $items,
+        private readonly Connections $connections,
     ) {
     }
 
@@ -73,7 +75,7 @@ final class Graph
         ];
     }
 
-    /** @return array{definitions:list<GraphDefinition>, items:list<Item>, connections:list<array<string,mixed>>} */
+    /** @return array{definitions:list<GraphDefinition>, items:list<Item>, connections:list<Connection>} */
     private function contents(int $placeId): array
     {
         $items = $this->items->inPlace($placeId);
@@ -109,7 +111,6 @@ final class Graph
                 ]);
             }
         }
-        // 結線は、次の Task で入れる
-        return ['definitions' => $definitions, 'items' => $items, 'connections' => []];
+        return ['definitions' => $definitions, 'items' => $items, 'connections' => $this->connections->inPlace($placeId)];
     }
 }

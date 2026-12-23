@@ -5,7 +5,6 @@ namespace Tests\Places;
 
 use App\Places\Items;
 use App\Places\Places;
-use Tests\TestDb;
 
 /**
  * 実物の変更と削除も、場所の行を先にロックすること（位置の保存・実物の追加と同じ順。逆の順はデッドロックになる）。
@@ -79,29 +78,5 @@ final class ItemLockOrderTest extends PlaceCase
         $this->assertWaitsForPlaceFirst(static function (Items $items, int $itemId, int $ownerId, int $placeId): void {
             $items->layout($placeId, $ownerId, [['id' => $itemId, 'x' => 5, 'y' => 5]]);
         });
-    }
-}
-
-/** 送った文を覚える PDO（どの文でロックを待ったかを見るため） */
-final class RecordingPdo extends \PDO
-{
-    /** @var list<string> */
-    public array $sqls = [];
-
-    public static function open(): self
-    {
-        $db = TestDb::values()['db'];
-        return new self(
-            sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $db['host'], $db['port'], $db['name']),
-            $db['user'],
-            $db['password'],
-            [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC, \PDO::ATTR_EMULATE_PREPARES => false],
-        );
-    }
-
-    public function prepare(string $query, array $options = []): \PDOStatement|false
-    {
-        $this->sqls[] = $query;
-        return parent::prepare($query, $options);
     }
 }

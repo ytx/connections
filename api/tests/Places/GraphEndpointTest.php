@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Tests\Places;
 
+use App\Places\Connections;
 use App\Places\Graph;
 use App\Places\Items;
 use App\Places\Places;
@@ -168,8 +169,24 @@ final class GraphEndpointTest extends PlaceCase
         for ($i = 0; $i < Items::MAX_PER_PLACE; $i++) {
             $st->execute([$place['id'], $defs[$i % 30], '2026-01-01 00:00:00', '2026-01-01 00:00:00']);
         }
+        // 実物を 2 個ずつ、最初のポートどうしでつなぐ（結線 150 本）
+        $itemIds = $this->pdo->query('SELECT id, definition_id FROM items ORDER BY id')->fetchAll(\PDO::FETCH_NUM);
+        $firstPort = $this->pdo->prepare('SELECT id FROM definition_ports WHERE definition_id = ? ORDER BY position, id LIMIT 1');
+        $conn = $this->pdo->prepare(
+            'INSERT INTO connections (place_id, a_item_id, a_port_id, b_item_id, b_port_id, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        );
+        for ($i = 0; $i < count($itemIds); $i += 2) {
+            $ends = [];
+            foreach ([$itemIds[$i], $itemIds[$i + 1]] as [$itemId, $defId]) {
+                $firstPort->execute([$defId]);
+                $ends[] = (int) $itemId;
+                $ends[] = (int) $firstPort->fetchColumn();
+            }
+            $conn->execute([$place['id'], ...$ends, '2026-01-01 00:00:00']);
+        }
         $places = new Places($this->pdo, $this->clock->closure());
-        $graph = new Graph($this->pdo, $places, new Items($this->pdo, $this->clock->closure(), $places));
+        $items = new Items($this->pdo, $this->clock->closure(), $places);
+        $graph = new Graph($this->pdo, $places, $items, new Connections($this->pdo, $this->clock->closure(), $places, $items));
         $before = $this->questions();
         $result = $graph->load($place['id'], $this->a['id']);
         $used = $this->questions() - $before - 1;   // questions() 自身の 1 回を除く
@@ -177,7 +194,8 @@ final class GraphEndpointTest extends PlaceCase
         $this->assertCount(300, $result['items']);
         $this->assertCount(30, $result['definitions']);
         $this->assertSame(4, count($result['definitions'][0]['ports']));
-        $this->assertLessThanOrEqual(8, $used, "問い合わせ $used 回");
+        $this->assertCount(150, $result['connections']);
+        $this->assertLessThanOrEqual(9, $used, "問い合わせ $used 回");
         $this->assertNull($graph->load($place['id'], $this->b['id']));
     }
 

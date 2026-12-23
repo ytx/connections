@@ -1,0 +1,208 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Places;
+
+use App\Auth\AuthController;
+use App\Definitions\Definitions;
+use App\Http\HttpError;
+use App\Http\Ids;
+use App\Http\Request;
+use App\Http\Response;
+
+/**
+ * 結線の API（つなぐ、外す、ケーブルを替える）。
+ * ほかの人の場所、実物、結線は、あることも教えない（無いものと同じ 404）。持ち主を確かめてから本文を読む。
+ * 本文の中の実物、ポート、ケーブルの定義が、この場所・自分のものでないときは、どれも同じ 422（あるかどうかを教えない）。
+ *
+ * @phpstan-import-type End from Connections
+ * @phpstan-import-type Written from Connections
+ */
+final class ConnectionController
+{
+    public const SAME_PORT_MESSAGE = '両端に同じポートは選べません';
+    public const SAME_ITEM_MESSAGE = '同じ実物のポートどうしは、ケーブルをはさんでつないでください';
+    public const VIA_IS_END_MESSAGE = 'つなぐ実物とは別のケーブルを選んでください';
+    public const TAKEN_MESSAGE = 'そのポートには、すでに結線があります。読み込み直してください';
+
+    public function __construct(
+        private readonly Connections $connections,
+        private readonly Items $items,
+        private readonly Places $places,
+        private readonly Definitions $definitions,
+        private readonly AuthController $auth,
+    ) {
+    }
+
+    public function create(Request $request, string $placeId): Response
+    {
+        $viewerId = $this->viewer($request);
+        $place = $this->places->ownedBy(Ids::path($placeId), $viewerId) ?? throw self::notFound();
+        $body = $request->json();
+
+        $e = [];
+        $a = self::end($body['a'] ?? null);
+        $b = self::end($body['b'] ?? null);
+        if ($a === null) {
+            $e['a'] = Connections::END_MESSAGE;
+        }
+        if ($b === null) {
+            $e['b'] = Connections::END_MESSAGE;
+        }
+        $via = null;
+        try {
+            $via = self::via($body['via'] ?? null);
+        } catch (\InvalidArgumentException $ex) {
+            $e['via'] = $ex->getMessage();
+        }
+        if ($a !== null && $b !== null) {
+            if ($a === $b) {
+                $e['b'] = self::SAME_PORT_MESSAGE;
+            } elseif ($via === null && !isset($e['via']) && $a['item_id'] === $b['item_id']) {
+                $e['b'] = self::SAME_ITEM_MESSAGE;
+            }
+            if (isset($via['item_id']) && in_array($via['item_id'], [$a['item_id'], $b['item_id']], true)) {
+                $e['via'] = self::VIA_IS_END_MESSAGE;
+            }
+        }
+        if ($e !== [] || $a === null || $b === null) {
+            throw ItemInput::invalid($e);
+        }
+
+        $written = $this->write(fn (): array => $this->connections->connect($place['id'], $viewerId, $a, $b, $via));
+        return Response::json($this->result($written, $via['definition_id'] ?? null), 201);
+    }
+
+    public function delete(Request $request, string $connectionId): Response
+    {
+        $viewerId = $this->viewer($request);
+        if (!$this->connections->delete(Ids::path($connectionId), $viewerId)) {
+            throw self::notFound();
+        }
+        return Response::json(['ok' => true]);
+    }
+
+    public function swap(Request $request, string $itemId): Response
+    {
+        $viewerId = $this->viewer($request);
+        $item = $this->items->find(Ids::path($itemId));
+        if ($item === null || $this->places->ownedBy($item['place_id'], $viewerId) === null) {
+            throw self::notFound();
+        }
+        $with = self::replacement($request->json());
+        $written = $this->write(fn (): array => $this->connections->swap($item['id'], $viewerId, $with));
+        return Response::json($this->result($written, $with['definition_id'] ?? null));
+    }
+
+    /**
+     * 書き込みの例外を、応答の誤りにする
+     *
+     * @param \Closure(): Written $fn
+     * @return Written
+     */
+    private function write(\Closure $fn): array
+    {
+        try {
+            return $fn();
+        } catch (\OutOfBoundsException) {
+            throw self::notFound();
+        } catch (InvalidConnection $e) {
+            throw ItemInput::invalid($e->fields);
+        } catch (PortTaken) {
+            throw new HttpError(409, 'PORT_TAKEN', self::TAKEN_MESSAGE);
+        } catch (TooManyItems) {
+            throw new HttpError(409, 'TOO_MANY', Items::TOO_MANY_MESSAGE);
+        }
+    }
+
+    /**
+     * 応答の本文。結線は書き込みの後に読み直す（warning は、いまのポートから計算する）
+     *
+     * @param Written $written
+     * @return array{connections:list<array<string,mixed>>, item:?array<string,mixed>, definition:?array<string,mixed>}
+     */
+    private function result(array $written, ?int $definitionId): array
+    {
+        $item = null;
+        $definition = null;
+        if ($written['item_id'] !== null && $definitionId !== null) {
+            $item = ItemController::item($this->items->find($written['item_id']) ?? throw self::notFound());
+            $definition = Graph::definition($this->definitions->find($definitionId) ?? throw self::notFound());
+        }
+        return ['connections' => $this->connections->byIds($written['connections']), 'item' => $item, 'definition' => $definition];
+    }
+
+    /** 本文の端。形が違えば null @return End|null */
+    private static function end(mixed $raw): ?array
+    {
+        if (!is_array($raw) || !self::hasKeys($raw, ['item_id', 'port_id'])) {
+            return null;
+        }
+        $itemId = $raw['item_id'];
+        $portId = $raw['port_id'];
+        return self::isId($itemId) && self::isId($portId) ? ['item_id' => $itemId, 'port_id' => $portId] : null;
+    }
+
+    /**
+     * 本文の via。null、{"item_id"}、{"definition_id","x","y"} のどれか
+     *
+     * @return array{item_id:int}|array{definition_id:int, x:int, y:int}|null
+     * @throws \InvalidArgumentException
+     */
+    private static function via(mixed $raw): ?array
+    {
+        if ($raw === null) {
+            return null;
+        }
+        if (is_array($raw) && self::hasKeys($raw, ['item_id']) && self::isId($raw['item_id'])) {
+            return ['item_id' => $raw['item_id']];
+        }
+        if (is_array($raw) && self::hasKeys($raw, ['definition_id', 'x', 'y']) && self::isId($raw['definition_id'])) {
+            return ['definition_id' => $raw['definition_id'], 'x' => ItemInput::coord($raw['x']), 'y' => ItemInput::coord($raw['y'])];
+        }
+        throw new \InvalidArgumentException(Connections::VIA_MESSAGE);
+    }
+
+    /**
+     * 替わりのケーブル。{"item_id"} か {"definition_id"}
+     *
+     * @param array<string,mixed> $body
+     * @return array{item_id:int}|array{definition_id:int}
+     * @throws HttpError 422
+     */
+    private static function replacement(array $body): array
+    {
+        if (self::hasKeys($body, ['item_id']) && self::isId($body['item_id'])) {
+            return ['item_id' => $body['item_id']];
+        }
+        if (self::hasKeys($body, ['definition_id']) && self::isId($body['definition_id'])) {
+            return ['definition_id' => $body['definition_id']];
+        }
+        throw ItemInput::invalid(['via' => Connections::VIA_MESSAGE]);
+    }
+
+    /** JSON のオブジェクトで、キーがちょうどこれだけか @param array<mixed> $raw @param list<string> $keys */
+    private static function hasKeys(array $raw, array $keys): bool
+    {
+        $have = array_map('strval', array_keys($raw));
+        sort($have);
+        sort($keys);
+        return $have === $keys;
+    }
+
+    /** JSON の整数で、1 以上（文字列の "5" や 5.0 は誤り） @phpstan-assert-if-true int $raw */
+    private static function isId(mixed $raw): bool
+    {
+        return is_int($raw) && $raw >= 1;
+    }
+
+    private function viewer(Request $request): int
+    {
+        return $this->auth->requireUser($request)['id'];
+    }
+
+    private static function notFound(): HttpError
+    {
+        return new HttpError(404, 'NOT_FOUND', '見つかりません');
+    }
+}

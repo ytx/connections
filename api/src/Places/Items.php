@@ -20,6 +20,7 @@ namespace App\Places;
 final class Items
 {
     public const MAX_PER_PLACE = 300;
+    public const TOO_MANY_MESSAGE = '1 つの場所に置ける実物は ' . self::MAX_PER_PLACE . ' 個までです';
 
     private const COLUMNS = 'i.id, i.definition_id, i.name, i.diagram_x, i.diagram_y, i.cable_length_cm';
 
@@ -76,23 +77,37 @@ final class Items
             if ($this->places->ownedBy($placeId, $ownerId, true) === null) {
                 throw new \OutOfBoundsException('場所がありません');
             }
-            $st = $this->pdo->prepare('SELECT 1 FROM definitions WHERE id = ? AND owner_id = ? FOR SHARE');
-            $st->execute([$definitionId, $ownerId]);
-            if ($st->fetchColumn() === false) {
-                throw new \DomainException('定義がありません');
-            }
-            $st = $this->pdo->prepare('SELECT COUNT(*) FROM items WHERE place_id = ?');
-            $st->execute([$placeId]);
-            if ((int) $st->fetchColumn() >= self::MAX_PER_PLACE) {
-                throw new TooManyItems('実物の数が上限です');
-            }
-            $now = $this->now();
-            $this->pdo->prepare(
-                'INSERT INTO items (place_id, definition_id, name, diagram_x, diagram_y, cable_length_cm, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-            )->execute([$placeId, $definitionId, $name, $x, $y, self::decimal($cableLengthCm), $now, $now]);
-            return (int) $this->pdo->lastInsertId();
+            return $this->insertInLockedPlace($placeId, $ownerId, $definitionId, $name, $x, $y, $cableLengthCm);
         });
+    }
+
+    /**
+     * 実物を置く処理のうち、場所の行を押さえた後の部分（定義の確かめ直し、上限の数の確かめ、INSERT）。
+     * 呼ぶ側が、トランザクションを開き、Places::ownedBy($placeId, $ownerId, true) で場所の行を押さえてから呼ぶ
+     * （結線の API が、ケーブルの実物を作って結線と同じトランザクションに入れるために使う）。
+     *
+     * @return int 新しい実物の id
+     * @throws \DomainException その人の定義が無い
+     * @throws TooManyItems 場所の実物が、すでに上限の数ある
+     */
+    public function insertInLockedPlace(int $placeId, int $ownerId, int $definitionId, ?string $name, int $x, int $y, ?float $cableLengthCm): int
+    {
+        $st = $this->pdo->prepare('SELECT 1 FROM definitions WHERE id = ? AND owner_id = ? FOR SHARE');
+        $st->execute([$definitionId, $ownerId]);
+        if ($st->fetchColumn() === false) {
+            throw new \DomainException('定義がありません');
+        }
+        $st = $this->pdo->prepare('SELECT COUNT(*) FROM items WHERE place_id = ?');
+        $st->execute([$placeId]);
+        if ((int) $st->fetchColumn() >= self::MAX_PER_PLACE) {
+            throw new TooManyItems('実物の数が上限です');
+        }
+        $now = $this->now();
+        $this->pdo->prepare(
+            'INSERT INTO items (place_id, definition_id, name, diagram_x, diagram_y, cable_length_cm, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([$placeId, $definitionId, $name, $x, $y, self::decimal($cableLengthCm), $now, $now]);
+        return (int) $this->pdo->lastInsertId();
     }
 
     /** @return bool その人の実物があったか（場所の行を先にロックする） */
