@@ -153,6 +153,24 @@ services:
         volume:
           subpath: trial.example.com
 
+  # 通しの確認（profile e2e）。dist と同じネットワークの名前空間に入り、http://localhost（dist の Apache のポート 80）を開く。
+  # ホストにポートは公開しない。Playwright の版は e2e/package.json の @playwright/test と同じにする
+  e2e:
+    profiles: ["e2e"]
+    # mcr.microsoft.com/playwright:v1.62.1-noble をダイジェストで固定する
+    image: mcr.microsoft.com/playwright@sha256:dcc5531e97840b9b5e794f2814476b21571c5124a3fca2267d73041f56e7580e
+    network_mode: "service:dist"
+    working_dir: /e2e
+    command: ["npx", "--no-install", "playwright", "test"]
+    environment:
+      HOME: /tmp
+      CI: "1"
+    depends_on:
+      dist:
+        condition: service_healthy
+    volumes:
+      - ./e2e:/e2e
+
 volumes:
   db-data:
   api-var:
