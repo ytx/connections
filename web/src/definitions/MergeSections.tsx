@@ -77,15 +77,35 @@ function Section({ title, note, children }: { title: string; note?: string; chil
   )
 }
 
-// 1 行。チェックボックスのラベルは、欄の名前かポートの表示名
-function Row(props: { label: string; checked: boolean; disabled?: boolean; onToggle: () => void; children: ReactNode }) {
+// 1 行。チェックボックスのラベルは、欄の名前かポートの表示名。
+// note があれば、行の下に出し、チェックボックスの説明（aria-describedby）として結び付ける
+function Row(props: {
+  label: string
+  checked: boolean
+  disabled?: boolean
+  note?: string
+  onToggle: () => void
+  children: ReactNode
+}) {
+  const noteId = useId()
   return (
     <li className="merge-row">
       <label className="merge-check">
-        <input type="checkbox" checked={props.checked} disabled={props.disabled} onChange={props.onToggle} />
+        <input
+          type="checkbox"
+          checked={props.checked}
+          disabled={props.disabled}
+          onChange={props.onToggle}
+          aria-describedby={props.note ? noteId : undefined}
+        />
         <span>{props.label}</span>
       </label>
       {props.children}
+      {props.note && (
+        <p id={noteId} className="small">
+          {props.note}
+        </p>
+      )}
     </li>
   )
 }
@@ -160,10 +180,10 @@ export default function MergeSections({ diff, selection, disabled, onToggle }: P
               label={m.port.label}
               checked={has('remove_ports', m.port.port_key)}
               disabled={disabled || m.in_use}
+              note={m.in_use ? '結線で使っています' : undefined}
               onToggle={flip('remove_ports', m.port.port_key)}
             >
               <PortAttrs port={m.port} />
-              {m.in_use && <p className="small">結線で使っています</p>}
             </Row>
           ))}
         </Section>

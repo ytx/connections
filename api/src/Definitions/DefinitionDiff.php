@@ -22,10 +22,12 @@ final class DefinitionDiff
     /**
      * @param Row $mine
      * @param Row $other
+     * @param list<string> $usedPortKeys 自分のポートのうち、結線で使っているもののキー（呼ぶ側が調べて渡す）
      * @return Diff
      */
-    public static function between(array $mine, array $other): array
+    public static function between(array $mine, array $other, array $usedPortKeys = []): array
     {
+        $used = array_flip($usedPortKeys);
         $fields = [];
         foreach (DefinitionInput::FIELDS as $f) {
             if (!self::sameValue($f, $mine[$f], $other[$f])) {
@@ -52,8 +54,7 @@ final class DefinitionDiff
         $missing = [];
         foreach ($mine['ports'] as $p) {
             if (!isset($otherByKey[$p['port_key']])) {
-                // 結線で使っているかは、区切り 5 で入れる
-                $missing[] = ['port' => $p, 'in_use' => false];
+                $missing[] = ['port' => $p, 'in_use' => isset($used[$p['port_key']])];
             }
         }
 
@@ -67,6 +68,8 @@ final class DefinitionDiff
 
     /**
      * 選んだ差分を自分の内容に当てた入力。差分は、ここで計算し直す。
+     * 使っているポートは、ここでは調べない（in_use は false として計算する）。取り込みで実際に消すときの判断は、
+     * Definitions::writeContent が、ロックの後に行う（409 PORT_IN_USE）。
      *
      * @param Row $mine
      * @param Row $other

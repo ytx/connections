@@ -92,6 +92,38 @@ describe('DefinitionPage', () => {
     expect(r.path()).toBe('/definitions/1')
   })
 
+  test('実物があれば、「削除する」を出さず、実物の数と、消すための手順を出す', async () => {
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ item_count: 3 }) }) })
+    renderPage()
+    expect(await screen.findByText('この定義の実物が 3 個あります。実物を消すと、定義を消せます')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '削除する' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '変更する' })).toBeInTheDocument()
+  })
+
+  test('実物が 0 個なら、実物の文は出さない。ほかの人の定義（null）でも出さない', async () => {
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ item_count: 0 }) }) })
+    const r = renderPage()
+    expect(await screen.findByRole('button', { name: '削除する' })).toBeInTheDocument()
+    expect(screen.queryByText(/この定義の実物が/)).not.toBeInTheDocument()
+    r.unmount()
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false, item_count: null }) }) })
+    renderPage()
+    await screen.findByRole('button', { name: '取り込む' })
+    expect(screen.queryByText(/この定義の実物が/)).not.toBeInTheDocument()
+  })
+
+  test('削除が 409 DEFINITION_IN_USE なら、その文を出して、ページに残る', async () => {
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf() }),
+      'DELETE /api/definitions/1': () => failure(409, 'DEFINITION_IN_USE'),
+    })
+    const r = renderPage()
+    await r.user.click(await screen.findByRole('button', { name: '削除する' }))
+    await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('この定義の実物があるので、消せません')
+    expect(r.path()).toBe('/definitions/1')
+  })
+
   test('404 なら「見つかりません」と、一覧へのリンク', async () => {
     stubApi({ 'GET /api/definitions/1': () => failure(404, 'NOT_FOUND') })
     renderPage()

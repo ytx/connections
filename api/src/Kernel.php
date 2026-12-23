@@ -66,9 +66,12 @@ final class Kernel
         }
 
         // コントローラは、ログインを確かめた後に、初めて要るときに作る（DB につなぐのも、そのとき）
-        $repo = self::lazy(fn (): Definitions => new Definitions(($this->sharedPdo)(), $clock));
+        $placeRepo = self::lazy(fn (): Places => new Places(($this->sharedPdo)(), $clock));
+        $itemRepo = self::lazy(fn (): Items => new Items(($this->sharedPdo)(), $clock, $placeRepo()));
+        $connectionRepo = self::lazy(fn (): Connections => new Connections(($this->sharedPdo)(), $clock, $placeRepo(), $itemRepo()));
+        $repo = self::lazy(fn (): Definitions => new Definitions(($this->sharedPdo)(), $clock, $connectionRepo(), $itemRepo()));
         $definitions = self::lazy(fn (): DefinitionController => new DefinitionController($repo(), $auth));
-        $imports = self::lazy(fn (): ImportController => new ImportController($repo(), $auth, $definitions()));
+        $imports = self::lazy(fn (): ImportController => new ImportController($repo(), $auth, $definitions(), $connectionRepo()));
         $this->router->add('GET', '/definitions', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->list($r)));
         $this->router->add('POST', '/definitions', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->create($r)));
         $this->router->add('GET', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->show($r, $p['id'])));
@@ -79,9 +82,6 @@ final class Kernel
         $this->router->add('GET', '/definitions/{id}/diff', $this->authed($imports, fn (ImportController $c, Request $r, array $p): Response => $c->diff($r, $p['id'])));
         $this->router->add('POST', '/definitions/{id}/merge', $this->authed($imports, fn (ImportController $c, Request $r, array $p): Response => $c->merge($r, $p['id'])));
 
-        $placeRepo = self::lazy(fn (): Places => new Places(($this->sharedPdo)(), $clock));
-        $itemRepo = self::lazy(fn (): Items => new Items(($this->sharedPdo)(), $clock, $placeRepo()));
-        $connectionRepo = self::lazy(fn (): Connections => new Connections(($this->sharedPdo)(), $clock, $placeRepo(), $itemRepo()));
         $places = self::lazy(fn (): PlaceController => new PlaceController($placeRepo(), $auth));
         $items = self::lazy(fn (): ItemController => new ItemController(
             $itemRepo(),

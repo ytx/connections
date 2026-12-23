@@ -114,6 +114,18 @@ final class Items
         return (int) $this->pdo->lastInsertId();
     }
 
+    /**
+     * その定義の実物の数（すべての場所）。ロックなしで読む。
+     * 消してよいかの判断に使うなら、同じトランザクションの最初の文で、定義の行を FOR UPDATE で押さえた後に呼ぶ
+     * （実物を作る処理は、定義の行を FOR SHARE で押さえるので、そこで順に並ぶ）
+     */
+    public function countOfDefinition(int $definitionId): int
+    {
+        $st = $this->pdo->prepare('SELECT COUNT(*) FROM items WHERE definition_id = ?');
+        $st->execute([$definitionId]);
+        return (int) $st->fetchColumn();
+    }
+
     /** @return bool その人の実物があったか（場所の行を先にロックする） */
     public function update(int $itemId, int $ownerId, ?string $name, ?float $cableLengthCm): bool
     {

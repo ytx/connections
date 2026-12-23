@@ -91,6 +91,19 @@ final class DefinitionDiffTest extends TestCase
         $this->assertFalse($diff['empty']);
     }
 
+    public function testMissingInUseFollowsGivenKeys(): void
+    {
+        $mine = self::row(['ports' => [self::port('a'), self::port('b'), self::port('c')]]);
+        $other = self::row(['ports' => [self::port('a')]]);
+        // 使っているキーは、呼ぶ側が渡す。missing に無いキー（a）や、知らないキーは、何も変えない
+        $diff = DefinitionDiff::between($mine, $other, [str_repeat('c', 16), str_repeat('a', 16), 'zzzz']);
+        $this->assertSame(
+            [['port' => self::port('b'), 'in_use' => false], ['port' => self::port('c'), 'in_use' => true]],
+            $diff['ports']['missing'],
+        );
+        $this->assertSame([], $diff['ports']['changed']);
+    }
+
     public function testPortOrderAloneIsNotADifference(): void
     {
         $diff = DefinitionDiff::between(

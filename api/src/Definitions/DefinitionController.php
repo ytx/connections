@@ -91,6 +91,8 @@ final class DefinitionController
             $updated = $this->definitions->replace($row['id'], $version, $input);
         } catch (VersionConflict) {
             throw self::versionConflict();
+        } catch (PortInUse $e) {
+            throw self::portInUse($e);
         } catch (\OutOfBoundsException) {
             throw self::notFound();
         }
@@ -100,8 +102,13 @@ final class DefinitionController
     public function delete(Request $request, string $id): Response
     {
         $viewerId = $this->viewer($request);
+        // 持ち主の確かめは、削除のトランザクションの前に済ませる（その中では、定義の行のロックを最初の文にする）
         $row = $this->owned(Ids::path($id), $viewerId);
-        $this->definitions->delete($row['id']);
+        try {
+            $this->definitions->delete($row['id']);
+        } catch (DefinitionInUse) {
+            throw new HttpError(409, 'DEFINITION_IN_USE', 'この定義の実物があるので、消せません');
+        }
         return Response::json(['ok' => true]);
     }
 
@@ -172,6 +179,8 @@ final class DefinitionController
             'cable_length_cm' => $row['cable_length_cm'],
             'ports' => self::publicPorts($row['ports']),
             'copies' => $mine ? $this->definitions->copiesOf($row['id']) : [],
+            // 自分の定義の実物の数。ほかの人の定義では null（ほかの人が実物を持っているかは、だれにも見せない）
+            'item_count' => $mine ? $this->definitions->itemCount($row['id']) : null,
         ];
     }
 
@@ -293,6 +302,15 @@ final class DefinitionController
     public static function versionConflict(): HttpError
     {
         return new HttpError(409, 'VERSION_CONFLICT', 'ほかの画面で変更されています。読み込み直してください');
+    }
+
+    /**
+     * 消そうとしたポートが使われている。message に、そのポートの表示名を入れる
+     * （自分の定義のポートの名前なので、応答に入れてよい。ログには書かない）
+     */
+    public static function portInUse(PortInUse $e): HttpError
+    {
+        return new HttpError(409, 'PORT_IN_USE', '結線で使っているポートは消せません（' . implode('、', $e->labels) . '）');
     }
 
     public static function notFound(): HttpError

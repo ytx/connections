@@ -55,6 +55,7 @@ export function detailOf(over: Partial<Detail> = {}): Detail {
       { port_key: 'fedcba9876543210', label: '出力 1', shape: 'usb-a', gender: 'female', standard: '', direction: 'none' },
     ],
     copies: [],
+    item_count: 0,
     ...over,
   }
 }

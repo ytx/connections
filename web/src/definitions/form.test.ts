@@ -100,9 +100,21 @@ describe('fromDetail', () => {
         { port_key: 'fedcba9876543210', label: 'B 側', shape: 'hdmi-micro', gender: 'male', standard: '', direction: 'none' },
       ],
       copies: [],
+      item_count: 0,
     }
-    const { id: _id, version: _v, updated_at: _u, import_count: _c, mine: _m, hidden: _h, source: _s, my_copy_ids: _y, copies: _p, ...expected } =
-      detail
+    const {
+      id: _id,
+      version: _v,
+      updated_at: _u,
+      import_count: _c,
+      mine: _m,
+      hidden: _h,
+      source: _s,
+      my_copy_ids: _y,
+      copies: _p,
+      item_count: _n,
+      ...expected
+    } = detail
     expect(input(fromDetail(detail))).toEqual(expected)
   })
 })

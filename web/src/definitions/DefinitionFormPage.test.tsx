@@ -87,6 +87,25 @@ describe('DefinitionFormPage', () => {
     expect(calls.filter((c) => c.key === 'PUT /api/definitions/1').map((c) => (c.body as { version: number }).version)).toEqual([3, 5])
   })
 
+  test('409 PORT_IN_USE なら、サーバの文（ポートの名前入り）と「結線を外してから、消してください」。入力は残す', async () => {
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf() }),
+      'PUT /api/definitions/1': () =>
+        json({ error: { code: 'PORT_IN_USE', message: '結線で使っているポートは消せません（入力）' } }, 409),
+    })
+    const r = renderAt('/definitions/1/edit')
+    await r.user.type(await screen.findByLabelText('製品名'), ' 直した')
+    await r.user.click(screen.getByRole('button', { name: 'ポート 1 を消す' }))
+    await r.user.click(screen.getByRole('button', { name: '保存する' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('結線で使っているポートは消せません（入力）')
+    expect(alert).toHaveTextContent('結線を外してから、消してください')
+    expect(r.path()).toBe('/definitions/1/edit')
+    expect(screen.getByLabelText('製品名')).toHaveValue('USB ハブ 直した')
+    expect(screen.queryByDisplayValue('入力')).not.toBeInTheDocument()
+    expect(screen.getByDisplayValue('出力 1')).toBeInTheDocument()
+  })
+
   test('ほかの人の定義の変更のページは、定義の表示へ移す', async () => {
     stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false }) }) })
     const r = renderAt('/definitions/1/edit')

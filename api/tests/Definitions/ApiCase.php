@@ -4,9 +4,13 @@ declare(strict_types=1);
 namespace Tests\Definitions;
 
 use App\Config;
+use App\Definitions\Definitions;
 use App\Http\Request;
 use App\Http\Response;
 use App\Kernel;
+use App\Places\Connections;
+use App\Places\Items;
+use App\Places\Places;
 use PHPUnit\Framework\TestCase;
 use Tests\Auth\AuthDb;
 use Tests\Auth\FakeClock;
@@ -54,6 +58,15 @@ abstract class ApiCase extends TestCase
         // Kernel は自分を指すクロージャを持つので、循環を回収する
         unset($this->kernel, $this->pdo);
         gc_collect_cycles();
+    }
+
+    /** テストの接続の Definitions（Kernel と同じ組み立て） */
+    protected function definitionsRepo(): Definitions
+    {
+        $clock = $this->clock->closure();
+        $places = new Places($this->pdo, $clock);
+        $items = new Items($this->pdo, $clock, $places);
+        return new Definitions($this->pdo, $clock, new Connections($this->pdo, $clock, $places, $items), $items);
     }
 
     /** @return array{id:int, cookies:array<string,string>} */

@@ -153,7 +153,7 @@ final class ImportEndpointTest extends ApiCase
 
     public function testCreateCopyWithMissingSourceThrowsAndAddsNothing(): void
     {
-        $defs = new Definitions($this->pdo, $this->clock->closure());
+        $defs = $this->definitionsRepo();
         try {
             $defs->createCopy($this->b['id'], 999999);
             $this->fail('例外が出ない');
@@ -167,7 +167,7 @@ final class ImportEndpointTest extends ApiCase
     {
         $orig = $this->create($this->a['cookies']);
         $this->hide($orig['id']);
-        $defs = new Definitions($this->pdo, $this->clock->closure());
+        $defs = $this->definitionsRepo();
         try {
             $defs->createCopy($this->b['id'], $orig['id']);
             $this->fail('例外が出ない');
@@ -181,7 +181,7 @@ final class ImportEndpointTest extends ApiCase
     public function testCopyReadsSourceInsideTransaction(): void
     {
         $orig = $this->create($this->a['cookies']);
-        $defs = new Definitions($this->pdo, $this->clock->closure());
+        $defs = $this->definitionsRepo();
         // 元を直した後に写す。写しの内容と覚える版番号は、どちらも直した後のもの
         $edited = $this->edit($this->a['cookies'], $orig['id'], [
             'name' => '直した',

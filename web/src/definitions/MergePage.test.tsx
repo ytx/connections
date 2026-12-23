@@ -132,8 +132,33 @@ describe('MergePage', () => {
     const box = await screen.findByRole('checkbox', { name: '出力 1' })
     expect(box).toBeDisabled()
     expect(screen.getByRole('region', { name: '自分にだけあるポート' })).toHaveTextContent('結線で使っています')
+    // 「結線で使っています」は、チェックボックスの説明として読まれる
+    expect(box).toHaveAccessibleDescription('結線で使っています')
     await r.user.click(screen.getByRole('button', { name: 'すべて選ぶ' }))
     expect(box).not.toBeChecked()
+  })
+
+  test('使っていないポートのチェックボックスには、説明を結び付けない', async () => {
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf() }),
+      'GET /api/definitions/1/diff?other=9': () => json(diffResponseOf()),
+    })
+    renderAt()
+    const box = await screen.findByRole('checkbox', { name: '出力 1' })
+    expect(box).not.toHaveAttribute('aria-describedby')
+    expect(box).toHaveAccessibleDescription('')
+  })
+
+  test('取り込みが 409 PORT_IN_USE なら、その文', async () => {
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf() }),
+      'GET /api/definitions/1/diff?other=9': () => json(diffResponseOf()),
+      'POST /api/definitions/1/merge': () => failure(409, 'PORT_IN_USE'),
+    })
+    const r = renderAt()
+    await r.user.click(await screen.findByRole('checkbox', { name: '出力 1' }))
+    await r.user.click(screen.getByRole('button', { name: '選んだものを取り込む' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('結線で使っているポートは消せません')
   })
 
   test('対応の取れたポートが 0 で、両方にポートがあれば、その旨の文', async () => {

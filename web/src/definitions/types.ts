@@ -71,6 +71,8 @@ export const Detail = z.extend(z.omit(Summary, { port_count: true }), {
   cable_length_cm: z.nullable(z.number()),
   ports: z.array(Port),
   copies: z.array(Copy),
+  // 自分の定義の実物の数。ほかの人の定義では null
+  item_count: z.nullable(z.int()),
 })
 export type Detail = z.infer<typeof Detail>
 

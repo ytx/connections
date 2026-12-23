@@ -8,6 +8,7 @@ use App\Http\HttpError;
 use App\Http\Ids;
 use App\Http\Request;
 use App\Http\Response;
+use App\Places\Connections;
 
 /**
  * 取り込みの API（写しを作る、差分を見る、選んで取り込む）。
@@ -19,6 +20,7 @@ final class ImportController
         private readonly Definitions $definitions,
         private readonly AuthController $auth,
         private readonly DefinitionController $definitionController,
+        private readonly Connections $connections,
     ) {
     }
 
@@ -53,6 +55,15 @@ final class ImportController
             throw self::invalid(['other' => '同じ定義とは比べられません']);
         }
         $other = $this->definitionController->visible($otherId, $viewerId);
+        // 結線で使っているポートのキー。表示のための読みなので、ロックなしでよい
+        // （取り込みで実際に消すときは、Definitions::writeContent が、ロックの後に確かめ直す）
+        $used = array_flip($this->connections->usedPortIds($mine['id']));
+        $usedKeys = [];
+        foreach ($mine['ports'] as $p) {
+            if (isset($used[$p['id']])) {
+                $usedKeys[] = $p['port_key'];
+            }
+        }
         return Response::json([
             'mine' => ['id' => $mine['id'], 'version' => $mine['version']],
             'other' => [
@@ -64,6 +75,7 @@ final class ImportController
             'diff' => DefinitionDiff::between(
                 ['ports' => DefinitionController::publicPorts($mine['ports'])] + $mine,
                 ['ports' => DefinitionController::publicPorts($other['ports'])] + $other,
+                $usedKeys,
             ),
         ]);
     }
@@ -106,6 +118,8 @@ final class ImportController
             $updated = $this->definitions->replace($mine['id'], $numbers['version'], $input, $isSource ? $other['version'] : null);
         } catch (VersionConflict) {
             throw DefinitionController::versionConflict();
+        } catch (PortInUse $e) {
+            throw DefinitionController::portInUse($e);
         } catch (\OutOfBoundsException) {
             throw DefinitionController::notFound();
         }

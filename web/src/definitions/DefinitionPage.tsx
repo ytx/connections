@@ -231,6 +231,8 @@ function DefinitionView({ raw }: { raw: string | undefined }) {
 
   const d = detail.data
   const removeFailed = remove.error && codeOf(remove.error) !== 'UNAUTHENTICATED'
+  // 実物がある定義は消せない（サーバも 409 で断る）。消すボタンの代わりに、数と手順を出す
+  const itemCount = d.item_count ?? 0
   return (
     <article>
       <h1 className="def-heading">{titleOf(d)}</h1>
@@ -239,12 +241,15 @@ function DefinitionView({ raw }: { raw: string | undefined }) {
           <Link to={`/definitions/${d.id}/edit`} className="button-link">
             変更する
           </Link>
-          {!confirming && (
+          {!confirming && itemCount === 0 && (
             <button type="button" className="danger-outline" onClick={() => setConfirming(true)}>
               削除する
             </button>
           )}
         </div>
+      )}
+      {d.mine && itemCount > 0 && (
+        <p className="small">{`この定義の実物が ${itemCount} 個あります。実物を消すと、定義を消せます`}</p>
       )}
       {d.mine && confirming && (
         <div className="confirm">

@@ -24,7 +24,7 @@ final class DefinitionEndpointTest extends ApiCase
 
     private function definitions(): Definitions
     {
-        return new Definitions($this->pdo, $this->clock->closure());
+        return $this->definitionsRepo();
     }
 
     /** @param array<string,mixed> $detail @return array<string,mixed> PUT の本文（読んだ内容そのまま） */
@@ -76,7 +76,9 @@ final class DefinitionEndpointTest extends ApiCase
         $this->assertSame([
             'id', 'kind', 'maker', 'model', 'name', 'version', 'updated_at', 'import_count', 'mine', 'hidden', 'source', 'my_copy_ids',
             'purchase_url', 'manual_url', 'memo', 'width_cm', 'depth_cm', 'height_cm', 'cable_length_cm', 'ports', 'copies',
+            'item_count',
         ], array_keys($d));
+        $this->assertSame(0, $d['item_count']);
         $this->assertIsInt($d['id']);
         $this->assertSame(1, $d['version']);
         $this->assertTrue($d['mine']);

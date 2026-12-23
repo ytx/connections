@@ -68,7 +68,10 @@ export default function DefinitionForm({ initial, submitLabel, error, onSubmit, 
     return true
   })
   // ログインが切れたときは、ログインの画面に移るので、ここでは出さない
-  const topMessage = code && code !== 'VALIDATION' && code !== 'UNAUTHENTICATED' ? messageFor(code) : null
+  // 結線で使っているポートを消そうとしたときは、サーバの文（消せないポートの名前入り）を優先して出す
+  const serverMessage = code === 'PORT_IN_USE' && error instanceof ApiFailure ? error.error.message : ''
+  const topMessage =
+    code && code !== 'VALIDATION' && code !== 'UNAUTHENTICATED' ? serverMessage || messageFor(code) : null
 
   // 誤りが出たら、最初の誤りの欄（画面の上から）にフォーカスを移す。欄が無ければ、上の文へ
   useEffect(() => {
@@ -132,6 +135,7 @@ export default function DefinitionForm({ initial, submitLabel, error, onSubmit, 
             {unplaced.map(([key, message]) => (
               <p key={key}>{message}</p>
             ))}
+            {code === 'PORT_IN_USE' && <p>結線を外してから、消してください</p>}
             {code === 'VERSION_CONFLICT' && onReload && (
               <>
                 <p>読み込み直すと、いまの入力は消えます</p>
