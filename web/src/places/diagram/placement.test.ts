@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { cableMidpoint, placeNear } from './placement'
+import { cableMidpoint, insideRect, placeNear, visibleRect } from './placement'
 
 const size = { width: 200, height: 100 }
 
@@ -27,5 +27,26 @@ describe('placeNear', () => {
 describe('cableMidpoint', () => {
   test('両端の箱の中ほど（整数）', () => {
     expect(cableMidpoint({ x: 0, y: 0 }, { x: 301, y: -100 })).toEqual({ x: 151, y: -50 })
+  })
+})
+
+describe('visibleRect', () => {
+  test('見えている範囲（図の座標）。図の枠の大きさと、移動・拡大から', () => {
+    // 枠 800 × 600、拡大 2、図の原点が画面の (100, -40) に来ている
+    expect(visibleRect({ x: 100, y: -40, zoom: 2 }, 800, 600)).toEqual({ x: -50, y: 20, width: 400, height: 300 })
+  })
+})
+
+describe('insideRect', () => {
+  const view = { x: 0, y: 0, width: 400, height: 300 }
+  test('箱の全体が収まっていれば true（端に接するのも収まっている）', () => {
+    expect(insideRect(view, { x: 10, y: 10, width: 200, height: 100 })).toBe(true)
+    expect(insideRect(view, { x: 200, y: 200, width: 200, height: 100 })).toBe(true)
+  })
+  test('一部でもはみ出せば false', () => {
+    expect(insideRect(view, { x: 250, y: 10, width: 200, height: 100 })).toBe(false)
+    expect(insideRect(view, { x: 10, y: 250, width: 200, height: 100 })).toBe(false)
+    expect(insideRect(view, { x: -1, y: 10, width: 200, height: 100 })).toBe(false)
+    expect(insideRect(view, { x: 10, y: -1, width: 200, height: 100 })).toBe(false)
   })
 })

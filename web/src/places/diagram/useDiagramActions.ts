@@ -23,6 +23,9 @@ export type DiagramActions = {
   // ページの上に出す誤りの文（404、409 PORT_TAKEN）
   message: string | null
   addItem: (input: NewItem) => Promise<Outcome>
+  // 画面から置いたばかりの実物の id（図が見せ終えたら clearPlaced で消す）。ケーブルをはさんで作った実物は入れない
+  placed: number | null
+  clearPlaced: () => void
   connect: (input: ConnectInput) => Promise<Outcome>
   updateItem: (itemId: number, input: ItemUpdate) => Promise<Outcome>
   deleteItem: (itemId: number) => Promise<Outcome>
@@ -65,6 +68,8 @@ export function useDiagramActions(placeId: number, graph: Graph, refresh: () => 
   const mutateAsync = mutation.mutateAsync
   const [notice, setNotice] = useState<string[]>([])
   const [message, setMessage] = useState<string | null>(null)
+  const [placed, setPlaced] = useState<number | null>(null)
+  const clearPlaced = useCallback(() => setPlaced(null), [])
   const graphRef = useRef(graph)
   useEffect(() => {
     graphRef.current = graph
@@ -123,7 +128,9 @@ export function useDiagramActions(placeId: number, graph: Graph, refresh: () => 
       notice,
       dismissNotice: () => setNotice([]),
       message,
-      addItem: (input) => perform(() => addItem(placeId, input)),
+      addItem: (input) => perform(() => addItem(placeId, input), (r) => setPlaced(r.item.id)),
+      placed,
+      clearPlaced,
       connect: (input) => perform(() => connect(placeId, input), (r) => showNotices(r, input)),
       updateItem: (itemId, input) => perform(() => updateItem(itemId, input)),
       deleteItem: (itemId) => perform(() => deleteItem(itemId)),
@@ -145,6 +152,6 @@ export function useDiagramActions(placeId: number, graph: Graph, refresh: () => 
           ? Promise.resolve(SKIPPED)
           : perform(() => swapCable(line.cableItemId ?? 0, withCable), (r) => showNotices(r, { a: line.from, b: line.to })),
     }),
-    [busy, notice, message, perform, placeId, showNotices],
+    [busy, notice, message, placed, clearPlaced, perform, placeId, showNotices],
   )
 }

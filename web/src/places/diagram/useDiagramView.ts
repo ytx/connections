@@ -1,12 +1,20 @@
-import type { Edge, Node, ReactFlowInstance } from '@xyflow/react'
+import { getViewportForBounds, type Edge, type Node, type ReactFlowInstance } from '@xyflow/react'
+import { nodeId } from './model'
 import { useCallback, useEffect, useImperativeHandle, useRef, type RefObject } from 'react'
 import type { DiagramView } from './Diagram'
+import { insideRect, visibleRect, type Rect } from './placement'
 
 // 置いたばかりで、まだ測っていない箱の大きさの見込み
 const UNMEASURED = { width: 200, height: 110 }
 
 // 全体を収めるときの、図の枠との余白（画面の px）
 export const FIT_PADDING = '24px'
+// 全体を収めるときの拡大の上限（等倍）。箱が 1 つだけでも、等倍より大きくしない
+// （大きくすると、次に置く箱が、重ならない位置へずれた先で、図の枠の外に出る）。
+// 利用者が「拡大」で大きくするのは、React Flow の maxZoom（既定 2）まで、これまでどおり
+export const FIT_MAX_ZOOM = 1
+// 縮める下限（React Flow の minZoom にも使う）
+export const MIN_ZOOM = 0.2
 
 type Bounds = { x: number; y: number; width: number; height: number }
 
@@ -54,8 +62,23 @@ export function useDiagramView<N extends Node, E extends Edge>(viewRef: RefObjec
       return { x: p.x, y: p.y, width: q.x - p.x, height: q.y - p.y }
     })
     const bounds = union([...rects(), ...paths, ...labels])
-    if (bounds) void i.fitBounds(bounds, { padding: FIT_PADDING })
+    if (!bounds) return
+    // fitBounds には拡大の上限の指定が無い（FitBoundsOptions は padding と動きだけ）。
+    // そこで、同じ計算（getViewportForBounds）に上限を渡して、setViewport で移す
+    const viewport = getViewportForBounds(bounds, root.clientWidth, root.clientHeight, MIN_ZOOM, FIT_MAX_ZOOM, FIT_PADDING)
+    void i.setViewport(viewport)
   }, [rects])
+
+  // 箱の全体が、いま見えている範囲に収まっていなければ、全体を収め直す（収まっていれば、図を動かさない）
+  const reveal = useCallback(
+    (box: Rect) => {
+      const i = instance.current
+      const root = wrapper.current
+      if (!i || !root) return
+      if (!insideRect(visibleRect(i.getViewport(), root.clientWidth, root.clientHeight), box)) fit()
+    },
+    [fit],
+  )
 
   // 最初に、箱を測り終えたら一度だけ収め直す（線とラベルは、箱を測った後に描かれるので、次の描画を待つ）
   const fitted = useRef(false)
@@ -78,5 +101,18 @@ export function useDiagramView<N extends Node, E extends Edge>(viewRef: RefObjec
     }),
     [rects],
   )
-  return { wrapper, onInit, fit }
+  return { wrapper, onInit, fit, reveal }
+}
+
+// 置いたばかりの実物（itemId）の箱を、React Flow が測り終えてから見せる（取り直しで箱が現れた後）。見せたら onRevealed
+export function useRevealPlaced(reveal: (box: Rect) => void, nodes: Node[], itemId: number | null, onRevealed: () => void) {
+  useEffect(() => {
+    if (itemId === null) return
+    const node = nodes.find((n) => n.id === nodeId(itemId))
+    const width = node?.measured?.width
+    const height = node?.measured?.height
+    if (!node || !width || !height) return
+    reveal({ ...node.position, width, height })
+    onRevealed()
+  }, [reveal, nodes, itemId, onRevealed])
 }

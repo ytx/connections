@@ -12,7 +12,7 @@ import type { Rect } from './placement'
 import { useConnecting } from './useConnecting'
 import { useSelectChanges } from './useSelectChanges'
 import FitViewButton from './FitViewButton'
-import { FIT_PADDING, useDiagramView } from './useDiagramView'
+import { FIT_MAX_ZOOM, FIT_PADDING, MIN_ZOOM, useDiagramView, useRevealPlaced } from './useDiagramView'
 
 // 図の外から読む、いまの見え方（実物を置く位置を決めるため）
 export type DiagramView = {
@@ -38,10 +38,13 @@ export type DiagramProps = {
   // false の間は、引けない（ダイアログを開いている、送っている最中）
   connectable: boolean
   viewRef: RefObject<DiagramView | null>
+  // 置いたばかりの実物（見えている範囲の外なら、全体を収め直す）。箱を測ってから見せ、onRevealed を呼ぶ
+  reveal: number | null
+  onRevealed: () => void
 }
 
 // 最初に箱だけで収めるときの余白。線とラベルも含めた収め直しは useDiagramView が行う
-const fitViewOptions = { padding: FIT_PADDING } as const
+const fitViewOptions = { padding: FIT_PADDING, maxZoom: FIT_MAX_ZOOM } as const
 
 // 部品の外で決める（描くたびに作り直すと、React Flow が全部を描き直すため）
 const nodeTypes = { item: ItemNode }
@@ -68,7 +71,8 @@ function syncNodes(current: ItemNodeType[], boxes: Box[]): ItemNodeType[] {
 const selectedNodeId = (s: Selection | null) => (s?.type === 'item' ? nodeId(s.itemId) : null)
 const selectedEdgeId = (s: Selection | null) => (s?.type === 'line' ? s.key : null)
 
-export default function Diagram({ boxes, lines, onMove, selection, onSelectionChange, onConnect, connectable, viewRef }: DiagramProps) {
+export default function Diagram(props: DiagramProps) {
+  const { boxes, lines, onMove, selection, onSelectionChange, onConnect, connectable, viewRef, reveal, onRevealed } = props
   const [nodes, setNodes] = useState<ItemNodeType[]>(() => syncNodes([], boxes))
   // 箱の内容（サーバの位置）が変わったら、node を合わせる（描く中で合わせる。effect を待つと、古い位置が一度描かれる）
   const [shownBoxes, setShownBoxes] = useState(boxes)
@@ -155,6 +159,8 @@ export default function Diagram({ boxes, lines, onMove, selection, onSelectionCh
   const connect = useConnecting(boxes, onConnect)
   const view = useDiagramView<ItemNodeType, LineEdgeType>(viewRef, nodes.length > 0 && nodes.every((n) => n.measured))
 
+  useRevealPlaced(view.reveal, nodes, reveal, onRevealed)
+
   return (
     <div ref={view.wrapper} className={connect.connecting ? 'diagram connecting' : 'diagram'} role="region" aria-label="結線図">
       <ReactFlow<ItemNodeType, LineEdgeType>
@@ -179,7 +185,7 @@ export default function Diagram({ boxes, lines, onMove, selection, onSelectionCh
         ariaLabelConfig={ariaLabelConfig}
         // 選んだ線を、ほかの線やラベルより上に上げない（上げると、ラベルの字の上を線が横切る）
         elevateEdgesOnSelect={false}
-        minZoom={0.2}
+        minZoom={MIN_ZOOM}
         fitView
         fitViewOptions={fitViewOptions}
       >

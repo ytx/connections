@@ -10,7 +10,7 @@ import type { DiagramProps } from './diagram/Diagram'
 // jsdom では React Flow の大きさを測れないので、図はにせものに替える。
 // にせものは、箱の題名と位置を出し、「実物 1 を動かす」で onMove を呼ぶ（小数の位置。丸めはページの仕事）
 vi.mock('./diagram/Diagram', () => ({
-  default: ({ boxes, lines, onMove, onConnect, viewRef, selection }: DiagramProps) => {
+  default: ({ boxes, lines, onMove, onConnect, viewRef, selection, reveal, onRevealed }: DiagramProps) => {
     // 見えている範囲の中央は (100.6, 50.2)。ほかの箱は無いものとする
     viewRef.current = { center: () => ({ x: 100.6, y: 50.2 }), rects: () => [] }
     return (
@@ -22,6 +22,10 @@ vi.mock('./diagram/Diagram', () => ({
         </ul>
         <p>{`線 ${lines.length}`}</p>
         <p>{`選択 ${selection ? JSON.stringify(selection) : 'なし'}`}</p>
+        <p>{`見せる ${reveal ?? 'なし'}`}</p>
+        <button type="button" onClick={onRevealed}>
+          見せ終わる
+        </button>
         <button type="button" onClick={() => onMove([{ itemId: 1, x: 10.6, y: -3.2 }])}>
           実物 1 を動かす
         </button>
@@ -165,6 +169,36 @@ describe('DiagramPage', () => {
     await waitFor(() => expect(boxTexts()).toHaveLength(3))
     // 閉じたら、フォーカスは「実物を置く」へ
     expect(screen.getByRole('button', { name: '実物を置く' })).toHaveFocus()
+    // 置いた実物を、図に「見せる」ように頼む（見えている範囲の外なら、図が全体を収め直す）。図が終えたら消える
+    expect(screen.getByText('見せる 3')).toBeInTheDocument()
+    await r.user.click(screen.getByRole('button', { name: '見せ終わる' }))
+    expect(screen.getByText('見せる なし')).toBeInTheDocument()
+  })
+
+  test('ケーブルの定義から作った実物（線になる）は、見せるように頼まない', async () => {
+    const cable = cableDefinition()
+    stubApi({
+      'GET /api/places/1/graph': () => json(graphOf()),
+      'GET /api/places': () => json({ places: [] }),
+      'GET /api/definitions': () => json({ definitions: [summaryOf({ id: cable.id, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル' })] }),
+      'POST /api/places/1/connections': () =>
+        json(
+          {
+            connections: [
+              connectionOf({ id: 8, a: { item_id: 1, port_id: 12 }, b: { item_id: 5, port_id: 31 } }),
+              connectionOf({ id: 9, a: { item_id: 5, port_id: 32 }, b: { item_id: 2, port_id: 22 } }),
+            ],
+            item: itemOf({ id: 5, definition_id: cable.id, x: 150, y: 0 }),
+            definition: cable,
+          },
+          201,
+        ),
+    })
+    const r = renderAt('/places/1')
+    await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
+    await r.user.click(await screen.findByRole('button', { name: 'HDMI ケーブル' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByText('見せる なし')).toBeInTheDocument()
   })
 
   test('つないだ結果に警告 → 消せる知らせ', async () => {

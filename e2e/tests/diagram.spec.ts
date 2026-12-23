@@ -118,27 +118,37 @@ async function expectBoxAt(b: Locator, x: number, y: number) {
   await expect(b).toHaveCSS('transform', `matrix(1, 0, 0, 1, ${x}, ${y})`)
 }
 
+// 箱の全体が、図の枠の中に描かれているか（画面の座標で比べる）
+async function insideFrame(page: Page, b: Locator): Promise<boolean> {
+  const r = await b.boundingBox()
+  const f = await diagram(page).boundingBox()
+  if (!r || !f) return false
+  return r.x >= f.x && r.y >= f.y && r.x + r.width <= f.x + f.width && r.y + r.height <= f.y + f.height
+}
+
 test('置いて、つなぐ', async ({ page, signIn }) => {
   await signIn(page)
-  await createDefinition(page, PC)
-  await createDefinition(page, MONITOR)
-  await createDefinition(page, cable('HDMI ケーブル', 200))
+  for (const d of [PC, MONITOR, PLAYER, RECORDER, cable('HDMI ケーブル', 200)]) await createDefinition(page, d)
   const placeId = await createPlace(page, '居間')
 
   await page.goto(`/places/${placeId}`)
   await expect(page.getByText('実物を置いてください')).toBeVisible()
-  for (const name of ['PC', 'モニター']) {
+  // 続けて 4 台置く。置くたびに、置いた箱の全体が図の枠の中に見えている（はみ出すなら、図が全体を収め直す）
+  for (const [i, name] of ['PC', 'モニター', 'ゲーム機', 'レコーダー'].entries()) {
     await page.getByRole('button', { name: '実物を置く' }).click()
     const dialog = page.getByRole('dialog', { name: '実物を置く' })
     await dialog.getByRole('radio', { name: `機器 ${name}` }).check()
     await dialog.getByRole('button', { name: '置く', exact: true }).click()
     await expect(dialog).toHaveCount(0)
-    await expect(box(page, `機器: ${name}`)).toBeVisible()
+    const placed = box(page, `機器: ${name}`)
+    await expect(placed).toBeVisible()
+    await expect.poll(() => insideFrame(page, placed), `${name} が図の枠の中にある`).toBe(true)
+    if (i === 0) {
+      // 1 台だけのときも、等倍より大きく描かない（画面の幅 ≦ 箱の本来の幅）
+      const shown = (await placed.boundingBox())?.width ?? Infinity
+      expect(shown).toBeLessThanOrEqual(await placed.evaluate((el) => (el as HTMLElement).offsetWidth))
+    }
   }
-
-  // 2 台目は、1 台目と重ならないよう右下へずらして置かれ、図の枠から一部はみ出す（1 台だけのときの拡大のまま。
-  // Task 11 の報告の「見つけたこと」）。利用者と同じく「全体を収める」で両方を見えるようにしてから、つなぐ
-  await diagram(page).getByRole('button', { name: '全体を収める' }).click()
 
   // 端子から端子へ引く → つなぎ方を選ぶ → ケーブルをはさむ
   await dragTo(page, freePort(box(page, '機器: PC'), 'HDMI 出力'), freePort(box(page, '機器: モニター'), 'HDMI 入力'))
@@ -156,13 +166,13 @@ test('置いて、つなぐ', async ({ page, signIn }) => {
     await expect(lines(page)).toHaveCount(1)
     await expect(line(page, name)).toBeAttached()
     await expect(diagram(page).getByText('HDMI ケーブル（2 m）', { exact: true })).toBeVisible()
-    // ケーブルは線に描くので、箱は 2 つのまま
+    // ケーブルは線に描くので、箱は 4 つのまま
     await expect(diagram(page).getByRole('group', { name: /^ケーブル: / })).toHaveCount(0)
     await expect(listRows(page)).toHaveCount(1)
     await expect(listRows(page)).toContainText(['ケーブル: HDMI ケーブル（2 m）'])
   }
   const graph = await getGraph(page, placeId)
-  expect(graph.items).toHaveLength(3)
+  expect(graph.items).toHaveLength(5)
   expect(graph.connections).toHaveLength(2)
 })
 

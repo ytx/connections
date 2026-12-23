@@ -132,6 +132,8 @@ export default function Editor({ graph, boxes, lines, onMove, refresh }: Props) 
             }}
             connectable={dialog === null && !actions.busy}
             viewRef={viewRef}
+            reveal={actions.placed}
+            onRevealed={actions.clearPlaced}
           />
         </div>
       )}
