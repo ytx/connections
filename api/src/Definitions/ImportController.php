@@ -32,6 +32,8 @@ final class ImportController
             $newId = $this->definitions->create($viewerId, DefinitionDiff::inputOf($other), $other['id'], $other['version']);
         } catch (TooManyDefinitions) {
             throw DefinitionController::tooMany();
+        } catch (SourceUnavailable) {
+            throw DefinitionController::notFound();
         }
         $row = $this->definitions->find($newId) ?? throw DefinitionController::notFound();
         return Response::json(['definition' => $this->definitionController->detail($row, $viewerId)], 201);

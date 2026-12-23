@@ -35,6 +35,23 @@ final class DefinitionEndpointTest extends ApiCase
         return $body;
     }
 
+    public function testCreateIgnoresGivenPortKeys(): void
+    {
+        $given = ['0123456789abcdef', 'fedcba9876543210'];
+        $sample = $this->sample();
+        foreach ($given as $i => $key) {
+            $sample['ports'][$i]['port_key'] = $key;
+        }
+        $res = $this->call('POST', '/definitions', $sample, $this->a['cookies']);
+        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $keys = array_column($res->body['definition']['ports'], 'port_key');
+        $this->assertCount(2, $keys);
+        foreach ($keys as $key) {
+            $this->assertMatchesRegularExpression('/\A[0-9a-f]{16}\z/', $key);
+            $this->assertNotContains($key, $given);
+        }
+    }
+
     public function testNeedsLogin(): void
     {
         $id = $this->create($this->a['cookies'])['id'];

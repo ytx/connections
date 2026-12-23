@@ -5,6 +5,7 @@ namespace Tests\Definitions;
 
 use App\Definitions\DefinitionInput;
 use App\Definitions\Definitions;
+use App\Definitions\SourceUnavailable;
 use App\Http\Response;
 
 /** 写し、差分、取り込み。A が持ち主、B が取り込む人 */
@@ -146,6 +147,33 @@ final class ImportEndpointTest extends ApiCase
         $this->assertError($this->call('GET', "/definitions/$id/diff", null, [], ['other' => '1']), 401, 'UNAUTHENTICATED');
         $this->assertError($this->call('POST', "/definitions/$id/merge", ['version' => 1]), 401, 'UNAUTHENTICATED');
         $this->assertSame(1, $this->rows('definitions'));
+    }
+
+    public function testCreateWithMissingSourceThrowsAndAddsNothing(): void
+    {
+        $defs = new Definitions($this->pdo, $this->clock->closure());
+        try {
+            $defs->create($this->b['id'], DefinitionInput::parse($this->sample()), 999999, 1);
+            $this->fail('例外が出ない');
+        } catch (SourceUnavailable) {
+        }
+        $this->assertSame(0, $this->rows('definitions'));
+        $this->assertSame(0, $this->rows('definition_ports'));
+    }
+
+    public function testCreateWithHiddenSourceThrowsAndAddsNothing(): void
+    {
+        $orig = $this->create($this->a['cookies']);
+        $this->hide($orig['id']);
+        $defs = new Definitions($this->pdo, $this->clock->closure());
+        try {
+            $defs->create($this->b['id'], DefinitionInput::parse($this->sample()), $orig['id'], $orig['version']);
+            $this->fail('例外が出ない');
+        } catch (SourceUnavailable) {
+        }
+        $this->assertSame(1, $this->rows('definitions'));
+        $this->assertSame(2, $this->rows('definition_ports'));
+        $this->assertSame(0, $this->importCount($orig['id']));
     }
 
     public function testCopyTwiceMakesTwoCopies(): void

@@ -37,6 +37,8 @@ final class DefinitionController
     {
         $viewerId = $this->viewer($request);
         $input = DefinitionInput::parse($request->json());
+        // 登録では、送られた port_key を使わない（サーバが新しく振る）
+        $input['ports'] = array_map(static fn (array $p): array => ['port_key' => null] + $p, $input['ports']);
         try {
             $id = $this->definitions->create($viewerId, $input);
         } catch (TooManyDefinitions) {

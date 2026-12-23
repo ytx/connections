@@ -46,6 +46,7 @@ final class Definitions
      * @param Input $input
      * @return int 新しい定義の id
      * @throws TooManyDefinitions 持ち主の定義が、すでに上限の数ある
+     * @throws SourceUnavailable 元の定義（$sourceId）が、無い、または隠されている
      */
     public function create(int $ownerId, array $input, ?int $sourceId = null, ?int $sourceVersion = null): int
     {
@@ -54,6 +55,16 @@ final class Definitions
             $this->pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$ownerId]);
             if ($this->countByOwner($ownerId) >= self::MAX_PER_OWNER) {
                 throw new TooManyDefinitions('定義の数が上限です');
+            }
+            if ($sourceId !== null) {
+                // 元の定義を、写しを作り終えるまでロックする（ロックの順は、自分の users の行 → 元の定義）。
+                // 読んだ後に消された・隠された元から、写しを作らない
+                $st = $this->pdo->prepare('SELECT hidden_at FROM definitions WHERE id = ? FOR UPDATE');
+                $st->execute([$sourceId]);
+                $source = $st->fetch(\PDO::FETCH_ASSOC);
+                if ($source === false || $source['hidden_at'] !== null) {
+                    throw new SourceUnavailable('元の定義がありません');
+                }
             }
             $now = $this->now();
             $cols = ['owner_id', ...DefinitionInput::FIELDS, 'source_definition_id', 'source_version', 'created_at', 'updated_at'];
