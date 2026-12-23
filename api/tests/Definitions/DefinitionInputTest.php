@@ -123,6 +123,9 @@ final class DefinitionInputTest extends TestCase
             'URL に改行' => [$ok + ['purchase_url' => "https://example.com/a\nb"], 'purchase_url'],
             'URL が 2049 文字' => [$ok + ['manual_url' => 'https://example.com/' . str_repeat('a', 2029)], 'manual_url'],
             'URL が文字列でない' => [$ok + ['manual_url' => 5], 'manual_url'],
+            'URL が日本語を含んで 2049 文字' => [$ok + ['manual_url' => 'https://example.com/' . str_repeat('あ', 2029)], 'manual_url'],
+            'URL に C1 制御文字' => [$ok + ['purchase_url' => "https://example.com/a\u{85}b"], 'purchase_url'],
+            'URL に DEL' => [$ok + ['purchase_url' => "https://example.com/a\x7Fb"], 'purchase_url'],
             'メモが 2001 文字' => [$ok + ['memo' => str_repeat('a', 2001)], 'memo'],
             'メモに NUL' => [$ok + ['memo' => "a\x00b"], 'memo'],
             '名前に BEL' => [['name' => "a\x07"] + $ok, 'name'],
@@ -145,6 +148,8 @@ final class DefinitionInputTest extends TestCase
             'standard が 61 文字' => [$ok + ['ports' => [['standard' => str_repeat('a', 61)] + $port]], 'ports.0.standard'],
             'port_key が XYZ' => [$ok + ['ports' => [['port_key' => 'XYZ'] + $port]], 'ports.0.port_key'],
             'port_key が大文字' => [$ok + ['ports' => [['port_key' => '0123456789ABCDEF'] + $port]], 'ports.0.port_key'],
+            'port_key が空' => [$ok + ['ports' => [['port_key' => ''] + $port]], 'ports.0.port_key'],
+            'port_key が数値' => [$ok + ['ports' => [['port_key' => 1234567890123456] + $port]], 'ports.0.port_key'],
             'port_key が重複' => [$ok + ['ports' => [['port_key' => '0123456789abcdef'] + $port, ['port_key' => '0123456789abcdef'] + $port]], 'ports.1.port_key'],
             '正しくない UTF-8' => [['name' => "a\xff"] + $ok, 'name'],
             'メモが正しくない UTF-8' => [$ok + ['memo' => "\xff"], 'memo'],
@@ -177,6 +182,46 @@ final class DefinitionInputTest extends TestCase
         $this->assertSame(2048, strlen((string) $r['purchase_url']));
         $r = DefinitionInput::parse(['kind' => 'device', 'name' => str_repeat('🔌', 200)]);
         $this->assertSame(200, mb_strlen($r['name']));
+    }
+
+    public function testUrlLengthCountsCharacters(): void
+    {
+        // 日本語は 1 文字 3 バイト。バイトでは 2048 を超えるが、文字数では 2048
+        $url = 'https://example.com/' . str_repeat('あ', 2028);
+        $r = DefinitionInput::parse(['kind' => 'device', 'name' => 'x', 'purchase_url' => $url]);
+        $this->assertSame($url, $r['purchase_url']);
+        $f = $this->fieldsOf(['kind' => 'device', 'name' => 'x', 'purchase_url' => $url . 'あ']);
+        $this->assertSame('URL は 2048 文字以内で入れてください', $f['purchase_url']);
+    }
+
+    public function testUrlControlCharacterMessage(): void
+    {
+        $f = $this->fieldsOf(['kind' => 'device', 'name' => 'x', 'purchase_url' => "https://example.com/\u{9F}", 'manual_url' => "https://example.com/\x01"]);
+        $this->assertSame('URL に使えない文字が入っています', $f['purchase_url']);
+        $this->assertSame('URL に使えない文字が入っています', $f['manual_url']);
+    }
+
+    public function testPortMessages(): void
+    {
+        $port = ['label' => 'a', 'shape' => 'usb-c', 'gender' => 'male'];
+        $f = $this->fieldsOf(['kind' => 'device', 'name' => 'x', 'ports' => [
+            ['label' => ''] + $port,
+            ['label' => str_repeat('a', 61)] + $port,
+            ['label' => 5] + $port,
+            ['label' => "a\x07"] + $port,
+            ['standard' => str_repeat('a', 61)] + $port,
+            ['standard' => 5] + $port,
+            ['standard' => "a\x07"] + $port,
+        ]]);
+        $this->assertSame([
+            'ports.0.label' => 'ポートの名前を入れてください',
+            'ports.1.label' => 'ポートの名前は 60 文字以内で入れてください',
+            'ports.2.label' => 'ポートの名前は文字で入れてください',
+            'ports.3.label' => 'ポートの名前に使えない文字が入っています',
+            'ports.4.standard' => '規格は 60 文字以内で入れてください',
+            'ports.5.standard' => '規格は文字で入れてください',
+            'ports.6.standard' => '規格に使えない文字が入っています',
+        ], $f);
     }
 
     public function testEmptyUrlIsNull(): void

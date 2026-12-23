@@ -94,7 +94,7 @@ final class DefinitionInput
     private static function text(array $src, string $key, int $min, int $max, array &$e, string $emptyMsg, ?string $errKey = null): string
     {
         $errKey ??= $key;
-        $label = ['name' => '名前', 'maker' => 'メーカー', 'model' => '型番', 'label' => '名前', 'standard' => '規格'][$key] ?? $key;
+        $label = ['name' => '名前', 'maker' => 'メーカー', 'model' => '型番', 'label' => 'ポートの名前', 'standard' => '規格'][$key] ?? $key;
         $v = $src[$key] ?? '';
         if ($v === null) {
             $v = '';
@@ -130,11 +130,15 @@ final class DefinitionInput
             $e[$key] = $msg;
             return null;
         }
-        if (strlen($v) > 2048) {
+        if (!self::cleanText($v, false)) {
+            $e[$key] = 'URL に使えない文字が入っています';
+            return null;
+        }
+        if (mb_strlen($v) > 2048) {
             $e[$key] = 'URL は 2048 文字以内で入れてください';
             return null;
         }
-        if (preg_match('/[\s\x00-\x1F\x7F]/u', $v) === 1 || preg_match('#^https?://#i', $v) !== 1) {
+        if (preg_match('/\s/u', $v) === 1 || preg_match('#^https?://#i', $v) !== 1) {
             $e[$key] = $msg;
             return null;
         }
