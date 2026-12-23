@@ -95,6 +95,34 @@ describe('App', () => {
     await waitFor(() => expect(r.client.getQueryData(['definitions', 'list'])).toBeUndefined())
   })
 
+  test('別のタブでログインし直して、利用者が A から B に替わったら、前の利用者の定義の問い合わせは、すべて古い扱いになる', async () => {
+    let listCalls = 0
+    let finish!: (r: Response) => void
+    stubApi({
+      'GET /api/definitions': () => {
+        listCalls++
+        if (listCalls === 1) return json({ definitions: [] })
+        return new Promise<Response>((res) => (finish = res))
+      },
+    })
+    const r = renderWithProviders(<App />, { route: '/definitions', me: signedIn })
+    await screen.findByText('release: r1')
+    await waitFor(() => expect(listCalls).toBe(1))
+    // 一覧のページが使っている問い合わせと、使われていない問い合わせ
+    r.client.setQueryData(['definitions', 'detail', 5], { name: '前の利用者のデータ' })
+
+    const other: Me = { ...signedIn, user: { ...user, id: 2, email: 'other@example.com', name: '別の利用者' } }
+    act(() => r.client.setQueryData(['me'], other))
+
+    // 使っている問い合わせは、B として取り直している最中。使われていない問い合わせは捨てた
+    await waitFor(() => expect(listCalls).toBe(2))
+    const left = r.client.getQueryCache().findAll({ queryKey: ['definitions'] })
+    expect(left.length).toBeGreaterThan(0)
+    for (const q of left) expect(q.state.isInvalidated).toBe(true)
+    expect(r.client.getQueryData(['definitions', 'detail', 5])).toBeUndefined()
+    await act(async () => finish(json({ definitions: [] })))
+  })
+
   test('どこかの問い合わせが 401 UNAUTHENTICATED なら、ログインの画面になる', async () => {
     stubApi({ 'GET /api/definitions': () => json({ error: { code: 'UNAUTHENTICATED', message: 'x' } }, 401) })
     const r = renderWithProviders(<App />, { route: '/definitions', me: signedIn })

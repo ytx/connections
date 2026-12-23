@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
 import { describe, expect, test } from 'vitest'
 import { detailOf, failure, json, signedIn, stubApi } from '../test/definitions'
@@ -115,6 +115,26 @@ describe('DefinitionPage', () => {
     expect(calls.filter((c) => c.key === 'POST /api/definitions/1/copy')).toHaveLength(1)
     // 探すの結果（取り込み済みの印）は取り直す
     expect(r.client.getQueryState(['definitions', 'catalog', { q: '', kind: '', page: 1 }])?.isInvalidated).toBe(true)
+  })
+
+  test('「取り込む」を続けて 2 回押しても、送るのは 1 回', async () => {
+    let finish!: (r: Response) => void
+    const calls = stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false }) }),
+      'POST /api/definitions/1/copy': () => new Promise<Response>((res) => (finish = res)),
+      'GET /api/definitions/20': () => json({ definition: detailOf({ id: 20, name: '写し' }) }),
+    })
+    const r = renderPage()
+    const button = await screen.findByRole('button', { name: '取り込む' })
+    // 描き直しを待たずに、続けて 2 回
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await waitFor(() => expect(button).toBeDisabled())
+    expect(calls.filter((c) => c.key === 'POST /api/definitions/1/copy')).toHaveLength(1)
+    finish(json({ definition: detailOf({ id: 20, name: '写し' }) }, 201))
+    expect(await screen.findByRole('heading', { level: 1, name: 'メーカー X-1 写し' })).toBeInTheDocument()
+    expect(r.path()).toBe('/definitions/20')
+    expect(calls.filter((c) => c.key === 'POST /api/definitions/1/copy')).toHaveLength(1)
   })
 
   test('取り込みに失敗したら、文を出して、ページに残る', async () => {

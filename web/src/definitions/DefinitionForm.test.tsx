@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
 import { ApiFailure } from '../api/client'
@@ -7,9 +7,9 @@ import { emptyForm, newPort, type FormState } from './form'
 import type { DefinitionInput } from './types'
 
 function setup(initial: FormState = emptyForm()) {
-  const onSubmit = vi.fn<(input: DefinitionInput) => void>()
+  const onSubmit = vi.fn<(input: DefinitionInput) => Promise<unknown>>(() => Promise.resolve())
   const onReload = vi.fn()
-  const props = { initial, submitLabel: '登録する', busy: false, error: null as unknown, onSubmit, onReload }
+  const props = { initial, submitLabel: '登録する', error: null as unknown, onSubmit, onReload }
   const r = render(<DefinitionForm {...props} />)
   const rerenderWith = (over: Partial<typeof props>) => r.rerender(<DefinitionForm {...props} {...over} />)
   return { ...r, user: userEvent.setup(), onSubmit, onReload, rerenderWith }
@@ -19,14 +19,20 @@ const failure = (status: number, code: string, fields: Record<string, string> = 
   new ApiFailure({ status, code, message: 'x', fields })
 
 describe('DefinitionForm', () => {
-  test('送っている最中（busy）は、フォームを送っても、もう 1 回は送らない', async () => {
+  test('続けて 2 回押しても、送るのは 1 回。送り終わるまで、保存のボタンを押せない', async () => {
     const r = setup({ ...emptyForm(), name: 'ハブ' })
-    r.rerenderWith({ busy: true })
-    fireEvent.submit(screen.getByRole('button', { name: '登録する' }).closest('form') as HTMLFormElement)
-    expect(r.onSubmit).not.toHaveBeenCalled()
-    r.rerenderWith({ busy: false })
-    fireEvent.submit(screen.getByRole('button', { name: '登録する' }).closest('form') as HTMLFormElement)
+    let finish!: () => void
+    r.onSubmit.mockImplementation(() => new Promise<void>((res) => (finish = res)))
+    const button = screen.getByRole('button', { name: '登録する' })
+    // 描き直しを待たずに、続けて 2 回
+    fireEvent.click(button)
+    fireEvent.click(button)
     expect(r.onSubmit).toHaveBeenCalledTimes(1)
+    expect(button).toBeDisabled()
+    await act(async () => finish())
+    expect(button).toBeEnabled()
+    fireEvent.click(button)
+    expect(r.onSubmit).toHaveBeenCalledTimes(2)
   })
 
   test('製品名を空のまま保存すると、「名前を入れてください」が欄の下に出て、送らない。その欄にフォーカス', async () => {
@@ -217,11 +223,5 @@ describe('DefinitionForm', () => {
     ).toHaveLength(1)
     expect(screen.getByText('メモも、ほかの利用者に見えます')).toBeInTheDocument()
     expect(screen.getByLabelText('メモ')).toHaveAccessibleDescription('メモも、ほかの利用者に見えます')
-  })
-
-  test('待つ間は、保存のボタンを押せない', () => {
-    const r = setup()
-    r.rerenderWith({ busy: true })
-    expect(screen.getByRole('button', { name: '登録する' })).toBeDisabled()
   })
 })

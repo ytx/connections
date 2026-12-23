@@ -100,7 +100,7 @@ export default function CatalogPage() {
         </div>
       )}
       {found && found.length > 0 && (
-        <ul className="def-list">
+        <ul className="def-list" aria-label="検索の結果">
           {found.map((d) => (
             <li key={d.id}>
               <span className={`kind kind-${d.kind}`}>{kindLabel(d.kind)}</span>

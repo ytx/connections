@@ -29,9 +29,8 @@ export function NewDefinitionPage() {
       <DefinitionForm
         initial={emptyForm()}
         submitLabel="登録する"
-        busy={create.isPending}
         error={create.error}
-        onSubmit={(input) => create.mutate(input)}
+        onSubmit={(input) => create.mutateAsync(input)}
       />
       <p>
         <Link to="/definitions">やめる</Link>
@@ -107,9 +106,8 @@ function EditDefinition({ raw }: { raw: string | undefined }) {
         key={generation}
         initial={fromDetail(base)}
         submitLabel="保存する"
-        busy={update.isPending}
         error={update.error}
-        onSubmit={(input) => update.mutate({ version: base.version, input })}
+        onSubmit={(input) => update.mutateAsync({ version: base.version, input })}
         onReload={() => void reload()}
       />
       <p>

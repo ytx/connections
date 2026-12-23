@@ -4,12 +4,24 @@ import { test, expect, createDefinition, deleteDefinition, getDefinition, update
 // 2 つの幅が並行して動くので、検索の語は、テストごと・幅ごとに違うものにする
 const tagOf = (testInfo: { line: number; project: { name: string } }) => `tk${testInfo.line}${testInfo.project.name}`
 
+// 探すの結果の一覧の行（画面のほかの一覧の行を数えない）
+const resultItems = (page: Page) => page.getByRole('list', { name: '検索の結果' }).getByRole('listitem')
+
+// 画面の文と、title と aria-label の属性の値（目に見えない文も含めて、持ち主が出ないことを確かめる）
+async function visibleAndLabels(page: Page): Promise<string> {
+  const text = await page.locator('body').innerText()
+  const attrs = await page
+    .locator('[title], [aria-label]')
+    .evaluateAll((els) => els.flatMap((e) => [e.getAttribute('title') ?? '', e.getAttribute('aria-label') ?? '']))
+  return [text, ...attrs].join('\n')
+}
+
 // 探すで語を入れて、1 件を開く
 async function findAndOpen(page: Page, tag: string, title: string) {
   await page.goto('/catalog')
   await page.getByRole('searchbox', { name: '探す言葉' }).fill(tag)
   await page.getByRole('button', { name: '探す' }).click()
-  await expect(page.getByRole('listitem')).toHaveCount(1)
+  await expect(resultItems(page)).toHaveCount(1)
   await page.getByRole('link', { name: title }).click()
   await expect(page.getByRole('heading', { name: title })).toBeVisible()
 }
@@ -59,10 +71,10 @@ test('持ち主が出ない', async ({ page, other, signIn }, testInfo) => {
   const shown = new URL(page.url()).pathname
   expect(shown).toBe(`/definitions/${id}`)
 
-  const texts = [await page.locator('body').innerText()]
+  const texts = [await visibleAndLabels(page)]
   await page.goBack()
-  await expect(page.getByRole('listitem')).toHaveCount(1)
-  texts.push(await page.locator('body').innerText())
+  await expect(resultItems(page)).toHaveCount(1)
+  texts.push(await visibleAndLabels(page))
 
   for (const text of texts) {
     expect(text).not.toContain(other.account.email)

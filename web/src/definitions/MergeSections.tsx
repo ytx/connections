@@ -1,0 +1,159 @@
+import { useId, type ReactNode } from 'react'
+import { formatCm, genderLabel, kindLabel } from './format'
+import { fieldLabel, type Group, type Selection } from './merge'
+import { shapeLabel } from './portShapes'
+import { KINDS, type Diff, type Kind, type Port } from './types'
+
+// 差分の画面の、差分の節（項目の違いと、ポートの 3 つの節）
+
+function fieldValue(field: string, v: string | number | null): string {
+  if (v === null || v === '') return '—'
+  if (field === 'kind' && (KINDS as readonly string[]).includes(String(v))) return kindLabel(v as Kind)
+  if (field.endsWith('_cm')) return typeof v === 'number' ? formatCm(v) : `${v} cm`
+  return String(v)
+}
+
+const PORT_ATTRS = [
+  ['label', '表示名'],
+  ['shape', '形'],
+  ['gender', 'オスとメス'],
+  ['standard', '規格'],
+] as const
+
+// ポートの 4 つの属性。changed に入っている属性は強調する
+function PortAttrs({ port, changed = [] }: { port: Port; changed?: readonly string[] }) {
+  const text = (key: (typeof PORT_ATTRS)[number][0]) =>
+    key === 'shape' ? shapeLabel(port.shape) : key === 'gender' ? genderLabel(port.gender) : port[key] || '—'
+  return (
+    <dl className="port-attrs">
+      {PORT_ATTRS.map(([key, label]) => (
+        <div key={key} className={changed.includes(key) ? 'changed' : undefined}>
+          <dt>{label}</dt>
+          <dd>{changed.includes(key) ? <strong>{text(key)}</strong> : text(key)}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+// 自分の値と相手の値。狭い幅では縦に積む
+function Sides({ mine, other }: { mine: ReactNode; other: ReactNode }) {
+  return (
+    <div className="merge-sides">
+      <div className="side side-mine">
+        <span className="side-label">自分</span>
+        <div className="side-value">{mine}</div>
+      </div>
+      <div className="side side-other">
+        <span className="side-label">相手</span>
+        <div className="side-value">{other}</div>
+      </div>
+    </div>
+  )
+}
+
+function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  const headingId = useId()
+  return (
+    <section className="merge-section" aria-labelledby={headingId}>
+      <h2 id={headingId}>{title}</h2>
+      {note && <p className="small">{note}</p>}
+      <ul className="merge-rows">{children}</ul>
+    </section>
+  )
+}
+
+// 1 行。チェックボックスのラベルは、欄の名前かポートの表示名
+function Row(props: { label: string; checked: boolean; disabled?: boolean; onToggle: () => void; children: ReactNode }) {
+  return (
+    <li className="merge-row">
+      <label className="merge-check">
+        <input type="checkbox" checked={props.checked} disabled={props.disabled} onChange={props.onToggle} />
+        <span>{props.label}</span>
+      </label>
+      {props.children}
+    </li>
+  )
+}
+
+type Props = {
+  diff: Diff
+  selection: Selection
+  // true の間は、どのチェックボックスも押せない（差分の取り直しの間）
+  disabled: boolean
+  onToggle: (group: Group, key: string) => void
+}
+
+export default function MergeSections({ diff, selection, disabled, onToggle }: Props) {
+  const { fields, ports } = diff
+  const has = (group: Group, key: string) => selection[group].includes(key)
+  const flip = (group: Group, key: string) => () => onToggle(group, key)
+  return (
+    <>
+      {fields.length > 0 && (
+        <Section title="項目の違い">
+          {fields.map((f) => (
+            <Row
+              key={f.field}
+              label={fieldLabel(f.field)}
+              checked={has('fields', f.field)}
+              disabled={disabled}
+              onToggle={flip('fields', f.field)}
+            >
+              <Sides mine={fieldValue(f.field, f.mine)} other={fieldValue(f.field, f.other)} />
+            </Row>
+          ))}
+        </Section>
+      )}
+      {ports.added.length > 0 && (
+        <Section title="相手にだけあるポート" note="選ぶと、自分の定義に足されます">
+          {ports.added.map((p) => (
+            <Row
+              key={p.port_key}
+              label={p.label}
+              checked={has('add_ports', p.port_key)}
+              disabled={disabled}
+              onToggle={flip('add_ports', p.port_key)}
+            >
+              <PortAttrs port={p} />
+            </Row>
+          ))}
+        </Section>
+      )}
+      {ports.changed.length > 0 && (
+        <Section title="違いのあるポート" note="選ぶと、自分のポートが相手のとおりになります">
+          {ports.changed.map((c) => {
+            const differs = PORT_ATTRS.map(([k]) => k).filter((k) => c.mine[k] !== c.other[k])
+            return (
+              <Row
+                key={c.port_key}
+                label={c.mine.label}
+                checked={has('update_ports', c.port_key)}
+                disabled={disabled}
+                onToggle={flip('update_ports', c.port_key)}
+              >
+                <Sides mine={<PortAttrs port={c.mine} changed={differs} />} other={<PortAttrs port={c.other} changed={differs} />} />
+              </Row>
+            )
+          })}
+        </Section>
+      )}
+      {ports.missing.length > 0 && (
+        <Section title="自分にだけあるポート" note="選ぶと、自分の定義から消えます">
+          {ports.missing.map((m) => (
+            <Row
+              key={m.port.port_key}
+              label={m.port.label}
+              checked={has('remove_ports', m.port.port_key)}
+              disabled={disabled || m.in_use}
+              onToggle={flip('remove_ports', m.port.port_key)}
+            >
+              <PortAttrs port={m.port} />
+              {m.in_use && <p className="small">結線で使っています</p>}
+            </Row>
+          ))}
+        </Section>
+      )}
+    </>
+  )
+}

@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
+import { useBusy } from '../app/useBusy'
 import { afterDelete, afterSave, copyDefinition, definitionKeys, deleteDefinition, getDefinition, idFromParam } from './api'
 import { formatCm, formatDate, genderLabel, kindLabel, titleOf } from './format'
 import { shapeLabel } from './portShapes'
@@ -105,10 +106,9 @@ function ImportActions({ d }: { d: Detail }) {
       void afterSave(client, saved)
     },
   })
-  // 送っている最中は、もう 1 回は送らない
-  const start = () => {
-    if (!copy.isPending) copy.mutate(d.id)
-  }
+  // 送っている最中は、もう 1 回は送らない（useBusy の ref で、描き直しの前の 2 回目も止める）
+  const { busy, run } = useBusy()
+  const start = () => void run(() => copy.mutateAsync(d.id))
   const ids = d.my_copy_ids
   return (
     <div className="import-box">
@@ -118,7 +118,7 @@ function ImportActions({ d }: { d: Detail }) {
         </p>
       )}
       {ids.length === 0 ? (
-        <button type="button" className="primary" onClick={start} disabled={copy.isPending}>
+        <button type="button" className="primary" onClick={start} disabled={busy}>
           取り込む
         </button>
       ) : (
@@ -139,7 +139,7 @@ function ImportActions({ d }: { d: Detail }) {
               )
             })}
           </ul>
-          <button type="button" onClick={start} disabled={copy.isPending}>
+          <button type="button" onClick={start} disabled={busy}>
             もう 1 つ写しを作る
           </button>
         </>
