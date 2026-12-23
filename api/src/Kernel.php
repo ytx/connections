@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace App;
 
 use App\Auth\AuthController;
+use App\Definitions\DefinitionController;
+use App\Definitions\Definitions;
 use App\Http\Guard;
 use App\Http\HttpError;
 use App\Http\Request;
@@ -16,6 +18,10 @@ final class Kernel
 {
     private readonly Router $router;
     private readonly AuthController $auth;
+    /** @var \Closure(): \PDO 1 回のリクエストの中で、つなぐのは 1 回だけにする */
+    private readonly \Closure $sharedPdo;
+    private ?\PDO $pdo = null;
+    private ?DefinitionController $definitions = null;
 
     /** @param \Closure():\PDO $pdoFactory 呼ばれるまでつながない */
     public function __construct(
@@ -42,7 +48,8 @@ final class Kernel
         $this->router->add('GET', '/health', fn (Request $r, array $p): Response => $this->health());
 
         $clock ??= static fn (): \DateTimeImmutable => new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
-        $auth = $this->auth = new AuthController($config, $pdoFactory, $privateDir, $clock, $httpFetch);
+        $this->sharedPdo = fn (): \PDO => $this->pdo ??= ($pdoFactory)();
+        $auth = $this->auth = new AuthController($config, $this->sharedPdo, $privateDir, $clock, $httpFetch);
         $this->router->add('GET', '/me', fn (Request $r, array $p): Response => $auth->me($r));
         $this->router->add('DELETE', '/me', fn (Request $r, array $p): Response => $auth->deleteMe($r));
         $this->router->add('POST', '/auth/google', fn (Request $r, array $p): Response => $auth->google($r));
@@ -50,6 +57,21 @@ final class Kernel
         if ($auth->devLoginEnabled()) {
             $this->router->add('POST', '/auth/dev-login', fn (Request $r, array $p): Response => $auth->devLogin($r));
         }
+
+        // ログインしていなければ、DB につながずに 401 を返す（Cookie が無いときは、requireUser は DB に触れない）
+        $definitions = function (\Closure $call) use ($auth, $clock): \Closure {
+            return function (Request $r, array $p) use ($call, $auth, $clock): Response {
+                $auth->requireUser($r);
+                $this->definitions ??= new DefinitionController(new Definitions(($this->sharedPdo)(), $clock), $auth);
+                return $call($this->definitions, $r, $p);
+            };
+        };
+        $this->router->add('GET', '/definitions', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->list($r)));
+        $this->router->add('POST', '/definitions', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->create($r)));
+        $this->router->add('GET', '/definitions/{id}', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->show($r, $p['id'])));
+        $this->router->add('PUT', '/definitions/{id}', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
+        $this->router->add('DELETE', '/definitions/{id}', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
+        $this->router->add('GET', '/catalog', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->catalog($r)));
     }
 
     /** 後の API が requireUser / currentUser を使うための、1 つだけの AuthController */

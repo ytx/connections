@@ -1,0 +1,179 @@
+<?php
+declare(strict_types=1);
+
+namespace Tests\Definitions;
+
+use App\Http\Response;
+
+final class CatalogEndpointTest extends ApiCase
+{
+    /** @var array{id:int, cookies:array<string,string>} */
+    private array $a;
+    /** @var array{id:int, cookies:array<string,string>} */
+    private array $b;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->a = $this->login('a@example.com');
+        $this->b = $this->login('b@example.com');
+    }
+
+    /** @param array<string,mixed> $query */
+    private function search(array $query = []): Response
+    {
+        return $this->call('GET', '/catalog', null, $this->a['cookies'], $query);
+    }
+
+    /** @param array<string,mixed> $query @return list<string> */
+    private function names(array $query): array
+    {
+        $res = $this->search($query);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $names = array_column($res->body['definitions'], 'name');
+        sort($names);
+        return $names;
+    }
+
+    public function testFindsOthersAndMine(): void
+    {
+        $mine = $this->create($this->a['cookies'], ['name' => '自分の']);
+        $theirs = $this->create($this->b['cookies'], ['name' => 'ほかの人の']);
+        $res = $this->search();
+        $this->assertSame(200, $res->status);
+        $this->assertSame(['definitions', 'page', 'has_more'], array_keys($res->body));
+        $this->assertSame(1, $res->body['page']);
+        $this->assertFalse($res->body['has_more']);
+        $byId = array_column($res->body['definitions'], null, 'id');
+        $this->assertCount(2, $byId);
+        $this->assertTrue($byId[$mine['id']]['mine']);
+        $this->assertFalse($byId[$theirs['id']]['mine']);
+        $this->assertSame(2, $byId[$theirs['id']]['port_count']);
+        $this->assertSame([
+            'id', 'kind', 'maker', 'model', 'name', 'port_count', 'version', 'updated_at', 'import_count', 'mine', 'hidden', 'source', 'my_copy_ids',
+        ], array_keys($byId[$theirs['id']]));
+    }
+
+    public function testAllWordsMustMatch(): void
+    {
+        $this->create($this->b['cookies'], ['maker' => 'Anker', 'model' => 'PowerExpand', 'name' => 'ハブ']);
+        $this->create($this->b['cookies'], ['maker' => 'Anker', 'model' => 'Nano', 'name' => '充電器']);
+        $this->create($this->b['cookies'], ['maker' => 'Belkin', 'model' => 'Nano', 'name' => '充電器 B']);
+        $this->assertSame(['充電器'], $this->names(['q' => 'anker nano']));
+        $this->assertSame(['充電器'], $this->names(['q' => "  ANKER\u{3000}nano  "]));
+        $this->assertSame(['ハブ', '充電器'], $this->names(['q' => 'anker']));
+        $this->assertSame(['充電器', '充電器 B'], $this->names(['q' => '充電']));
+        $this->assertSame(['ハブ', '充電器', '充電器 B'], $this->names(['q' => ' ']));
+        // 6 語目からは使わない
+        $this->assertSame(['充電器'], $this->names(['q' => 'anker nano a n 充 存在しない語']));
+    }
+
+    public function testWildcardsAreLiteral(): void
+    {
+        $this->create($this->b['cookies'], ['name' => '充電 100%']);
+        $this->create($this->b['cookies'], ['name' => 'snake_case']);
+        $this->create($this->b['cookies'], ['name' => 'back\\slash']);
+        $this->create($this->b['cookies'], ['name' => 'ふつう']);
+        $this->assertSame(['充電 100%'], $this->names(['q' => '%']));
+        $this->assertSame(['snake_case'], $this->names(['q' => '_']));
+        $this->assertSame(['back\\slash'], $this->names(['q' => '\\']));
+        $this->assertSame(['充電 100%'], $this->names(['q' => '0%']));
+        $this->assertSame([], $this->names(['q' => '!']));
+    }
+
+    public function testKindFilter(): void
+    {
+        $this->create($this->b['cookies'], ['kind' => 'device', 'name' => '機器']);
+        $this->create($this->b['cookies'], ['kind' => 'cable', 'name' => 'ケーブル']);
+        $this->create($this->b['cookies'], ['kind' => 'adapter', 'name' => '変換']);
+        $this->assertSame(['ケーブル'], $this->names(['kind' => 'cable']));
+        $this->assertSame(['変換'], $this->names(['kind' => 'adapter']));
+        $this->assertCount(3, $this->names(['kind' => '']));
+    }
+
+    public function testHiddenIsExcluded(): void
+    {
+        $mine = $this->create($this->a['cookies'], ['name' => '自分の隠された']);
+        $theirs = $this->create($this->b['cookies'], ['name' => 'ほかの人の隠された']);
+        $this->create($this->b['cookies'], ['name' => '見える']);
+        $this->pdo->prepare('UPDATE definitions SET hidden_at = ? WHERE id IN (?, ?)')->execute(['2026-01-01 00:00:00', $mine['id'], $theirs['id']]);
+        $this->assertSame(['見える'], $this->names([]));
+    }
+
+    public function testOrderAndPaging(): void
+    {
+        for ($i = 1; $i <= 31; $i++) {
+            $this->insertDefinition($this->b['id'], [
+                'name' => sprintf('定義 %02d', $i),
+                'import_count' => $i === 5 ? 10 : 0,
+                'updated_at' => sprintf('2026-01-01 00:00:%02d', $i % 3 === 0 ? 0 : $i),
+            ]);
+        }
+        $p1 = $this->search();
+        $this->assertSame(200, $p1->status);
+        $this->assertCount(30, $p1->body['definitions']);
+        $this->assertTrue($p1->body['has_more']);
+        $this->assertSame(1, $p1->body['page']);
+        $names = array_column($p1->body['definitions'], 'name');
+        $this->assertSame('定義 05', $names[0]);   // 取り込まれた回数が多いものが先
+        $this->assertSame('定義 31', $names[1]);   // 次は新しい順
+        $this->assertSame('定義 29', $names[2]);
+        // updated_at が同じなら、id の大きい順
+        $this->assertSame(['定義 30', '定義 27', '定義 24'], array_slice($names, 21, 3));
+
+        $p2 = $this->search(['page' => '2']);
+        $this->assertSame(200, $p2->status);
+        $this->assertSame(['定義 03'], array_column($p2->body['definitions'], 'name'));
+        $this->assertFalse($p2->body['has_more']);
+        $this->assertSame(2, $p2->body['page']);
+
+        $p3 = $this->search(['page' => '3']);
+        $this->assertSame([], $p3->body['definitions']);
+        $this->assertFalse($p3->body['has_more']);
+    }
+
+    public function testInvalidQueryIs422(): void
+    {
+        foreach ([
+            [['kind' => 'tv'], 'kind'],
+            [['kind' => ['device']], 'kind'],
+            [['page' => '0'], 'page'],
+            [['page' => 'abc'], 'page'],
+            [['page' => '101'], 'page'],
+            [['page' => '1.5'], 'page'],
+            [['page' => ''], 'page'],
+            [['page' => '01'], 'page'],
+            [['q' => str_repeat('あ', 101)], 'q'],
+            [['q' => ['a']], 'q'],
+            [['q' => "\xff"], 'q'],
+        ] as [$query, $field]) {
+            $res = $this->search($query);
+            $this->assertError($res, 422, 'VALIDATION');
+            $this->assertArrayHasKey($field, $res->body['error']['fields'], json_encode($query) ?: '');
+        }
+        $this->assertSame(200, $this->search(['q' => str_repeat('あ', 100), 'page' => '100'])->status);
+    }
+
+    public function testMyCopyIds(): void
+    {
+        $theirs = $this->create($this->b['cookies'], ['name' => 'B の']);
+        $copy = $this->insertDefinition($this->a['id'], ['name' => 'A の写し', 'source_definition_id' => $theirs['id'], 'source_version' => 1]);
+        $byId = array_column($this->search()->body['definitions'], null, 'id');
+        $this->assertSame([$copy], $byId[$theirs['id']]['my_copy_ids']);
+        $this->assertSame([], $byId[$copy]['my_copy_ids']);
+        $this->assertSame(['id' => $theirs['id'], 'version' => 1, 'latest_version' => 1, 'has_update' => false], $byId[$copy]['source']);
+        // B から見ると、A の写しに系統は無い
+        $fromB = array_column($this->call('GET', '/catalog', null, $this->b['cookies'])->body['definitions'], null, 'id');
+        $this->assertNull($fromB[$copy]['source']);
+        $this->assertSame([], $fromB[$theirs['id']]['my_copy_ids']);
+    }
+
+    public function testResponseHidesOwner(): void
+    {
+        $this->create($this->b['cookies']);
+        $json = (string) json_encode($this->search()->body, JSON_UNESCAPED_UNICODE);
+        $this->assertStringNotContainsString('owner', $json);
+        $this->assertStringNotContainsString('b@example.com', $json);
+        $this->assertStringNotContainsString('ユーザーb', $json);
+    }
+}
