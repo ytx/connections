@@ -1,14 +1,11 @@
 import { Link, Navigate, Route, Routes } from 'react-router'
+import CatalogPage from '../definitions/CatalogPage'
 import DefinitionPage from '../definitions/DefinitionPage'
 import { EditDefinitionPage, NewDefinitionPage } from '../definitions/DefinitionFormPage'
+import MergePage from '../definitions/MergePage'
 import MyDefinitionsPage from '../definitions/MyDefinitionsPage'
 import AccountPage from './AccountPage'
 import Layout from './Layout'
-
-// 中身は Task 7 で作る。いまは見出しだけ
-function Placeholder({ title }: { title: string }) {
-  return <h1>{title}</h1>
-}
 
 function NotFound() {
   return (
@@ -32,9 +29,9 @@ export function AppRoutes() {
           <Route path="new" element={<NewDefinitionPage />} />
           <Route path=":id" element={<DefinitionPage />} />
           <Route path=":id/edit" element={<EditDefinitionPage />} />
-          <Route path=":id/merge" element={<Placeholder title="取り込む" />} />
+          <Route path=":id/merge" element={<MergePage />} />
         </Route>
-        <Route path="catalog" element={<Placeholder title="探す" />} />
+        <Route path="catalog" element={<CatalogPage />} />
         <Route path="account" element={<AccountPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

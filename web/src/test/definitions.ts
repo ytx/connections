@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
 import type { Me } from '../api/session'
-import type { Detail, Summary } from '../definitions/types'
+import type { Detail, DiffResponse, Port, Summary } from '../definitions/types'
 
 // 定義の画面のテストで使う、応答の例と、fetch のにせもの
 
@@ -55,6 +55,44 @@ export function detailOf(over: Partial<Detail> = {}): Detail {
       { port_key: 'fedcba9876543210', label: '出力 1', shape: 'usb-a', gender: 'female', standard: '' },
     ],
     copies: [],
+    ...over,
+  }
+}
+
+export const portOf = (port_key: string, label: string, over: Partial<Port> = {}): Port => ({
+  port_key,
+  label,
+  shape: 'usb-c',
+  gender: 'female',
+  standard: '',
+  ...over,
+})
+
+// 差分の応答の例。項目 2（製品名、幅）、足す 1、変える 1、消す 1
+export function diffResponseOf(over: Partial<DiffResponse> = {}): DiffResponse {
+  return {
+    mine: { id: 1, version: 3 },
+    other: { id: 9, version: 5, kind: 'device', maker: 'メーカー', model: 'X-2', name: '相手のハブ' },
+    is_source: true,
+    diff: {
+      fields: [
+        { field: 'name', mine: 'USB ハブ', other: '相手のハブ' },
+        { field: 'width_cm', mine: 12.5, other: null },
+      ],
+      ports: {
+        added: [portOf('aaaaaaaaaaaaaaaa', '出力 2', { shape: 'usb-a' })],
+        changed: [
+          {
+            port_key: '0123456789abcdef',
+            mine: portOf('0123456789abcdef', '入力', { standard: 'USB 3.2 Gen 2' }),
+            other: portOf('0123456789abcdef', '入力', { standard: 'USB4' }),
+          },
+        ],
+        missing: [{ port: portOf('fedcba9876543210', '出力 1', { shape: 'usb-a' }), in_use: false }],
+      },
+      matched: 1,
+      empty: false,
+    },
     ...over,
   }
 }

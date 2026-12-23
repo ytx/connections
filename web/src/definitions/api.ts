@@ -1,9 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { z } from 'zod/mini'
 import { ApiFailure, apiFetch } from '../api/client'
-import { Detail, Summary, type DefinitionInput, type Kind } from './types'
+import { Detail, DiffResponse, Summary, type DefinitionInput, type Kind, type MergeBody } from './types'
 
-// 「探す」の条件（Task 7 で使う）
+// 「探す」の条件
 export type CatalogParams = { q: string; kind: Kind | ''; page: number }
 
 // 問い合わせのキー。どれも ['definitions'] で始まる（まとめて古い扱いにできる）
@@ -12,10 +12,12 @@ export const definitionKeys = {
   mine: () => ['definitions', 'mine'] as const,
   detail: (id: number) => ['definitions', 'detail', id] as const,
   catalog: (params: CatalogParams) => ['definitions', 'catalog', params] as const,
+  diff: (id: number, otherId: number) => ['definitions', 'diff', id, otherId] as const,
 }
 
 const ListBody = z.object({ definitions: z.array(Summary) })
 const DetailBody = z.object({ definition: Detail })
+const CatalogBody = z.object({ definitions: z.array(Summary), page: z.int(), has_more: z.boolean() })
 
 // 応答の形を確かめる。違えば UNKNOWN
 function parse<T>(schema: z.ZodMiniType<T>, body: unknown): T {
@@ -44,6 +46,35 @@ export async function updateDefinition(id: number, version: number, input: Defin
 
 export async function deleteDefinition(id: number): Promise<void> {
   await apiFetch<unknown>(`/definitions/${id}`, { method: 'DELETE' })
+}
+
+// 探す条件の問い合わせ（?q=…&kind=…&page=…）。語と種類は、空なら書かない。
+// API にも、画面の URL にも、同じ形で使う
+export function catalogSearch({ q, kind, page }: CatalogParams): URLSearchParams {
+  const s = new URLSearchParams()
+  if (q !== '') s.set('q', q)
+  if (kind !== '') s.set('kind', kind)
+  s.set('page', String(page))
+  return s
+}
+
+export async function searchCatalog(params: CatalogParams): Promise<z.infer<typeof CatalogBody>> {
+  return parse(CatalogBody, await apiFetch<unknown>(`/catalog?${catalogSearch(params).toString()}`))
+}
+
+// ほかの人の定義の写しを、自分の定義として作る
+export async function copyDefinition(id: number): Promise<Detail> {
+  return parse(DetailBody, await apiFetch<unknown>(`/definitions/${id}/copy`, { method: 'POST' })).definition
+}
+
+// 自分の定義（id）と相手の定義（otherId）の差分
+export async function getDiff(id: number, otherId: number): Promise<DiffResponse> {
+  return parse(DiffResponse, await apiFetch<unknown>(`/definitions/${id}/diff?other=${otherId}`))
+}
+
+// 選んだ差分を、自分の定義に取り込む
+export async function mergeDefinition(id: number, body: MergeBody): Promise<Detail> {
+  return parse(DetailBody, await apiFetch<unknown>(`/definitions/${id}/merge`, { method: 'POST', body })).definition
 }
 
 const isDetailOf = (key: readonly unknown[], id: number) => key[1] === 'detail' && key[2] === id

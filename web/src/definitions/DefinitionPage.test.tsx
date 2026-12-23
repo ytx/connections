@@ -100,4 +100,120 @@ describe('DefinitionPage', () => {
     expect(await screen.findByRole('heading', { name: '見つかりません' })).toBeInTheDocument()
     expect(calls).toHaveLength(0)
   })
+
+  test('ほかの人の定義で「取り込む」を押すと、写しを作り、その表示へ移る', async () => {
+    const calls = stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false }) }),
+      'POST /api/definitions/1/copy': () => json({ definition: detailOf({ id: 20, name: '写し', source: { id: 1, version: 3, latest_version: 3, has_update: false } }) }, 201),
+      'GET /api/definitions/20': () => json({ definition: detailOf({ id: 20, name: '写し', source: { id: 1, version: 3, latest_version: 3, has_update: false } }) }),
+    })
+    const r = renderPage()
+    r.client.setQueryData(['definitions', 'catalog', { q: '', kind: '', page: 1 }], { definitions: [], page: 1, has_more: false })
+    await r.user.click(await screen.findByRole('button', { name: '取り込む' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'メーカー X-1 写し' })).toBeInTheDocument()
+    expect(r.path()).toBe('/definitions/20')
+    expect(calls.filter((c) => c.key === 'POST /api/definitions/1/copy')).toHaveLength(1)
+    // 探すの結果（取り込み済みの印）は取り直す
+    expect(r.client.getQueryState(['definitions', 'catalog', { q: '', kind: '', page: 1 }])?.isInvalidated).toBe(true)
+  })
+
+  test('取り込みに失敗したら、文を出して、ページに残る', async () => {
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false }) }),
+      'POST /api/definitions/1/copy': () => failure(409, 'TOO_MANY'),
+    })
+    const r = renderPage()
+    await r.user.click(await screen.findByRole('button', { name: '取り込む' }))
+    expect(await screen.findByText('登録できる数の上限です')).toBeInTheDocument()
+    expect(r.path()).toBe('/definitions/1')
+  })
+
+  test('写しを持っているなら、「この定義は、取り込み済みです」と、写しへのリンク、差分へのリンク、「もう 1 つ写しを作る」', async () => {
+    const calls = stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false, my_copy_ids: [7] }) }),
+      'POST /api/definitions/1/copy': () => json({ definition: detailOf({ id: 21 }) }, 201),
+      'GET /api/definitions/21': () => json({ definition: detailOf({ id: 21 }) }),
+    })
+    const r = renderPage()
+    expect(await screen.findByText('この定義は、取り込み済みです')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '取り込む' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '写しを開く' })).toHaveAttribute('href', '/definitions/7')
+    expect(screen.getByRole('link', { name: '写しに、この定義の内容を取り込む' })).toHaveAttribute(
+      'href',
+      '/definitions/7/merge?other=1',
+    )
+    await r.user.click(screen.getByRole('button', { name: 'もう 1 つ写しを作る' }))
+    await screen.findByRole('heading', { level: 1, name: 'メーカー X-1 USB ハブ' })
+    expect(r.path()).toBe('/definitions/21')
+    expect(calls.filter((c) => c.key === 'POST /api/definitions/1/copy')).toHaveLength(1)
+  })
+
+  test('写しが 2 つなら、写しごとに番号を付けたリンク', async () => {
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false, my_copy_ids: [7, 8] }) }) })
+    renderPage()
+    expect(await screen.findByRole('link', { name: '写し 2 を開く' })).toHaveAttribute('href', '/definitions/8')
+    expect(screen.getByRole('link', { name: '写し 1 に、この定義の内容を取り込む' })).toHaveAttribute(
+      'href',
+      '/definitions/7/merge?other=1',
+    )
+  })
+
+  test('自分の定義で、取り込み元に更新があれば、「取り込み元」と「更新があります」と、差分へのリンク', async () => {
+    stubApi({
+      'GET /api/definitions/1': () =>
+        json({ definition: detailOf({ source: { id: 9, version: 2, latest_version: 3, has_update: true } }) }),
+    })
+    renderPage()
+    const region = await screen.findByRole('region', { name: '取り込み元' })
+    expect(within(region).getByRole('link', { name: '取り込み元の定義を開く' })).toHaveAttribute('href', '/definitions/9')
+    expect(within(region).getByText('更新があります')).toBeInTheDocument()
+    expect(within(region).getByRole('link', { name: '更新を確かめる' })).toHaveAttribute('href', '/definitions/1/merge?other=9')
+    // 自分の定義には「取り込む」は出ない
+    expect(screen.queryByRole('button', { name: '取り込む' })).not.toBeInTheDocument()
+  })
+
+  test('取り込み元に更新が無ければ、「更新があります」は出ない', async () => {
+    stubApi({
+      'GET /api/definitions/1': () =>
+        json({ definition: detailOf({ source: { id: 9, version: 3, latest_version: 3, has_update: false } }) }),
+    })
+    renderPage()
+    const region = await screen.findByRole('region', { name: '取り込み元' })
+    expect(within(region).queryByText('更新があります')).not.toBeInTheDocument()
+    expect(within(region).getByRole('link', { name: '更新を確かめる' })).toBeInTheDocument()
+  })
+
+  test('この定義から作られた写しが 2 つなら 2 行。それぞれに差分へのリンク（相手はその写し）', async () => {
+    stubApi({
+      'GET /api/definitions/1': () =>
+        json({
+          definition: detailOf({
+            copies: [
+              { id: 30, version: 1, port_count: 2, updated_at: '2026-02-01T12:00:00Z' },
+              { id: 31, version: 4, port_count: 5, updated_at: '2026-03-01T12:00:00Z' },
+            ],
+          }),
+        }),
+    })
+    renderPage()
+    const region = await screen.findByRole('region', { name: 'この定義から作られた写し' })
+    const rows = within(region).getAllByRole('listitem')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveTextContent('版 1')
+    expect(rows[0]).toHaveTextContent('ポート 2')
+    expect(rows[0]).toHaveTextContent('2026/02/01')
+    expect(within(rows[1]).getByRole('link', { name: 'この写しの内容を取り込む' })).toHaveAttribute(
+      'href',
+      '/definitions/1/merge?other=31',
+    )
+  })
+
+  test('写しが無く、取り込み元も無ければ、その節は出さない', async () => {
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf() }) })
+    renderPage()
+    await screen.findByRole('heading', { level: 1, name: 'メーカー X-1 USB ハブ' })
+    expect(screen.queryByRole('region', { name: 'この定義から作られた写し' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '取り込み元' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '取り込む' })).not.toBeInTheDocument()
+  })
 })

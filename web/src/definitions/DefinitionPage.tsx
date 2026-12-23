@@ -3,10 +3,10 @@ import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
-import { afterDelete, definitionKeys, deleteDefinition, getDefinition, idFromParam } from './api'
+import { afterDelete, afterSave, copyDefinition, definitionKeys, deleteDefinition, getDefinition, idFromParam } from './api'
 import { formatCm, formatDate, genderLabel, kindLabel, titleOf } from './format'
 import { shapeLabel } from './portShapes'
-import type { Detail, Port } from './types'
+import type { Copy, Detail, Port, Source } from './types'
 
 // ポートの表（表示名、形、オスとメス、規格）
 export function PortList({ ports }: { ports: Port[] }) {
@@ -92,9 +92,108 @@ function Fields({ d }: { d: Detail }) {
   )
 }
 
-// 定義の表示（/definitions/:id）
+// ほかの人の定義を取り込む（自分の写しを作る）。写しを持っていれば、写しと差分の画面へのリンクも出す。
+// 写しが 2 つ以上なら、リンクの名前に番号を付けて区別する
+function ImportActions({ d }: { d: Detail }) {
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  const copy = useMutation({
+    mutationFn: (target: number) => copyDefinition(target),
+    onSuccess: (saved) => {
+      // 先に写しの表示へ移ってから、関係する問い合わせ（この定義の取り込み済みの印、探す、一覧）を取り直す
+      navigate(`/definitions/${saved.id}`)
+      void afterSave(client, saved)
+    },
+  })
+  // 送っている最中は、もう 1 回は送らない
+  const start = () => {
+    if (!copy.isPending) copy.mutate(d.id)
+  }
+  const ids = d.my_copy_ids
+  return (
+    <div className="import-box">
+      {copy.error && codeOf(copy.error) !== 'UNAUTHENTICATED' && (
+        <p role="alert" className="error">
+          {messageFor(codeOf(copy.error))}
+        </p>
+      )}
+      {ids.length === 0 ? (
+        <button type="button" className="primary" onClick={start} disabled={copy.isPending}>
+          取り込む
+        </button>
+      ) : (
+        <>
+          <p>この定義は、取り込み済みです</p>
+          <ul className="copy-links">
+            {ids.map((copyId, i) => {
+              const n = ids.length > 1 ? ` ${i + 1} ` : ''
+              return (
+                <li key={copyId} className="actions">
+                  <Link to={`/definitions/${copyId}`} className="button-link">
+                    {`写し${n}を開く`}
+                  </Link>
+                  <Link to={`/definitions/${copyId}/merge?other=${d.id}`} className="button-link">
+                    {`写し${n}に、この定義の内容を取り込む`}
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+          <button type="button" onClick={start} disabled={copy.isPending}>
+            もう 1 つ写しを作る
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
+
+// 自分の定義の取り込み元
+function SourceBox({ id, source }: { id: number; source: Source }) {
+  return (
+    <section className="def-section" aria-labelledby="def-source-heading">
+      <h2 id="def-source-heading">取り込み元</h2>
+      <div className="actions">
+        <Link to={`/definitions/${source.id}`}>取り込み元の定義を開く</Link>
+        {source.has_update && <span className="badge">更新があります</span>}
+        <Link to={`/definitions/${id}/merge?other=${source.id}`} className="button-link">
+          更新を確かめる
+        </Link>
+      </div>
+    </section>
+  )
+}
+
+// 自分の定義から作られた写し（ほかの人の写し。持ち主は出さない）
+function CopyList({ id, copies }: { id: number; copies: Copy[] }) {
+  return (
+    <section className="def-section" aria-labelledby="def-copies-heading">
+      <h2 id="def-copies-heading">この定義から作られた写し</h2>
+      <ul className="def-list">
+        {copies.map((c) => (
+          <li key={c.id}>
+            <span className="def-meta small">
+              版 {c.version}・ポート {c.port_count}・{formatDate(c.updated_at)}
+            </span>
+            <Link to={`/definitions/${id}/merge?other=${c.id}`} className="button-link">
+              この写しの内容を取り込む
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+// 定義の表示（/definitions/:id）。取り込み元や写しへのリンクで、同じ部品のまま別の定義に移るので、
+// 削除の確認などが前の定義のまま残らないよう、id ごとに作り直す
 export default function DefinitionPage() {
-  const id = idFromParam(useParams().id)
+  const raw = useParams().id
+  return <DefinitionView key={raw} raw={raw} />
+}
+
+function DefinitionView({ raw }: { raw: string | undefined }) {
+  const id = idFromParam(raw)
   const client = useQueryClient()
   const navigate = useNavigate()
   const [confirming, setConfirming] = useState(false)
@@ -161,9 +260,12 @@ export default function DefinitionPage() {
           </div>
         </div>
       )}
+      {!d.mine && <ImportActions d={d} />}
+      {d.mine && d.source && <SourceBox id={d.id} source={d.source} />}
       <Fields d={d} />
       <h2>ポート</h2>
       <PortList ports={d.ports} />
+      {d.mine && d.copies.length > 0 && <CopyList id={d.id} copies={d.copies} />}
     </article>
   )
 }

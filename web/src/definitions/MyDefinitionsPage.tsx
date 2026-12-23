@@ -54,7 +54,12 @@ export default function MyDefinitionsPage() {
               <span className="def-meta small">
                 ポート {d.port_count}・{formatDate(d.updated_at)}
               </span>
-              {d.source?.has_update && <span className="badge">更新があります</span>}
+              {/* 取り込み元との差分の画面へ */}
+              {d.source?.has_update && (
+                <Link to={`/definitions/${d.id}/merge?other=${d.source.id}`} className="badge">
+                  更新があります
+                </Link>
+              )}
             </li>
           ))}
         </ul>

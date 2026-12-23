@@ -501,3 +501,188 @@ input[type='radio'] {
   color: var(--muted);
   font-weight: 600;
 }
+
+/* 印のリンク（一覧の「更新があります」→ 差分の画面） */
+a.badge {
+  padding: 0.3rem 0.6rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* 探す */
+.catalog-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.5rem 0.75rem;
+  align-items: end;
+  margin-bottom: 1rem;
+}
+
+@media (max-width: 30rem) {
+  .catalog-form {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .catalog-form .field:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.pager {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: center;
+  margin: 1rem 0;
+}
+
+/* 定義の表示の、取り込みの節 */
+.import-box,
+.def-section {
+  margin: 1rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.def-section {
+  margin-top: 1.5rem;
+}
+
+.import-box p {
+  margin-top: 0;
+}
+
+.copy-links {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.def-section .def-list .button-link {
+  margin-left: auto;
+}
+
+/* 差分の画面 */
+.merge-names {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0 0 1rem;
+}
+
+.merge-names div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+
+.merge-names dt {
+  min-width: 6rem;
+  color: var(--muted);
+}
+
+.merge-names dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.merge-section {
+  margin: 1.5rem 0;
+}
+
+.merge-rows {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merge-row {
+  min-width: 0;
+  padding: 0.5rem 0.75rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.merge-check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+input[type='checkbox'] {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+/* 自分の値と相手の値。広ければ横に並べ、狭ければ縦に積む */
+.merge-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.5rem;
+}
+
+.side {
+  min-width: 0;
+  padding: 0.25rem 0.75rem;
+  border-left: 4px solid var(--line);
+}
+
+.side-other {
+  border-left-color: var(--accent);
+}
+
+.side-label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.side-other .side-label {
+  color: var(--accent);
+}
+
+.side-value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.port-attrs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  white-space: normal;
+}
+
+.port-attrs dt {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.port-attrs dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 違う属性 */
+.port-attrs .changed {
+  margin: -0.1rem -0.25rem;
+  padding: 0.1rem 0.25rem;
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  border-radius: 0.25rem;
+}
+
+.def-section .actions {
+  align-items: center;
+}

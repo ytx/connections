@@ -35,7 +35,11 @@ describe('MyDefinitionsPage', () => {
     expect(within(items[1]).getByRole('link', { name: 'HDMI ケーブル' })).toHaveAttribute('href', '/definitions/2')
     expect(items[1]).toHaveTextContent('ケーブル')
     expect(items[1]).toHaveTextContent('2026/03/04')
-    expect(within(items[1]).getByText('更新があります')).toBeInTheDocument()
+    // 印は、取り込み元との差分の画面へのリンク
+    expect(within(items[1]).getByRole('link', { name: '更新があります' })).toHaveAttribute(
+      'href',
+      '/definitions/2/merge?other=9',
+    )
     expect(screen.getByRole('link', { name: '新しく登録する' })).toHaveAttribute('href', '/definitions/new')
   })
 

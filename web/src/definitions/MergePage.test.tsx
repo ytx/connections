@@ -1,0 +1,228 @@
+import { screen, within } from '@testing-library/react'
+import { Route, Routes } from 'react-router'
+import { describe, expect, test } from 'vitest'
+import { detailOf, diffResponseOf, failure, json, portOf, signedIn, stubApi } from '../test/definitions'
+import { renderWithProviders } from '../test/render'
+import MergePage from './MergePage'
+import type { DiffResponse } from './types'
+
+function renderAt(route = '/definitions/1/merge?other=9') {
+  return renderWithProviders(
+    <Routes>
+      <Route path="/definitions" element={<h1>一覧のページ</h1>} />
+      <Route path="/definitions/:id" element={<h1>表示のページ</h1>} />
+      <Route path="/definitions/:id/merge" element={<MergePage />} />
+    </Routes>,
+    { route, me: signedIn },
+  )
+}
+
+const source = { id: 9, version: 4, latest_version: 5, has_update: true }
+
+const emptyDiff = (): DiffResponse['diff'] => ({
+  fields: [],
+  ports: { added: [], changed: [], missing: [] },
+  matched: 2,
+  empty: true,
+})
+
+describe('MergePage', () => {
+  test('自分と相手の名前。差分の 5 行に、チェックボックス。最初は、どれも選ばれていない', async () => {
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf({ source }) }),
+      'GET /api/definitions/1/diff?other=9': () => json(diffResponseOf()),
+    })
+    renderAt()
+    expect(await screen.findByRole('heading', { level: 1, name: '取り込む' })).toBeInTheDocument()
+    await screen.findByRole('region', { name: '項目の違い' })
+    expect(screen.getByRole('link', { name: 'メーカー X-1 USB ハブ' })).toHaveAttribute('href', '/definitions/1')
+    expect(screen.getByRole('link', { name: 'メーカー X-2 相手のハブ' })).toHaveAttribute('href', '/definitions/9')
+    const boxes = screen.getAllByRole('checkbox')
+    expect(boxes).toHaveLength(5)
+    for (const b of boxes) expect(b).not.toBeChecked()
+    const fields = screen.getByRole('region', { name: '項目の違い' })
+    expect(within(fields).getByRole('checkbox', { name: '製品名' })).toBeInTheDocument()
+    expect(within(fields).getByRole('checkbox', { name: '幅' })).toBeInTheDocument()
+    expect(fields).toHaveTextContent('12.5 cm')
+    expect(within(screen.getByRole('region', { name: '相手にだけあるポート' })).getByRole('checkbox', { name: '出力 2' })).toBeInTheDocument()
+    const changed = screen.getByRole('region', { name: '違いのあるポート' })
+    expect(within(changed).getByRole('checkbox', { name: '入力' })).toBeInTheDocument()
+    expect(changed).toHaveTextContent('USB 3.2 Gen 2')
+    expect(changed).toHaveTextContent('USB4')
+    const missing = screen.getByRole('region', { name: '自分にだけあるポート' })
+    expect(within(missing).getByRole('checkbox', { name: '出力 1' })).toBeInTheDocument()
+    expect(missing).toHaveTextContent('選ぶと、自分の定義から消えます')
+    expect(screen.queryByText(/ポートの対応が取れません/)).not.toBeInTheDocument()
+  })
+
+  test('製品名と、足すポートを選んで送ると、その 2 つだけで取り込み、自分の定義の表示へ移る', async () => {
+    const calls = stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf({ source }) }),
+      'GET /api/definitions/1/diff?other=9': () => json(diffResponseOf()),
+      'POST /api/definitions/1/merge': () => json({ definition: detailOf({ version: 4, name: '相手のハブ' }) }),
+    })
+    const r = renderAt()
+    r.client.setQueryData(['definitions', 'mine'], [])
+    await r.user.click(await screen.findByRole('checkbox', { name: '製品名' }))
+    await r.user.click(screen.getByRole('checkbox', { name: '出力 2' }))
+    expect(screen.getByRole('checkbox', { name: '製品名' })).toBeChecked()
+    await r.user.click(screen.getByRole('button', { name: '選んだものを取り込む' }))
+    expect(await screen.findByRole('heading', { name: '表示のページ' })).toBeInTheDocument()
+    expect(r.path()).toBe('/definitions/1')
+    const posts = calls.filter((c) => c.key === 'POST /api/definitions/1/merge')
+    expect(posts).toHaveLength(1)
+    expect(posts[0].body).toEqual({
+      version: 3,
+      other_id: 9,
+      other_version: 5,
+      fields: ['name'],
+      add_ports: ['aaaaaaaaaaaaaaaa'],
+      update_ports: [],
+      remove_ports: [],
+    })
+    // 一覧は取り直す。表示は応答で書き換える
+    expect(r.client.getQueryState(['definitions', 'mine'])?.isInvalidated).toBe(true)
+    expect(r.client.getQueryData(['definitions', 'detail', 1])).toMatchObject({ version: 4, name: '相手のハブ' })
+  })
+
+  test('「すべて選ぶ」と「すべて外す」', async () => {
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf() }),
+      'GET /api/definitions/1/diff?other=9': () => json(diffResponseOf()),
+    })
+    const r = renderAt()
+    await r.user.click(await screen.findByRole('button', { name: 'すべて選ぶ' }))
+    for (const b of screen.getAllByRole('checkbox')) expect(b).toBeChecked()
+    await r.user.click(screen.getByRole('button', { name: 'すべて外す' }))
+    for (const b of screen.getAllByRole('checkbox')) expect(b).not.toBeChecked()
+  })
+
+  test('結線で使っているポートは、チェックボックスを押せず、「結線で使っています」', async () => {
+    const resp = diffResponseOf()
+    resp.diff.ports.missing = [{ port: portOf('fedcba9876543210', '出力 1'), in_use: true }]
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf() }),
+      'GET /api/definitions/1/diff?other=9': () => json(resp),
+    })
+    const r = renderAt()
+    const box = await screen.findByRole('checkbox', { name: '出力 1' })
+    expect(box).toBeDisabled()
+    expect(screen.getByRole('region', { name: '自分にだけあるポート' })).toHaveTextContent('結線で使っています')
+    await r.user.click(screen.getByRole('button', { name: 'すべて選ぶ' }))
+    expect(box).not.toBeChecked()
+  })
+
+  test('対応の取れたポートが 0 で、両方にポートがあれば、その旨の文', async () => {
+    const resp = diffResponseOf()
+    resp.diff.ports.changed = []
+    resp.diff.matched = 0
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf() }),
+      'GET /api/definitions/1/diff?other=9': () => json(resp),
+    })
+    renderAt()
+    expect(
+      await screen.findByText(
+        'ポートの対応が取れません。別の製品の定義かもしれません。ポートは、すべて『相手にだけあるポート』と『自分にだけあるポート』として出ます',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '違いのあるポート' })).not.toBeInTheDocument()
+  })
+
+  test('差分が空なら「違いは、ありません」。取り込み元で更新の印があれば「確認済みにする」で、何も選ばずに送る', async () => {
+    const calls = stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf({ source }) }),
+      'GET /api/definitions/1/diff?other=9': () => json(diffResponseOf({ diff: emptyDiff() })),
+      'POST /api/definitions/1/merge': () => json({ definition: detailOf({ source: { ...source, version: 5, has_update: false } }) }),
+    })
+    const r = renderAt()
+    expect(await screen.findByText('違いは、ありません')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '選んだものを取り込む' })).not.toBeInTheDocument()
+    await r.user.click(screen.getByRole('button', { name: '確認済みにする' }))
+    expect(await screen.findByRole('heading', { name: '表示のページ' })).toBeInTheDocument()
+    expect(calls.find((c) => c.key === 'POST /api/definitions/1/merge')?.body).toEqual({
+      version: 3,
+      other_id: 9,
+      other_version: 5,
+      fields: [],
+      add_ports: [],
+      update_ports: [],
+      remove_ports: [],
+    })
+  })
+
+  test('差分が空でも、取り込み元でないか、更新の印が無ければ、「確認済みにする」は出ない', async () => {
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf({ source: { ...source, has_update: false } }) }),
+      'GET /api/definitions/1/diff?other=9': () => json(diffResponseOf({ diff: emptyDiff() })),
+    })
+    renderAt()
+    expect(await screen.findByText('違いは、ありません')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '確認済みにする' })).not.toBeInTheDocument()
+  })
+
+  test('409 OTHER_CHANGED なら、文と「差分を読み込み直す」。読み込み直すと、選択は外れる', async () => {
+    let diffCalls = 0
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf() }),
+      'GET /api/definitions/1/diff?other=9': () => {
+        diffCalls++
+        return json(diffResponseOf())
+      },
+      'POST /api/definitions/1/merge': () => failure(409, 'OTHER_CHANGED'),
+    })
+    const r = renderAt()
+    await r.user.click(await screen.findByRole('checkbox', { name: '製品名' }))
+    await r.user.click(screen.getByRole('button', { name: '選んだものを取り込む' }))
+    expect(await screen.findByText('相手の定義が、いま変更されました。差分を見直してください')).toBeInTheDocument()
+    expect(r.path()).toBe('/definitions/1/merge?other=9')
+    await r.user.click(screen.getByRole('button', { name: '差分を読み込み直す' }))
+    await screen.findByRole('button', { name: '選んだものを取り込む' })
+    expect(screen.queryByText('相手の定義が、いま変更されました。差分を見直してください')).not.toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: '製品名' })).not.toBeChecked()
+    expect(diffCalls).toBe(2)
+  })
+
+  test('409 VERSION_CONFLICT でも、文と「差分を読み込み直す」', async () => {
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf() }),
+      'GET /api/definitions/1/diff?other=9': () => json(diffResponseOf()),
+      'POST /api/definitions/1/merge': () => failure(409, 'VERSION_CONFLICT'),
+    })
+    const r = renderAt()
+    await r.user.click(await screen.findByRole('button', { name: '選んだものを取り込む' }))
+    expect(await screen.findByText('ほかの画面で、この定義が変更されています。読み込み直してください')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '差分を読み込み直す' })).toBeInTheDocument()
+  })
+
+  test('other が無い、または数字でなければ、問い合わせずに「相手の定義が、指定されていません」と一覧へのリンク', async () => {
+    for (const route of ['/definitions/1/merge', '/definitions/1/merge?other=abc']) {
+      const calls = stubApi({})
+      const r = renderAt(route)
+      expect(await screen.findByText('相手の定義が、指定されていません')).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: '定義の一覧へ' })).toHaveAttribute('href', '/definitions')
+      expect(calls).toHaveLength(0)
+      r.unmount()
+    }
+  })
+
+  test('自分の定義が無ければ「見つかりません」', async () => {
+    stubApi({
+      'GET /api/definitions/1': () => failure(404, 'NOT_FOUND'),
+      'GET /api/definitions/1/diff?other=9': () => failure(404, 'NOT_FOUND'),
+    })
+    renderAt()
+    expect(await screen.findByRole('heading', { name: '見つかりません' })).toBeInTheDocument()
+  })
+
+  test('ほかの人の定義には取り込めないので、その定義の表示へ移す', async () => {
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false }) }),
+      'GET /api/definitions/1/diff?other=9': () => failure(403, 'FORBIDDEN'),
+    })
+    const r = renderAt()
+    expect(await screen.findByRole('heading', { name: '表示のページ' })).toBeInTheDocument()
+    expect(r.path()).toBe('/definitions/1')
+  })
+})

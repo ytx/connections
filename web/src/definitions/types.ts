@@ -85,3 +85,38 @@ export type DefinitionInput = {
   cable_length_cm: number | null
   ports: PortInput[]
 }
+
+// 差分（サーバの DefinitionDiff::between と同じ形）。field は DefinitionInput::FIELDS のどれか。
+// 値は、文字列、数値、null のどれか
+const DiffValue = z.nullable(z.union([z.string(), z.number()]))
+export const Diff = z.object({
+  fields: z.array(z.object({ field: z.string(), mine: DiffValue, other: DiffValue })),
+  ports: z.object({
+    added: z.array(Port),
+    changed: z.array(z.object({ port_key: z.string(), mine: Port, other: Port })),
+    missing: z.array(z.object({ port: Port, in_use: z.boolean() })),
+  }),
+  matched: z.int(),
+  empty: z.boolean(),
+})
+export type Diff = z.infer<typeof Diff>
+
+// GET /definitions/{id}/diff?other= の応答。相手については、持ち主を示すものを含まない
+export const DiffResponse = z.object({
+  mine: z.object({ id: z.int(), version: z.int() }),
+  other: z.object({ id: z.int(), version: z.int(), kind: Kind, maker: z.string(), model: z.string(), name: z.string() }),
+  is_source: z.boolean(),
+  diff: Diff,
+})
+export type DiffResponse = z.infer<typeof DiffResponse>
+
+// POST /definitions/{id}/merge の本文。4 つのリストは、選んだ欄の名前とポートのキー
+export type MergeBody = {
+  version: number
+  other_id: number
+  other_version: number
+  fields: string[]
+  add_ports: string[]
+  update_ports: string[]
+  remove_ports: string[]
+}
