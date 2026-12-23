@@ -23,7 +23,7 @@ function isMe(v: unknown): v is Me {
 }
 
 function unknownShape(): ApiFailure {
-  return new ApiFailure({ status: 200, code: 'UNKNOWN', message: '' })
+  return new ApiFailure({ status: 200, code: 'UNKNOWN', message: '', fields: {} })
 }
 
 export async function fetchMe(fetchImpl?: typeof fetch): Promise<Me> {
@@ -57,6 +57,15 @@ const MESSAGES: Record<string, string> = {
   LOGIN_UNAVAILABLE: 'いま、ログインできません。しばらくしてから試してください',
   INVALID_CREDENTIAL: 'ログインを確認できませんでした。もう一度試してください',
   NETWORK: 'サーバにつながりません',
+  BLOCKED:
+    '保存できませんでした。入力した文に、サーバの防御のしくみが攻撃と見なす並び（SQL の文、HTML のタグなど）が含まれている可能性があります。言い回しを変えて試してください',
+  VERSION_CONFLICT: 'ほかの画面で、この定義が変更されています。読み込み直してください',
+  OTHER_CHANGED: '相手の定義が、いま変更されました。差分を見直してください',
+  FORBIDDEN: 'この操作は、できません',
+  NOT_FOUND: '見つかりません',
+  TOO_MANY: '登録できる数の上限です',
+  OWN_DEFINITION: '自分の定義は、取り込めません',
+  VALIDATION: '入力を確かめてください',
 }
 
 // 誤りのコードから、画面に出す文。サーバの message は使わない

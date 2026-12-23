@@ -6,6 +6,18 @@
 - 設計書: [docs/superpowers/specs/2026-12-23-connections-design.md](docs/superpowers/specs/2026-12-23-connections-design.md)
 - 計画（土台とデプロイ）: [docs/superpowers/plans/2026-12-23-foundation-and-deploy.md](docs/superpowers/plans/2026-12-23-foundation-and-deploy.md)
 
+## 画面のライブラリ
+
+`web/` で使うもの。見た目は素の CSS（`web/src/index.css`）で、CSS のライブラリとフォームのライブラリは入れない。
+
+| ライブラリ | 用途 |
+| --- | --- |
+| React | 画面 |
+| React Router（`react-router`） | ページの切り替え（`web/src/app/routes.tsx`） |
+| TanStack Query（`@tanstack/react-query`） | サーバのデータの取得と保持（`web/src/app/queryClient.ts`） |
+| zod | 応答の形の検査 |
+| Vitest、Testing Library、jsdom（開発用） | テスト。部品のテスト（`*.test.tsx`）だけ jsdom で動かす |
+
 ## 初回の準備
 
 Node.js のライブラリを入れる（`scripts/test.sh` と `scripts/deploy.sh` は、自動では入れない。CI も同じ手順）。
