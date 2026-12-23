@@ -86,7 +86,7 @@ final class DefinitionController
         try {
             $updated = $this->definitions->replace($row['id'], $version, $input);
         } catch (VersionConflict) {
-            throw new HttpError(409, 'VERSION_CONFLICT', 'ほかの画面で変更されています。読み込み直してください');
+            throw self::versionConflict();
         } catch (\OutOfBoundsException) {
             throw self::notFound();
         }
@@ -268,7 +268,7 @@ final class DefinitionController
     }
 
     /** 1〜18 桁の数字だけを id として読む。ほかは 404 */
-    private static function id(string $raw): int
+    public static function id(string $raw): int
     {
         if (preg_match('/\A[0-9]{1,18}\z/', $raw) !== 1) {
             throw self::notFound();
@@ -281,7 +281,12 @@ final class DefinitionController
         return new HttpError(409, 'TOO_MANY', '定義は ' . Definitions::MAX_PER_OWNER . ' 個までです');
     }
 
-    private static function notFound(): HttpError
+    public static function versionConflict(): HttpError
+    {
+        return new HttpError(409, 'VERSION_CONFLICT', 'ほかの画面で変更されています。読み込み直してください');
+    }
+
+    public static function notFound(): HttpError
     {
         return new HttpError(404, 'NOT_FOUND', '見つかりません');
     }

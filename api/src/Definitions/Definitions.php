@@ -35,7 +35,11 @@ final class Definitions
     /** @return Row|null */
     public function find(int $id): ?array
     {
-        return $this->load($id, false);
+        if ($this->pdo->inTransaction()) {
+            return $this->load($id, false);
+        }
+        // 定義の行とポートを、同じ時点の内容として読む（版番号と内容を食い違わせない）
+        return $this->transaction(fn (): ?array => $this->load($id, false));
     }
 
     /**

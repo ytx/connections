@@ -50,6 +50,10 @@ abstract class ApiCase extends TestCase
             ini_set('error_log', $this->oldErrorLog);
         }
         PrivateDir::remove($this->dir);
+        // PHPUnit はテストの物を最後まで持つので、DB の接続をここで閉じる（接続の数の上限に当たらないように）。
+        // Kernel は自分を指すクロージャを持つので、循環を回収する
+        unset($this->kernel, $this->pdo);
+        gc_collect_cycles();
     }
 
     /** @return array{id:int, cookies:array<string,string>} */
