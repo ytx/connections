@@ -95,6 +95,24 @@ final class InUseTest extends PlaceCase
         $this->assertSame(1, $this->detail()['version']);
     }
 
+    /** 使っているポートを消し、同じ名前の新しいポート（port_key なし）を足しても、消したことになる */
+    public function testPutReplacingUsedPortWithSameNameIsRefused(): void
+    {
+        $before = $this->snapshot();
+        $this->clock->advance(60);
+        $d = $this->detail();
+        $body = array_intersect_key($d, array_flip([...DefinitionInput::FIELDS, 'version']));
+        $fresh = $d['ports'][0];
+        unset($fresh['port_key']);
+        $this->assertSame('HDMI 1', $fresh['label']);
+        $body['ports'] = [$fresh, $d['ports'][1], $d['ports'][2]];
+        $res = $this->call('PUT', "/definitions/{$this->tv['id']}", $body, $this->a['cookies']);
+        $this->assertError($res, 409, 'PORT_IN_USE');
+        $this->assertSame('結線で使っているポートは消せません（HDMI 1）', $res->body['error']['message']);
+        $this->assertSame($before, $this->snapshot());
+        $this->assertSame(1, $this->detail()['version']);
+    }
+
     public function testMessageNamesEveryUsedPort(): void
     {
         $s2 = $this->item($this->a['cookies'], $this->place['id'], $this->stickDef);
