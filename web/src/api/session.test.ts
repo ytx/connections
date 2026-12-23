@@ -74,7 +74,7 @@ describe('messageFor', () => {
     expect(messageFor('INVALID_CREDENTIAL')).toBe('ログインを確認できませんでした。もう一度試してください')
     expect(messageFor('NETWORK')).toBe('サーバにつながりません')
     expect(messageFor('BLOCKED')).toBe(
-      '保存できませんでした。入力した文に、サーバの防御のしくみが攻撃と見なす並び（SQL の文、HTML のタグなど）が含まれている可能性があります。言い回しを変えて試してください',
+      '送れませんでした。入力した文に、サーバの防御のしくみが攻撃と見なす並び（SQL の文、HTML のタグなど）が含まれている可能性があります。言い回しを変えて試してください',
     )
     expect(messageFor('VERSION_CONFLICT')).toBe('ほかの画面で、この定義が変更されています。読み込み直してください')
     expect(messageFor('OTHER_CHANGED')).toBe('相手の定義が、いま変更されました。差分を見直してください')

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
+import { ApiFailure } from '../api/client'
 import { messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
 import { afterSave, definitionKeys, getDefinition, getDiff, idFromParam, mergeDefinition } from './api'
@@ -166,6 +167,9 @@ function Merge({ id, otherId }: { id: number | null; otherId: number | null }) {
   const has = (group: Group, key: string) => selection[group].includes(key)
   const flip = (group: Group, key: string) => () => setSelection((s) => toggle(s, group, key))
   const code = merge.error ? codeOf(merge.error) : null
+  // 422 のときは、欄ごとの理由（ポートが多すぎる、など）も並べる
+  const fieldMessages =
+    merge.error instanceof ApiFailure && code === 'VALIDATION' ? Object.entries(merge.error.error.fields) : []
   const canConfirm = r.is_source && mine.source?.has_update === true
   const noMatch = r.diff.matched === 0 && ports.added.length > 0 && ports.missing.length > 0
 
@@ -190,6 +194,9 @@ function Merge({ id, otherId }: { id: number | null; otherId: number | null }) {
       {code && code !== 'UNAUTHENTICATED' && (
         <div role="alert" className="error">
           <p>{messageFor(code)}</p>
+          {fieldMessages.map(([key, message]) => (
+            <p key={key}>{message}</p>
+          ))}
           {RELOAD_CODES.has(code) && (
             <button type="button" onClick={reload} disabled={diff.isFetching}>
               差分を読み込み直す

@@ -196,6 +196,19 @@ describe('MergePage', () => {
     expect(screen.getByRole('button', { name: '差分を読み込み直す' })).toBeInTheDocument()
   })
 
+  test('422 VALIDATION なら、文に加えて、欄ごとの理由を下に並べる', async () => {
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf() }),
+      'GET /api/definitions/1/diff?other=9': () => json(diffResponseOf()),
+      'POST /api/definitions/1/merge': () => failure(422, 'VALIDATION', { ports: 'ポートは 100 個までです' }),
+    })
+    const r = renderAt()
+    await r.user.click(await screen.findByRole('button', { name: '選んだものを取り込む' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('入力を確かめてください')
+    expect(within(alert).getByText('ポートは 100 個までです')).toBeInTheDocument()
+  })
+
   test('other が無い、または数字でなければ、問い合わせずに「相手の定義が、指定されていません」と一覧へのリンク', async () => {
     for (const route of ['/definitions/1/merge', '/definitions/1/merge?other=abc']) {
       const calls = stubApi({})

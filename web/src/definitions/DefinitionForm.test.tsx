@@ -204,9 +204,19 @@ describe('DefinitionForm', () => {
     r.rerenderWith({ error: failure(409, 'VERSION_CONFLICT') })
     const alert = screen.getByRole('alert')
     expect(alert).toHaveTextContent('ほかの画面で、この定義が変更されています。読み込み直してください')
+    expect(alert).toHaveTextContent('読み込み直すと、いまの入力は消えます')
     expect(screen.getByLabelText('製品名')).toHaveValue('直した名前')
     await r.user.click(within(alert).getByRole('button', { name: '読み込み直す' }))
     expect(r.onReload).toHaveBeenCalledTimes(1)
+  })
+
+  test('ほかの利用者に見えることの案内が、フォームの上に 1 回と、メモの欄の下にある', () => {
+    setup()
+    expect(
+      screen.getAllByText('登録した定義は、メモとリンクも含めて、ほかの利用者が検索して見られます。あなたの名前やメールアドレスは出ません'),
+    ).toHaveLength(1)
+    expect(screen.getByText('メモも、ほかの利用者に見えます')).toBeInTheDocument()
+    expect(screen.getByLabelText('メモ')).toHaveAccessibleDescription('メモも、ほかの利用者に見えます')
   })
 
   test('待つ間は、保存のボタンを押せない', () => {

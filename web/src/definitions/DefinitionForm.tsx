@@ -133,13 +133,20 @@ export default function DefinitionForm({ initial, submitLabel, busy, error, onSu
               <p key={key}>{message}</p>
             ))}
             {code === 'VERSION_CONFLICT' && onReload && (
-              <button type="button" onClick={onReload}>
-                読み込み直す
-              </button>
+              <>
+                <p>読み込み直すと、いまの入力は消えます</p>
+                <button type="button" onClick={onReload}>
+                  読み込み直す
+                </button>
+              </>
             )}
           </div>
         )}
       </div>
+
+      <p className="form-note">
+        登録した定義は、メモとリンクも含めて、ほかの利用者が検索して見られます。あなたの名前やメールアドレスは出ません
+      </p>
 
       <fieldset className="kinds">
         <legend>種類</legend>
@@ -166,7 +173,11 @@ export default function DefinitionForm({ initial, submitLabel, busy, error, onSu
           value={state.memo}
           onChange={(e) => set('memo', e.target.value)}
           {...fieldProps('memo')}
+          aria-describedby={errors.memo ? `${errId('memo')} ${id}-memo-hint` : `${id}-memo-hint`}
         />
+        <span id={`${id}-memo-hint`} className="field-hint">
+          メモも、ほかの利用者に見えます
+        </span>
         {fieldError('memo')}
       </div>
 

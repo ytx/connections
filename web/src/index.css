@@ -390,6 +390,19 @@ button.primary {
   font-size: 0.85rem;
 }
 
+/* ほかの利用者に見えることの案内 */
+.form-note {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.field-hint {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
 .kinds {
   display: flex;
   flex-wrap: wrap;
