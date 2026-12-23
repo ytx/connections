@@ -5,11 +5,11 @@ import { messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
 import { useBusy } from '../app/useBusy'
 import { afterDelete, afterSave, copyDefinition, definitionKeys, deleteDefinition, getDefinition, idFromParam } from './api'
-import { formatCm, formatDate, genderLabel, kindLabel, titleOf } from './format'
+import { directionLabel, formatCm, formatDate, genderLabel, kindLabel, titleOf } from './format'
 import { shapeLabel } from './portShapes'
 import type { Copy, Detail, Port, Source } from './types'
 
-// ポートの表（表示名、形、オスとメス、規格）
+// ポートの表（表示名、形、オスとメス、向き、規格）
 export function PortList({ ports }: { ports: Port[] }) {
   if (ports.length === 0) return <p className="small">ポートはありません</p>
   return (
@@ -20,6 +20,9 @@ export function PortList({ ports }: { ports: Port[] }) {
             <th scope="col">表示名</th>
             <th scope="col">形</th>
             <th scope="col">オスとメス</th>
+            <th scope="col" className="nowrap">
+              向き
+            </th>
             <th scope="col">規格</th>
           </tr>
         </thead>
@@ -29,6 +32,7 @@ export function PortList({ ports }: { ports: Port[] }) {
               <td>{p.label}</td>
               <td>{shapeLabel(p.shape)}</td>
               <td>{genderLabel(p.gender)}</td>
+              <td className="nowrap">{p.direction === 'none' ? '—' : directionLabel(p.direction)}</td>
               <td>{p.standard || '—'}</td>
             </tr>
           ))}

@@ -36,6 +36,11 @@ describe('DefinitionPage', () => {
     expect(rows[1]).toHaveTextContent('USB-C')
     expect(rows[1]).toHaveTextContent('メス')
     expect(rows[1]).toHaveTextContent('USB 3.2 Gen 2')
+    // 向き（指定なしは「—」）
+    const cellsOf = (row: HTMLElement) => within(row).getAllByRole('cell').map((c) => c.textContent)
+    expect(within(rows[0]).getAllByRole('columnheader').map((c) => c.textContent)).toEqual(['表示名', '形', 'オスとメス', '向き', '規格'])
+    expect(cellsOf(rows[1])).toEqual(['入力', 'USB-C', 'メス', '入力', 'USB 3.2 Gen 2'])
+    expect(cellsOf(rows[2])).toEqual(['出力 1', 'USB-A', 'メス', '—', '—'])
   })
 
   test('ほかの人の定義なら、「変更する」も「削除する」も出ない', async () => {

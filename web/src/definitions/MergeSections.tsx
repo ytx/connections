@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from 'react'
-import { formatCm, genderLabel, kindLabel } from './format'
+import { directionLabel, formatCm, genderLabel, kindLabel } from './format'
 import { fieldLabel, type Group, type Selection } from './merge'
 import { shapeLabel } from './portShapes'
 import { KINDS, type Diff, type Kind, type Port } from './types'
@@ -17,13 +17,27 @@ const PORT_ATTRS = [
   ['label', '表示名'],
   ['shape', '形'],
   ['gender', 'オスとメス'],
+  ['direction', '向き'],
   ['standard', '規格'],
 ] as const
 
-// ポートの 4 つの属性。changed に入っている属性は強調する
+// ポートの属性の表示。向きの指定なしは「—」
+function attrText(port: Port, key: (typeof PORT_ATTRS)[number][0]): string {
+  switch (key) {
+    case 'shape':
+      return shapeLabel(port.shape)
+    case 'gender':
+      return genderLabel(port.gender)
+    case 'direction':
+      return port.direction === 'none' ? '—' : directionLabel(port.direction)
+    default:
+      return port[key] || '—'
+  }
+}
+
+// ポートの 5 つの属性。changed に入っている属性は強調する
 function PortAttrs({ port, changed = [] }: { port: Port; changed?: readonly string[] }) {
-  const text = (key: (typeof PORT_ATTRS)[number][0]) =>
-    key === 'shape' ? shapeLabel(port.shape) : key === 'gender' ? genderLabel(port.gender) : port[key] || '—'
+  const text = (key: (typeof PORT_ATTRS)[number][0]) => attrText(port, key)
   return (
     <dl className="port-attrs">
       {PORT_ATTRS.map(([key, label]) => (

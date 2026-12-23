@@ -93,14 +93,51 @@ final class DefinitionEndpointTest extends ApiCase
         $this->assertNull($d['height_cm']);
         $this->assertCount(2, $d['ports']);
         foreach ($d['ports'] as $p) {
-            $this->assertSame(['port_key', 'label', 'shape', 'gender', 'standard'], array_keys($p));
+            $this->assertSame(['port_key', 'label', 'shape', 'gender', 'standard', 'direction'], array_keys($p));
             $this->assertMatchesRegularExpression('/\A[0-9a-f]{16}\z/', $p['port_key']);
         }
         $this->assertSame(['入力', '出力 1'], array_column($d['ports'], 'label'));
+        $this->assertSame(['in', 'none'], array_column($d['ports'], 'direction'));
 
         $get = $this->call('GET', '/definitions/' . $d['id'], null, $this->a['cookies']);
         $this->assertSame(200, $get->status);
         $this->assertSame($d, $get->body['definition']);
+    }
+
+    public function testCreateWithDirectionOut(): void
+    {
+        $d = $this->create($this->a['cookies'], ['ports' => [
+            ['label' => 'HDMI 出力', 'shape' => 'hdmi', 'gender' => 'female', 'standard' => '', 'direction' => 'out'],
+        ]]);
+        $this->assertSame('out', $d['ports'][0]['direction']);
+        $get = $this->call('GET', '/definitions/' . $d['id'], null, $this->a['cookies']);
+        $this->assertSame('out', $get->body['definition']['ports'][0]['direction']);
+        $this->assertSame('out', $this->pdo->query('SELECT direction FROM definition_ports')->fetchColumn());
+    }
+
+    public function testOldBodyWithoutDirectionIsNone(): void
+    {
+        // 向きを送らない古い形の本文も通る
+        $d = $this->create($this->a['cookies'], ['ports' => [['label' => 'USB', 'shape' => 'usb-c', 'gender' => 'female', 'standard' => '']]]);
+        $this->assertSame('none', $d['ports'][0]['direction']);
+        $body = $this->bodyOf($d);
+        $body['ports'] = array_map(static fn (array $p): array => array_diff_key($p, ['direction' => true]), $body['ports']);
+        $res = $this->call('PUT', '/definitions/' . $d['id'], ['name' => '直した'] + $body, $this->a['cookies']);
+        $this->assertSame(200, $res->status);
+        $this->assertSame('none', $res->body['definition']['ports'][0]['direction']);
+    }
+
+    public function testChangingOnlyDirectionBumpsVersion(): void
+    {
+        $d = $this->create($this->a['cookies']);
+        $ports = $d['ports'];
+        $ports[1]['direction'] = 'out';
+        $res = $this->call('PUT', '/definitions/' . $d['id'], ['ports' => $ports] + $this->bodyOf($d), $this->a['cookies']);
+        $this->assertSame(200, $res->status);
+        $this->assertSame(2, $res->body['definition']['version']);
+        $this->assertSame(['in', 'out'], array_column($res->body['definition']['ports'], 'direction'));
+        $get = $this->call('GET', '/definitions/' . $d['id'], null, $this->a['cookies']);
+        $this->assertSame(['in', 'out'], array_column($get->body['definition']['ports'], 'direction'));
     }
 
     public function testCreateValidationError(): void

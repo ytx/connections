@@ -84,6 +84,14 @@ describe('DefinitionForm', () => {
     await r.user.keyboard('HDMI 1')
     await r.user.selectOptions(screen.getByLabelText('ポート 1 の形'), 'HDMI')
     await r.user.selectOptions(screen.getByLabelText('ポート 1 のオスとメス'), 'メス')
+    // 向きは、初めは指定なし。説明の文が付いている
+    const direction = screen.getByLabelText('ポート 1 の向き')
+    expect(direction).toHaveValue('none')
+    expect(direction).toHaveAccessibleDescription(
+      '映像や音声のように、流れる向きが決まっている端子で選びます。USB や LAN は、指定なしのままで構いません',
+    )
+    expect(within(direction).getAllByRole('option').map((o) => o.textContent)).toEqual(['指定なし', '入力', '出力'])
+    await r.user.selectOptions(direction, '出力')
     await r.user.type(screen.getByLabelText('ポート 1 の規格'), 'HDMI 2.1')
     await r.user.click(screen.getByRole('button', { name: 'ポートを足す' }))
     await r.user.type(screen.getByLabelText('ポート 2 の表示名'), '電源')
@@ -91,8 +99,8 @@ describe('DefinitionForm', () => {
     await r.user.selectOptions(screen.getByLabelText('ポート 2 のオスとメス'), 'メス')
     await r.user.click(screen.getByRole('button', { name: '登録する' }))
     expect(r.onSubmit.mock.calls[0][0].ports).toEqual([
-      { label: 'HDMI 1', shape: 'hdmi', gender: 'female', standard: 'HDMI 2.1' },
-      { label: '電源', shape: 'dc-barrel', gender: 'female', standard: '' },
+      { label: 'HDMI 1', shape: 'hdmi', gender: 'female', standard: 'HDMI 2.1', direction: 'out' },
+      { label: '電源', shape: 'dc-barrel', gender: 'female', standard: '', direction: 'none' },
     ])
   })
 

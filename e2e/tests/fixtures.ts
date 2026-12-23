@@ -92,12 +92,12 @@ export type DefinitionOver = {
   depth_cm?: number | null
   height_cm?: number | null
   cable_length_cm?: number | null
-  ports?: { port_key?: string; label: string; shape: string; gender: string; standard: string }[]
+  ports?: { port_key?: string; label: string; shape: string; gender: string; standard: string; direction?: string }[]
   version?: number
 }
 
 const DEFAULT_PORTS = [
-  { label: 'HDMI 1', shape: 'hdmi', gender: 'female', standard: 'HDMI 2.0' },
+  { label: 'HDMI 1', shape: 'hdmi', gender: 'female', standard: 'HDMI 2.0', direction: 'out' },
   { label: 'LAN', shape: 'rj45', gender: 'female', standard: '' },
 ]
 
@@ -147,6 +147,6 @@ export async function getDefinition(page: Page, id: number) {
   return (await res.json()).definition as {
     id: number
     version: number
-    ports: { port_key: string; label: string; shape: string; gender: string; standard: string }[]
+    ports: { port_key: string; label: string; shape: string; gender: string; standard: string; direction: string }[]
   } & Record<string, unknown>
 }

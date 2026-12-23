@@ -10,5 +10,5 @@ final class DefinitionShape
     public const SIZES = ['width_cm', 'depth_cm', 'height_cm', 'cable_length_cm'];
 
     /** ポートの属性のうち、内容として比べるもの（port_key と並びは含めない） */
-    public const PORT_ATTRS = ['label', 'shape', 'gender', 'standard'];
+    public const PORT_ATTRS = ['label', 'shape', 'gender', 'standard', 'direction'];
 }

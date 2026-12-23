@@ -9,13 +9,15 @@ use App\Http\HttpError;
  * 定義の入力（JSON を配列にしたもの）の検査と整形。DB には触れない。
  * 誤りは、すべて集めてから 422 で投げる。文は画面も同じものを使う。
  *
- * @phpstan-type Port array{port_key:?string, label:string, shape:string, gender:string, standard:string}
+ * @phpstan-type Port array{port_key:?string, label:string, shape:string, gender:string, standard:string, direction:string}
  * @phpstan-type Input array{kind:string, maker:string, model:string, name:string, purchase_url:?string, manual_url:?string, memo:string, width_cm:?float, depth_cm:?float, height_cm:?float, cable_length_cm:?float, ports:list<Port>}
  */
 final class DefinitionInput
 {
     public const KINDS = ['device', 'cable', 'adapter'];
     public const GENDERS = ['male', 'female'];
+    /** ポートの向き。指定なし（USB や LAN、ケーブルの端子など）、入力、出力 */
+    public const DIRECTIONS = ['none', 'in', 'out'];
     public const FIELDS = ['kind', 'maker', 'model', 'name', 'purchase_url', 'manual_url', 'memo', 'width_cm', 'depth_cm', 'height_cm', 'cable_length_cm'];
     public const MAX_PORTS = 100;
 
@@ -213,7 +215,13 @@ final class DefinitionInput
                 $e["ports.$i.gender"] = 'オスかメスを選んでください';
                 $gender = '';
             }
-            $out[] = ['port_key' => $key, 'label' => $label, 'shape' => $shape, 'gender' => $gender, 'standard' => $standard];
+            // 向きは、無ければ指定なし（向きを足す前の形の本文も通す）
+            $direction = array_key_exists('direction', $p) ? $p['direction'] : 'none';
+            if (!is_string($direction) || !in_array($direction, self::DIRECTIONS, true)) {
+                $e["ports.$i.direction"] = '向きを選んでください';
+                $direction = '';
+            }
+            $out[] = ['port_key' => $key, 'label' => $label, 'shape' => $shape, 'gender' => $gender, 'standard' => $standard, 'direction' => $direction];
         }
         return $out;
     }

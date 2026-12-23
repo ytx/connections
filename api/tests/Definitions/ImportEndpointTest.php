@@ -104,6 +104,7 @@ final class ImportEndpointTest extends ApiCase
         $this->assertSame(['id' => $orig['id'], 'version' => 2, 'latest_version' => 2, 'has_update' => false], $c['source']);
         $this->assertSame(array_column($orig['ports'], 'port_key'), array_column($c['ports'], 'port_key'));
         $this->assertSame($orig['ports'], $c['ports']);
+        $this->assertSame(['in', 'none'], array_column($c['ports'], 'direction'));
         foreach ([...DefinitionInput::FIELDS] as $f) {
             $this->assertSame($orig[$f], $c[$f], $f);
         }
@@ -294,6 +295,28 @@ final class ImportEndpointTest extends ApiCase
         $this->assertSame(3, $d['version']);
         $this->assertSame(['id' => $orig['id'], 'version' => 2, 'latest_version' => 2, 'has_update' => false], $d['source']);
         $this->assertSame($d, $this->get($this->b['cookies'], $c['id']));
+    }
+
+    public function testDirectionOnlyChangeIsDiffedAndMerged(): void
+    {
+        $orig = $this->create($this->a['cookies']);
+        $c = $this->copied($this->b['cookies'], $orig['id']);
+        $ports = $orig['ports'];
+        $ports[1]['direction'] = 'out';
+        $orig = $this->edit($this->a['cookies'], $orig['id'], ['ports' => $ports]);
+        $this->assertSame(2, $orig['version']);
+
+        $diff = $this->diff($this->b['cookies'], $c['id'], (string) $orig['id'])->body['diff'];
+        $this->assertSame([], $diff['fields']);
+        $this->assertSame([
+            ['port_key' => $orig['ports'][1]['port_key'], 'mine' => $c['ports'][1], 'other' => $orig['ports'][1]],
+        ], $diff['ports']['changed']);
+
+        $res = $this->merge($this->b['cookies'], $c['id'], 1, $orig['id'], 2, ['update_ports' => [$orig['ports'][1]['port_key']]]);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame(['in', 'out'], array_column($res->body['definition']['ports'], 'direction'));
+        $this->assertSame(2, $res->body['definition']['version']);
+        $this->assertSame($orig['ports'], $res->body['definition']['ports']);
     }
 
     public function testMergeNothingStillAdvancesSourceVersion(): void

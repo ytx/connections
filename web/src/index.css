@@ -509,6 +509,12 @@ input[type='radio'] {
   overflow-wrap: anywhere;
 }
 
+/* 向き（2 文字）は、1 文字ずつに折り返さない */
+.port-table .nowrap {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
 .port-table th {
   font-size: 0.85rem;
   color: var(--muted);

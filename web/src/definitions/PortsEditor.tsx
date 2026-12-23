@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef } from 'react'
+import { directionLabel } from './format'
 import { duplicatePort, movePort, newPort, removePort, rowErrorKey, type FieldErrors, type PortRow } from './form'
 import { PORT_SHAPES } from './portShapes'
 import { STANDARDS } from './standards'
+import { DIRECTIONS } from './types'
 
 type Props = {
   ports: PortRow[]
@@ -9,10 +11,12 @@ type Props = {
   onChange: (ports: PortRow[]) => void
 }
 
-const FIELDS = ['label', 'shape', 'gender', 'standard'] as const
+const FIELDS = ['label', 'shape', 'gender', 'direction', 'standard'] as const
 type Field = (typeof FIELDS)[number]
 
-// ポートの一覧の編集。行ごとに、表示名、形、オスとメス、規格と、上へ・下へ・複製・消す
+const DIRECTION_HELP = '映像や音声のように、流れる向きが決まっている端子で選びます。USB や LAN は、指定なしのままで構いません'
+
+// ポートの一覧の編集。行ごとに、表示名、形、オスとメス、向き、規格と、上へ・下へ・複製・消す
 export default function PortsEditor({ ports, errors, onChange }: Props) {
   const id = useId()
   const root = useRef<HTMLDivElement>(null)
@@ -58,10 +62,17 @@ export default function PortsEditor({ ports, errors, onChange }: Props) {
 
   const listError = errors.ports
   const datalistId = `${id}-standards`
+  const directionHelpId = `${id}-direction-help`
 
   return (
     <div className="ports-editor" ref={root}>
       {ports.length === 0 && <p className="small">ポートはまだありません</p>}
+      {/* 向きの説明は、行ごとに繰り返さず 1 回だけ出し、どの行の向きの欄からも指す */}
+      {ports.length > 0 && (
+        <p className="small">
+          向き：<span id={directionHelpId}>{DIRECTION_HELP}</span>
+        </p>
+      )}
       <ol className="port-rows">
         {ports.map((p, i) => {
           const n = i + 1
@@ -70,7 +81,11 @@ export default function PortsEditor({ ports, errors, onChange }: Props) {
           const errorOf = (f: Field) => errors[rowErrorKey(p.key, f)]
           const errId = (f: string) => `${id}-${p.key}-${f}-error`
           const described = (f: Field) => {
-            const ids = [errorOf(f) ? errId(f) : null, f === 'label' && rowError ? errId('row') : null]
+            const ids = [
+              errorOf(f) ? errId(f) : null,
+              f === 'label' && rowError ? errId('row') : null,
+              f === 'direction' ? directionHelpId : null,
+            ]
             return ids.filter((x) => x !== null).join(' ') || undefined
           }
           const invalid = (f: Field) => Boolean(errorOf(f) || (f === 'label' && rowError))
@@ -129,6 +144,23 @@ export default function PortsEditor({ ports, errors, onChange }: Props) {
                       <option value="female">メス</option>
                     </select>
                     {fieldError('gender')}
+                  </label>
+                  <label className="field">
+                    <span>向き</span>
+                    <select
+                      aria-label={`ポート ${n} の向き`}
+                      value={p.direction}
+                      onChange={(e) => setField(i, 'direction', e.target.value)}
+                      aria-invalid={invalid('direction') || undefined}
+                      aria-describedby={described('direction')}
+                    >
+                      {DIRECTIONS.map((d) => (
+                        <option key={d} value={d}>
+                          {directionLabel(d)}
+                        </option>
+                      ))}
+                    </select>
+                    {fieldError('direction')}
                   </label>
                   <label className="field">
                     <span>規格</span>

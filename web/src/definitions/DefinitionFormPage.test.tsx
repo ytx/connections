@@ -46,6 +46,10 @@ describe('DefinitionFormPage', () => {
     const r = renderAt('/definitions/1/edit')
     const name = await screen.findByLabelText('製品名')
     expect(name).toHaveValue('USB ハブ')
+    // 読み込んだ向きが選ばれている
+    expect(screen.getByLabelText('ポート 1 の向き')).toHaveValue('in')
+    expect(screen.getByLabelText('ポート 2 の向き')).toHaveValue('none')
+    await r.user.selectOptions(screen.getByLabelText('ポート 2 の向き'), '出力')
     await r.user.clear(name)
     await r.user.type(name, '新しい名前')
     await r.user.click(screen.getByRole('button', { name: '保存する' }))
@@ -55,7 +59,10 @@ describe('DefinitionFormPage', () => {
     expect(put?.body).toMatchObject({
       version: 3,
       name: '新しい名前',
-      ports: [{ port_key: '0123456789abcdef', label: '入力' }, { port_key: 'fedcba9876543210', label: '出力 1' }],
+      ports: [
+        { port_key: '0123456789abcdef', label: '入力', direction: 'in' },
+        { port_key: 'fedcba9876543210', label: '出力 1', direction: 'out' },
+      ],
     })
   })
 

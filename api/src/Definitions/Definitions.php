@@ -7,7 +7,7 @@ namespace App\Definitions;
  * 定義とポートのテーブルの読み書き。HTTP のことは知らない。
  *
  * @phpstan-import-type Input from DefinitionInput
- * @phpstan-type RowPort array{port_key:string, label:string, shape:string, gender:string, standard:string}
+ * @phpstan-type RowPort array{port_key:string, label:string, shape:string, gender:string, standard:string, direction:string}
  * @phpstan-type Row array{id:int, owner_id:int, kind:string, maker:string, model:string, name:string, purchase_url:?string, manual_url:?string, memo:string, width_cm:?float, depth_cm:?float, height_cm:?float, cable_length_cm:?float, version:int, source_definition_id:?int, source_version:?int, import_count:int, hidden:bool, updated_at:string, ports:list<RowPort>}
  * @phpstan-type ListRow array{id:int, owner_id:int, kind:string, maker:string, model:string, name:string, version:int, source_definition_id:?int, source_version:?int, import_count:int, hidden:bool, updated_at:string, port_count:int}
  */
@@ -270,7 +270,7 @@ final class Definitions
         if ($r === false) {
             return null;
         }
-        $st = $this->pdo->prepare('SELECT port_key, label, shape, gender, standard FROM definition_ports WHERE definition_id = ? ORDER BY position, id' . $lock);
+        $st = $this->pdo->prepare('SELECT port_key, label, shape, gender, standard, direction FROM definition_ports WHERE definition_id = ? ORDER BY position, id' . $lock);
         $st->execute([$id]);
         $ports = array_map(static fn (array $p): array => [
             'port_key' => (string) $p['port_key'],
@@ -278,6 +278,7 @@ final class Definitions
             'shape' => (string) $p['shape'],
             'gender' => (string) $p['gender'],
             'standard' => (string) $p['standard'],
+            'direction' => (string) $p['direction'],
         ], $st->fetchAll(\PDO::FETCH_ASSOC));
 
         $row = [
@@ -314,11 +315,11 @@ final class Definitions
 
         $existing = array_flip(array_column($current['ports'], 'port_key'));
         $keep = [];
-        $update = $this->pdo->prepare('UPDATE definition_ports SET label = ?, shape = ?, gender = ?, standard = ?, position = ? WHERE definition_id = ? AND port_key = ?');
+        $update = $this->pdo->prepare('UPDATE definition_ports SET label = ?, shape = ?, gender = ?, standard = ?, direction = ?, position = ? WHERE definition_id = ? AND port_key = ?');
         foreach ($input['ports'] as $i => $port) {
             $key = $port['port_key'];
             if ($key !== null && isset($existing[$key])) {
-                $update->execute([$port['label'], $port['shape'], $port['gender'], $port['standard'], $i, $id, $key]);
+                $update->execute([$port['label'], $port['shape'], $port['gender'], $port['standard'], $port['direction'], $i, $id, $key]);
                 $keep[$key] = true;
             }
         }
@@ -350,11 +351,11 @@ final class Definitions
         }
     }
 
-    /** @param array{label:string, shape:string, gender:string, standard:string} $port */
+    /** @param array{label:string, shape:string, gender:string, standard:string, direction:string} $port */
     private function insertPort(int $definitionId, string $key, array $port, int $position): void
     {
-        $this->pdo->prepare('INSERT INTO definition_ports (definition_id, port_key, label, shape, gender, standard, position) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            ->execute([$definitionId, $key, $port['label'], $port['shape'], $port['gender'], $port['standard'], $position]);
+        $this->pdo->prepare('INSERT INTO definition_ports (definition_id, port_key, label, shape, gender, standard, direction, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$definitionId, $key, $port['label'], $port['shape'], $port['gender'], $port['standard'], $port['direction'], $position]);
     }
 
     /**

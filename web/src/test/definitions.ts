@@ -51,8 +51,8 @@ export function detailOf(over: Partial<Detail> = {}): Detail {
     height_cm: null,
     cable_length_cm: null,
     ports: [
-      { port_key: '0123456789abcdef', label: '入力', shape: 'usb-c', gender: 'female', standard: 'USB 3.2 Gen 2' },
-      { port_key: 'fedcba9876543210', label: '出力 1', shape: 'usb-a', gender: 'female', standard: '' },
+      { port_key: '0123456789abcdef', label: '入力', shape: 'usb-c', gender: 'female', standard: 'USB 3.2 Gen 2', direction: 'in' },
+      { port_key: 'fedcba9876543210', label: '出力 1', shape: 'usb-a', gender: 'female', standard: '', direction: 'none' },
     ],
     copies: [],
     ...over,
@@ -65,6 +65,7 @@ export const portOf = (port_key: string, label: string, over: Partial<Port> = {}
   shape: 'usb-c',
   gender: 'female',
   standard: '',
+  direction: 'none',
   ...over,
 })
 

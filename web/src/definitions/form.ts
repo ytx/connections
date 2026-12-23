@@ -1,10 +1,18 @@
-import type { DefinitionInput, Detail, Kind, PortInput } from './types'
+import type { DefinitionInput, Detail, Direction, Kind, PortInput } from './types'
 
 // フォームの状態と、送る値との変換。部品から切り離した関数にする（form.test.ts で試す）
 
 // ポートの 1 行。key は画面の中で行を見分けるためのもの（送らない）。
 // port_key は、サーバから読んだポートにだけある（新しく足した行と、複製した行には無い）
-export type PortRow = { key: string; port_key?: string; label: string; shape: string; gender: string; standard: string }
+export type PortRow = {
+  key: string
+  port_key?: string
+  label: string
+  shape: string
+  gender: string
+  standard: string
+  direction: Direction
+}
 
 // 大きさは、入力のまま文字で持つ（送るときに数値にする）
 export type FormState = {
@@ -37,7 +45,7 @@ let seq = 0
 const nextKey = () => `row-${++seq}`
 
 export function newPort(): PortRow {
-  return { key: nextKey(), label: '', shape: '', gender: '', standard: '' }
+  return { key: nextKey(), label: '', shape: '', gender: '', standard: '', direction: 'none' }
 }
 
 export function emptyForm(): FormState {
@@ -105,8 +113,8 @@ export function toInput(s: FormState): ToInputResult {
   }
   if (Object.keys(errors).length > 0) return { ok: false, errors }
 
-  const ports = s.ports.map(({ port_key, label, shape, gender, standard }): PortInput => {
-    const p: PortInput = { label, shape, gender, standard }
+  const ports = s.ports.map(({ port_key, label, shape, gender, standard, direction }): PortInput => {
+    const p: PortInput = { label, shape, gender, standard, direction }
     return port_key === undefined ? p : { port_key, ...p }
   })
   return {

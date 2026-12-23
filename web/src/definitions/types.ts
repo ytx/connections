@@ -9,6 +9,11 @@ export type Kind = z.infer<typeof Kind>
 
 export const GENDERS = ['male', 'female'] as const
 
+// ポートの向き。指定なし（USB や LAN、ケーブルの端子など）、入力、出力。サーバはいつも返すので、必須。知らない値は通さない
+export const DIRECTIONS = ['none', 'in', 'out'] as const
+export const Direction = z.enum(DIRECTIONS)
+export type Direction = z.infer<typeof Direction>
+
 // 形のコードは、知らないものが来ても通す（表示はコードのまま）。
 // オスとメスは、サーバが 2 つ以外を受け付けないが、表示に任せるため、同じく文字列で受ける
 export const Port = z.object({
@@ -17,6 +22,7 @@ export const Port = z.object({
   shape: z.string(),
   gender: z.string(),
   standard: z.string(),
+  direction: Direction,
 })
 export type Port = z.infer<typeof Port>
 
@@ -69,7 +75,7 @@ export const Detail = z.extend(z.omit(Summary, { port_count: true }), {
 export type Detail = z.infer<typeof Detail>
 
 // 登録・変更で送る値。port_key は、いまあるポートを残すときだけ付ける（新しいポートには付けない）
-export type PortInput = { port_key?: string; label: string; shape: string; gender: string; standard: string }
+export type PortInput = { port_key?: string; label: string; shape: string; gender: string; standard: string; direction: Direction }
 
 export type DefinitionInput = {
   kind: Kind

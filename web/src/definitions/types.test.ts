@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { Detail, Summary } from './types'
 
-const port = { port_key: '0123456789abcdef', label: 'HDMI 1', shape: 'hdmi', gender: 'female', standard: 'HDMI 2.1' }
+const port = { port_key: '0123456789abcdef', label: 'HDMI 1', shape: 'hdmi', gender: 'female', standard: 'HDMI 2.1', direction: 'out' }
 
 // Task 3 の応答の形
 const summary = {
@@ -65,5 +65,15 @@ describe('types', () => {
     expect(Detail.safeParse({ ...detail, version: '3' }).success).toBe(false)
     expect(Summary.safeParse({ ...summary, version: '1' }).success).toBe(false)
     expect(Summary.safeParse({ ...summary, kind: 'robot' }).success).toBe(false)
+  })
+
+  test('ポートの向きは必須。none、in、out のほかは通らない', () => {
+    for (const direction of ['none', 'in', 'out']) {
+      expect(Detail.safeParse({ ...detail, ports: [{ ...port, direction }] }).success).toBe(true)
+    }
+    const { direction: _d, ...noDirection } = port
+    expect(Detail.safeParse({ ...detail, ports: [noDirection] }).success).toBe(false)
+    expect(Detail.safeParse({ ...detail, ports: [{ ...port, direction: 'both' }] }).success).toBe(false)
+    expect(Detail.safeParse({ ...detail, ports: [{ ...port, direction: null }] }).success).toBe(false)
   })
 })

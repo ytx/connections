@@ -113,4 +113,21 @@ final class DefinitionTablesTest extends TestCase
         $this->addPort($d, 'ABCDEFABCDEFABCD');
         $this->assertSame(2, $this->rows('definition_ports'));
     }
+
+    public function testPortDirectionColumnDefaultsToNone(): void
+    {
+        $st = $this->pdo->prepare(
+            'SELECT column_type AS t, is_nullable AS n, column_default AS d FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?'
+        );
+        $st->execute(['definition_ports', 'direction']);
+        $col = $st->fetch(\PDO::FETCH_ASSOC);
+        $this->assertIsArray($col);
+        $this->assertSame('varchar(8)', strtolower((string) $col['t']));
+        $this->assertSame('NO', $col['n']);
+        $this->assertSame('none', $col['d']);
+        // 向きを書かずに入れた行（すでにある行と同じ）は none
+        $d = $this->addDefinition($this->addUser('a'));
+        $this->addPort($d, '0123456789abcdef');
+        $this->assertSame('none', $this->pdo->query('SELECT direction FROM definition_ports')->fetchColumn());
+    }
 }

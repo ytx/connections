@@ -55,6 +55,30 @@ describe('MergePage', () => {
     expect(screen.queryByText(/ポートの対応が取れません/)).not.toBeInTheDocument()
   })
 
+  test('向きだけが違うポートは、向きに印。指定なしは「—」。足すポートにも向きを出す', async () => {
+    const resp = diffResponseOf()
+    resp.diff.ports.added = [portOf('aaaaaaaaaaaaaaaa', '出力 2', { direction: 'in' })]
+    resp.diff.ports.changed = [
+      {
+        port_key: '0123456789abcdef',
+        mine: portOf('0123456789abcdef', '入力'),
+        other: portOf('0123456789abcdef', '入力', { direction: 'out' }),
+      },
+    ]
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf({ source }) }),
+      'GET /api/definitions/1/diff?other=9': () => json(resp),
+    })
+    renderAt()
+    const changed = await screen.findByRole('region', { name: '違いのあるポート' })
+    const marked = changed.querySelectorAll('.changed')
+    expect(Array.from(marked).map((m) => m.textContent)).toEqual(['向き—', '向き出力'])
+    expect(within(changed).getByText('出力').tagName).toBe('STRONG')
+    const added = screen.getByRole('region', { name: '相手にだけあるポート' })
+    expect(added.querySelector('.changed')).toBeNull()
+    expect(added).toHaveTextContent('向き入力')
+  })
+
   test('製品名と、足すポートを選んで送ると、その 2 つだけで取り込み、自分の定義の表示へ移る', async () => {
     const calls = stubApi({
       'GET /api/definitions/1': () => json({ definition: detailOf({ source }) }),

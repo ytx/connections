@@ -43,7 +43,7 @@ final class DefinitionInputTest extends TestCase
             'memo' => "一行目\n二行目", 'width_cm' => 1.5, 'depth_cm' => 2, 'height_cm' => 3.0, 'cable_length_cm' => 180,
             'ports' => [
                 ['port_key' => '0123456789abcdef', 'label' => 'A', 'shape' => 'usb-c', 'gender' => 'male', 'standard' => 'USB 3.2'],
-                ['label' => 'B', 'shape' => 'hdmi', 'gender' => 'female'],
+                ['label' => 'B', 'shape' => 'hdmi', 'gender' => 'female', 'direction' => 'out'],
             ],
             'unknown' => 'x',
         ];
@@ -53,8 +53,8 @@ final class DefinitionInputTest extends TestCase
             'purchase_url' => 'https://example.com/buy', 'manual_url' => 'http://example.com/m.pdf',
             'memo' => "一行目\n二行目", 'width_cm' => 1.5, 'depth_cm' => 2.0, 'height_cm' => 3.0, 'cable_length_cm' => 180.0,
             'ports' => [
-                ['port_key' => '0123456789abcdef', 'label' => 'A', 'shape' => 'usb-c', 'gender' => 'male', 'standard' => 'USB 3.2'],
-                ['port_key' => null, 'label' => 'B', 'shape' => 'hdmi', 'gender' => 'female', 'standard' => ''],
+                ['port_key' => '0123456789abcdef', 'label' => 'A', 'shape' => 'usb-c', 'gender' => 'male', 'standard' => 'USB 3.2', 'direction' => 'none'],
+                ['port_key' => null, 'label' => 'B', 'shape' => 'hdmi', 'gender' => 'female', 'standard' => '', 'direction' => 'out'],
             ],
         ], $r);
     }
@@ -145,6 +145,10 @@ final class DefinitionInputTest extends TestCase
             'label が 61 文字' => [$ok + ['ports' => [$port, ['label' => str_repeat('a', 61)] + $port]], 'ports.1.label'],
             'shape が無い' => [$ok + ['ports' => [['label' => 'a', 'gender' => 'male']]], 'ports.0.shape'],
             'gender が none' => [$ok + ['ports' => [['gender' => 'none'] + $port]], 'ports.0.gender'],
+            'direction が IN' => [$ok + ['ports' => [['direction' => 'IN'] + $port]], 'ports.0.direction'],
+            'direction が both' => [$ok + ['ports' => [['direction' => 'both'] + $port]], 'ports.0.direction'],
+            'direction が null' => [$ok + ['ports' => [['direction' => null] + $port]], 'ports.0.direction'],
+            'direction が配列' => [$ok + ['ports' => [['direction' => ['in']] + $port]], 'ports.0.direction'],
             'standard が 61 文字' => [$ok + ['ports' => [['standard' => str_repeat('a', 61)] + $port]], 'ports.0.standard'],
             'port_key が XYZ' => [$ok + ['ports' => [['port_key' => 'XYZ'] + $port]], 'ports.0.port_key'],
             'port_key が大文字' => [$ok + ['ports' => [['port_key' => '0123456789ABCDEF'] + $port]], 'ports.0.port_key'],
@@ -221,6 +225,37 @@ final class DefinitionInputTest extends TestCase
             'ports.4.standard' => '規格は 60 文字以内で入れてください',
             'ports.5.standard' => '規格は文字で入れてください',
             'ports.6.standard' => '規格に使えない文字が入っています',
+        ], $f);
+    }
+
+    public function testDirection(): void
+    {
+        $port = ['label' => 'a', 'shape' => 'hdmi', 'gender' => 'female'];
+        $r = DefinitionInput::parse(['kind' => 'device', 'name' => 'x', 'ports' => [
+            $port, ['direction' => 'none'] + $port, ['direction' => 'in'] + $port, ['direction' => 'out'] + $port,
+        ]]);
+        $this->assertSame(['none', 'none', 'in', 'out'], array_column($r['ports'], 'direction'));
+        $this->assertSame(['none', 'in', 'out'], DefinitionInput::DIRECTIONS);
+    }
+
+    public function testDirectionErrorsAreCollectedWithOthers(): void
+    {
+        $port = ['label' => 'a', 'shape' => 'hdmi', 'gender' => 'female'];
+        $f = $this->fieldsOf(['kind' => 'device', 'name' => '', 'ports' => [
+            ['direction' => 'IN'] + $port,
+            ['direction' => 'out', 'shape' => 'unknown'] + $port,
+            ['direction' => null, 'label' => ''] + $port,
+            ['direction' => ['in']] + $port,
+            ['direction' => 'both'] + $port,
+        ]]);
+        $this->assertSame([
+            'name' => '名前を入れてください',
+            'ports.0.direction' => '向きを選んでください',
+            'ports.1.shape' => '形を選んでください',
+            'ports.2.label' => 'ポートの名前を入れてください',
+            'ports.2.direction' => '向きを選んでください',
+            'ports.3.direction' => '向きを選んでください',
+            'ports.4.direction' => '向きを選んでください',
         ], $f);
     }
 
