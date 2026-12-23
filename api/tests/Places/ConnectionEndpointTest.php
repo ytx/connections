@@ -208,6 +208,10 @@ final class ConnectionEndpointTest extends PlaceCase
             [['a' => $a, 'b' => $b, 'via' => ['definition_id' => 4]], ['via' => $viaMessage]],
             [['a' => $a, 'b' => $b, 'via' => ['definition_id' => 4, 'x' => 1.5, 'y' => 0]], ['via' => '位置は -100000 から 100000 の整数で送ってください']],
             [['a' => $a, 'b' => $b, 'via' => ['definition_id' => 4, 'x' => 0, 'y' => 100001]], ['via' => '位置は -100000 から 100000 の整数で送ってください']],
+            // 一番上の段の、知らないキー（打ち間違いの "Via" で、ケーブルをはさむつもりが直接つながらないように）
+            [['a' => $a, 'b' => $b, 'Via' => ['item_id' => 3]], ['body' => '知らない項目があります']],
+            [['a' => $a, 'b' => $b, 'via' => null, 'note' => ''], ['body' => '知らない項目があります']],
+            [['b' => $b, 'via' => null, 'x' => 1], ['a' => self::END_MESSAGE, 'body' => '知らない項目があります']],
         ];
         foreach ($cases as $i => [$body, $fields]) {
             $res = $this->call('POST', "/places/{$place['id']}/connections", $body, $this->a['cookies']);
@@ -223,6 +227,11 @@ final class ConnectionEndpointTest extends PlaceCase
 
         $this->assertSame(0, $this->rows('connections'));
         $this->assertSame(2, $this->rows('items'));
+
+        // via のキーが無い本文は、via が null と同じ（直接つなぐ）
+        $res = $this->call('POST', "/places/{$place['id']}/connections", ['a' => $a, 'b' => $b], $this->a['cookies']);
+        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertCount(1, $res->body['connections']);
     }
 
     public function testOthersPlaceIsNotFound(): void

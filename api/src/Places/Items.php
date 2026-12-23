@@ -9,10 +9,14 @@ namespace App\Places;
  * 実物を消すと、その実物の結線は外部キーで一緒に消える。
  *
  * ロックの順の決まり（場所の中のものを書き換えるときは、すべてこの順）：
- *   トランザクションを開く → Places::ownedBy($placeId, $ownerId, true) で場所の行を押さえる → 実物・結線などの行を読み書きする。
- * 実物の id しか分からないときは、先に実物の place_id をロックなしで読み、場所の行を押さえてから、
- * WHERE id = ? AND place_id = ? で書き換える（lockPlaceOf）。JOIN で場所と実物を一度に書き換えると、
+ *   トランザクションを開く → 最初の文で Places::ownedBy($placeId, $ownerId, true) で場所の行を押さえる → 実物・結線などの行を読み書きする。
+ * 場所の行のロックは、トランザクションの最初の文にする（Connections と同じ）。REPEATABLE READ では、
+ * 最初のロックなしの読み取りの時点で見える内容が決まるので、ロックの前に読むと、待っている間の書き込みが見えない。
+ * 実物の id しか分からないときは、トランザクションの前に実物の place_id を読み、トランザクションの最初の文で場所の行を押さえ、
+ * WHERE id = ? AND place_id = ? で書き換える。JOIN で場所と実物を一度に書き換えると、
  * 実物 → 場所の順にロックを取り、逆の順の書き込み（位置の保存、実物の追加）とデッドロックになる。
+ * 既存の update と delete は、古い形（lockPlaceOf。トランザクションの中で、ロックなしで読んでからロックする）のまま。
+ * 新しく書く処理は、この形にしない。
  *
  * @phpstan-type Item array{id:int, definition_id:int, name:?string, x:int, y:int, cable_length_cm:?float}
  * @phpstan-type Found array{id:int, definition_id:int, name:?string, x:int, y:int, cable_length_cm:?float, place_id:int, kind:string}
@@ -183,6 +187,12 @@ final class Items
     /**
      * 実物の場所の行を押さえる（トランザクションの中で呼ぶ）。実物の place_id はロックなしで読む（実物は場所を移らない）。
      * 実物が無い、その人の場所でない → null
+     *
+     * 注意：この形（トランザクションの中で、ロックなしで読んでから、場所の行をロックする）では、
+     * 見える内容（REPEATABLE READ の読み取りの時点）が、ロックの前に決まる。ロックを待っている間に、ほかの処理が
+     * コミットした行は、この後のロックなしの読みに見えない。この後に、ロックなしの読みで何かを判断してはならない
+     * （書き換えの文と、ロックをかける読みだけを使う）。新しく書く処理は、Connections の形
+     * （場所の id をトランザクションの前に読み、トランザクションの最初の文で場所の行をロックする）にする。
      */
     private function lockPlaceOf(int $itemId, int $ownerId): ?int
     {

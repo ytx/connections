@@ -24,6 +24,7 @@ final class ConnectionController
     public const SAME_ITEM_MESSAGE = '同じ実物のポートどうしは、ケーブルをはさんでつないでください';
     public const VIA_IS_END_MESSAGE = 'つなぐ実物とは別のケーブルを選んでください';
     public const TAKEN_MESSAGE = 'そのポートには、すでに結線があります。読み込み直してください';
+    public const UNKNOWN_KEY_MESSAGE = '知らない項目があります';
 
     public function __construct(
         private readonly Connections $connections,
@@ -64,6 +65,10 @@ final class ConnectionController
             if (isset($via['item_id']) && in_array($via['item_id'], [$a['item_id'], $b['item_id']], true)) {
                 $e['via'] = self::VIA_IS_END_MESSAGE;
             }
+        }
+        // 一番上の段のキーは a、b、via だけ（via は無くてもよい）。打ち間違い（"Via" など）を、黙って直接の結線にしない
+        if (array_diff(array_map('strval', array_keys($body)), ['a', 'b', 'via']) !== []) {
+            $e['body'] = self::UNKNOWN_KEY_MESSAGE;
         }
         if ($e !== [] || $a === null || $b === null) {
             throw ItemInput::invalid($e);

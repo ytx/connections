@@ -272,6 +272,8 @@ final class CableEndpointTest extends PlaceCase
             [$old['id'], ['item_id' => $loose['id'], 'definition_id' => $this->dpHdmi['id']], ['via' => self::VIA_MESSAGE]],
             [$old['id'], ['definition_id' => $this->dpHdmi['id'], 'x' => 0, 'y' => 0], ['via' => self::VIA_MESSAGE]],
             [$old['id'], ['item_id' => (string) $loose['id']], ['via' => self::VIA_MESSAGE]],
+            [$old['id'], ['Item_id' => $loose['id']], ['via' => self::VIA_MESSAGE]],
+            [$old['id'], ['item_id' => $loose['id'], 'via' => null], ['via' => self::VIA_MESSAGE]],
             // 元の実物の条件
             [$loose['id'], ['definition_id' => $this->dpHdmi['id']], ['item' => $itemMessage]],
             [$this->t['id'], ['definition_id' => $this->dpHdmi['id']], ['item' => $itemMessage]],
