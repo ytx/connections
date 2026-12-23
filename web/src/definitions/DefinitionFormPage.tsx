@@ -40,9 +40,15 @@ export function NewDefinitionPage() {
   )
 }
 
-// 定義の変更（/definitions/:id/edit）
+// 定義の変更（/definitions/:id/edit）。同じ部品のまま別の定義の変更に移ったときに、
+// 前の定義の内容と版番号が残らないよう、id ごとに作り直す
 export function EditDefinitionPage() {
-  const id = idFromParam(useParams().id)
+  const raw = useParams().id
+  return <EditDefinition key={raw} raw={raw} />
+}
+
+function EditDefinition({ raw }: { raw: string | undefined }) {
+  const id = idFromParam(raw)
   const onSaved = useSaved()
   const detail = useQuery({
     queryKey: definitionKeys.detail(id ?? 0),

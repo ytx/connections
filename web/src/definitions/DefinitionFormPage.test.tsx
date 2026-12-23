@@ -1,5 +1,5 @@
 import { screen } from '@testing-library/react'
-import { Route, Routes } from 'react-router'
+import { Link, Route, Routes } from 'react-router'
 import { describe, expect, test } from 'vitest'
 import { detailOf, failure, json, signedIn, stubApi } from '../test/definitions'
 import { renderWithProviders } from '../test/render'
@@ -10,7 +10,15 @@ function renderAt(route: string) {
     <Routes>
       <Route path="/definitions/new" element={<NewDefinitionPage />} />
       <Route path="/definitions/:id" element={<h1>表示のページ</h1>} />
-      <Route path="/definitions/:id/edit" element={<EditDefinitionPage />} />
+      <Route
+        path="/definitions/:id/edit"
+        element={
+          <>
+            <EditDefinitionPage />
+            <Link to="/definitions/2/edit">定義 2 を変更</Link>
+          </>
+        }
+      />
     </Routes>,
     { route, me: signedIn },
   )
@@ -83,5 +91,21 @@ describe('DefinitionFormPage', () => {
     stubApi({ 'GET /api/definitions/1': () => failure(404, 'NOT_FOUND') })
     renderAt('/definitions/1/edit')
     expect(await screen.findByRole('heading', { name: '見つかりません' })).toBeInTheDocument()
+  })
+
+  test('同じページのまま別の定義の変更に移ると、その定義の内容と版番号で開き直す', async () => {
+    const calls = stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf({ id: 1, version: 3, name: '定義 1' }) }),
+      'GET /api/definitions/2': () => json({ definition: detailOf({ id: 2, version: 7, name: '定義 2' }) }),
+      'PUT /api/definitions/2': () => json({ definition: detailOf({ id: 2, version: 8, name: '定義 2' }) }),
+    })
+    const r = renderAt('/definitions/1/edit')
+    expect(await screen.findByDisplayValue('定義 1')).toBeInTheDocument()
+    await r.user.click(screen.getByRole('link', { name: '定義 2 を変更' }))
+    expect(await screen.findByDisplayValue('定義 2')).toBeInTheDocument()
+    await r.user.click(screen.getByRole('button', { name: '保存する' }))
+    expect(await screen.findByRole('heading', { name: '表示のページ' })).toBeInTheDocument()
+    const put = calls.find((c) => c.key === 'PUT /api/definitions/2')
+    expect(put?.body).toMatchObject({ version: 7, name: '定義 2' })
   })
 })

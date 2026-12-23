@@ -80,6 +80,8 @@ export default function DefinitionForm({ initial, submitLabel, busy, error, onSu
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
+    // 送っている最中は、もう 1 回は送らない（ボタンの無効化が描き直しで効く前の、2 回目の送信を防ぐ）
+    if (busy) return
     const r = toInput(state)
     if (!r.ok) {
       setClientErrors(r.errors)

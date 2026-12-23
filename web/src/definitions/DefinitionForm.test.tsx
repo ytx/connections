@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
 import { ApiFailure } from '../api/client'
@@ -19,6 +19,16 @@ const failure = (status: number, code: string, fields: Record<string, string> = 
   new ApiFailure({ status, code, message: 'x', fields })
 
 describe('DefinitionForm', () => {
+  test('送っている最中（busy）は、フォームを送っても、もう 1 回は送らない', async () => {
+    const r = setup({ ...emptyForm(), name: 'ハブ' })
+    r.rerenderWith({ busy: true })
+    fireEvent.submit(screen.getByRole('button', { name: '登録する' }).closest('form') as HTMLFormElement)
+    expect(r.onSubmit).not.toHaveBeenCalled()
+    r.rerenderWith({ busy: false })
+    fireEvent.submit(screen.getByRole('button', { name: '登録する' }).closest('form') as HTMLFormElement)
+    expect(r.onSubmit).toHaveBeenCalledTimes(1)
+  })
+
   test('製品名を空のまま保存すると、「名前を入れてください」が欄の下に出て、送らない。その欄にフォーカス', async () => {
     const r = setup()
     await r.user.click(screen.getByRole('button', { name: '登録する' }))
