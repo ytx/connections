@@ -836,16 +836,6 @@ input[type='checkbox'] {
   --xy-edge-label-color: var(--fg);
 }
 
-.diagram-loading {
-  display: grid;
-  place-items: center;
-  height: clamp(22rem, 65vh, 45rem);
-  margin: 0;
-  color: var(--muted);
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-}
-
 /* 図の操作（拡大、縮小、全体を収める）。ほかのボタンの決まり（高さ 44px、左右の余白）を、ここでは外す */
 .diagram .react-flow__controls {
   border: 1px solid var(--line);
@@ -973,9 +963,8 @@ input[type='checkbox'] {
 }
 
 .line-label {
+  /* 重なるときは、箱の下に入る（箱の中身を隠さない）。警告の文は「一覧で見る」でも読める */
   position: absolute;
-  /* 箱より上に出す（警告の文が箱に隠れないように）。選んだ箱は、さらに上に出る */
-  z-index: 1;
   display: grid;
   max-width: 12rem;
   padding: 0.1rem 0.4rem;

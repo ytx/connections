@@ -1,17 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { lazy, Suspense, useMemo } from 'react'
+import { useMemo } from 'react'
 import { Link, useParams } from 'react-router'
 import { messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
 import { idFromParam } from '../definitions/api'
 import { kindLabel } from '../definitions/format'
 import { getGraph, placeKeys, saveLayout } from './api'
+import Diagram from './diagram/Diagram'
 import { itemTitle, lineText } from './diagram/labels'
 import { layoutPositions, toDiagram, type Box, type Line, type Move } from './diagram/model'
 import type { Graph, Position } from './types'
 
-// 図（React Flow を含む）は、このページを開いたときに読み込む（最初に読み込む JavaScript を小さくする）
-const Diagram = lazy(() => import('./diagram/Diagram'))
 
 function PlaceNotFound() {
   return (
@@ -67,7 +66,8 @@ function DiagramList({ graph, boxes, lines }: { graph: Graph; boxes: Box[]; line
   )
 }
 
-// 場所の結線図（/places/:id）。箱を動かすと、その位置を保存する
+// 場所の結線図（/places/:id）。箱を動かすと、その位置を保存する。
+// このページは、図（React Flow）と一緒に、経路の側（routes.tsx）で後から読み込む
 export default function DiagramPage() {
   const id = idFromParam(useParams().id)
   const client = useQueryClient()
@@ -142,9 +142,7 @@ export default function DiagramPage() {
         <p className="empty">実物を置いてください</p>
       ) : (
         <>
-          <Suspense fallback={<p className="diagram-loading">図を読み込み中…</p>}>
-            <Diagram boxes={diagram.boxes} lines={diagram.lines} onMove={onMove} />
-          </Suspense>
+          <Diagram boxes={diagram.boxes} lines={diagram.lines} onMove={onMove} />
           <DiagramList graph={graph.data} boxes={diagram.boxes} lines={diagram.lines} />
         </>
       )}

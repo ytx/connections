@@ -1,13 +1,27 @@
+import { lazy, Suspense } from 'react'
 import { Link, Navigate, Route, Routes } from 'react-router'
 import CatalogPage from '../definitions/CatalogPage'
 import DefinitionPage from '../definitions/DefinitionPage'
 import { EditDefinitionPage, NewDefinitionPage } from '../definitions/DefinitionFormPage'
 import MergePage from '../definitions/MergePage'
 import MyDefinitionsPage from '../definitions/MyDefinitionsPage'
-import DiagramPage from '../places/DiagramPage'
 import PlacesPage from '../places/PlacesPage'
 import AccountPage from './AccountPage'
 import Layout from './Layout'
+import LoadBoundary from './LoadBoundary'
+
+// 結線図のページ（React Flow を含む）は、開いたときに読み込む（最初に読み込む JavaScript を小さくする）
+const DiagramPage = lazy(() => import('../places/DiagramPage'))
+
+function LazyDiagramPage() {
+  return (
+    <LoadBoundary message="図を読み込めませんでした">
+      <Suspense fallback={<p>読み込み中…</p>}>
+        <DiagramPage />
+      </Suspense>
+    </LoadBoundary>
+  )
+}
 
 function NotFound() {
   return (
@@ -28,7 +42,7 @@ export function AppRoutes() {
         <Route index element={<Navigate to="/places" replace />} />
         <Route path="places">
           <Route index element={<PlacesPage />} />
-          <Route path=":id" element={<DiagramPage />} />
+          <Route path=":id" element={<LazyDiagramPage />} />
         </Route>
         <Route path="definitions">
           <Route index element={<MyDefinitionsPage />} />

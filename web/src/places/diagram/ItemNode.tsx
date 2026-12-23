@@ -1,5 +1,5 @@
-import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
-import { memo } from 'react'
+import { Handle, Position, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react'
+import { memo, useEffect, useRef } from 'react'
 import { kindLabel } from '../../definitions/format'
 import { shapeLabel } from '../../definitions/portShapes'
 import { handleId, type Box } from './model'
@@ -10,8 +10,18 @@ export type ItemNodeType = Node<ItemNodeData, 'item'>
 // 実物の箱。題名と、ポートの一覧（表示名と形）。ポートごとに端子を 1 つ置く。
 // 入力と指定なしの端子は左、出力の端子は右。端子は、どれも source にして、図は ConnectionMode.Loose で使う
 // （ポートは、結線のどちらの端にもなるため）
-function ItemNode({ data }: NodeProps<ItemNodeType>) {
+function ItemNode({ id, data }: NodeProps<ItemNodeType>) {
   const { box } = data
+  // ポートの並びや向きが変わると、端子の位置が変わる。箱の大きさが同じだと React Flow は測り直さないので、知らせる
+  // （取り直しで、定義を直した内容が来たとき）。最初に描いたときは、React Flow が自分で測る
+  const updateNodeInternals = useUpdateNodeInternals()
+  const handlesKey = box.ports.map((p) => `${p.portId}:${p.direction}`).join(',')
+  const shownKey = useRef(handlesKey)
+  useEffect(() => {
+    if (shownKey.current === handlesKey) return
+    shownKey.current = handlesKey
+    updateNodeInternals(id)
+  }, [id, handlesKey, updateNodeInternals])
   return (
     <div className={`item-node item-node-${box.kind}`}>
       <div className="item-node-head">

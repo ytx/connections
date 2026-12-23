@@ -1,0 +1,24 @@
+import { screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, test, vi } from 'vitest'
+import { json, signedIn, stubApi } from '../test/definitions'
+import { renderWithProviders } from '../test/render'
+import { AppRoutes } from './routes'
+
+// 結線図のページの分を取れなかったとき（オフライン、デプロイで古い分が消えた）
+vi.mock('../places/DiagramPage', () => {
+  throw new Error('Failed to fetch dynamically imported module')
+})
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('/places/:id の読み込みの失敗', () => {
+  test('「図を読み込めませんでした」と「読み込み直す」。ナビは残る', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    stubApi({ 'GET /api/health': () => json({ ok: true, db: true, release: 'r1' }) })
+    renderWithProviders(<AppRoutes />, { route: '/places/1', me: signedIn })
+    expect(await screen.findByRole('alert')).toHaveTextContent('図を読み込めませんでした')
+    expect(screen.getByRole('button', { name: '読み込み直す' })).toBeInTheDocument()
+    const nav = screen.getByRole('navigation', { name: 'メニュー' })
+    expect(within(nav).getByRole('link', { name: '場所' })).toBeInTheDocument()
+  })
+})
