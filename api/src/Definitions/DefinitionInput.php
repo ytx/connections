@@ -1,0 +1,216 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Definitions;
+
+use App\Http\HttpError;
+
+/**
+ * 定義の入力（JSON を配列にしたもの）の検査と整形。DB には触れない。
+ * 誤りは、すべて集めてから 422 で投げる。文は画面も同じものを使う。
+ *
+ * @phpstan-type Port array{port_key:?string, label:string, shape:string, gender:string, standard:string}
+ * @phpstan-type Input array{kind:string, maker:string, model:string, name:string, purchase_url:?string, manual_url:?string, memo:string, width_cm:?float, depth_cm:?float, height_cm:?float, cable_length_cm:?float, ports:list<Port>}
+ */
+final class DefinitionInput
+{
+    public const KINDS = ['device', 'cable', 'adapter'];
+    public const GENDERS = ['male', 'female'];
+    public const FIELDS = ['kind', 'maker', 'model', 'name', 'purchase_url', 'manual_url', 'memo', 'width_cm', 'depth_cm', 'height_cm', 'cable_length_cm'];
+    public const MAX_PORTS = 100;
+
+    /** @param array<string,mixed> $body @return Input */
+    public static function parse(array $body): array
+    {
+        $e = [];
+
+        $kind = $body['kind'] ?? null;
+        if (!is_string($kind) || !in_array($kind, self::KINDS, true)) {
+            $e['kind'] = '種類を選んでください';
+            $kind = '';
+        }
+
+        $name = self::text($body, 'name', 1, 200, $e, '名前を入れてください');
+        $maker = self::text($body, 'maker', 0, 100, $e, '');
+        $model = self::text($body, 'model', 0, 100, $e, '');
+
+        $urls = [];
+        foreach (['purchase_url', 'manual_url'] as $f) {
+            $urls[$f] = self::url($body[$f] ?? null, $f, $e);
+        }
+
+        $memo = '';
+        $m = $body['memo'] ?? '';
+        if (!is_string($m)) {
+            $e['memo'] = 'メモは文字で入れてください';
+        } elseif (!self::cleanText($m, true)) {
+            $e['memo'] = 'メモに使えない文字が入っています';
+        } else {
+            $m = str_replace(["\r\n", "\r"], "\n", $m);
+            if (mb_strlen($m) > 2000) {
+                $e['memo'] = 'メモは 2000 文字以内で入れてください';
+            } else {
+                $memo = $m;
+            }
+        }
+
+        $sizes = [];
+        foreach (['width_cm', 'depth_cm', 'height_cm', 'cable_length_cm'] as $f) {
+            if ($f === 'cable_length_cm' && $kind !== 'cable') {
+                $sizes[$f] = null; // ケーブル以外では使わない。誤りにしない
+                continue;
+            }
+            $sizes[$f] = self::size($body[$f] ?? null, $f, $e);
+        }
+
+        $ports = self::ports($body['ports'] ?? [], $e);
+
+        if ($e !== []) {
+            throw new HttpError(422, 'VALIDATION', '入力を確かめてください', $e);
+        }
+        return [
+            'kind' => $kind, 'maker' => $maker, 'model' => $model, 'name' => $name,
+            'purchase_url' => $urls['purchase_url'], 'manual_url' => $urls['manual_url'], 'memo' => $memo,
+            'width_cm' => $sizes['width_cm'], 'depth_cm' => $sizes['depth_cm'],
+            'height_cm' => $sizes['height_cm'], 'cable_length_cm' => $sizes['cable_length_cm'],
+            'ports' => $ports,
+        ];
+    }
+
+    /** 正しい UTF-8 で、制御文字（許すなら改行とタブ以外）を含まない */
+    private static function cleanText(string $s, bool $allowNewlineTab): bool
+    {
+        if (!mb_check_encoding($s, 'UTF-8')) {
+            return false;
+        }
+        $re = $allowNewlineTab ? '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]|[\x{80}-\x{9F}]/u' : '/[\x00-\x1F\x7F]|[\x{80}-\x{9F}]/u';
+        return preg_match($re, $s) === 0;
+    }
+
+    /**
+     * 前後の空白を除いた文字列。誤りなら $e に入れて '' を返す。
+     * @param array<string,mixed> $src @param array<string,string> $e
+     */
+    private static function text(array $src, string $key, int $min, int $max, array &$e, string $emptyMsg, ?string $errKey = null): string
+    {
+        $errKey ??= $key;
+        $label = ['name' => '名前', 'maker' => 'メーカー', 'model' => '型番', 'label' => '名前', 'standard' => '規格'][$key] ?? $key;
+        $v = $src[$key] ?? '';
+        if ($v === null) {
+            $v = '';
+        }
+        if (!is_string($v)) {
+            $e[$errKey] = "{$label}は文字で入れてください";
+            return '';
+        }
+        if (!self::cleanText($v, false)) {
+            $e[$errKey] = "{$label}に使えない文字が入っています";
+            return '';
+        }
+        $v = preg_replace('/^[\s\x{3000}]+|[\s\x{3000}]+$/u', '', $v) ?? '';
+        if (mb_strlen($v) < $min) {
+            $e[$errKey] = $emptyMsg;
+            return '';
+        }
+        if (mb_strlen($v) > $max) {
+            $e[$errKey] = "{$label}は {$max} 文字以内で入れてください";
+            return '';
+        }
+        return $v;
+    }
+
+    /** @param array<string,string> $e */
+    private static function url(mixed $v, string $key, array &$e): ?string
+    {
+        if ($v === null || $v === '') {
+            return null;
+        }
+        $msg = 'http:// か https:// で始まる URL を入れてください';
+        if (!is_string($v) || !mb_check_encoding($v, 'UTF-8')) {
+            $e[$key] = $msg;
+            return null;
+        }
+        if (strlen($v) > 2048) {
+            $e[$key] = 'URL は 2048 文字以内で入れてください';
+            return null;
+        }
+        if (preg_match('/[\s\x00-\x1F\x7F]/u', $v) === 1 || preg_match('#^https?://#i', $v) !== 1) {
+            $e[$key] = $msg;
+            return null;
+        }
+        $host = parse_url($v, PHP_URL_HOST);
+        if (!is_string($host) || $host === '') {
+            $e[$key] = $msg;
+            return null;
+        }
+        return $v;
+    }
+
+    /** @param array<string,string> $e */
+    private static function size(mixed $v, string $key, array &$e): ?float
+    {
+        if ($v === null) {
+            return null;
+        }
+        if (!is_int($v) && !is_float($v)) {
+            $e[$key] = '数字で入れてください';
+            return null;
+        }
+        $r = is_float($v) && !is_finite($v) ? 0.0 : round((float) $v, 1);
+        if ($r < 0.1 || $r > 9999.9) {
+            $e[$key] = '0.1 から 9999.9 の間で入れてください';
+            return null;
+        }
+        return $r;
+    }
+
+    /** @param array<string,string> $e @return list<Port> */
+    private static function ports(mixed $v, array &$e): array
+    {
+        if ($v === null) {
+            return [];
+        }
+        if (!is_array($v) || !array_is_list($v)) {
+            $e['ports'] = 'ポートは一覧で送ってください';
+            return [];
+        }
+        if (count($v) > self::MAX_PORTS) {
+            $e['ports'] = 'ポートは ' . self::MAX_PORTS . ' 個までです';
+            return [];
+        }
+        $out = [];
+        $seen = [];
+        foreach ($v as $i => $p) {
+            if (!is_array($p) || array_is_list($p) && $p !== []) {
+                $e["ports.$i"] = 'ポートの形が正しくありません';
+                continue;
+            }
+            $key = $p['port_key'] ?? null;
+            if ($key !== null) {
+                if (!is_string($key) || preg_match('/^[0-9a-f]{16}$/D', $key) !== 1) {
+                    $e["ports.$i.port_key"] = 'ポートの識別子が正しくありません';
+                    $key = null;
+                } elseif (isset($seen[$key])) {
+                    $e["ports.$i.port_key"] = 'ポートの識別子が重なっています';
+                    $key = null;
+                } else {
+                    $seen[$key] = true;
+                }
+            }
+            $label = self::text($p, 'label', 1, 60, $e, 'ポートの名前を入れてください', "ports.$i.label");
+            $standard = self::text($p, 'standard', 0, 60, $e, '', "ports.$i.standard");
+            $shape = $p['shape'] ?? null;
+            if (!is_string($shape) || !in_array($shape, PortShapes::CODES, true)) {
+                $e["ports.$i.shape"] = '形を選んでください';
+                $shape = '';
+            }
+            $gender = $p['gender'] ?? null;
+            if (!is_string($gender) || !in_array($gender, self::GENDERS, true)) {
+                $e["ports.$i.gender"] = 'オスかメスを選んでください';
+                $gender = '';
+            }
+            $out[] = ['port_key' => $key, 'label' => $label, 'shape' => $shape, 'gender' => $gender, 'standard' => $standard];
+        }
+        return $out;
+    }
+}
