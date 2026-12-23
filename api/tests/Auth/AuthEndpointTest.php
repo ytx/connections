@@ -344,6 +344,12 @@ final class AuthEndpointTest extends TestCase
             $res = $this->me($k, $v);
             $this->assertSame(200, $res->status);
             $this->assertNull($res->body['user']);
+            $this->assertCount(1, $res->cookies);
+            $this->assertStringStartsWith(self::COOKIE . '=;', $res->cookies[0]);
+            $this->assertStringContainsString('Max-Age=0', $res->cookies[0]);
+            // 形の崩れた Cookie では DB に触れない（形が正しい 64 文字の 16 進だけが 1 回引く）
+            $this->assertSame($v === str_repeat('a', 64) ? 1 : 0, $this->pdoCalls);
+            $this->pdoCalls = 0;
         }
     }
 
@@ -426,14 +432,32 @@ final class AuthEndpointTest extends TestCase
     public function testDevLoginIs404OutsideDevAndTest(): void
     {
         $unknown = $this->kernel()->handle($this->req('POST', '/auth/nope', '{}'));
-        foreach (['staging', 'production'] as $env) {
+        foreach (['staging', 'production', '', 'dev', 'Development'] as $env) {
             $k = $this->kernel(['env' => $env]);
             $res = $this->dev($k, 'user@example.com', 'x');
             $this->assertError($res, 404, 'NOT_FOUND');
             $this->assertSame($unknown->body, $res->body);
             $this->assertFalse($this->me($k, null)->body['dev_login']);
         }
+        $values = TestDb::values();
+        unset($values['env']);
+        $k = new Kernel(new Config($values + ['release' => 'test']), fn () => TestDb::connect(), $this->dir, fn (string $u, int $t): int => 200, ['default' => 'UTC', 'ini' => ''], null, $this->clock->closure());
+        $this->assertError($this->dev($k, 'user@example.com', 'x'), 404, 'NOT_FOUND');
+        $this->assertFalse($this->me($k, null)->body['dev_login']);
         $this->assertSame(0, $this->rows('users'));
+    }
+
+    public function testSeparatorOnlyAllowListAllowsNobody(): void
+    {
+        foreach ([',', ' ', ' , '] as $raw) {
+            $k = $this->kernel(['auth' => ['allowed_emails' => $raw]]);
+            $this->assertError($this->google($k, $this->token()), 403, 'NOT_ALLOWED');
+            $this->assertError($this->dev($k, 'user@example.com', 'x'), 403, 'NOT_ALLOWED');
+        }
+        $this->assertSame(0, $this->rows('users'));
+        $this->assertSame(0, $this->rows('sessions'));
+        // 空は誰でも
+        $this->assertSame(200, $this->google($this->kernel(['auth' => ['allowed_emails' => '']]), $this->token())->status);
     }
 
     public function testRequireUserThrows401(): void

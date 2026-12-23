@@ -45,7 +45,7 @@ final class AuthController
             'dev_login' => $this->devLoginEnabled(),
         ]);
         // Cookie があるのに使えないときは、消す
-        return ($user === null && $this->sessionToken($request) !== null) ? $this->clearCookie($res) : $res;
+        return ($user === null && $request->cookie($this->cookieName()) !== null) ? $this->clearCookie($res) : $res;
     }
 
     public function google(Request $request): Response
@@ -147,11 +147,15 @@ final class AuthController
 
     private function isAllowed(string $email): bool
     {
+        $raw = $this->setting('auth.allowed_emails');
+        if ($raw === '') {
+            return true;   // 空は「誰でも」。区切りだけの値は「誰も通さない」
+        }
         $allowed = array_filter(array_map(
             static fn (string $e): string => mb_strtolower(trim($e), 'UTF-8'),
-            explode(',', $this->setting('auth.allowed_emails')),
+            explode(',', $raw),
         ), static fn (string $e): bool => $e !== '');
-        return $allowed === [] || in_array(mb_strtolower(trim($email), 'UTF-8'), $allowed, true);
+        return in_array(mb_strtolower(trim($email), 'UTF-8'), $allowed, true);
     }
 
     /** 無い設定は '' として扱う（古い設定ファイルでも、/health と /me は答える） */
