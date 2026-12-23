@@ -30,7 +30,7 @@ test('ログインして、ログアウトする', async ({ page, account, signI
 })
 
 test('退会する', async ({ page, account, signIn }) => {
-  await signIn(page)
+  const before = await signIn(page)
   await page.goto('/')
   await expect(page.getByText(account.email)).toBeVisible()
 
@@ -39,8 +39,13 @@ test('退会する', async ({ page, account, signIn }) => {
   await page.getByRole('button', { name: '退会を確定する' }).click()
   await expect(page.getByText('このサーバでは、Google ログインが設定されていません')).toBeVisible()
 
+  // 退会した後は、誰としても入っていない
+  const me = await page.request.get('/api/me')
+  expect((await me.json()).user).toBeNull()
+
   // 同じアドレスで、新しい利用者として入れる
-  await signIn(page)
+  const after = await signIn(page)
+  expect(after).not.toBe(before)
   await page.goto('/')
   await expect(page.getByText(account.email)).toBeVisible()
 })
@@ -48,6 +53,11 @@ test('退会する', async ({ page, account, signIn }) => {
 test('別サイトからの書き込みは通らない', async ({ page }) => {
   const res = await page.request.post('/api/auth/logout')
   expect(res.status()).toBe(403)
+  expect((await res.json()).error.code).toBe('CSRF')
+
+  // 同じ要求でも、ヘッダがあれば通る
+  const ok = await page.request.post('/api/auth/logout', { headers: { 'X-Connections-Request': '1' } })
+  expect(ok.status()).toBe(200)
 })
 
 test('Cookie は、スクリプトから読めない', async ({ page, context, signIn }) => {

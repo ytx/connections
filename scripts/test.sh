@@ -69,6 +69,12 @@ if [ -f scripts/build-dist.sh ] && [ -f scripts/smoke.sh ]; then
     echo "e2e が失敗しました。画像と記録は e2e/test-results/ にあります" >&2
     status=1
   fi
+  # 後片付けの確認: テスト用の利用者（e2e-）が残っていないこと
+  left="$($dc exec -T db mysql -N -uconnections -pconnections connections -e "SELECT COUNT(*) FROM users WHERE email LIKE 'e2e-%'" 2>/dev/null || echo '?')"
+  if [ "$left" != "0" ]; then
+    echo "e2e のテスト用の利用者が残っています（${left} 件）" >&2
+    status=1
+  fi
   $dc --profile e2e rm -sf e2e > /dev/null 2>&1 || true
 fi
 
