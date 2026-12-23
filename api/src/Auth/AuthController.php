@@ -1,0 +1,239 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Auth;
+
+use App\Config;
+use App\Http\HttpError;
+use App\Http\Request;
+use App\Http\Response;
+use App\Net\HttpFetch;
+
+/** ログイン、ログアウト、退会。DB には、必要になるまでつながない */
+final class AuthController
+{
+    private ?\PDO $pdo = null;
+    /** @var \WeakMap<Request, ?array> */
+    private \WeakMap $users;
+
+    /**
+     * @param \Closure():\PDO $pdoFactory
+     * @param \Closure(): \DateTimeImmutable $clock
+     * @param ?\Closure(string,int):array{status:int, body:string, max_age:?int} $httpFetch
+     */
+    public function __construct(
+        private readonly Config $config,
+        private readonly \Closure $pdoFactory,
+        private readonly string $privateDir,
+        private readonly \Closure $clock,
+        private readonly ?\Closure $httpFetch = null,
+    ) {
+        $this->users = new \WeakMap();
+    }
+
+    public function devLoginEnabled(): bool
+    {
+        return in_array($this->setting('env'), ['development', 'test'], true);
+    }
+
+    public function me(Request $request): Response
+    {
+        $user = $this->currentUser($request);
+        $res = Response::json([
+            'user' => $user === null ? null : self::publicUser($user),
+            'google_client_id' => $this->setting('google.client_id'),
+            'dev_login' => $this->devLoginEnabled(),
+        ]);
+        // Cookie があるのに使えないときは、消す
+        return ($user === null && $this->sessionToken($request) !== null) ? $this->clearCookie($res) : $res;
+    }
+
+    public function google(Request $request): Response
+    {
+        $clientId = $this->setting('google.client_id');
+        if ($clientId === '') {
+            throw self::unavailable();
+        }
+        $credential = self::body($request)['credential'] ?? null;
+        if (!is_string($credential) || $credential === '' || strlen($credential) > 4096) {
+            throw self::badRequest();
+        }
+        try {
+            $claims = $this->verifier($clientId)->verify($credential);
+        } catch (InvalidIdToken) {
+            throw new HttpError(401, 'INVALID_CREDENTIAL', 'ログインできませんでした');
+        } catch (KeysUnavailable) {
+            throw self::unavailable();
+        }
+        return $this->finishLogin($request, $claims['sub'], $claims['email'], $claims['name'], $claims['picture']);
+    }
+
+    /** env が development か test のときだけ、経路がある */
+    public function devLogin(Request $request): Response
+    {
+        $body = self::body($request);
+        $email = $body['email'] ?? null;
+        $name = $body['name'] ?? null;
+        if (
+            !is_string($email) || strlen($email) < 3 || strlen($email) > 320
+            || !mb_check_encoding($email, 'UTF-8')
+            || substr_count($email, '@') !== 1
+            || str_starts_with($email, '@') || str_ends_with($email, '@')
+            || preg_match('/[\s\x00-\x1f\x7f]/u', $email) !== 0
+            || !is_string($name) || !mb_check_encoding($name, 'UTF-8')
+            || ($name = trim($name)) === '' || mb_strlen($name, 'UTF-8') > 255
+        ) {
+            throw self::badRequest();
+        }
+        $sub = 'dev:' . mb_strtolower($email, 'UTF-8');
+        if (strlen($sub) > 255) {
+            throw self::badRequest();
+        }
+        return $this->finishLogin($request, $sub, $email, $name, null);
+    }
+
+    public function logout(Request $request): Response
+    {
+        $token = $this->sessionToken($request);
+        if ($token !== null) {
+            $this->sessions()->delete($token);
+        }
+        return $this->clearCookie(Response::json(['ok' => true]));
+    }
+
+    public function deleteMe(Request $request): Response
+    {
+        $user = $this->requireUser($request);
+        $this->users()->delete($user['id']);   // sessions は外部キーで一緒に消える
+        return $this->clearCookie(Response::json(['ok' => true]));
+    }
+
+    /** @return array{id:int, email:string, name:string, picture_url:?string, suspended:bool}|null */
+    public function currentUser(Request $request): ?array
+    {
+        if (isset($this->users[$request]) || $this->users->offsetExists($request)) {
+            return $this->users[$request];
+        }
+        $token = $this->sessionToken($request);
+        $user = $token === null ? null : $this->sessions()->findUser($token);
+        $this->users[$request] = $user;
+        return $user;
+    }
+
+    /** @return array{id:int, email:string, name:string, picture_url:?string, suspended:bool} */
+    public function requireUser(Request $request): array
+    {
+        return $this->currentUser($request) ?? throw new HttpError(401, 'UNAUTHENTICATED', 'ログインが必要です');
+    }
+
+    private function finishLogin(Request $request, string $sub, string $email, string $name, ?string $picture): Response
+    {
+        if (!$this->isAllowed($email)) {
+            throw new HttpError(403, 'NOT_ALLOWED', 'このアカウントは使えません');
+        }
+        $user = $this->users()->upsertFromGoogle($sub, $email, $name, $picture);
+        if ($user['suspended']) {
+            throw new HttpError(403, 'SUSPENDED', 'このアカウントは停止されています');
+        }
+        // 古い Cookie の合言葉は、使い回さずに捨てる
+        $old = $this->sessionToken($request);
+        if ($old !== null) {
+            $this->sessions()->delete($old);
+        }
+        $token = $this->sessions()->create($user['id']);
+        return Response::json(['user' => self::publicUser($user)])
+            ->withCookie($this->cookieName(), $token, Sessions::TTL_SECONDS, $this->cookieSecure());
+    }
+
+    private function isAllowed(string $email): bool
+    {
+        $allowed = array_filter(array_map(
+            static fn (string $e): string => mb_strtolower(trim($e), 'UTF-8'),
+            explode(',', $this->setting('auth.allowed_emails')),
+        ), static fn (string $e): bool => $e !== '');
+        return $allowed === [] || in_array(mb_strtolower(trim($email), 'UTF-8'), $allowed, true);
+    }
+
+    /** 無い設定は '' として扱う（古い設定ファイルでも、/health と /me は答える） */
+    private function setting(string $key): string
+    {
+        try {
+            return (string) $this->config->get($key);
+        } catch (\OutOfBoundsException) {
+            return '';
+        }
+    }
+
+    private function cookieSecure(): bool
+    {
+        return str_starts_with($this->setting('app_url'), 'https://');
+    }
+
+    private function cookieName(): string
+    {
+        return $this->cookieSecure() ? '__Host-cx_session' : 'cx_session';
+    }
+
+    /** 形の正しい合言葉だけ。他は「ログインしていない」 */
+    private function sessionToken(Request $request): ?string
+    {
+        $v = $request->cookie($this->cookieName());
+        return ($v !== null && preg_match('/\A[0-9a-f]{64}\z/', $v) === 1) ? $v : null;
+    }
+
+    private function clearCookie(Response $res): Response
+    {
+        return $res->withCookie($this->cookieName(), '', 0, $this->cookieSecure());
+    }
+
+    /** @return array<string,mixed> */
+    private static function body(Request $request): array
+    {
+        try {
+            return $request->json();
+        } catch (HttpError) {
+            throw self::badRequest();
+        }
+    }
+
+    private static function badRequest(): HttpError
+    {
+        return new HttpError(400, 'BAD_REQUEST', '送られた内容が正しくありません');
+    }
+
+    private static function unavailable(): HttpError
+    {
+        return new HttpError(503, 'LOGIN_UNAVAILABLE', '現在ログインできません');
+    }
+
+    /** @return array{id:int, email:string, name:string, picture_url:?string} */
+    private static function publicUser(array $u): array
+    {
+        return ['id' => $u['id'], 'email' => $u['email'], 'name' => $u['name'], 'picture_url' => $u['picture_url']];
+    }
+
+    private function verifier(string $clientId): GoogleIdToken
+    {
+        $dir = $this->privateDir . '/var';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0700, true);
+        }
+        $keys = new GoogleKeys($this->httpFetch ?? HttpFetch::create(), $dir . '/google-jwks.json', $this->clock);
+        return new GoogleIdToken($keys, $clientId, $this->clock);
+    }
+
+    private function pdo(): \PDO
+    {
+        return $this->pdo ??= ($this->pdoFactory)();
+    }
+
+    private function users(): Users
+    {
+        return new Users($this->pdo(), $this->clock);
+    }
+
+    private function sessions(): Sessions
+    {
+        return new Sessions($this->pdo(), $this->clock);
+    }
+}

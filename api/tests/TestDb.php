@@ -9,16 +9,22 @@ use App\Db;
 /** テスト用の DB の接続先を決める、唯一の場所。connections_test だけを使う */
 final class TestDb
 {
-    public static function config(): Config
+    /** @return array<string,mixed> */
+    public static function values(): array
     {
-        return new Config(['app_url' => TestHost::APP_URL, 'db' => [
+        return ['env' => 'test', 'app_url' => TestHost::APP_URL, 'google' => ['client_id' => 'test-client.apps.googleusercontent.com'], 'db' => [
             // 既定は compose の db サービス。CI では TEST_DB_HOST / TEST_DB_PORT で上書きする
             'host' => getenv('TEST_DB_HOST') ?: 'db',
             'port' => (int) (getenv('TEST_DB_PORT') ?: 3306),
             'name' => 'connections_test',
             'user' => 'connections',
             'password' => 'connections',
-        ]]);
+        ]];
+    }
+
+    public static function config(): Config
+    {
+        return new Config(self::values());
     }
 
     public static function connect(): \PDO

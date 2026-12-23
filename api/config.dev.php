@@ -5,6 +5,8 @@ return [
     'app_url' => 'http://localhost:23408',
     'release' => 'dev',
     'deploy_token' => 'dev-token',
+    'google' => ['client_id' => ''],
+    'auth' => ['allowed_emails' => ''],
     'db' => [
         'host' => 'db',
         'port' => 3306,
