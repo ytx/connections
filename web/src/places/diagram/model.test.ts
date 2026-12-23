@@ -216,3 +216,13 @@ describe('id と位置', () => {
     ])
   })
 })
+
+describe('portIdOfHandle', () => {
+  test('handleId の逆。形が違えば null', async () => {
+    const { portIdOfHandle } = await import('./model')
+    expect(portIdOfHandle(handleId(34))).toBe(34)
+    expect(portIdOfHandle('port-0')).toBeNull()
+    expect(portIdOfHandle('item-3')).toBeNull()
+    expect(portIdOfHandle(null)).toBeNull()
+  })
+})

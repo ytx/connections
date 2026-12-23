@@ -39,7 +39,7 @@ export const SIZE_FIELDS = ['width_cm', 'depth_cm', 'height_cm', 'cable_length_c
 
 // サーバ（DefinitionInput.php）と同じ文
 const NAME_REQUIRED = '名前を入れてください'
-const NOT_NUMBER = '数字で入れてください'
+export const NOT_NUMBER = '数字で入れてください'
 
 let seq = 0
 const nextKey = () => `row-${++seq}`
@@ -88,8 +88,8 @@ export function fromDetail(d: Detail): FormState {
 const toHalfWidth = (s: string) => s.replace(/[０-９．＋－]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/
 
-// 空は null、数値でなければ undefined。範囲（0.1〜9999.9）は、サーバに任せる
-function parseSize(raw: string): number | null | undefined {
+// 空は null、数値でなければ undefined。範囲（0.1〜9999.9）は、サーバに任せる（結線図の、実物の長さの欄も使う）
+export function parseSize(raw: string): number | null | undefined {
   const s = toHalfWidth(raw).trim()
   if (s === '') return null
   return NUMBER.test(s) ? Number(s) : undefined

@@ -197,7 +197,8 @@ button {
   cursor: pointer;
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled='true'] {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -986,36 +987,272 @@ input[type='checkbox'] {
   color: var(--danger);
 }
 
-/* 図と同じ内容を、文で読める形にしたもの */
-.diagram-list {
-  margin-top: 1rem;
-}
-
-.diagram-list summary {
-  min-height: 44px;
+/* 結線図の操作（置く、一覧へ移る） */
+.diagram-toolbar {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
   align-items: center;
-  cursor: pointer;
-  color: var(--accent);
+  margin-bottom: 0.75rem;
 }
 
-.diagram-list summary::before {
-  content: '▸';
-  margin-right: 0.4rem;
+.diagram-toolbar a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
-.diagram-list[open] summary::before {
-  content: '▾';
+.diagram-box:focus {
+  outline: none;
 }
 
-.diagram-list summary::-webkit-details-marker {
-  display: none;
+.diagram-box:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 0.5rem;
 }
 
-.diagram-list h2 {
-  font-size: 1rem;
+/* 図の上に開く欄（置く、つなぎ方を選ぶ）。画面の流れの中に開き、図を隠さない */
+.diagram-dialog {
+  margin-bottom: 0.75rem;
+  padding: 0.75rem;
+  border: 2px solid var(--accent);
+  border-radius: 0.5rem;
 }
 
-.diagram-list ul {
+.diagram-dialog:focus {
+  outline: none;
+}
+
+.diagram-dialog h3 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.diagram-dialog-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.diagram-dialog .field input,
+.item-form .field input {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.definition-choices {
+  min-width: 0;
+  max-height: 16rem;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.definition-choices[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.definition-choice {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+
+.definition-choice input {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--accent);
+}
+
+/* ケーブルの選び方（はさむ、替える） */
+.cable-chooser h4 {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.choice-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choice-list button {
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+/* つないだ結果の警告の知らせ */
+.diagram-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.diagram-notice ul {
+  margin: 0;
   padding-left: 1.25rem;
+}
+
+.diagram-page > .error {
+  margin-bottom: 0.75rem;
+}
+
+/* 端子。空いている端子は中が白、つながっている端子は塗りつぶす */
+.diagram .react-flow__handle.port-taken {
+  background: var(--fg);
+  /* ライブラリは、引けない端子の pointer-events を外す（押すと、箱を動かすことになる）。
+     つながっている端子は、押しても箱が動かず、引けないことが分かるようにする */
+  pointer-events: all;
+  cursor: not-allowed;
+}
+
+/* 指でも押せるよう、端子の当たりの範囲を広げる（見た目の大きさは変えない） */
+.diagram .react-flow__handle::after {
+  content: '';
+  position: absolute;
+  inset: -0.6rem;
+  border-radius: 50%;
+}
+
+/* 引いている途中：つなげる端子は、色と大きさで示す。つなげない端子（つながっている、引き始めの端子）は薄くする */
+.diagram.connecting .react-flow__handle {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.diagram.connecting .react-flow__handle.connectionindicator {
+  opacity: 1;
+  cursor: crosshair;
+  border-color: var(--accent);
+}
+
+.diagram.connecting .react-flow__handle-left.connectionindicator {
+  transform: translate(-50%, -50%) scale(1.4);
+}
+
+.diagram.connecting .react-flow__handle-right.connectionindicator {
+  transform: translate(50%, -50%) scale(1.4);
+}
+
+.diagram.connecting .react-flow__handle.connectingfrom,
+.diagram.connecting .react-flow__handle.clickconnecting {
+  opacity: 1;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.diagram.connecting .react-flow__handle.valid {
+  background: var(--accent);
+}
+
+/* 選んだものの操作（図の下） */
+.selection-panel {
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  border: 2px solid var(--accent);
+  border-radius: 0.5rem;
+}
+
+.selection-panel:focus {
+  outline: none;
+}
+
+.selection-panel:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.selection-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.selection-panel-head h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.selection-panel h3 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.item-form {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.item-form .actions,
+.selection-panel .actions {
+  align-items: center;
+}
+
+/* 結線の一覧（図を使わなくても読めて、外せて、選べる） */
+.diagram-list {
+  margin-top: 1.5rem;
+}
+
+.diagram-list h2:focus,
+.diagram-list h3:focus {
+  outline: none;
+}
+
+.diagram-list h2:focus-visible,
+.diagram-list h3:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.diagram-list h3 {
+  margin: 1rem 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.list-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list-rows li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.list-text {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+  flex: 1 1 14rem;
+  overflow-wrap: anywhere;
+}
+
+.list-actions {
+  display: flex;
+  gap: 0.5rem;
 }

@@ -1,16 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { Link, useParams } from 'react-router'
 import { messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
 import { idFromParam } from '../definitions/api'
-import { kindLabel } from '../definitions/format'
-import { getGraph, placeKeys, saveLayout } from './api'
-import Diagram from './diagram/Diagram'
-import { itemTitle, lineText } from './diagram/labels'
-import { layoutPositions, toDiagram, type Box, type Line, type Move } from './diagram/model'
-import type { Graph, Position } from './types'
-
+import { getGraph, placeKeys } from './api'
+import Editor from './diagram/Editor'
+import { toDiagram } from './diagram/model'
+import { useLayoutSave } from './useLayoutSave'
 
 function PlaceNotFound() {
   return (
@@ -23,56 +20,12 @@ function PlaceNotFound() {
   )
 }
 
-// graph の実物の位置を書き換える（ほかは、そのまま）
-function withPositions(graph: Graph, positions: Position[]): Graph {
-  const byId = new Map(positions.map((p) => [p.id, p]))
-  return {
-    ...graph,
-    items: graph.items.map((item) => {
-      const p = byId.get(item.id)
-      return p ? { ...item, x: p.x, y: p.y } : item
-    }),
-  }
-}
-
-// 図と同じ内容を、文で読める形にしたもの（キーボードや読み上げのため）。折りたたんでおく
-function DiagramList({ graph, boxes, lines }: { graph: Graph; boxes: Box[]; lines: Line[] }) {
-  const definitions = new Map(graph.definitions.map((d) => [d.id, d]))
-  return (
-    <details className="diagram-list">
-      <summary>一覧で見る</summary>
-      <section aria-labelledby="diagram-list-items">
-        <h2 id="diagram-list-items">実物</h2>
-        <ul>
-          {graph.items.map((item) => {
-            const d = definitions.get(item.definition_id)
-            return d ? <li key={item.id}>{`${itemTitle(item, d)}（${kindLabel(d.kind)}）`}</li> : null
-          })}
-        </ul>
-      </section>
-      <section aria-labelledby="diagram-list-lines">
-        <h2 id="diagram-list-lines">結線</h2>
-        {lines.length === 0 ? (
-          <p className="small">結線はありません</p>
-        ) : (
-          <ul>
-            {lines.map((line) => (
-              <li key={line.key}>{lineText(line, boxes)}</li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </details>
-  )
-}
-
-// 場所の結線図（/places/:id）。箱を動かすと、その位置を保存する。
+// 場所の結線図（/places/:id）。箱を動かすと、その位置を保存する。置く、つなぐ、外す、消すは Editor。
 // このページは、図（React Flow）と一緒に、経路の側（routes.tsx）で後から読み込む
 export default function DiagramPage() {
   const id = idFromParam(useParams().id)
-  const client = useQueryClient()
-  const key = placeKeys.graph(id ?? 0)
-  const graph = useQuery({ queryKey: key, queryFn: () => getGraph(id ?? 0), enabled: id !== null })
+  const graph = useQuery({ queryKey: placeKeys.graph(id ?? 0), queryFn: () => getGraph(id ?? 0), enabled: id !== null })
+  const layout = useLayoutSave(id ?? 0)
 
   const diagram = useMemo(() => {
     if (!graph.data) return null
@@ -82,28 +35,6 @@ export default function DiagramPage() {
       return 'broken' as const
     }
   }, [graph.data])
-
-  // 位置の保存。送る前に、図の位置を先に書き換えておく（保存を待つ間に、箱が元の位置へ戻らないように）。
-  // 失敗したら、動かした箱を元の位置に戻し、graph を取り直す（図が、保存されていない位置のまま残らない）。
-  // 送り直さない（queryClient の既定）。位置の保存に版番号は無く、後から保存したほうが残る
-  const save = useMutation({
-    mutationFn: (positions: Position[]) => saveLayout(id ?? 0, positions),
-    onMutate: async (positions) => {
-      // 取り直しの途中なら止める（古い位置の応答で、動かした箱が戻らないように）
-      await client.cancelQueries({ queryKey: key })
-      const before = client.getQueryData<Graph>(key)
-      const previous = (before?.items ?? [])
-        .filter((item) => positions.some((p) => p.id === item.id))
-        .map(({ id: itemId, x, y }) => ({ id: itemId, x, y }))
-      client.setQueryData<Graph>(key, (g) => (g ? withPositions(g, positions) : g))
-      return { previous }
-    },
-    onError: (_error, _positions, context) => {
-      if (context) client.setQueryData<Graph>(key, (g) => (g ? withPositions(g, context.previous) : g))
-      void client.invalidateQueries({ queryKey: key })
-    },
-  })
-  const onMove = (moves: Move[]) => save.mutate(layoutPositions(moves))
 
   if (id === null || (graph.isError && codeOf(graph.error) === 'NOT_FOUND')) return <PlaceNotFound />
   if (graph.isError && !graph.data) {
@@ -119,14 +50,13 @@ export default function DiagramPage() {
   }
   if (!graph.data || diagram === null) return <p>読み込み中…</p>
 
-  const saveFailed = save.isError && codeOf(save.error) !== 'UNAUTHENTICATED'
   return (
     <article className="diagram-page">
       <div className="page-head">
         <h1>{graph.data.place.name}</h1>
         <Link to="/places">場所の一覧へ</Link>
       </div>
-      {saveFailed && (
+      {layout.failed && (
         <p role="alert" className="error">
           位置を保存できませんでした
         </p>
@@ -138,13 +68,8 @@ export default function DiagramPage() {
             やり直す
           </button>
         </div>
-      ) : graph.data.items.length === 0 ? (
-        <p className="empty">実物を置いてください</p>
       ) : (
-        <>
-          <Diagram boxes={diagram.boxes} lines={diagram.lines} onMove={onMove} />
-          <DiagramList graph={graph.data} boxes={diagram.boxes} lines={diagram.lines} />
-        </>
+        <Editor graph={graph.data} boxes={diagram.boxes} lines={diagram.lines} onMove={layout.onMove} refresh={layout.refresh} />
       )}
     </article>
   )

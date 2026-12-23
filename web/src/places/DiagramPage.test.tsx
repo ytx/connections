@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
 import { describe, expect, test, vi } from 'vitest'
-import { failure, json, signedIn, stubApi } from '../test/definitions'
+import { failure, json, signedIn, stubApi, summaryOf } from '../test/definitions'
 import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition } from '../test/places'
 import { renderWithProviders } from '../test/render'
 import DiagramPage from './DiagramPage'
@@ -10,19 +10,27 @@ import type { DiagramProps } from './diagram/Diagram'
 // jsdom では React Flow の大きさを測れないので、図はにせものに替える。
 // にせものは、箱の題名と位置を出し、「実物 1 を動かす」で onMove を呼ぶ（小数の位置。丸めはページの仕事）
 vi.mock('./diagram/Diagram', () => ({
-  default: ({ boxes, lines, onMove }: DiagramProps) => (
-    <div>
-      <ul aria-label="にせものの図">
-        {boxes.map((b) => (
-          <li key={b.itemId}>{`${b.title} ${b.x},${b.y}`}</li>
-        ))}
-      </ul>
-      <p>{`線 ${lines.length}`}</p>
-      <button type="button" onClick={() => onMove([{ itemId: 1, x: 10.6, y: -3.2 }])}>
-        実物 1 を動かす
-      </button>
-    </div>
-  ),
+  default: ({ boxes, lines, onMove, onConnect, viewRef, selection }: DiagramProps) => {
+    // 見えている範囲の中央は (100.6, 50.2)。ほかの箱は無いものとする
+    viewRef.current = { center: () => ({ x: 100.6, y: 50.2 }), rects: () => [] }
+    return (
+      <div>
+        <ul aria-label="にせものの図">
+          {boxes.map((b) => (
+            <li key={b.itemId}>{`${b.title} ${b.x},${b.y}`}</li>
+          ))}
+        </ul>
+        <p>{`線 ${lines.length}`}</p>
+        <p>{`選択 ${selection ? JSON.stringify(selection) : 'なし'}`}</p>
+        <button type="button" onClick={() => onMove([{ itemId: 1, x: 10.6, y: -3.2 }])}>
+          実物 1 を動かす
+        </button>
+        <button type="button" onClick={() => onConnect({ item_id: 1, port_id: 12 }, { item_id: 2, port_id: 22 })}>
+          PC の LAN とモニターの USB-C をつなぐ
+        </button>
+      </div>
+    )
+  },
 }))
 
 const renderAt = (route: string) =>
@@ -110,7 +118,7 @@ describe('DiagramPage', () => {
     expect(calls.filter((c) => c.key === 'PUT /api/places/1/layout')).toHaveLength(1)
   })
 
-  test('「一覧で見る」に、実物と結線（両端、ケーブル、警告の文）', async () => {
+  test('結線の一覧（図より前の「一覧へ移る」から移れる）に、実物と結線', async () => {
     const graph = graphOf({
       definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()],
       items: [itemOf(), itemOf({ id: 2, definition_id: 2 }), itemOf({ id: 3, name: '予備の PC' }), itemOf({ id: 4, definition_id: 3 })],
@@ -122,24 +130,128 @@ describe('DiagramPage', () => {
     })
     stubApi({ 'GET /api/places/1/graph': () => json(graph) })
     const r = renderAt('/places/1')
-    await r.user.click(await screen.findByText('一覧で見る'))
-    const items = within(screen.getByRole('region', { name: '実物' })).getAllByRole('listitem')
-    expect(items.map((li) => li.textContent)).toEqual([
-      'メーカー PC-1 パソコン（機器）',
-      'メーカー MON-27 モニター（機器）',
-      '予備の PC（機器）',
-      'HDMI ケーブル（ケーブル）',
-    ])
-    const lines = within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')
-    expect(lines.map((li) => li.textContent)).toEqual([
-      'メーカー PC-1 パソコン の HDMI 出力 — メーカー MON-27 モニター の HDMI 入力（ケーブル: HDMI ケーブル（150 cm））',
-      '予備の PC の LAN — メーカー MON-27 モニター の USB-C。注意: 端子の形が合いません',
-    ])
+    await r.user.click(await screen.findByRole('link', { name: '一覧へ移る' }))
+    expect(screen.getByRole('heading', { name: '実物と結線' })).toHaveFocus()
+    expect(within(screen.getByRole('region', { name: '実物' })).getAllByRole('listitem')).toHaveLength(4)
+    expect(within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')).toHaveLength(2)
+    // 同じ内容の一覧を 2 つ置かない
+    expect(screen.queryByText('一覧で見る')).not.toBeInTheDocument()
   })
 
   test('サーバの内容が壊れている（定義の無い実物）→ 誤りの文', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(graphOf({ definitions: [graphDefinitionOf()] })) })
     renderAt('/places/1')
     expect(await screen.findByRole('alert')).toHaveTextContent('場所の内容を読めませんでした')
+  })
+
+  test('実物を置く：見えている範囲の中央の近くに、整数の位置で置き、取り直す', async () => {
+    let n = 0
+    const calls = stubApi({
+      'GET /api/places/1/graph': () => json(++n === 1 ? graphOf() : graphOf({ items: [...graphOf().items, itemOf({ id: 3, x: 1, y: 0 })] })),
+      'GET /api/places': () => json({ places: [] }),
+      'GET /api/definitions': () => json({ definitions: [summaryOf({ id: 1, maker: 'メーカー', model: 'PC-1', name: 'パソコン' })] }),
+      'POST /api/places/1/items': () => json({ item: itemOf({ id: 3, x: 1, y: 0 }), definition: graphDefinitionOf() }, 201),
+    })
+    const r = renderAt('/places/1')
+    await r.user.click(await screen.findByRole('button', { name: '実物を置く' }))
+    await r.user.click(await screen.findByRole('radio', { name: '機器 メーカー PC-1 パソコン' }))
+    await r.user.click(screen.getByRole('button', { name: '置く' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const body = calls.find((c) => c.key === 'POST /api/places/1/items')?.body as { x: number; y: number }
+    expect(Number.isInteger(body.x) && Number.isInteger(body.y)).toBe(true)
+    // 箱の中心が、見えている範囲の中央（100.6, 50.2）の近く
+    expect(Math.abs(body.x - 100)).toBeLessThan(200)
+    expect(Math.abs(body.y - 50)).toBeLessThan(200)
+    await waitFor(() => expect(boxTexts()).toHaveLength(3))
+    // 閉じたら、フォーカスは「実物を置く」へ
+    expect(screen.getByRole('button', { name: '実物を置く' })).toHaveFocus()
+  })
+
+  test('つないだ結果に警告 → 消せる知らせ', async () => {
+    stubApi({
+      'GET /api/places/1/graph': () => json(graphOf()),
+      'GET /api/places': () => json({ places: [] }),
+      'GET /api/definitions': () => json({ definitions: [] }),
+      'POST /api/places/1/connections': () =>
+        json(
+          {
+            connections: [connectionOf({ id: 9, a: { item_id: 1, port_id: 12 }, b: { item_id: 2, port_id: 22 }, warning: 'shape' })],
+            item: null,
+            definition: null,
+          },
+          201,
+        ),
+    })
+    const r = renderAt('/places/1')
+    await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
+    await r.user.click(screen.getByRole('button', { name: '直接つなぐ' }))
+    const status = await screen.findByRole('status')
+    expect(status).toHaveTextContent('形が合っていません（LAN（RJ45） と USB-C）。つないだままにできます')
+    await r.user.click(within(status).getByRole('button', { name: '知らせを閉じる' }))
+    expect(screen.queryByText(/形が合っていません/)).not.toBeInTheDocument()
+  })
+
+  test('409 PORT_TAKEN → 文を出し、graph を取り直す。ダイアログは閉じる', async () => {
+    const calls = stubApi({
+      'GET /api/places/1/graph': () => json(graphOf()),
+      'GET /api/definitions': () => json({ definitions: [] }),
+      'POST /api/places/1/connections': () => failure(409, 'PORT_TAKEN'),
+    })
+    const r = renderAt('/places/1')
+    await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
+    await r.user.click(screen.getByRole('button', { name: '直接つなぐ' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('そのポートは、すでにつながっています')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(calls.filter((c) => c.key === 'GET /api/places/1/graph')).toHaveLength(2))
+  })
+
+  test('404 → 「見つかりません。ほかの画面で消された可能性があります」と取り直し。選択も消える', async () => {
+    let n = 0
+    const calls = stubApi({
+      'GET /api/places/1/graph': () => json(++n === 1 ? graphOf() : graphOf({ items: [itemOf({ id: 2, definition_id: 2 })] })),
+      'DELETE /api/items/1': () => failure(404, 'NOT_FOUND'),
+    })
+    const r = renderAt('/places/1')
+    const item = within(await screen.findByRole('region', { name: '実物' })).getAllByRole('listitem')[0]
+    await r.user.click(within(item).getByRole('button', { name: '選ぶ' }))
+    expect(screen.getByRole('region', { name: '選んだもの' })).toHaveFocus()
+    await r.user.click(screen.getByRole('button', { name: '実物を消す' }))
+    await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('見つかりません。ほかの画面で消された可能性があります')
+    await waitFor(() => expect(calls.filter((c) => c.key === 'GET /api/places/1/graph')).toHaveLength(2))
+    await waitFor(() => expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument())
+    expect(screen.getByText('選択 なし')).toBeInTheDocument()
+  })
+
+  test('位置の保存の途中に操作が終わっても、取り直しは保存の後（古い位置に戻らない）', async () => {
+    let resolvePut: (r: Response) => void = () => {}
+    let saved = false
+    const graph = () =>
+      graphOf({
+        items: [itemOf(saved ? { x: 11, y: -3 } : {}), itemOf({ id: 2, definition_id: 2, x: 300 })],
+        connections: [connectionOf({ id: 1 })],
+      })
+    const calls = stubApi({
+      'GET /api/places/1/graph': () => json(graph()),
+      'PUT /api/places/1/layout': () =>
+        new Promise<Response>((res) => (resolvePut = (x) => {
+          saved = true
+          res(x)
+        })),
+      'DELETE /api/connections/1': () => json({ ok: true }),
+      'GET /api/places': () => json({ places: [] }),
+    })
+    const r = renderAt('/places/1')
+    await r.user.click(await screen.findByRole('button', { name: '実物 1 を動かす' }))
+    const row = within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')[0]
+    await r.user.click(within(row).getByRole('button', { name: '外す' }))
+    await waitFor(() => expect(calls.map((c) => c.key)).toContain('DELETE /api/connections/1'))
+    // 保存が終わるまで、取り直さない
+    await new Promise((res) => setTimeout(res, 20))
+    expect(calls.filter((c) => c.key === 'GET /api/places/1/graph')).toHaveLength(1)
+    expect(boxTexts()[0]).toBe('メーカー PC-1 パソコン 11,-3')
+    resolvePut(json({ ok: true }))
+    await waitFor(() => expect(calls.filter((c) => c.key === 'GET /api/places/1/graph')).toHaveLength(2))
+    await waitFor(() => expect(boxTexts()[0]).toBe('メーカー PC-1 パソコン 11,-3'))
   })
 })

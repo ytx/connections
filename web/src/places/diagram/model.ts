@@ -34,6 +34,11 @@ export type Move = { itemId: number; x: number; y: number }
 
 export const nodeId = (itemId: number): string => `item-${itemId}`
 export const handleId = (portId: number): string => `port-${portId}`
+// handleId の逆。形が違えば null
+export function portIdOfHandle(id: string | null | undefined): number | null {
+  const m = /^port-([1-9]\d*)$/.exec(id ?? '')
+  return m ? Number(m[1]) : null
+}
 // nodeId の逆。形が違えば null
 export function itemIdOfNode(id: string): number | null {
   const m = /^item-([1-9]\d*)$/.exec(id)
@@ -49,8 +54,11 @@ export function layoutPositions(moves: Move[]): Position[] {
   return moves.map((m) => ({ id: m.itemId, x: coord(m.x), y: coord(m.y) }))
 }
 
+// 図で選んでいるもの（箱か線）。線は Line.key で指す
+export type Selection = { type: 'item'; itemId: number } | { type: 'line'; key: string }
+
 // 出力と出力、入力と入力。どちらかが指定なしなら警告しない
-const clashes = (a: Direction, b: Direction) => a !== 'none' && a === b
+export const clashes = (a: Direction, b: Direction) => a !== 'none' && a === b
 
 const endKey = (e: End) => `${e.item_id}:${e.port_id}`
 

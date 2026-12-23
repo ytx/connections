@@ -1,28 +1,41 @@
-import {
-  Background,
-  ConnectionMode,
-  Controls,
-  ReactFlow,
-  type AriaLabelConfig,
-  type NodeChangeset,
-  type XYPosition,
-} from '@xyflow/react'
+import { Background, ConnectionMode, Controls, ReactFlow, type EdgeChangeset, type NodeChangeset, type XYPosition } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import { kindLabel } from '../../definitions/format'
 import CableEdge, { type LineEdgeType } from './CableEdge'
 import ItemNode, { type ItemNodeType } from './ItemNode'
 import { lineText } from './labels'
-import { handleId, itemIdOfNode, nodeId, type Box, type Line, type Move } from './model'
+import type { End } from '../types'
+import { ariaLabelConfig } from './a11y'
+import { handleId, itemIdOfNode, nodeId, type Box, type Line, type Move, type Selection } from './model'
+import type { Rect } from './placement'
+import { useConnecting } from './useConnecting'
+import { useDiagramView } from './useDiagramView'
 
-// 結線図（React Flow）。後から読み込む（DiagramPage の React.lazy）。
-// いまは、箱を動かすことだけができる。次の Task が、選ぶ・つなぐ・外す・置く、の props を足す
+// 図の外から読む、いまの見え方（実物を置く位置を決めるため）
+export type DiagramView = {
+  // 見えている範囲の中央（図の座標）
+  center: () => XYPosition
+  // 描いている箱の位置と大きさ（図の座標）
+  rects: () => Rect[]
+}
+
+// 結線図（React Flow）。ページと一緒に、後から読み込む（routes.tsx の React.lazy）。
+// 箱を動かす、箱や線を選ぶ、端子から端子へ引いてつなぐ（マウスで引く、または端子を順にタップ）
 export type DiagramProps = {
   boxes: Box[]
   lines: Line[]
   // 箱を動かし終えたとき（指やマウスを離した、矢印キーで動かした）。位置は図の座標のまま（丸めない）。
   // 動いた箱だけが来る
   onMove: (moves: Move[]) => void
+  // 選んでいるもの（ページが持つ）と、それを変える関数（いまの値から次の値を決める形で呼ぶ）
+  selection: Selection | null
+  onSelectionChange: Dispatch<SetStateAction<Selection | null>>
+  // 端子から端子へ引いた（両端は、空いている別のポート）
+  onConnect: (a: End, b: End) => void
+  // false の間は、引けない（ダイアログを開いている、送っている最中）
+  connectable: boolean
+  viewRef: RefObject<DiagramView | null>
 }
 
 // 部品の外で決める（描くたびに作り直すと、React Flow が全部を描き直すため）
@@ -32,19 +45,6 @@ const edgeTypes = { line: CableEdge }
 // 矢印キーで動かしたときは、続けて押す間をまとめてから保存する（ミリ秒）
 const KEYBOARD_SAVE_DELAY = 500
 
-const ariaLabelConfig: Partial<AriaLabelConfig> = {
-  'node.a11yDescription.default': 'Enter かスペースで箱を選ぶと、矢印キーで動かせます。Esc で選ぶのをやめます。',
-  'node.a11yDescription.keyboardDisabled': 'Enter かスペースで箱を選びます。Esc で選ぶのをやめます。',
-  'node.a11yDescription.ariaLiveMessage': ({ x, y }) => `箱を動かしました。位置は x ${x}、y ${y}`,
-  'edge.a11yDescription.default': 'Enter かスペースで線を選びます。Esc で選ぶのをやめます。',
-  'controls.ariaLabel': '図の操作',
-  'controls.zoomIn.ariaLabel': '拡大',
-  'controls.zoomOut.ariaLabel': '縮小',
-  'controls.fitView.ariaLabel': '全体を収める',
-  'controls.interactive.ariaLabel': '操作の切り替え',
-  'minimap.ariaLabel': '縮小図',
-  'handle.ariaLabel': '端子',
-}
 
 // 箱 → React Flow の node。前の node があれば、選んでいる状態や測った大きさを引き継ぐ。
 // つかんで動かしている最中の箱は、サーバの位置で上書きしない（指の下から飛ばないように）
@@ -60,7 +60,11 @@ function syncNodes(current: ItemNodeType[], boxes: Box[]): ItemNodeType[] {
   return boxes.map((b) => toNode(b, byId.get(nodeId(b.itemId))))
 }
 
-export default function Diagram({ boxes, lines, onMove }: DiagramProps) {
+// 選んでいるものの、React Flow の node / edge の id
+const selectedNodeId = (s: Selection | null) => (s?.type === 'item' ? nodeId(s.itemId) : null)
+const selectedEdgeId = (s: Selection | null) => (s?.type === 'line' ? s.key : null)
+
+export default function Diagram({ boxes, lines, onMove, selection, onSelectionChange, onConnect, connectable, viewRef }: DiagramProps) {
   const [nodes, setNodes] = useState<ItemNodeType[]>(() => syncNodes([], boxes))
   // 箱の内容（サーバの位置）が変わったら、node を合わせる（描く中で合わせる。effect を待つと、古い位置が一度描かれる）
   const [shownBoxes, setShownBoxes] = useState(boxes)
@@ -81,9 +85,15 @@ export default function Diagram({ boxes, lines, onMove }: DiagramProps) {
         data: { line },
         className: line.warning !== null || line.directionWarning ? 'line-edge line-edge-warning' : 'line-edge',
         ariaLabel: lineText(line, boxes),
+        selected: line.key === selectedEdgeId(selection),
       })),
-    [lines, boxes],
+    [lines, boxes, selection],
   )
+  // 箱の選ばれた状態は、ページの selection から決める（React Flow の中の選択の変化は、onSelectionChange で伝える）
+  const shownNodes = useMemo(() => {
+    const selectedId = selectedNodeId(selection)
+    return nodes.map((n) => (n.selected === (n.id === selectedId) ? n : { ...n, selected: n.id === selectedId }))
+  }, [nodes, selection])
 
   // 動き終えた位置（まだ onMove に渡していないもの）。node の id → 位置
   const pending = useRef(new Map<string, XYPosition>())
@@ -108,6 +118,27 @@ export default function Diagram({ boxes, lines, onMove }: DiagramProps) {
   // 離れるときに、まだ渡していない位置があれば渡す
   useEffect(() => flush, [flush])
 
+  // 選択の変化を、ページの selection に伝える。選ばれたものがあれば、それ（いくつもなら最後のもの）。
+  // 選ばれていたものが外れただけなら、なし。箱と線の変化は別々に来るので、いまの値から決める
+  const onSelectionChangeRef = useRef(onSelectionChange)
+  useEffect(() => {
+    onSelectionChangeRef.current = onSelectionChange
+  }, [onSelectionChange])
+  const selectChanges = useCallback(
+    (changes: { id: string; selected: boolean }[], toSelection: (id: string) => Selection | null) => {
+      if (changes.length === 0) return
+      const picked = changes.filter((c) => c.selected).map((c) => toSelection(c.id)).filter((x) => x !== null)
+      const dropped = new Set(changes.filter((c) => !c.selected).map((c) => c.id))
+      onSelectionChangeRef.current((current) => {
+        if (picked.length > 0) return picked[picked.length - 1]
+        if (current === null) return null
+        const id = current.type === 'item' ? nodeId(current.itemId) : current.key
+        return dropped.has(id) ? null : current
+      })
+    },
+    [],
+  )
+
   // 位置の変化は、動かしている最中は dragging: true、動き終えると dragging: false で来る
   // （矢印キーで動かしたときも dragging: false）。動き終えた位置を覚えておき、まとめて onMove に渡す
   const onNodesChange = useCallback(
@@ -120,26 +151,45 @@ export default function Diagram({ boxes, lines, onMove }: DiagramProps) {
         }
       }
       setNodes((current) => changes.applyTo(current))
+      selectChanges(changes.getByType('select'), (id) => {
+        const itemId = itemIdOfNode(id)
+        return itemId === null ? null : { type: 'item', itemId }
+      })
       if (moved) {
         if (timer.current !== null) clearTimeout(timer.current)
         timer.current = setTimeout(flush, KEYBOARD_SAVE_DELAY)
       }
     },
-    [flush],
+    [flush, selectChanges],
+  )
+  const onEdgesChange = useCallback(
+    (changes: EdgeChangeset<LineEdgeType>) => selectChanges(changes.getByType('select'), (key) => ({ type: 'line', key })),
+    [selectChanges],
   )
 
+  const connect = useConnecting(boxes, onConnect)
+  const view = useDiagramView<ItemNodeType, LineEdgeType>(viewRef)
+
   return (
-    <div className="diagram" role="region" aria-label="結線図">
+    <div ref={view.wrapper} className={connect.connecting ? 'diagram connecting' : 'diagram'} role="region" aria-label="結線図">
       <ReactFlow<ItemNodeType, LineEdgeType>
-        nodes={nodes}
+        nodes={shownNodes}
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
+        onInit={view.onInit}
+        onConnect={connect.onConnect}
+        isValidConnection={connect.isValidConnection}
+        onConnectStart={connect.start}
+        onConnectEnd={connect.end}
+        onClickConnectStart={connect.start}
+        onClickConnectEnd={connect.end}
         // 指やマウスを離したら、待たずに渡す
         onNodeDragStop={flush}
         connectionMode={ConnectionMode.Loose}
-        nodesConnectable={false}
+        nodesConnectable={connectable}
         deleteKeyCode={null}
         ariaLabelConfig={ariaLabelConfig}
         minZoom={0.2}
