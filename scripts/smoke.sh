@@ -65,10 +65,11 @@ ok=1; [ "$code" = 403 ] && ok=0
 report "$ok" "GET /api/_ops/probe は合言葉なしで 403"
 
 if [ -n "$token" ]; then
+  # 実際に登録されそうな本文。これが止められるなら、アプリが使えないので NG にする
   bodies=(
     '{"name":"Dock"}'
-    '{"url":"https://example.com/a?b=1&c=<script>alert(1)</script>"}'
-    '{"note":"select * from users where 1=1; drop table x"}'
+    '{"url":"https://example.com/products/tb4-dock?ref=top&color=black#spec"}'
+    '{"name":"USB-C ケーブル (1.8m / 240W) \"E-Marker\" 付き","note":"机の裏 → 右奥。HDMI 2.1 と DP 1.4 を select して使う"}'
   )
   # 1 KB ほどの本文（どのホストでも、確実に通る大きさ）。巨大な本文は、ホストごとに結果が違うのでここでは試さない
   pad="$(head -c 1024 /dev/zero | tr '\0' 'a')"
@@ -79,8 +80,21 @@ if [ -n "$token" ]; then
     req POST /api/_ops/echo "$b" "$token"
     ok=0
     [ "$code" = 200 ] || ok=1
-    body_has "\"received_bytes\":${#b}" || ok=1
+    n="$(printf '%s' "$b" | wc -c)" # バイト数（日本語を含むので、文字数ではない）
+    body_has "\"received_bytes\":${n}" || ok=1
     report "$ok" "POST /api/_ops/echo 本文 $i は長さが一致"
+  done
+  # 攻撃に見える本文。WAF が止める（403）のは正しい動きなので、結果を記録するだけで、NG にしない。
+  # ここで 403 が出ても、WAF の除外を足さない（このアプリは、こういう本文を必要としない）
+  probes=(
+    '{"url":"https://example.com/a?b=1&c=<script>alert(1)</script>"}'
+    '{"note":"select * from users where 1=1; drop table x"}'
+  )
+  i=0
+  for b in "${probes[@]}"; do
+    i=$((i + 1))
+    req POST /api/_ops/echo "$b" "$token"
+    echo "INFO 攻撃に見える本文 $i の状態コード: $code"
   done
 else
   echo "SKIP POST /api/_ops/echo（合言葉が渡されていないので確認しない）"
