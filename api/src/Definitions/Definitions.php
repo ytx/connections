@@ -7,7 +7,7 @@ namespace App\Definitions;
  * 定義とポートのテーブルの読み書き。HTTP のことは知らない。
  *
  * @phpstan-import-type Input from DefinitionInput
- * @phpstan-type RowPort array{port_key:string, label:string, shape:string, gender:string, standard:string, direction:string}
+ * @phpstan-type RowPort array{id:int, port_key:string, label:string, shape:string, gender:string, standard:string, direction:string}
  * @phpstan-type Row array{id:int, owner_id:int, kind:string, maker:string, model:string, name:string, purchase_url:?string, manual_url:?string, memo:string, width_cm:?float, depth_cm:?float, height_cm:?float, cable_length_cm:?float, version:int, source_definition_id:?int, source_version:?int, import_count:int, hidden:bool, updated_at:string, ports:list<RowPort>}
  * @phpstan-type ListRow array{id:int, owner_id:int, kind:string, maker:string, model:string, name:string, version:int, source_definition_id:?int, source_version:?int, import_count:int, hidden:bool, updated_at:string, port_count:int}
  */
@@ -270,9 +270,11 @@ final class Definitions
         if ($r === false) {
             return null;
         }
-        $st = $this->pdo->prepare('SELECT port_key, label, shape, gender, standard, direction FROM definition_ports WHERE definition_id = ? ORDER BY position, id' . $lock);
+        $st = $this->pdo->prepare('SELECT id, port_key, label, shape, gender, standard, direction FROM definition_ports WHERE definition_id = ? ORDER BY position, id' . $lock);
         $st->execute([$id]);
+        // 行の id は、結線がポートを指すために使う。定義の API の応答には出さない（DefinitionController::publicPorts）
         $ports = array_map(static fn (array $p): array => [
+            'id' => (int) $p['id'],
             'port_key' => (string) $p['port_key'],
             'label' => (string) $p['label'],
             'shape' => (string) $p['shape'],

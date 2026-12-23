@@ -14,6 +14,9 @@ use App\Http\Response;
 use App\Http\Router;
 use App\Ops\HttpGet;
 use App\Ops\OpsController;
+use App\Places\Graph;
+use App\Places\ItemController;
+use App\Places\Items;
 use App\Places\PlaceController;
 use App\Places\Places;
 
@@ -74,11 +77,25 @@ final class Kernel
         $this->router->add('GET', '/definitions/{id}/diff', $this->authed($imports, fn (ImportController $c, Request $r, array $p): Response => $c->diff($r, $p['id'])));
         $this->router->add('POST', '/definitions/{id}/merge', $this->authed($imports, fn (ImportController $c, Request $r, array $p): Response => $c->merge($r, $p['id'])));
 
-        $places = self::lazy(fn (): PlaceController => new PlaceController(new Places(($this->sharedPdo)(), $clock), $auth));
+        $placeRepo = self::lazy(fn (): Places => new Places(($this->sharedPdo)(), $clock));
+        $itemRepo = self::lazy(fn (): Items => new Items(($this->sharedPdo)(), $clock, $placeRepo()));
+        $places = self::lazy(fn (): PlaceController => new PlaceController($placeRepo(), $auth));
+        $items = self::lazy(fn (): ItemController => new ItemController(
+            $itemRepo(),
+            $placeRepo(),
+            $repo(),
+            new Graph(($this->sharedPdo)(), $placeRepo(), $itemRepo()),
+            $auth,
+        ));
         $this->router->add('GET', '/places', $this->authed($places, fn (PlaceController $c, Request $r, array $p): Response => $c->list($r)));
         $this->router->add('POST', '/places', $this->authed($places, fn (PlaceController $c, Request $r, array $p): Response => $c->create($r)));
         $this->router->add('PUT', '/places/{id}', $this->authed($places, fn (PlaceController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
         $this->router->add('DELETE', '/places/{id}', $this->authed($places, fn (PlaceController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
+        $this->router->add('GET', '/places/{id}/graph', $this->authed($items, fn (ItemController $c, Request $r, array $p): Response => $c->graph($r, $p['id'])));
+        $this->router->add('POST', '/places/{id}/items', $this->authed($items, fn (ItemController $c, Request $r, array $p): Response => $c->create($r, $p['id'])));
+        $this->router->add('PUT', '/places/{id}/layout', $this->authed($items, fn (ItemController $c, Request $r, array $p): Response => $c->layout($r, $p['id'])));
+        $this->router->add('PUT', '/items/{id}', $this->authed($items, fn (ItemController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
+        $this->router->add('DELETE', '/items/{id}', $this->authed($items, fn (ItemController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
     }
 
     /**

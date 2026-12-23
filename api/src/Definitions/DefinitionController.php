@@ -15,6 +15,7 @@ use App\Http\Response;
  *
  * @phpstan-import-type Row from Definitions
  * @phpstan-import-type ListRow from Definitions
+ * @phpstan-import-type RowPort from Definitions
  */
 final class DefinitionController
 {
@@ -169,7 +170,7 @@ final class DefinitionController
             'depth_cm' => $row['depth_cm'],
             'height_cm' => $row['height_cm'],
             'cable_length_cm' => $row['cable_length_cm'],
-            'ports' => $row['ports'],
+            'ports' => self::publicPorts($row['ports']),
             'copies' => $mine ? $this->definitions->copiesOf($row['id']) : [],
         ];
     }
@@ -263,6 +264,20 @@ final class DefinitionController
             'source' => $source,
             'my_copy_ids' => $mine ? [] : ($copyIds[$r['id']] ?? []),
         ];
+    }
+
+    /**
+     * 応答に出すポート。行の id を除く（ポートは port_key で指す。行の id は、場所の内容の API だけが出す）
+     *
+     * @param list<RowPort> $ports
+     * @return list<array{port_key:string, label:string, shape:string, gender:string, standard:string, direction:string}>
+     */
+    public static function publicPorts(array $ports): array
+    {
+        return array_map(static function (array $p): array {
+            unset($p['id']);
+            return $p;
+        }, $ports);
     }
 
     private function viewer(Request $request): int

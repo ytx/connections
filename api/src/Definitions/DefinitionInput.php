@@ -152,22 +152,36 @@ final class DefinitionInput
         return $v;
     }
 
-    /** @param array<string,string> $e */
-    private static function size(mixed $v, string $key, array &$e): ?float
+    /**
+     * 大きさ（cm）。0.1〜9999.9 の数で、小数 1 桁に丸める。null はそのまま。
+     * 実物のケーブルの長さ（App\Places\ItemInput）も、これを使う。
+     *
+     * @throws \InvalidArgumentException 数でない、範囲の外。文は、欄に出す日本語
+     */
+    public static function sizeValue(mixed $v): ?float
     {
         if ($v === null) {
             return null;
         }
         if (!is_int($v) && !is_float($v)) {
-            $e[$key] = '数字で入れてください';
-            return null;
+            throw new \InvalidArgumentException('数字で入れてください');
         }
         $r = is_float($v) && !is_finite($v) ? 0.0 : round((float) $v, 1);
         if ($r < 0.1 || $r > 9999.9) {
-            $e[$key] = '0.1 から 9999.9 の間で入れてください';
-            return null;
+            throw new \InvalidArgumentException('0.1 から 9999.9 の間で入れてください');
         }
         return $r;
+    }
+
+    /** @param array<string,string> $e */
+    private static function size(mixed $v, string $key, array &$e): ?float
+    {
+        try {
+            return self::sizeValue($v);
+        } catch (\InvalidArgumentException $ex) {
+            $e[$key] = $ex->getMessage();
+            return null;
+        }
     }
 
     /** @param array<string,string> $e @return list<Port> */

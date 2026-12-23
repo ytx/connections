@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Tests\Definitions;
 
+use App\Definitions\DefinitionController;
 use App\Definitions\DefinitionInput;
 use App\Definitions\Definitions;
 use App\Definitions\SourceUnavailable;
@@ -195,7 +196,8 @@ final class ImportEndpointTest extends ApiCase
         $this->assertSame(2, $copy['source_version']);
         $this->assertSame(1, $copy['version']);
         $this->assertSame('直した', $copy['name']);
-        $this->assertSame($edited['ports'], $copy['ports']);
+        // find() のポートには行の id がある（写しは新しい行）。内容は、id を除いて比べる
+        $this->assertSame($edited['ports'], DefinitionController::publicPorts($copy['ports']));
         foreach (DefinitionInput::FIELDS as $f) {
             $this->assertSame($edited[$f], $copy[$f], $f);
         }

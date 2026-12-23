@@ -60,7 +60,11 @@ final class ImportController
                 'maker' => $other['maker'], 'model' => $other['model'], 'name' => $other['name'],
             ],
             'is_source' => $mine['source_definition_id'] === $other['id'],
-            'diff' => DefinitionDiff::between($mine, $other),
+            // 応答のポートには、行の id を出さない（定義の API の決まり）
+            'diff' => DefinitionDiff::between(
+                ['ports' => DefinitionController::publicPorts($mine['ports'])] + $mine,
+                ['ports' => DefinitionController::publicPorts($other['ports'])] + $other,
+            ),
         ]);
     }
 
