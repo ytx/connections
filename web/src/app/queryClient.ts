@@ -5,7 +5,9 @@ import { meKey } from './useMe'
 
 export const codeOf = (e: unknown): string => (e instanceof ApiFailure ? e.error.code : 'UNKNOWN')
 
-// つながらなかったときだけ、1 回だけ取り直す。ほかの誤りは、取り直しても同じ答えになる
+// 問い合わせは、つながらなかったときだけ、1 回だけ取り直す。ほかの誤りは、取り直しても同じ答えになる。
+// 更新（mutation）は送り直さない（既定の 0 回）。サーバが処理した後に応答だけが途切れても「つながらない」に
+// なるので、送り直すと、登録や写しが 2 つできる
 const retry = (failureCount: number, error: unknown) => failureCount < 1 && codeOf(error) === 'NETWORK'
 
 // ['me'] の user を null にする（ログインの画面に切り替わる）
@@ -28,7 +30,7 @@ export function createQueryClient(): QueryClient {
   const client: QueryClient = new QueryClient({
     queryCache: new QueryCache({ onError }),
     mutationCache: new MutationCache({ onError }),
-    defaultOptions: { queries: { retry }, mutations: { retry } },
+    defaultOptions: { queries: { retry } },
   })
   return client
 }

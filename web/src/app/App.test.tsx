@@ -116,6 +116,22 @@ describe('App', () => {
     expect(await screen.findByText('このサーバでは、Google ログインが設定されていません')).toBeInTheDocument()
   })
 
+  test('更新がつながらなくても、送り直さない（要求は 1 回だけ）', async () => {
+    const calls = stubApi({
+      'POST /api/definitions': () => {
+        throw new TypeError('network')
+      },
+    })
+    const r = renderWithProviders(<App />, { route: '/definitions', me: signedIn })
+    await screen.findByText('release: r1')
+
+    const m = new MutationObserver(r.client, { mutationFn: () => apiFetch('/definitions', { method: 'POST' }) })
+    const err = await act(() => m.mutate().catch((e: unknown) => e))
+
+    expect((err as { error: { code: string } }).error.code).toBe('NETWORK')
+    expect(calls.filter((c) => c === 'POST /api/definitions')).toHaveLength(1)
+  })
+
   test('/api/me がつながらなければ、1 回だけ取り直し、「サーバにつながりません」と「やり直す」。押すと読み直す', async () => {
     let fail = true
     const calls = stubApi({
