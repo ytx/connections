@@ -9,6 +9,7 @@ use App\Kernel;
 use PHPUnit\Framework\TestCase;
 use Tests\PrivateDir;
 use Tests\TestDb;
+use Tests\TestHost;
 
 final class MigrateEndpointTest extends TestCase
 {
@@ -35,13 +36,13 @@ final class MigrateEndpointTest extends TestCase
 
     private function kernel(string $token = 'secret-token', ?string $privateDir = null): Kernel
     {
-        $config = new Config(['release' => 'test', 'deploy_token' => $token]);
+        $config = new Config(['release' => 'test', 'app_url' => TestHost::APP_URL, 'deploy_token' => $token]);
         return new Kernel($config, fn () => TestDb::connect(), $privateDir ?? $this->privateDir());
     }
 
     private function post(?string $token, string $method = 'POST'): Request
     {
-        $headers = $token === null ? [] : ['x-deploy-token' => $token];
+        $headers = ['host' => TestHost::HOST] + ($token === null ? [] : ['x-deploy-token' => $token]);
         return new Request($method, '/_ops/migrate', [], $headers, '');
     }
 

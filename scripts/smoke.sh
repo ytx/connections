@@ -73,6 +73,16 @@ req GET /api/_ops/probe
 ok=1; [ "$code" = 403 ] && ok=0
 report "$ok" "GET /api/_ops/probe は合言葉なしで 403"
 
+# 独自のヘッダのない書き込みは、アプリが 403 CSRF で断る
+req POST /api/nope
+ok=1; [ "$code" = 403 ] && body_has '"code":"CSRF"' && ok=0
+report "$ok" "POST /api/nope（ヘッダなし）は 403 CSRF"
+
+# Host を別の名前にすると、アプリは 421 で断る。ホスティングによっては、手前の仕組みが別のサイトへ振り分けるので、200 でなければよい
+code="$(curl -q -s -o "$tmp" -w '%{http_code}' --connect-timeout 5 --max-time 20 -H 'Host: other.example.net' "$base/api/health" 2>/dev/null)" || code=000
+ok=1; [ "$code" != 200 ] && [ "$code" != 000 ] && ok=0
+report "$ok" "別の Host の GET /api/health は 200 にならない"
+
 if [ -n "$token" ]; then
   # 実際に登録されそうな本文。これが止められるなら、アプリが使えないので NG にする
   bodies=(

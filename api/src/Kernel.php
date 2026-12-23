@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App;
 
+use App\Http\Guard;
 use App\Http\HttpError;
 use App\Http\Request;
 use App\Http\Response;
@@ -40,9 +41,12 @@ final class Kernel
     public function handle(Request $request): Response
     {
         try {
-            // 宣言した長さより受け取った本文が短いのは、post_max_size などで本文が捨てられたとき
+            Guard::check($request, (string) $this->config->get('app_url'));
+            // 宣言した長さより受け取った本文が短いのは、post_max_size などで本文が捨てられたとき。
+            // multipart は PHP が本文を先に読んで php://input が空になるので、判定しない
             $declared = $request->header('Content-Length');
-            if ($declared !== null && ctype_digit($declared) && (int) $declared > strlen($request->body)) {
+            $multipart = str_starts_with(strtolower($request->header('Content-Type') ?? ''), 'multipart/');
+            if (!$multipart && $declared !== null && ctype_digit($declared) && (int) $declared > strlen($request->body)) {
                 throw new HttpError(413, 'PAYLOAD_TOO_LARGE', '送られたデータが大きすぎます');
             }
             return $this->router->dispatch($request);

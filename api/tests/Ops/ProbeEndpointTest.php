@@ -10,6 +10,7 @@ use App\Ops\HttpGet;
 use PHPUnit\Framework\TestCase;
 use Tests\PrivateDir;
 use Tests\TestDb;
+use Tests\TestHost;
 
 final class ProbeEndpointTest extends TestCase
 {
@@ -27,7 +28,7 @@ final class ProbeEndpointTest extends TestCase
 
     private function kernel(?\Closure $httpGet = null, ?\Closure $pdoFactory = null, string $token = 'secret-token'): Kernel
     {
-        $config = new Config(['release' => 'test', 'deploy_token' => $token]);
+        $config = new Config(['release' => 'test', 'app_url' => TestHost::APP_URL, 'deploy_token' => $token]);
         return new Kernel(
             $config,
             $pdoFactory ?? fn () => TestDb::connect(),
@@ -38,13 +39,13 @@ final class ProbeEndpointTest extends TestCase
 
     private function probe(?string $token, array $extraHeaders = []): Request
     {
-        $headers = $extraHeaders + ($token === null ? [] : ['x-deploy-token' => $token]);
+        $headers = $extraHeaders + ['host' => TestHost::HOST] + ($token === null ? [] : ['x-deploy-token' => $token]);
         return new Request('GET', '/_ops/probe', [], $headers, '');
     }
 
     private function echoRequest(?string $token, string $body): Request
     {
-        return new Request('POST', '/_ops/echo', [], $token === null ? [] : ['x-deploy-token' => $token], $body);
+        return new Request('POST', '/_ops/echo', [], ['host' => TestHost::HOST] + ($token === null ? [] : ['x-deploy-token' => $token]), $body);
     }
 
     public function testProbeRequiresToken(): void
@@ -132,7 +133,7 @@ final class ProbeEndpointTest extends TestCase
 
     public function testProbeLeaksNoConfigOrPaths(): void
     {
-        $config = new Config(['release' => 'test', 'deploy_token' => 'secret-token', 'db' => ['host' => 'db-host-x', 'password' => 'db-pass-x']]);
+        $config = new Config(['release' => 'test', 'app_url' => TestHost::APP_URL, 'deploy_token' => 'secret-token', 'db' => ['host' => 'db-host-x', 'password' => 'db-pass-x']]);
         $kernel = new Kernel($config, fn () => TestDb::connect(), $this->privateDir, fn (string $u, int $t): int => 200);
         // スラッシュをエスケープしない形にして、パスの文字列がそのまま検索に掛かるようにする
         $json = json_encode($kernel->handle($this->probe('secret-token'))->body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
@@ -174,7 +175,7 @@ final class ProbeEndpointTest extends TestCase
     public function testProbeReportsServerTimezonePassedIn(): void
     {
         $kernel = new Kernel(
-            new Config(['release' => 'test', 'deploy_token' => 'secret-token']),
+            new Config(['release' => 'test', 'app_url' => TestHost::APP_URL, 'deploy_token' => 'secret-token']),
             fn () => TestDb::connect(),
             $this->privateDir,
             fn (string $u, int $t): int => 200,
@@ -197,7 +198,7 @@ final class ProbeEndpointTest extends TestCase
 
     public function testProbePostIs405(): void
     {
-        $res = $this->kernel()->handle(new Request('POST', '/_ops/probe', [], ['x-deploy-token' => 'secret-token'], ''));
+        $res = $this->kernel()->handle(new Request('POST', '/_ops/probe', [], ['host' => TestHost::HOST, 'x-deploy-token' => 'secret-token'], ''));
         $this->assertSame(405, $res->status);
     }
 

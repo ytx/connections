@@ -33,4 +33,48 @@ final class ResponseTest extends TestCase
         $this->assertSame(500, $status);
         $this->assertSame('INTERNAL', json_decode($json, true)['error']['code']);
     }
+
+    public function testWithCookieSecure(): void
+    {
+        $res = Response::json(['a' => 1])->withCookie('s', 'v', 60, true);
+        $this->assertSame(['s=v; Max-Age=60; Path=/; HttpOnly; SameSite=Lax; Secure'], $res->cookies);
+        $this->assertSame(['a' => 1], $res->body);
+    }
+
+    public function testWithCookieNotSecureOmitsSecure(): void
+    {
+        $res = Response::json([])->withCookie('s', 'v', 60, false);
+        $this->assertSame('s=v; Max-Age=60; Path=/; HttpOnly; SameSite=Lax', $res->cookies[0]);
+    }
+
+    public function testWithCookieDoesNotChangeOriginal(): void
+    {
+        $orig = Response::json([]);
+        $orig->withCookie('s', 'v', 60, true);
+        $this->assertSame([], $orig->cookies);
+    }
+
+    public function testWithCookieMaxAgeZeroDeletes(): void
+    {
+        $res = Response::json([])->withCookie('s', '', 0, true);
+        $this->assertStringContainsString('Max-Age=0;', $res->cookies[0]);
+    }
+
+    public function testMultipleCookiesAccumulate(): void
+    {
+        $res = Response::json([])->withCookie('a', '1', 1, true)->withCookie('b', '2', 1, true);
+        $this->assertCount(2, $res->cookies);
+    }
+
+    public function testWithCookieRejectsBadValue(): void
+    {
+        foreach (['a;b', 'a b', "a\r\nSet-Cookie: x=y", "a\x00b", 'a,b'] as $bad) {
+            try {
+                Response::json([])->withCookie('s', $bad, 1, true);
+                $this->fail('例外が出るはず: ' . json_encode($bad));
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
 }

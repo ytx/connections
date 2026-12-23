@@ -12,6 +12,8 @@ final class Request
         public readonly array $query,
         public readonly array $headers,
         public readonly string $body,
+        /** @var array<string,string> */
+        public readonly array $cookies = [],
     ) {
     }
 
@@ -24,6 +26,7 @@ final class Request
             $_GET,
             $headers,
             (string) file_get_contents('php://input'),
+            array_filter($_COOKIE, 'is_string'),
         );
     }
 
@@ -63,6 +66,12 @@ final class Request
     public function header(string $name): ?string
     {
         return $this->headers[strtolower($name)] ?? null;
+    }
+
+    public function cookie(string $name): ?string
+    {
+        $v = $this->cookies[$name] ?? null;
+        return is_string($v) ? $v : null;
     }
 
     public function json(): array

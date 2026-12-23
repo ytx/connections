@@ -12,12 +12,12 @@ final class KernelTest extends TestCase
 {
     private function kernel(\Closure $pdoFactory): Kernel
     {
-        return new Kernel(new Config(['release' => 'test']), $pdoFactory, sys_get_temp_dir() . '/no-private');
+        return new Kernel(new Config(['release' => 'test', 'app_url' => TestHost::APP_URL]), $pdoFactory, sys_get_temp_dir() . '/no-private');
     }
 
     private function get(string $path): Request
     {
-        return new Request('GET', $path, [], [], '');
+        return new Request('GET', $path, [], ['host' => TestHost::HOST], '');
     }
 
     public function testHealthOk(): void
@@ -102,17 +102,37 @@ final class KernelTest extends TestCase
 
     public function testBodyShorterThanContentLengthIs413(): void
     {
-        $req = new Request('POST', '/_ops/echo', [], ['content-length' => '2000000', 'x-deploy-token' => 'x'], '');
+        $req = new Request('POST', '/_ops/echo', [], ['host' => TestHost::HOST, 'content-length' => '2000000', 'x-deploy-token' => 'x'], '');
         $res = $this->kernel(fn () => new \PDO('sqlite::memory:'))->handle($req);
         $this->assertSame(413, $res->status);
         $this->assertSame('PAYLOAD_TOO_LARGE', $res->body['error']['code']);
     }
 
+    public function testOtherHostIs421(): void
+    {
+        $req = new Request('GET', '/health', [], ['host' => 'other.example.net'], '');
+        $res = $this->kernel(fn () => new \PDO('sqlite::memory:'))->handle($req);
+        $this->assertSame(421, $res->status);
+        $this->assertSame('WRONG_HOST', $res->body['error']['code']);
+    }
+
+    public function testMultipartIsNotRejectedAs413(): void
+    {
+        $headers = [
+            'host' => TestHost::HOST,
+            'x-connections-request' => '1',
+            'content-type' => 'multipart/form-data; boundary=x',
+            'content-length' => '100',
+        ];
+        $res = $this->kernel(fn () => new \PDO('sqlite::memory:'))->handle(new Request('POST', '/nope', [], $headers, ''));
+        $this->assertSame(404, $res->status);
+    }
+
     public function testMatchingContentLengthIsNotRejected(): void
     {
-        $req = new Request('GET', '/health', [], ['content-length' => '3'], 'abc');
+        $req = new Request('GET', '/health', [], ['host' => TestHost::HOST, 'content-length' => '3'], 'abc');
         $this->assertSame(200, $this->kernel(fn () => new \PDO('sqlite::memory:'))->handle($req)->status);
-        $req = new Request('GET', '/health', [], ['content-length' => '0'], '');
+        $req = new Request('GET', '/health', [], ['host' => TestHost::HOST, 'content-length' => '0'], '');
         $this->assertSame(200, $this->kernel(fn () => new \PDO('sqlite::memory:'))->handle($req)->status);
     }
 }
