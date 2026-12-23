@@ -3,3 +3,10 @@ RewriteRule ^_private(/|$) - [F,L]
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^ index.html [L]
+
+# 画面の入口（index.html と、書き換えで返す画面）は、毎回サーバに確かめさせる。
+# サーバの手前のキャッシュが古い index.html を返し続けると、消えた JavaScript のファイル名を指して画面が壊れるため。
+# API の応答は、PHP が自分で no-store を付けるので、付いていないときだけ足す（setifempty）
+<IfModule mod_headers.c>
+  Header setifempty Cache-Control "no-cache"
+</IfModule>

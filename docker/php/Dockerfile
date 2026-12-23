@@ -1,7 +1,7 @@
 FROM php:8.3-apache
 
 RUN docker-php-ext-install pdo_mysql \
-    && a2enmod rewrite \
+    && a2enmod rewrite headers \
     && printf '<Directory /var/www/html>\n    AllowOverride All\n</Directory>\n' > /etc/apache2/conf-available/allow-override.conf \
     && a2enconf allow-override \
     && mkdir -p /var/www/html/_private/var \

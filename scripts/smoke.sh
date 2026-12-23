@@ -52,6 +52,15 @@ check_hidden() { # 403 か 404
 }
 
 check "GET / は画面を返す" GET / 200 '<div id="root">'
+# header_has <名前> <パス> <ヘッダの名前> <含む文字列>: 応答のヘッダを確かめる
+header_has() {
+  local ok=1
+  curl -q -s -o /dev/null -D - --connect-timeout 5 --max-time 20 "$base$2" 2>/dev/null \
+    | tr -d '\r' | grep -i "^$3:" | grep -qiF -- "$4" && ok=0
+  report "$ok" "$1"
+}
+header_has "GET / は no-cache（手前のキャッシュに古い画面を持たせない）" / cache-control no-cache
+header_has "GET /api/health は no-store" /api/health cache-control no-store
 check "GET /api/health は ok と db" GET /api/health 200 '"ok":true' '"db":true'
 check "GET /api/nope は NOT_FOUND" GET /api/nope 404 '"code":"NOT_FOUND"'
 check "GET /some/spa/path は画面を返す" GET /some/spa/path 200 '<div id="root">'
