@@ -55,7 +55,7 @@ final class DefinitionInput
         }
 
         $sizes = [];
-        foreach (['width_cm', 'depth_cm', 'height_cm', 'cable_length_cm'] as $f) {
+        foreach (DefinitionShape::SIZES as $f) {
             if ($f === 'cable_length_cm' && $kind !== 'cable') {
                 $sizes[$f] = null; // ケーブル以外では使わない。誤りにしない
                 continue;

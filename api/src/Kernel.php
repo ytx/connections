@@ -22,8 +22,6 @@ final class Kernel
     /** @var \Closure(): \PDO 1 回のリクエストの中で、つなぐのは 1 回だけにする */
     private readonly \Closure $sharedPdo;
     private ?\PDO $pdo = null;
-    private ?DefinitionController $definitions = null;
-    private ?ImportController $imports = null;
 
     /** @param \Closure():\PDO $pdoFactory 呼ばれるまでつながない */
     public function __construct(
@@ -60,32 +58,53 @@ final class Kernel
             $this->router->add('POST', '/auth/dev-login', fn (Request $r, array $p): Response => $auth->devLogin($r));
         }
 
-        // ログインしていなければ、DB につながずに 401 を返す（Cookie が無いときは、requireUser は DB に触れない）
-        $controllers = function () use ($auth, $clock): array {
-            if ($this->definitions === null || $this->imports === null) {
-                $repo = new Definitions(($this->sharedPdo)(), $clock);
-                $this->definitions = new DefinitionController($repo, $auth);
-                $this->imports = new ImportController($repo, $auth, $this->definitions);
-            }
-            return [$this->definitions, $this->imports];
-        };
-        $definitions = fn (\Closure $call): \Closure => function (Request $r, array $p) use ($call, $auth, $controllers): Response {
+        // コントローラは、ログインを確かめた後に、初めて要るときに作る（DB につなぐのも、そのとき）
+        $repo = self::lazy(fn (): Definitions => new Definitions(($this->sharedPdo)(), $clock));
+        $definitions = self::lazy(fn (): DefinitionController => new DefinitionController($repo(), $auth));
+        $imports = self::lazy(fn (): ImportController => new ImportController($repo(), $auth, $definitions()));
+        $this->router->add('GET', '/definitions', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->list($r)));
+        $this->router->add('POST', '/definitions', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->create($r)));
+        $this->router->add('GET', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->show($r, $p['id'])));
+        $this->router->add('PUT', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
+        $this->router->add('DELETE', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
+        $this->router->add('GET', '/catalog', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->catalog($r)));
+        $this->router->add('POST', '/definitions/{id}/copy', $this->authed($imports, fn (ImportController $c, Request $r, array $p): Response => $c->copy($r, $p['id'])));
+        $this->router->add('GET', '/definitions/{id}/diff', $this->authed($imports, fn (ImportController $c, Request $r, array $p): Response => $c->diff($r, $p['id'])));
+        $this->router->add('POST', '/definitions/{id}/merge', $this->authed($imports, fn (ImportController $c, Request $r, array $p): Response => $c->merge($r, $p['id'])));
+    }
+
+    /**
+     * ログインを確かめてから、コントローラを作って呼ぶ経路。
+     * ログインしていなければ、コントローラを作らず、DB につながずに 401 を返す
+     * （Cookie が無いときは、requireUser は DB に触れない）
+     *
+     * @template C of object
+     * @param \Closure(): C $controller self::lazy で作ったもの
+     * @param \Closure(C, Request, array<string,string>): Response $call
+     * @return \Closure(Request, array<string,string>): Response
+     */
+    private function authed(\Closure $controller, \Closure $call): \Closure
+    {
+        $auth = $this->auth;
+        return static function (Request $r, array $p) use ($auth, $controller, $call): Response {
             $auth->requireUser($r);
-            return $call($controllers()[0], $r, $p);
+            return $call($controller(), $r, $p);
         };
-        $imports = fn (\Closure $call): \Closure => function (Request $r, array $p) use ($call, $auth, $controllers): Response {
-            $auth->requireUser($r);
-            return $call($controllers()[1], $r, $p);
+    }
+
+    /**
+     * 初めて呼ばれたときに作り、2 回目からは同じものを返す（1 回のリクエストの中で使い回す）
+     *
+     * @template T of object
+     * @param \Closure(): T $make
+     * @return \Closure(): T
+     */
+    private static function lazy(\Closure $make): \Closure
+    {
+        $made = null;
+        return static function () use (&$made, $make): object {
+            return $made ??= $make();
         };
-        $this->router->add('GET', '/definitions', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->list($r)));
-        $this->router->add('POST', '/definitions', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->create($r)));
-        $this->router->add('GET', '/definitions/{id}', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->show($r, $p['id'])));
-        $this->router->add('PUT', '/definitions/{id}', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
-        $this->router->add('DELETE', '/definitions/{id}', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
-        $this->router->add('GET', '/catalog', $definitions(fn (DefinitionController $c, Request $r, array $p): Response => $c->catalog($r)));
-        $this->router->add('POST', '/definitions/{id}/copy', $imports(fn (ImportController $c, Request $r, array $p): Response => $c->copy($r, $p['id'])));
-        $this->router->add('GET', '/definitions/{id}/diff', $imports(fn (ImportController $c, Request $r, array $p): Response => $c->diff($r, $p['id'])));
-        $this->router->add('POST', '/definitions/{id}/merge', $imports(fn (ImportController $c, Request $r, array $p): Response => $c->merge($r, $p['id'])));
     }
 
     /** 後の API が requireUser / currentUser を使うための、1 つだけの AuthController */

@@ -5,6 +5,7 @@ namespace App\Definitions;
 
 use App\Auth\AuthController;
 use App\Http\HttpError;
+use App\Http\Ids;
 use App\Http\Request;
 use App\Http\Response;
 
@@ -24,12 +25,13 @@ final class ImportController
     public function copy(Request $request, string $id): Response
     {
         $viewerId = $this->viewer($request);
-        $other = $this->definitionController->visible(DefinitionController::id($id), $viewerId);
+        // 先に読むのは、見てよいかと、自分の定義かを確かめるためだけ。写しの内容は createCopy がロックの後に読む
+        $other = $this->definitionController->visible(Ids::path($id), $viewerId);
         if ($other['owner_id'] === $viewerId) {
             throw new HttpError(409, 'OWN_DEFINITION', '自分の定義の写しは作れません');
         }
         try {
-            $newId = $this->definitions->create($viewerId, DefinitionDiff::inputOf($other), $other['id'], $other['version']);
+            $newId = $this->definitions->createCopy($viewerId, $other['id']);
         } catch (TooManyDefinitions) {
             throw DefinitionController::tooMany();
         } catch (SourceUnavailable) {
@@ -42,8 +44,8 @@ final class ImportController
     public function diff(Request $request, string $id): Response
     {
         $viewerId = $this->viewer($request);
-        $mine = $this->definitionController->owned(DefinitionController::id($id), $viewerId);
-        $otherId = self::positiveIdText($request->query['other'] ?? null);
+        $mine = $this->definitionController->owned(Ids::path($id), $viewerId);
+        $otherId = Ids::positive($request->query['other'] ?? null);
         if ($otherId === null) {
             throw self::invalid(['other' => '比べる定義を指定してください']);
         }
@@ -65,7 +67,7 @@ final class ImportController
     public function merge(Request $request, string $id): Response
     {
         $viewerId = $this->viewer($request);
-        $mine = $this->definitionController->owned(DefinitionController::id($id), $viewerId);
+        $mine = $this->definitionController->owned(Ids::path($id), $viewerId);
         $body = $request->json();
 
         $errors = [];
@@ -109,15 +111,6 @@ final class ImportController
     private function viewer(Request $request): int
     {
         return $this->auth->requireUser($request)['id'];
-    }
-
-    /** 1〜18 桁の数字で、0 でないもの。ほかは null */
-    private static function positiveIdText(mixed $raw): ?int
-    {
-        if (!is_string($raw) || preg_match('/\A[0-9]{1,18}\z/', $raw) !== 1 || (int) $raw < 1) {
-            return null;
-        }
-        return (int) $raw;
     }
 
     /** @param array<string,string> $fields */

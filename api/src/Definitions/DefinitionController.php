@@ -5,6 +5,7 @@ namespace App\Definitions;
 
 use App\Auth\AuthController;
 use App\Http\HttpError;
+use App\Http\Ids;
 use App\Http\Request;
 use App\Http\Response;
 
@@ -51,13 +52,13 @@ final class DefinitionController
     public function show(Request $request, string $id): Response
     {
         $viewerId = $this->viewer($request);
-        return Response::json(['definition' => $this->detail($this->visible(self::id($id), $viewerId), $viewerId)]);
+        return Response::json(['definition' => $this->detail($this->visible(Ids::path($id), $viewerId), $viewerId)]);
     }
 
     public function update(Request $request, string $id): Response
     {
         $viewerId = $this->viewer($request);
-        $row = $this->owned(self::id($id), $viewerId);
+        $row = $this->owned(Ids::path($id), $viewerId);
         $body = $request->json();
 
         $errors = [];
@@ -98,7 +99,7 @@ final class DefinitionController
     public function delete(Request $request, string $id): Response
     {
         $viewerId = $this->viewer($request);
-        $row = $this->owned(self::id($id), $viewerId);
+        $row = $this->owned(Ids::path($id), $viewerId);
         $this->definitions->delete($row['id']);
         return Response::json(['ok' => true]);
     }
@@ -267,15 +268,6 @@ final class DefinitionController
     private function viewer(Request $request): int
     {
         return $this->auth->requireUser($request)['id'];
-    }
-
-    /** 1〜18 桁の数字だけを id として読む。ほかは 404 */
-    public static function id(string $raw): int
-    {
-        if (preg_match('/\A[0-9]{1,18}\z/', $raw) !== 1) {
-            throw self::notFound();
-        }
-        return (int) $raw;
     }
 
     public static function tooMany(): HttpError

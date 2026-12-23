@@ -19,9 +19,6 @@ final class DefinitionDiff
 {
     public const SELECTION_KEYS = ['fields', 'add_ports', 'update_ports', 'remove_ports'];
 
-    private const SIZES = ['width_cm', 'depth_cm', 'height_cm', 'cable_length_cm'];
-    private const PORT_ATTRS = ['label', 'shape', 'gender', 'standard'];
-
     /**
      * @param Row $mine
      * @param Row $other
@@ -94,7 +91,7 @@ final class DefinitionDiff
                 continue;
             }
             if (isset($sel['update_ports'][$key])) {
-                foreach (self::PORT_ATTRS as $a) {
+                foreach (DefinitionShape::PORT_ATTRS as $a) {
                     $p[$a] = $otherByKey[$key][$a];
                 }
             }
@@ -182,7 +179,7 @@ final class DefinitionDiff
 
     private static function sameValue(string $field, mixed $a, mixed $b): bool
     {
-        if (in_array($field, self::SIZES, true) && $a !== null && $b !== null) {
+        if (in_array($field, DefinitionShape::SIZES, true) && $a !== null && $b !== null) {
             // 大きさは、小数 1 桁までの値として比べる
             return (int) round((float) $a * 10) === (int) round((float) $b * 10);
         }
@@ -192,7 +189,7 @@ final class DefinitionDiff
     /** @param RowPort $a @param RowPort $b */
     private static function samePort(array $a, array $b): bool
     {
-        foreach (self::PORT_ATTRS as $attr) {
+        foreach (DefinitionShape::PORT_ATTRS as $attr) {
             if ($a[$attr] !== $b[$attr]) {
                 return false;
             }

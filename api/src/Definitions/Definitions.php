@@ -17,9 +17,6 @@ final class Definitions
     public const CATALOG_PAGE_SIZE = 30;
     public const MAX_COPIES = 50;
 
-    private const SIZES = ['width_cm', 'depth_cm', 'height_cm', 'cable_length_cm'];
-    private const PORT_ATTRS = ['label', 'shape', 'gender', 'standard'];
-
     /** 一覧に使う列（ポートの数を含む） */
     private const LIST_COLUMNS = 'd.id, d.owner_id, d.kind, d.maker, d.model, d.name, d.version, d.source_definition_id, d.source_version,
         d.import_count, d.hidden_at, d.updated_at,
@@ -46,48 +43,75 @@ final class Definitions
      * @param Input $input
      * @return int 新しい定義の id
      * @throws TooManyDefinitions 持ち主の定義が、すでに上限の数ある
-     * @throws SourceUnavailable 元の定義（$sourceId）が、無い、または隠されている
      */
-    public function create(int $ownerId, array $input, ?int $sourceId = null, ?int $sourceVersion = null): int
+    public function create(int $ownerId, array $input): int
     {
-        return $this->transaction(function () use ($ownerId, $input, $sourceId, $sourceVersion): int {
-            // 持ち主の行をロックしてから数える。同じ人の同時の登録は、ここで順に並ぶ
-            $this->pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$ownerId]);
-            if ($this->countByOwner($ownerId) >= self::MAX_PER_OWNER) {
-                throw new TooManyDefinitions('定義の数が上限です');
+        return $this->transaction(function () use ($ownerId, $input): int {
+            $this->lockOwnerUnderLimit($ownerId);
+            return $this->insert($ownerId, $input, null, null);
+        });
+    }
+
+    /**
+     * ほかの人の定義の写しを作る。元の内容と版番号は、元の行をロックした後に読む
+     * （写しの内容と、覚える版番号を、同じ時点のものにする）。
+     * 自分の定義かどうかは、呼ぶ側が確かめる。
+     *
+     * @return int 写しの id
+     * @throws TooManyDefinitions 持ち主の定義が、すでに上限の数ある
+     * @throws SourceUnavailable 元の定義が、無い、または隠されている
+     */
+    public function createCopy(int $ownerId, int $sourceId): int
+    {
+        return $this->transaction(function () use ($ownerId, $sourceId): int {
+            $this->lockOwnerUnderLimit($ownerId);
+            // 元の定義を、写しを作り終えるまでロックする（ロックの順は、自分の users の行 → 元の定義）。
+            // 読んだ後に直された・消された・隠された元から、写しを作らない
+            $source = $this->load($sourceId, true);
+            if ($source === null || $source['hidden']) {
+                throw new SourceUnavailable('元の定義がありません');
             }
-            if ($sourceId !== null) {
-                // 元の定義を、写しを作り終えるまでロックする（ロックの順は、自分の users の行 → 元の定義）。
-                // 読んだ後に消された・隠された元から、写しを作らない
-                $st = $this->pdo->prepare('SELECT hidden_at FROM definitions WHERE id = ? FOR UPDATE');
-                $st->execute([$sourceId]);
-                $source = $st->fetch(\PDO::FETCH_ASSOC);
-                if ($source === false || $source['hidden_at'] !== null) {
-                    throw new SourceUnavailable('元の定義がありません');
-                }
-            }
-            $now = $this->now();
-            $cols = ['owner_id', ...DefinitionInput::FIELDS, 'source_definition_id', 'source_version', 'created_at', 'updated_at'];
-            $values = [$ownerId, ...self::fieldValues($input), $sourceId, $sourceVersion, $now, $now];
-            $this->pdo->prepare(sprintf(
-                'INSERT INTO definitions (%s) VALUES (%s)',
-                implode(', ', $cols),
-                implode(', ', array_fill(0, count($cols), '?')),
-            ))->execute($values);
-            $id = (int) $this->pdo->lastInsertId();
-            foreach ($input['ports'] as $i => $port) {
-                $this->insertPort($id, $port['port_key'] ?? self::newPortKey(), $port, $i);
-            }
-            if ($sourceId !== null) {
-                $this->pdo->prepare('UPDATE definitions SET import_count = import_count + 1 WHERE id = ?')->execute([$sourceId]);
-            }
+            $id = $this->insert($ownerId, DefinitionDiff::inputOf($source), $sourceId, $source['version']);
+            $this->pdo->prepare('UPDATE definitions SET import_count = import_count + 1 WHERE id = ?')->execute([$sourceId]);
             return $id;
         });
     }
 
     /**
+     * 持ち主の行をロックしてから数える。同じ人の同時の登録は、ここで順に並ぶ
+     *
+     * @throws TooManyDefinitions
+     */
+    private function lockOwnerUnderLimit(int $ownerId): void
+    {
+        $this->pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$ownerId]);
+        if ($this->countByOwner($ownerId) >= self::MAX_PER_OWNER) {
+            throw new TooManyDefinitions('定義の数が上限です');
+        }
+    }
+
+    /** @param Input $input @return int 新しい定義の id */
+    private function insert(int $ownerId, array $input, ?int $sourceId, ?int $sourceVersion): int
+    {
+        $now = $this->now();
+        $cols = ['owner_id', ...DefinitionInput::FIELDS, 'source_definition_id', 'source_version', 'created_at', 'updated_at'];
+        $values = [$ownerId, ...self::fieldValues($input), $sourceId, $sourceVersion, $now, $now];
+        $this->pdo->prepare(sprintf(
+            'INSERT INTO definitions (%s) VALUES (%s)',
+            implode(', ', $cols),
+            implode(', ', array_fill(0, count($cols), '?')),
+        ))->execute($values);
+        $id = (int) $this->pdo->lastInsertId();
+        foreach ($input['ports'] as $i => $port) {
+            $this->insertPort($id, $port['port_key'] ?? self::newPortKey(), $port, $i);
+        }
+        return $id;
+    }
+
+    /**
      * 内容を入れ替える。ポートは port_key で突き合わせ、行の id を保つ。
      * 入力の port_key が、いまの定義に無ければ、その port_key で行を足す（取り込みで使う）。
+     * ポートの並びだけが違うときは、並びだけを保存し、版番号と updated_at は変えない。
      *
      * @param Input $input
      * @return Row
@@ -103,6 +127,8 @@ final class Definitions
             }
             if (self::content($current) !== self::content($input)) {
                 $this->writeContent($id, $current, $input);
+            } elseif (array_column($current['ports'], 'port_key') !== array_column($input['ports'], 'port_key')) {
+                $this->writePositions($id, $input);
             }
             if ($sourceVersion !== null) {
                 $this->pdo->prepare('UPDATE definitions SET source_version = ? WHERE id = ?')->execute([$sourceVersion, $id]);
@@ -265,7 +291,7 @@ final class Definitions
             'manual_url' => $r['manual_url'] === null ? null : (string) $r['manual_url'],
             'memo' => (string) $r['memo'],
         ];
-        foreach (self::SIZES as $f) {
+        foreach (DefinitionShape::SIZES as $f) {
             $row[$f] = $r[$f] === null ? null : (float) $r[$f];   // DECIMAL は文字列で返る
         }
         return $row + [
@@ -311,6 +337,19 @@ final class Definitions
         }
     }
 
+    /**
+     * 並びだけを保存する。内容が同じとき（port_key の集合が同じとき）に使う
+     *
+     * @param Input $input
+     */
+    private function writePositions(int $id, array $input): void
+    {
+        $st = $this->pdo->prepare('UPDATE definition_ports SET position = ? WHERE definition_id = ? AND port_key = ?');
+        foreach ($input['ports'] as $i => $port) {
+            $st->execute([$i, $id, $port['port_key']]);
+        }
+    }
+
     /** @param array{label:string, shape:string, gender:string, standard:string} $port */
     private function insertPort(int $definitionId, string $key, array $port, int $position): void
     {
@@ -319,7 +358,8 @@ final class Definitions
     }
 
     /**
-     * 版番号を進めるかを決める内容。FIELDS の値と、ポートの並び・port_key・4 つの属性
+     * 版番号を進めるかを決める内容。FIELDS の値と、ポートの port_key・属性。
+     * ポートの並びは含めない（port_key の順に並べ直して比べる）
      *
      * @param array<string,mixed> $d Row か Input
      * @return array<string,mixed>
@@ -329,15 +369,18 @@ final class Definitions
         $out = [];
         foreach (DefinitionInput::FIELDS as $f) {
             $v = $d[$f];
-            $out[$f] = in_array($f, self::SIZES, true) && $v !== null ? (float) $v : $v;
+            $out[$f] = in_array($f, DefinitionShape::SIZES, true) && $v !== null ? (float) $v : $v;
         }
-        $out['ports'] = array_map(static function (array $p): array {
+        $ports = array_map(static function (array $p): array {
             $c = ['port_key' => $p['port_key']];
-            foreach (self::PORT_ATTRS as $a) {
+            foreach (DefinitionShape::PORT_ATTRS as $a) {
                 $c[$a] = $p[$a];
             }
             return $c;
         }, $d['ports']);
+        // 新しいポート（port_key が null）は、いまの定義には無いので、どの順でも内容は違うと分かる
+        usort($ports, static fn (array $a, array $b): int => strcmp((string) $a['port_key'], (string) $b['port_key']));
+        $out['ports'] = $ports;
         return $out;
     }
 

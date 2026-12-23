@@ -186,12 +186,24 @@ final class DefinitionEndpointTest extends ApiCase
         $this->assertSame([0, 1, 2], [$positions[$got[0]['port_key']], $positions[$got[1]['port_key']], $positions[$got[2]['port_key']]]);
     }
 
-    public function testReorderOnlyBumpsVersion(): void
+    public function testReorderOnlyKeepsVersion(): void
     {
         $d = $this->create($this->a['cookies']);
-        $body = ['ports' => array_reverse($d['ports'])] + $this->bodyOf($d);
-        $res = $this->call('PUT', '/definitions/' . $d['id'], $body, $this->a['cookies']);
+        $this->clock->advance(90);
+        $reversed = array_reverse($d['ports']);
+        $res = $this->call('PUT', '/definitions/' . $d['id'], ['ports' => $reversed] + $this->bodyOf($d), $this->a['cookies']);
+        $this->assertSame(200, $res->status);
+        // 並びは保存するが、版番号と最後に直した日時は変えない
+        $this->assertSame(1, $res->body['definition']['version']);
+        $this->assertSame($d['updated_at'], $res->body['definition']['updated_at']);
+        $this->assertSame($reversed, $res->body['definition']['ports']);
+        $this->assertSame($reversed, $this->call('GET', '/definitions/' . $d['id'], null, $this->a['cookies'])->body['definition']['ports']);
+
+        // 続けて、並び以外を変えると、これまでどおり増える
+        $res = $this->call('PUT', '/definitions/' . $d['id'], ['name' => '新しい名前', 'ports' => $reversed, 'version' => 1] + $this->bodyOf($d), $this->a['cookies']);
+        $this->assertSame(200, $res->status);
         $this->assertSame(2, $res->body['definition']['version']);
+        $this->assertSame($reversed, $res->body['definition']['ports']);
     }
 
     public function testUpdateWithStaleVersionIs409(): void
@@ -337,8 +349,8 @@ final class DefinitionEndpointTest extends ApiCase
     {
         $orig = $this->create($this->a['cookies']);
         $defs = $this->definitions();
-        $copyId = $defs->create($this->b['id'], DefinitionInput::parse($this->sample()), $orig['id'], 1);
-        $hiddenCopyId = $defs->create($this->b['id'], DefinitionInput::parse($this->sample()), $orig['id'], 1);
+        $copyId = $defs->createCopy($this->b['id'], $orig['id']);
+        $hiddenCopyId = $defs->createCopy($this->b['id'], $orig['id']);
         $this->pdo->prepare('UPDATE definitions SET hidden_at = ? WHERE id = ?')->execute(['2026-01-01 00:00:00', $hiddenCopyId]);
         $row = $defs->find($copyId);
         $this->assertNotNull($row);
