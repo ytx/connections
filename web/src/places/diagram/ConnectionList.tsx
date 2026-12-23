@@ -3,7 +3,7 @@ import { kindLabel } from '../../definitions/format'
 import type { End, Graph } from '../types'
 import { cableLabel, itemTitle, warningTexts } from './labels'
 import type { Box, Line, Selection } from './model'
-import type { DiagramActions } from './useDiagramActions'
+import { unplacedText, type DiagramActions } from './useDiagramActions'
 
 type Props = {
   graph: Graph
@@ -32,7 +32,7 @@ export default function ConnectionList({ graph, boxes, lines, actions, onSelect,
     if (outcome.ok || outcome.closed) {
       setError(null)
       linesHeading.current?.focus()
-    } else setError(outcome.top ?? Object.values(outcome.fields).join('。'))
+    } else setError(unplacedText(outcome))
   }
 
   return (

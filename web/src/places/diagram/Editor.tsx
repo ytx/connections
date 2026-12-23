@@ -40,11 +40,28 @@ export default function Editor({ graph, boxes, lines, onMove, refresh }: Props) 
   // 一覧の「選ぶ」から選んだときは、操作のパネルへフォーカスを移す
   const focusPanel = useRef(false)
 
+  // パネルの中にフォーカスがあるか（パネルが消えたときに、フォーカスを移すため）
+  const panelFocused = useRef(false)
+
   const current = selection && exists(selection, boxes, lines) ? selection : null
   useEffect(() => {
     if (current && focusPanel.current) panel.current?.focus()
     focusPanel.current = false
   }, [current])
+  // 選んでいたものが無くなったら（替えた、ほかの画面で消された、一覧で外した）、選択の状態も消す
+  // （後で同じ key の線ができても、パネルが勝手に開かないように）。描く中で消し、フォーカスは effect で移す
+  const [dropped, setDropped] = useState(0)
+  if (selection !== null && current === null) {
+    setSelection(null)
+    setDropped((n) => n + 1)
+  }
+  // パネルの中にあったフォーカスは、一覧の見出しへ（パネルを閉じたときと同じ先）
+  useEffect(() => {
+    if (dropped === 0) return
+    const lost = document.activeElement === null || document.activeElement === document.body
+    if (panelFocused.current && lost) listHeading.current?.focus()
+    panelFocused.current = false
+  }, [dropped])
 
   const position = () => {
     const view = viewRef.current
@@ -119,20 +136,28 @@ export default function Editor({ graph, boxes, lines, onMove, refresh }: Props) 
         </div>
       )}
       {current && (
-        <SelectionPanel
-          key={current.type === 'item' ? `i${current.itemId}` : current.key}
-          graph={graph}
-          boxes={boxes}
-          lines={lines}
-          selection={current}
-          actions={actions}
-          onClose={() => {
-            // パネルの中にフォーカスがあれば、一覧の見出しへ（パネルが消えて、フォーカスが行き場を失わないように）
-            if (panel.current?.contains(document.activeElement)) listHeading.current?.focus()
-            setSelection(null)
+        <div
+          onFocus={() => (panelFocused.current = true)}
+          onBlur={(e) => {
+            // 外へ移ったときだけ。パネルが消えて外れたとき（移る先が無い）は、覚えたままにする
+            if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) panelFocused.current = false
           }}
-          panelRef={panel}
-        />
+        >
+          <SelectionPanel
+            key={current.type === 'item' ? `i${current.itemId}` : current.key}
+            graph={graph}
+            boxes={boxes}
+            lines={lines}
+            selection={current}
+            actions={actions}
+            onClose={() => {
+              // パネルの中にフォーカスがあれば、一覧の見出しへ（パネルが消えて、フォーカスが行き場を失わないように）
+              if (panel.current?.contains(document.activeElement)) listHeading.current?.focus()
+              setSelection(null)
+            }}
+            panelRef={panel}
+          />
+        </div>
       )}
       <ConnectionList
         graph={graph}

@@ -1,0 +1,115 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import { Route, Routes } from 'react-router'
+import { describe, expect, test, vi } from 'vitest'
+import { failure, json, signedIn, stubApi } from '../test/definitions'
+import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition } from '../test/places'
+import { renderWithProviders } from '../test/render'
+import { placeKeys } from './api'
+import DiagramPage from './DiagramPage'
+import type { DiagramProps } from './diagram/Diagram'
+import type { Graph } from './types'
+
+// 図はにせもの。線の key と、選んでいるものを出す
+vi.mock('./diagram/Diagram', () => ({
+  default: ({ lines, selection, viewRef }: DiagramProps) => {
+    viewRef.current = { center: () => ({ x: 0, y: 0 }), rects: () => [] }
+    return (
+      <div>
+        <p>{`線 ${lines.map((l) => l.key).join(',')}`}</p>
+        <p>{`選択 ${selection ? JSON.stringify(selection) : 'なし'}`}</p>
+      </div>
+    )
+  },
+}))
+
+const renderAt = () =>
+  renderWithProviders(
+    <Routes>
+      <Route path="/places/:id" element={<DiagramPage />} />
+    </Routes>,
+    { route: '/places/1', me: signedIn },
+  )
+
+// 1 PC、2 モニター、4 と 6 は HDMI ケーブル（6 は「短いの」）
+const items = [
+  itemOf(),
+  itemOf({ id: 2, definition_id: 2, x: 300 }),
+  itemOf({ id: 4, definition_id: 3 }),
+  itemOf({ id: 6, definition_id: 3, name: '短いの', cable_length_cm: 50 }),
+]
+const via = (cable: number, ids: [number, number] = [1, 2]) => [
+  connectionOf({ id: ids[0], a: { item_id: 1, port_id: 11 }, b: { item_id: cable, port_id: 31 } }),
+  connectionOf({ id: ids[1], a: { item_id: cable, port_id: 32 }, b: { item_id: 2, port_id: 21 } }),
+]
+const graphWith = (connections: Graph['connections']) =>
+  graphOf({ definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()], items, connections })
+
+// 一覧の「結線」の 1 行目の「選ぶ」
+async function selectFirstLine(user: ReturnType<typeof renderAt>['user']) {
+  const row = within(await screen.findByRole('region', { name: '結線' })).getAllByRole('listitem')[0]
+  await user.click(within(row).getByRole('button', { name: '選ぶ' }))
+  return screen.getByRole('region', { name: '選んだもの' })
+}
+
+describe('結線図の選択と、途中までの失敗', () => {
+  test('パネルから外す：1 つ目は消え、2 つ目が失敗 → ページに文が残り、取り直す', async () => {
+    let n = 0
+    const calls = stubApi({
+      'GET /api/places/1/graph': () => json(++n === 1 ? graphWith(via(4)) : graphWith([via(4)[1]])),
+      'DELETE /api/connections/1': () => json({ ok: true }),
+      'DELETE /api/connections/2': () => failure(500, 'SERVER_ERROR'),
+    })
+    const r = renderAt()
+    const panel = await selectFirstLine(r.user)
+    await r.user.click(within(panel).getByRole('button', { name: '外す（ケーブルは残す）' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('片方は外しましたが、もう片方を外せませんでした。もう一度、外してください')
+    await waitFor(() => expect(calls.filter((c) => c.key === 'GET /api/places/1/graph')).toHaveLength(2))
+    // 線が箱になり、パネルは消えても、文は残る
+    await waitFor(() => expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument())
+    expect(screen.getByRole('alert')).toHaveTextContent('片方は外しましたが')
+  })
+
+  test('ケーブルを替えた後は、選択を消す。後で同じ key の線が戻っても、パネルは開かない', async () => {
+    let graph = graphWith(via(4))
+    stubApi({
+      'GET /api/places/1/graph': () => json(graph),
+      'GET /api/definitions': () => json({ definitions: [] }),
+      'POST /api/items/4/swap': () => {
+        graph = graphWith(via(6))
+        return json({ connections: via(6), item: null, definition: null })
+      },
+    })
+    const r = renderAt()
+    const panel = await selectFirstLine(r.user)
+    await r.user.click(within(panel).getByRole('button', { name: 'ケーブルを替える' }))
+    await r.user.click(await within(panel).findByRole('button', { name: '短いの（50 cm）' }))
+    await waitFor(() => expect(screen.getByText('線 k6')).toBeInTheDocument())
+    expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
+    expect(screen.getByText('選択 なし')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '実物と結線' })).toHaveFocus()
+    // ケーブル 4 を、また別の結線にはさむ（ほかの画面で）→ k4 が戻る
+    graph = graphWith(via(4, [7, 8]))
+    await r.client.invalidateQueries({ queryKey: placeKeys.graph(1) })
+    await waitFor(() => expect(screen.getByText('線 k4')).toBeInTheDocument())
+    expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
+    expect(screen.getByText('選択 なし')).toBeInTheDocument()
+  })
+
+  test('選んでいた線が、取り直しで無くなる → 選択を消し、フォーカスを一覧の見出しへ', async () => {
+    let graph = graphWith(via(4))
+    stubApi({ 'GET /api/places/1/graph': () => json(graph) })
+    const r = renderAt()
+    const panel = await selectFirstLine(r.user)
+    expect(panel).toHaveFocus()
+    graph = graphWith([])
+    await r.client.invalidateQueries({ queryKey: placeKeys.graph(1) })
+    await waitFor(() => expect(screen.getByText('選択 なし')).toBeInTheDocument())
+    expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '実物と結線' })).toHaveFocus()
+    // 同じ線が戻っても、開かない
+    graph = graphWith(via(4))
+    await r.client.invalidateQueries({ queryKey: placeKeys.graph(1) })
+    await waitFor(() => expect(screen.getByText('線 k4')).toBeInTheDocument())
+    expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
+  })
+})

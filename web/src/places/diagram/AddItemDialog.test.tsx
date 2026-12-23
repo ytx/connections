@@ -106,6 +106,16 @@ describe('AddItemDialog', () => {
     expect(name).toHaveAccessibleDescription('名前は 100 文字までです')
   })
 
+  test('欄の無い 422（cable_length_cm）も、ダイアログの中に出す', async () => {
+    const r = renderDialog({
+      'GET /api/definitions': () => json({ definitions: mine }),
+      'POST /api/places/1/items': () => failure(422, 'VALIDATION', { cable_length_cm: '長さの誤り' }),
+    })
+    await r.user.click(await screen.findByRole('radio', { name: '機器 メーカー PC-1 パソコン' }))
+    await r.user.click(screen.getByRole('button', { name: '置く' }))
+    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('長さの誤り')
+  })
+
   test('Esc と「やめる」で onCancel', async () => {
     const r = renderDialog({ 'GET /api/definitions': () => json({ definitions: mine }) })
     await screen.findAllByRole('radio')

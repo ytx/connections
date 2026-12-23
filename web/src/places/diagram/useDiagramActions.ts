@@ -36,6 +36,21 @@ export const NOT_FOUND_TEXT = '見つかりません。ほかの画面で消さ�
 // サーバの TOO_MANY は、場所の数（20 個）と実物の数（300 個）で同じコード。ここは実物
 export const TOO_MANY_ITEMS_TEXT = 'この場所の実物は 300 個までです'
 
+export const PARTLY_UNPLUGGED_TEXT = '片方は外しましたが、もう片方を外せませんでした。もう一度、外してください'
+
+// ケーブルの線を外す途中で、1 つ目の結線は消えたが、2 つ目を消せなかった
+class PartlyUnplugged extends Error {}
+
+// 失敗の文のうち、欄の近くに出していないもの（上の文と、置き場の無い欄の文）を 1 つの文にする。無ければ null
+export function unplacedText(outcome: Outcome, placed: readonly string[] = []): string | null {
+  if (outcome.ok) return null
+  const rest = Object.entries(outcome.fields)
+    .filter(([key]) => !placed.includes(key))
+    .map(([, text]) => text)
+  const texts = [outcome.top, ...rest].filter((t): t is string => t !== null && t !== '')
+  return texts.length > 0 ? texts.join('。') : null
+}
+
 const SKIPPED: Outcome = { ok: false, fields: {}, top: null, closed: false }
 const CLOSED: Outcome = { ok: false, fields: {}, top: null, closed: true }
 
@@ -57,6 +72,12 @@ export function useDiagramActions(placeId: number, graph: Graph, refresh: () => 
 
   const failed = useCallback(
     (e: unknown): Outcome => {
+      if (e instanceof PartlyUnplugged) {
+        // 線は、片側だけつながったケーブルの箱になる。パネルは消えるので、ページに出す
+        setMessage(PARTLY_UNPLUGGED_TEXT)
+        refresh()
+        return CLOSED
+      }
       const code = codeOf(e)
       if (code === 'UNAUTHENTICATED') return CLOSED
       if (code === 'NOT_FOUND' || code === 'PORT_TAKEN') {
@@ -108,12 +129,15 @@ export function useDiagramActions(placeId: number, graph: Graph, refresh: () => 
       deleteItem: (itemId) => perform(() => deleteItem(itemId)),
       disconnect: (ids) =>
         perform(async () => {
-          try {
-            for (const id of ids) await disconnect(id)
-          } catch (e) {
-            // 2 つ目で失敗したときも、1 つ目は消えている。図を合わせる
-            refresh()
-            throw e
+          for (const [i, id] of ids.entries()) {
+            try {
+              await disconnect(id)
+            } catch (e) {
+              // 2 つ目で失敗したときは、1 つ目は消えている（ほかの画面で消されていた・ログインが切れた、は、それぞれの扱い）
+              const code = codeOf(e)
+              if (i > 0 && code !== 'NOT_FOUND' && code !== 'UNAUTHENTICATED') throw new PartlyUnplugged()
+              throw e
+            }
           }
         }),
       swapCable: (line, withCable) =>
@@ -121,6 +145,6 @@ export function useDiagramActions(placeId: number, graph: Graph, refresh: () => 
           ? Promise.resolve(SKIPPED)
           : perform(() => swapCable(line.cableItemId ?? 0, withCable), (r) => showNotices(r, { a: line.from, b: line.to })),
     }),
-    [busy, notice, message, perform, placeId, showNotices, refresh],
+    [busy, notice, message, perform, placeId, showNotices],
   )
 }

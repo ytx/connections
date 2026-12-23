@@ -3,7 +3,7 @@ import { NOT_NUMBER, parseSize } from '../../definitions/form'
 import { titleOf } from '../../definitions/format'
 import type { GraphDefinition, Item } from '../types'
 import { lengthLabel } from './labels'
-import type { DiagramActions } from './useDiagramActions'
+import { unplacedText, type DiagramActions } from './useDiagramActions'
 
 type Props = {
   item: Item
@@ -42,7 +42,11 @@ export default function ItemForm({ item, definition, withName, actions }: Props)
     if (outcome.ok) {
       setErrors({ fields: {}, top: null })
       setSaved(true)
-    } else if (!outcome.closed) setErrors(outcome)
+    } else if (!outcome.closed) {
+      // 欄を出しているものは欄の下に、ほかは上にまとめて出す
+      const placed = [withName ? 'name' : '', isCable ? 'cable_length_cm' : ''].filter((k) => k !== '')
+      setErrors({ fields: outcome.fields, top: unplacedText(outcome, placed) })
+    }
   }
 
   const fieldProps = (key: string, hint?: string) => {

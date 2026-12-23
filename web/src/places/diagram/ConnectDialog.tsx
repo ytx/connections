@@ -4,7 +4,7 @@ import CableChooser from './CableChooser'
 import type { Box } from './model'
 import { cableMidpoint } from './placement'
 import { useDialogFocus } from './useDialogFocus'
-import type { DiagramActions } from './useDiagramActions'
+import { unplacedText, type DiagramActions } from './useDiagramActions'
 
 type Props = {
   graph: Graph
@@ -18,13 +18,10 @@ type Props = {
   returnFocus?: RefObject<HTMLElement | null>
 }
 
-// 欄の名前 → 見出し（422 の fields。欄が画面に無いので、ダイアログの中にまとめて出す）
-const FIELD_ORDER = ['a', 'b', 'via'] as const
-
 // 端子から端子へ引いた後に、つなぎ方を選ぶ。直接、またはケーブルをはさむ
 export default function ConnectDialog({ graph, boxes, ends, actions, onDone, onCancel, returnFocus }: Props) {
   const id = useId()
-  const [errors, setErrors] = useState<string[]>([])
+  const [error, setError] = useState<string | null>(null)
   const { container, first, onKeyDown } = useDialogFocus<HTMLButtonElement>(onCancel, actions.busy, returnFocus)
   const sameItem = ends.a.item_id === ends.b.item_id
 
@@ -40,8 +37,8 @@ export default function ConnectDialog({ graph, boxes, ends, actions, onDone, onC
       onDone()
       return
     }
-    const fieldTexts = FIELD_ORDER.map((k) => outcome.fields[k]).filter((t): t is string => t !== undefined)
-    setErrors(outcome.top ? [outcome.top] : fieldTexts.length > 0 ? fieldTexts : Object.values(outcome.fields))
+    // 422 の欄（a、b、via）は画面に無いので、ダイアログの中にまとめて出す
+    setError(unplacedText(outcome))
   }
 
   // 定義から作るケーブルは、両端の箱の中ほどに置く
@@ -63,12 +60,10 @@ export default function ConnectDialog({ graph, boxes, ends, actions, onDone, onC
     >
       <h2 id={`${id}-title`}>つなぎ方を選ぶ</h2>
       <p id={`${id}-ends`}>{`${endText(ends.a)} と ${endText(ends.b)}`}</p>
-      {errors.length > 0 && (
-        <div role="alert" className="error">
-          {errors.map((t) => (
-            <p key={t}>{t}</p>
-          ))}
-        </div>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
       )}
       {!sameItem && (
         <div className="actions">

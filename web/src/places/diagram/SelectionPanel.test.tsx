@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
-import { json, stubApi } from '../../test/definitions'
+import { failure, json, stubApi } from '../../test/definitions'
 import { renderWithActions } from '../../test/diagram'
 import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition } from '../../test/places'
 import { toDiagram, type Selection } from './model'
@@ -80,6 +80,12 @@ describe('SelectionPanel：箱', () => {
     await waitFor(() => expect(r.sent('PUT /api/items/5')).toHaveLength(1))
     expect(r.sent('PUT /api/items/5')[0].body).toEqual({ name: null, cable_length_cm: 200.5 })
   })
+})
+
+test('ItemForm：欄の無い 422（item）も、パネルの中に出す', async () => {
+  const r = renderPanel({ type: 'item', itemId: 1 }, { 'PUT /api/items/1': () => failure(422, 'VALIDATION', { item: '実物の誤り' }) })
+  await r.user.click(screen.getByRole('button', { name: '保存する' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('実物の誤り')
 })
 
 describe('SelectionPanel：ケーブルの線', () => {

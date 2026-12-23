@@ -6,7 +6,7 @@ import CableChooser from './CableChooser'
 import ItemForm from './ItemForm'
 import { lineText } from './labels'
 import type { Box, Line, Selection } from './model'
-import type { DiagramActions, Outcome } from './useDiagramActions'
+import { unplacedText, type DiagramActions, type Outcome } from './useDiagramActions'
 
 type Props = {
   graph: Graph
@@ -62,15 +62,11 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
   const [error, setError] = useState<string | null>(null)
   const [swapping, setSwapping] = useState(false)
 
-  // 終わったら閉じる（消した・外したものは、もう無い）。ページの側で扱った誤り（404 など）でも閉じる。
+  // 終わったら閉じる（消した・外した・替えたものは、もう無い）。ページの側で扱った誤り（404、途中までの失敗など）でも閉じる。
   // ほかの失敗の文は、このパネルに出す
-  const finish = (outcome: Outcome, close: boolean) => {
-    if (outcome.ok) {
-      setError(null)
-      setSwapping(false)
-      if (close) onClose()
-    } else if (outcome.closed) onClose()
-    else setError(outcome.top ?? Object.values(outcome.fields).join('。'))
+  const finish = (outcome: Outcome) => {
+    if (outcome.ok || outcome.closed) onClose()
+    else setError(unplacedText(outcome))
   }
 
   const line = selection.type === 'line' ? lines.find((l) => l.key === selection.key) : undefined
@@ -95,14 +91,15 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
             label="実物を消す"
             confirmText={count > 0 ? `この実物の結線 ${count} 本も消えます` : 'この実物を消します'}
             busy={actions.busy}
-            onConfirm={() => void actions.deleteItem(item.id).then((o) => finish(o, true))}
+            onConfirm={() => void actions.deleteItem(item.id).then((o) => finish(o))}
           />
         </div>
       </>
     )
   } else if (line && line.cableItemId !== null && item && definition) {
     heading = `ケーブル: ${line.label}`
-    const swap = (pick: SwapWith) => void actions.swapCable(line, pick).then((o) => finish(o, false))
+    // 替えた後は、元の線が無くなるので、選択を消す（替わったケーブルの線は選び直さない）
+    const swap = (pick: SwapWith) => void actions.swapCable(line, pick).then((o) => finish(o))
     body = (
       <>
         <p>{lineText(line, boxes)}</p>
@@ -111,14 +108,14 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
           <button type="button" aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>
             ケーブルを替える
           </button>
-          <button type="button" aria-disabled={actions.busy} onClick={() => void actions.disconnect(line.connectionIds).then((o) => finish(o, true))}>
+          <button type="button" aria-disabled={actions.busy} onClick={() => void actions.disconnect(line.connectionIds).then((o) => finish(o))}>
             外す（ケーブルは残す）
           </button>
           <DeleteButton
             label="ケーブルごと消す"
             confirmText="このケーブルと、その結線 2 本が消えます"
             busy={actions.busy}
-            onConfirm={() => void actions.deleteItem(item.id).then((o) => finish(o, true))}
+            onConfirm={() => void actions.deleteItem(item.id).then((o) => finish(o))}
           />
         </div>
         {swapping && (
@@ -135,7 +132,7 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
       <>
         <p>{lineText(line, boxes)}</p>
         <div className="actions">
-          <button type="button" className="danger-outline" aria-disabled={actions.busy} onClick={() => void actions.disconnect(line.connectionIds).then((o) => finish(o, true))}>
+          <button type="button" className="danger-outline" aria-disabled={actions.busy} onClick={() => void actions.disconnect(line.connectionIds).then((o) => finish(o))}>
             線を消す
           </button>
         </div>

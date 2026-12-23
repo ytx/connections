@@ -7,7 +7,7 @@ import { definitionKeys, listMine } from '../../definitions/api'
 import { kindLabel, titleOf } from '../../definitions/format'
 import type { Summary } from '../../definitions/types'
 import { useDialogFocus } from './useDialogFocus'
-import type { DiagramActions } from './useDiagramActions'
+import { unplacedText, type DiagramActions } from './useDiagramActions'
 
 type Props = {
   actions: DiagramActions
@@ -55,7 +55,8 @@ export default function AddItemDialog({ actions, position, onDone, onCancel }: P
     const trimmed = name.trim()
     const outcome = await actions.addItem({ definition_id: chosen, name: trimmed === '' ? null : trimmed, ...position() })
     if (outcome.ok || outcome.closed) onDone()
-    else setErrors(outcome)
+    // 欄を出しているもの（定義、名前）は欄の下に、ほかは上にまとめて出す
+    else setErrors({ fields: outcome.fields, top: unplacedText(outcome, ['definition_id', 'name']) })
   }
 
   const shown = mine.data?.filter((d) => matches(d, query)) ?? []
@@ -129,7 +130,6 @@ export default function AddItemDialog({ actions, position, onDone, onCancel }: P
               {...invalid('name')}
             />
             {fieldError('name')}
-            {fieldError('x') ?? fieldError('y')}
           </div>
           <div className="actions">
             <button type="submit" className="primary" aria-disabled={actions.busy}>

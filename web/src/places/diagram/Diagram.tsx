@@ -10,7 +10,9 @@ import { ariaLabelConfig } from './a11y'
 import { handleId, itemIdOfNode, nodeId, type Box, type Line, type Move, type Selection } from './model'
 import type { Rect } from './placement'
 import { useConnecting } from './useConnecting'
-import { useDiagramView } from './useDiagramView'
+import { useSelectChanges } from './useSelectChanges'
+import FitViewButton from './FitViewButton'
+import { FIT_PADDING, useDiagramView } from './useDiagramView'
 
 // 図の外から読む、いまの見え方（実物を置く位置を決めるため）
 export type DiagramView = {
@@ -38,13 +40,15 @@ export type DiagramProps = {
   viewRef: RefObject<DiagramView | null>
 }
 
+// 最初に箱だけで収めるときの余白。線とラベルも含めた収め直しは useDiagramView が行う
+const fitViewOptions = { padding: FIT_PADDING } as const
+
 // 部品の外で決める（描くたびに作り直すと、React Flow が全部を描き直すため）
 const nodeTypes = { item: ItemNode }
 const edgeTypes = { line: CableEdge }
 
 // 矢印キーで動かしたときは、続けて押す間をまとめてから保存する（ミリ秒）
 const KEYBOARD_SAVE_DELAY = 500
-
 
 // 箱 → React Flow の node。前の node があれば、選んでいる状態や測った大きさを引き継ぐ。
 // つかんで動かしている最中の箱は、サーバの位置で上書きしない（指の下から飛ばないように）
@@ -118,26 +122,7 @@ export default function Diagram({ boxes, lines, onMove, selection, onSelectionCh
   // 離れるときに、まだ渡していない位置があれば渡す
   useEffect(() => flush, [flush])
 
-  // 選択の変化を、ページの selection に伝える。選ばれたものがあれば、それ（いくつもなら最後のもの）。
-  // 選ばれていたものが外れただけなら、なし。箱と線の変化は別々に来るので、いまの値から決める
-  const onSelectionChangeRef = useRef(onSelectionChange)
-  useEffect(() => {
-    onSelectionChangeRef.current = onSelectionChange
-  }, [onSelectionChange])
-  const selectChanges = useCallback(
-    (changes: { id: string; selected: boolean }[], toSelection: (id: string) => Selection | null) => {
-      if (changes.length === 0) return
-      const picked = changes.filter((c) => c.selected).map((c) => toSelection(c.id)).filter((x) => x !== null)
-      const dropped = new Set(changes.filter((c) => !c.selected).map((c) => c.id))
-      onSelectionChangeRef.current((current) => {
-        if (picked.length > 0) return picked[picked.length - 1]
-        if (current === null) return null
-        const id = current.type === 'item' ? nodeId(current.itemId) : current.key
-        return dropped.has(id) ? null : current
-      })
-    },
-    [],
-  )
+  const selectChanges = useSelectChanges(onSelectionChange)
 
   // 位置の変化は、動かしている最中は dragging: true、動き終えると dragging: false で来る
   // （矢印キーで動かしたときも dragging: false）。動き終えた位置を覚えておき、まとめて onMove に渡す
@@ -168,7 +153,7 @@ export default function Diagram({ boxes, lines, onMove, selection, onSelectionCh
   )
 
   const connect = useConnecting(boxes, onConnect)
-  const view = useDiagramView<ItemNodeType, LineEdgeType>(viewRef)
+  const view = useDiagramView<ItemNodeType, LineEdgeType>(viewRef, nodes.length > 0 && nodes.every((n) => n.measured))
 
   return (
     <div ref={view.wrapper} className={connect.connecting ? 'diagram connecting' : 'diagram'} role="region" aria-label="結線図">
@@ -192,11 +177,16 @@ export default function Diagram({ boxes, lines, onMove, selection, onSelectionCh
         nodesConnectable={connectable}
         deleteKeyCode={null}
         ariaLabelConfig={ariaLabelConfig}
+        // 選んだ線を、ほかの線やラベルより上に上げない（上げると、ラベルの字の上を線が横切る）
+        elevateEdgesOnSelect={false}
         minZoom={0.2}
         fitView
+        fitViewOptions={fitViewOptions}
       >
         <Background />
-        <Controls showInteractive={false} />
+        <Controls showInteractive={false} showFitView={false}>
+          <FitViewButton onClick={view.fit} />
+        </Controls>
       </ReactFlow>
     </div>
   )
