@@ -154,6 +154,8 @@ git grep -nFf .private-names ; echo "exit=$?"
 scripts/rehearse-deploy.sh
 ```
 
+稽古は、専用の DB（`connections_trial`）を毎回作り直して使い、終わったら消します。デプロイを 2 回通し、1 回目に全部の SQL（`api/migrations/`）が適用され、2 回目に何も適用されないことを確かめます。
+
 終わると、稽古用のコンテナ・ボリューム・`.env.trial` は消えます。
 
 ## デプロイするとき
