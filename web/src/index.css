@@ -823,6 +823,126 @@ input[type='checkbox'] {
   margin-top: 0;
 }
 
+/* 場所のページの、結線図と配置図の切り替え。いまのほうは下線つきの太字 */
+.place-tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin: -0.25rem 0 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.place-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.9rem;
+  color: var(--fg);
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+}
+
+.place-tabs a[aria-current='page'] {
+  color: var(--accent);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+
+/* 配置図：部屋の切り替え。狭いときは折り返す */
+.room-tabs ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.room-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.9rem;
+  color: var(--fg);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.room-tabs a[aria-current='page'] {
+  color: var(--bg);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+/* いまの部屋の名前と大きさ、操作のボタン */
+.room-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.room-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+
+.room-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.room-panel {
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+/* 部屋のフォーム。名前は広く、幅と奥行きは狭く並べる。狭いときは、名前を 1 行に、幅と奥行きを次の行に並べる */
+.room-form-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.room-form-name {
+  flex: 2 1 16rem;
+}
+
+.room-form-size {
+  flex: 1 1 7rem;
+}
+
+.room-form .field-hint {
+  margin: 0.25rem 0 0;
+}
+
+.room-form .actions {
+  margin-bottom: 0;
+}
+
+.room-form > .error {
+  margin: 0 0 0.5rem;
+}
+
+/* 配置図の場所（Task 7 で図に替える） */
+.plan-placeholder {
+  display: grid;
+  place-items: center;
+  min-height: 12rem;
+  margin-top: 1rem;
+  color: var(--muted);
+  border: 1px dashed var(--line);
+  border-radius: 0.5rem;
+}
+
 /* 結線図（React Flow）。ライブラリの CSS は xyflow の層にあり、ここ（層の外）が優先する */
 .diagram {
   height: clamp(22rem, 65vh, 45rem);

@@ -1,19 +1,30 @@
 import { describe, expect, test } from 'vitest'
+import { createQueryClient } from '../app/queryClient'
 import { json, stubApi } from '../test/definitions'
-import { cableDefinition, connectionOf, graphOf, itemOf, placeOf } from '../test/places'
+import { cableDefinition, connectionOf, furnitureOf, graphOf, itemOf, placeOf, roomOf } from '../test/places'
 import {
   addItem,
+  afterRoomDeleted,
+  afterRoomSaved,
   connect,
+  createFurniture,
   createPlace,
+  createRoom,
+  deleteFurniture,
   deleteItem,
   deletePlace,
+  deleteRoom,
   disconnect,
   getGraph,
   listPlaces,
+  placeItem,
   renamePlace,
   saveLayout,
+  saveRoomLayout,
   swapCable,
+  updateFurniture,
   updateItem,
+  updateRoom,
 } from './api'
 
 const ok = () => json({ ok: true })
@@ -82,6 +93,80 @@ describe('places/api', () => {
     expect(calls.map((c) => c.body)).toEqual([undefined, { item_id: 21 }, { definition_id: 3 }])
   })
 
+  test('部屋を作る、変える、消す', async () => {
+    const calls = stubApi({
+      'POST /api/places/1/rooms': () => json({ room: roomOf({ id: 4 }) }, 201),
+      'PUT /api/rooms/4': () => json({ room: roomOf({ id: 4, name: '居間', width_cm: 500 }) }),
+      'DELETE /api/rooms/4': ok,
+    })
+    expect(await createRoom(1, { name: '書斎', width_cm: 400, depth_cm: 300 })).toEqual(roomOf({ id: 4 }))
+    expect((await updateRoom(4, { name: '居間', width_cm: 500, depth_cm: 300 })).width_cm).toBe(500)
+    await deleteRoom(4)
+    expect(calls.map((c) => c.key)).toEqual(['POST /api/places/1/rooms', 'PUT /api/rooms/4', 'DELETE /api/rooms/4'])
+    expect(calls.map((c) => c.body)).toEqual([
+      { name: '書斎', width_cm: 400, depth_cm: 300 },
+      { name: '居間', width_cm: 500, depth_cm: 300 },
+      undefined,
+    ])
+  })
+
+  test('家具を置く（位置つき）、変える（位置なし）、消す', async () => {
+    const calls = stubApi({
+      'POST /api/rooms/4/furniture': () => json({ furniture: furnitureOf({ id: 8 }) }, 201),
+      'PUT /api/furniture/8': () => json({ furniture: furnitureOf({ id: 8, name: '棚', width_cm: 90 }) }),
+      'DELETE /api/furniture/8': ok,
+    })
+    expect((await createFurniture(4, { name: '机', x_cm: 50, y_cm: 50, width_cm: 120, depth_cm: 60 })).id).toBe(8)
+    expect((await updateFurniture(8, { name: '棚', width_cm: 90, depth_cm: 60 })).name).toBe('棚')
+    await deleteFurniture(8)
+    expect(calls.map((c) => c.key)).toEqual(['POST /api/rooms/4/furniture', 'PUT /api/furniture/8', 'DELETE /api/furniture/8'])
+    expect(calls.map((c) => c.body)).toEqual([
+      { name: '机', x_cm: 50, y_cm: 50, width_cm: 120, depth_cm: 60 },
+      { name: '棚', width_cm: 90, depth_cm: 60 },
+      undefined,
+    ])
+  })
+
+  test('実物を置く（5 つの欄）、外す（room_id だけ）。部屋の中の位置をまとめて保存する', async () => {
+    const placed = itemOf({ id: 2, room_id: 4, plan_x_cm: 100, plan_y_cm: 80, rotation: 90, height_cm: 72.5 })
+    const calls = stubApi({
+      'PUT /api/items/2/placement': (body) => json({ item: (body as { room_id: number | null }).room_id === null ? itemOf({ id: 2 }) : placed }),
+      'PUT /api/rooms/4/layout': ok,
+    })
+    expect(await placeItem(2, { room_id: 4, x_cm: 100, y_cm: 80, rotation: 90, height_cm: 72.5 })).toEqual(placed)
+    expect((await placeItem(2, { room_id: null })).room_id).toBeNull()
+    await saveRoomLayout(4, { furniture: [{ id: 8, x_cm: 10, y_cm: 20 }], items: [{ id: 2, x_cm: 30, y_cm: 40 }] })
+    expect(calls.map((c) => c.key)).toEqual(['PUT /api/items/2/placement', 'PUT /api/items/2/placement', 'PUT /api/rooms/4/layout'])
+    expect(calls.map((c) => c.body)).toEqual([
+      { room_id: 4, x_cm: 100, y_cm: 80, rotation: 90, height_cm: 72.5 },
+      { room_id: null },
+      { furniture: [{ id: 8, x_cm: 10, y_cm: 20 }], items: [{ id: 2, x_cm: 30, y_cm: 40 }] },
+    ])
+  })
+
+  test('部屋を作った・変えた後：graph の部屋を足す・差し替える。部屋を消した後：家具を消し、実物を「置いていない」に戻す', async () => {
+    const client = createQueryClient()
+    const key = ['places', 1, 'graph']
+    const placed = itemOf({ room_id: 4, plan_x_cm: 100, plan_y_cm: 80, rotation: 90, height_cm: 72.5 })
+    const other = itemOf({ id: 2, definition_id: 2, room_id: 5, plan_x_cm: 10, plan_y_cm: 10 })
+    client.setQueryData(key, graphOf({ rooms: [roomOf({ id: 4 })], furniture: [furnitureOf({ id: 8, room_id: 4 })], items: [placed, other] }))
+    // 取り直しは送らせない（古い扱いにするだけ）
+    client.setQueryDefaults(key, { enabled: false })
+    void afterRoomSaved(client, 1, roomOf({ id: 5, name: '居間' }))
+    void afterRoomSaved(client, 1, roomOf({ id: 4, name: '仕事部屋' }))
+    let g = client.getQueryData<ReturnType<typeof graphOf>>(key)
+    expect(g?.rooms.map((r) => [r.id, r.name])).toEqual([
+      [4, '仕事部屋'],
+      [5, '居間'],
+    ])
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+    void afterRoomDeleted(client, 1, 4)
+    g = client.getQueryData<ReturnType<typeof graphOf>>(key)
+    expect(g?.rooms.map((r) => r.id)).toEqual([5])
+    expect(g?.furniture).toEqual([])
+    expect(g?.items).toEqual([itemOf(), other])
+  })
+
   test('応答の形が違えば UNKNOWN', async () => {
     stubApi({ 'POST /api/places/1/connections': () => json({ connections: [{ ...connectionOf(), warning: 'x' }], item: null, definition: null }, 201) })
     const err = await connect(1, { a: { item_id: 1, port_id: 11 }, b: { item_id: 2, port_id: 21 }, via: null }).catch(
@@ -103,5 +188,13 @@ const typeChecks = () => {
   void swapCable(1, { item_id: 1, definition_id: 2 })
   // @ts-expect-error cable_length_cm が無い
   void updateItem(1, { name: 'x' })
+  // @ts-expect-error 外すときに位置を付ける
+  void placeItem(1, { room_id: null, x_cm: 0, y_cm: 0, rotation: 0, height_cm: null })
+  // @ts-expect-error 置くときに向きが無い
+  void placeItem(1, { room_id: 4, x_cm: 0, y_cm: 0, height_cm: null })
+  // @ts-expect-error 向きが 45
+  void placeItem(1, { room_id: 4, x_cm: 0, y_cm: 0, rotation: 45, height_cm: null })
+  // @ts-expect-error 家具を変えるときに位置を送る
+  void updateFurniture(1, { name: '机', x_cm: 0, y_cm: 0, width_cm: 10, depth_cm: 10 })
 }
 void typeChecks

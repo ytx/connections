@@ -58,6 +58,14 @@ describe('DiagramPage', () => {
     expect(screen.getByRole('link', { name: '場所の一覧へ' })).toHaveAttribute('href', '/places')
   })
 
+  test('結線図と配置図の切り替えが出て、「結線図」に aria-current', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(graphOf()) })
+    renderAt('/places/1')
+    expect(await screen.findByRole('link', { name: '結線図' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: '配置図' })).toHaveAttribute('href', '/places/1/plan')
+    expect(screen.getByRole('link', { name: '配置図' })).not.toHaveAttribute('aria-current')
+  })
+
   test('無い場所（404）は「場所が見つかりません」と、一覧へのリンク', async () => {
     stubApi({ 'GET /api/places/9/graph': () => failure(404, 'NOT_FOUND') })
     renderAt('/places/9')

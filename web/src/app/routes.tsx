@@ -11,15 +11,18 @@ import Layout from './Layout'
 import LoadBoundary from './LoadBoundary'
 
 // 結線図のページ（React Flow を含む）は、開いたときに読み込む（最初に読み込む JavaScript を小さくする）
+// 配置図のページ（図に React Flow を使う）も同じ
 const DiagramPage = lazy(() => import('../places/DiagramPage'))
+const PlanPage = lazy(() => import('../places/plan/PlanPage'))
 
-// 場所の id ごとに受け止めの状態を分ける（場所 1 で誤りになった後に、場所 2 へ移ると、誤りの表示が消える）
-function LazyDiagramPage() {
+// 場所の id と、結線図か配置図かごとに、受け止めの状態を分ける
+// （場所 1 で誤りになった後に、場所 2 へ、または配置図へ移ると、誤りの表示が消える。部屋を替えても分けない）
+function LazyPlacePage({ page: Page, name }: { page: typeof DiagramPage; name: 'diagram' | 'plan' }) {
   const { id } = useParams()
   return (
-    <LoadBoundary key={id} message="図を表示できませんでした">
+    <LoadBoundary key={`${name}:${id}`} message="図を表示できませんでした">
       <Suspense fallback={<p>読み込み中…</p>}>
-        <DiagramPage />
+        <Page />
       </Suspense>
     </LoadBoundary>
   )
@@ -44,7 +47,9 @@ export function AppRoutes() {
         <Route index element={<Navigate to="/places" replace />} />
         <Route path="places">
           <Route index element={<PlacesPage />} />
-          <Route path=":id" element={<LazyDiagramPage />} />
+          <Route path=":id" element={<LazyPlacePage page={DiagramPage} name="diagram" />} />
+          <Route path=":id/plan" element={<LazyPlacePage page={PlanPage} name="plan" />} />
+          <Route path=":id/plan/:roomId" element={<LazyPlacePage page={PlanPage} name="plan" />} />
         </Route>
         <Route path="definitions">
           <Route index element={<MyDefinitionsPage />} />
