@@ -929,6 +929,11 @@ input[type='checkbox'] {
   padding: 0.15rem 0.75rem;
 }
 
+/* 端子を包む要素（ItemNode.tsx）。並びのすき間に加わらない */
+.item-node-handle {
+  display: contents;
+}
+
 .item-node-port.out {
   flex-direction: row-reverse;
   text-align: right;

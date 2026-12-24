@@ -523,9 +523,12 @@ test('幅 390 のタッチで、端子を順にタップしてつなぐ', async 
   await noSideScroll()
   await freePort(box(page, '機器: PC'), 'HDMI 出力').tap()
   await expect(diagram(page)).toHaveClass(/connecting/)
+  // 端子をタップしても、箱は選ばれない（「選んだもの」のパネルが出ない）
+  await expect(panel(page)).toHaveCount(0)
   await freePort(box(page, '機器: モニター'), 'HDMI 入力').tap()
   const dialog = page.getByRole('dialog', { name: 'つなぎ方を選ぶ' })
   await expect(dialog).toHaveAccessibleDescription('PC の HDMI 出力 と モニター の HDMI 入力')
+  await expect(panel(page)).toHaveCount(0)
   await noSideScroll()
   await dialog.getByRole('button', { name: '直接つなぐ' }).tap()
   await expect(dialog).toHaveCount(0)
