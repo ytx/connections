@@ -38,7 +38,9 @@ function serverWith(pc: Partial<Item> = {}) {
     'PUT /api/items/1/placement': place(1),
     'PUT /api/items/2/placement': place(2),
   })
-  return { calls, bodies: (key: string) => calls.filter((c) => c.key === key).map((c) => c.body) }
+  // 別のタブで変えた、の代わり（次の取り直しで見える）
+  const change = (id: number, over: Partial<Item>) => (items = items.map((i) => (i.id === id ? { ...i, ...over } : i)))
+  return { calls, change, bodies: (key: string) => calls.filter((c) => c.key === key).map((c) => c.body) }
 }
 
 function renderPanel(selection: PlanSelection, onClose = vi.fn()) {
@@ -92,6 +94,8 @@ describe('PlanPanel（実物）', () => {
     await r.user.click(screen.getByRole('button', { name: '高さを保存する' }))
     expect(await screen.findByText('保存しました')).toBeInTheDocument()
     expect(server.bodies('PUT /api/items/1/placement')).toEqual([{ room_id: 4, x_cm: 100, y_cm: 80, rotation: 180, height_cm: 72.5 }])
+    // 保存の後も、欄は送った値（元の空に戻らない）
+    expect(heightInput()).toHaveValue('72.5')
   })
 
   test.each([['501'], ['-1'], ['たかい'], ['72.55']])('高さに %s → 送らずに、欄に文', async (raw) => {
@@ -120,6 +124,45 @@ describe('PlanPanel（実物）', () => {
     await r.user.click(screen.getByRole('button', { name: '部屋から外す' }))
     await waitFor(() => expect(r.onClose).toHaveBeenCalledTimes(1))
     expect(server.bodies('PUT /api/items/1/placement')).toEqual([{ room_id: null }])
+  })
+})
+
+describe('PlanPanel（取り直した後の欄）', () => {
+  const refetch = (r: ReturnType<typeof renderPanel>) => r.client.invalidateQueries({ queryKey: ['places', 1, 'graph'] })
+
+  test('高さの欄：書き換えていなければ、取り直した新しい値を出す', async () => {
+    const server = serverWith({ height_cm: 70 })
+    const r = renderPanel({ type: 'item', id: 1 })
+    expect(await screen.findByLabelText('床からの高さ（cm）')).toHaveValue('70')
+    server.change(1, { height_cm: 90 })
+    await refetch(r)
+    await waitFor(() => expect(heightInput()).toHaveValue('90'))
+  })
+
+  test('高さの欄：書き換えている途中（送る前）なら、取り直しても消さない', async () => {
+    const server = serverWith({ height_cm: 70 })
+    const r = renderPanel({ type: 'item', id: 1 })
+    const input = await screen.findByLabelText('床からの高さ（cm）')
+    await r.user.clear(input)
+    await r.user.type(input, '75')
+    server.change(1, { height_cm: 90, rotation: 90 })
+    await refetch(r)
+    expect(await screen.findByText('向き：90 度')).toBeInTheDocument()
+    expect(heightInput()).toHaveValue('75')
+  })
+
+  test('家具のフォーム：書き換えていない欄は新しい値、書き換えた欄はそのまま', async () => {
+    let desk = furnitureOf({ id: 8, room_id: 4 })
+    stubApi({ 'GET /api/places/1/graph': () => json(graphOf({ rooms: [roomOf({ id: 4 })], furniture: [desk] })) })
+    const r = renderPanel({ type: 'furniture', id: 8 })
+    const name = await screen.findByLabelText('家具の名前')
+    await r.user.clear(screen.getByLabelText('幅（cm）'))
+    await r.user.type(screen.getByLabelText('幅（cm）'), '100')
+    desk = { ...desk, name: '作業机', width_cm: 150, depth_cm: 70 }
+    await refetch(r)
+    await waitFor(() => expect(name).toHaveValue('作業机'))
+    expect(screen.getByLabelText('奥行き（cm）')).toHaveValue('70')
+    expect(screen.getByLabelText('幅（cm）')).toHaveValue('100')
   })
 })
 

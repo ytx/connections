@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
-import { Link, Navigate, useParams } from 'react-router'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { codeOf } from '../../app/queryClient'
 import { idFromParam } from '../../definitions/api'
 import { getGraph, placeKeys } from '../api'
@@ -36,6 +36,27 @@ function RoomPlan({ graph, roomId }: { graph: Graph; roomId: number }) {
   return <PlanEditor graph={graph} plan={plan} />
 }
 
+type Notice = { text: string; path: string }
+
+// 移ってきた理由の文（部屋が別の画面で消されていて、配置図の入口へ移ったとき。usePlanActions が履歴の state で渡す）。
+// 受け取ったら（ready：入口から最初の部屋へ移る途中でなければ）覚えて、履歴の state は消す（読み込み直しで、また出ないように）。
+// 出すのは、受け取ったときのパスにいる間だけ（部屋を切り替えたら消え、戻っても出ない）
+function useNotice(ready: boolean): { text: string | null; forward: unknown } {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const incoming = (location.state as { notice?: unknown } | null)?.notice
+  const [notice, setNotice] = useState<Notice | null>(null)
+  if (ready && typeof incoming === 'string' && (notice?.text !== incoming || notice.path !== location.pathname)) {
+    setNotice({ text: incoming, path: location.pathname })
+  } else if (notice && notice.path !== location.pathname) {
+    setNotice(null)
+  }
+  useEffect(() => {
+    if (ready && typeof incoming === 'string') void navigate(location.pathname + location.search, { replace: true, state: null })
+  }, [ready, incoming, navigate, location.pathname, location.search])
+  return { text: notice && notice.path === location.pathname ? notice.text : null, forward: location.state }
+}
+
 // 場所の配置図（/places/:id/plan と /places/:id/plan/:roomId）。
 // 内容は、結線図と同じ graph の問い合わせから取る（結線図で変えたことが、そのまま見える）。
 // :roomId が無ければ、最初の部屋へ移る。部屋が無ければ、作るフォームだけ。
@@ -44,6 +65,7 @@ export default function PlanPage() {
   const params = useParams()
   const id = idFromParam(params.id)
   const graph = useQuery({ queryKey: placeKeys.graph(id ?? 0), queryFn: () => getGraph(id ?? 0), enabled: id !== null })
+  const notice = useNotice(graph.data !== undefined && !(params.roomId === undefined && graph.data.rooms.length > 0))
 
   if (id === null || (graph.isError && codeOf(graph.error) === 'NOT_FOUND')) return <PlaceNotFound />
   if (graph.isError && !graph.data) {
@@ -53,7 +75,8 @@ export default function PlanPage() {
   if (!graph.data) return <p>読み込み中…</p>
 
   const { rooms } = graph.data
-  if (params.roomId === undefined && rooms.length > 0) return <Navigate to={planPath(id, rooms[0].id)} replace />
+  // 入口から最初の部屋へ移るときは、移ってきた理由の文（履歴の state）も渡す
+  if (params.roomId === undefined && rooms.length > 0) return <Navigate to={planPath(id, rooms[0].id)} replace state={notice.forward} />
 
   const roomId = params.roomId === undefined ? null : idFromParam(params.roomId)
   const room = roomId === null ? undefined : rooms.find((r) => r.id === roomId)
@@ -84,6 +107,11 @@ export default function PlanPage() {
         <Link to="/places">場所の一覧へ</Link>
       </div>
       <PlaceTabs placeId={id} current="plan" />
+      {notice.text && (
+        <p role="alert" className="error">
+          {notice.text}
+        </p>
+      )}
       {body}
     </article>
   )

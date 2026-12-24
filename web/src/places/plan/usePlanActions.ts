@@ -6,7 +6,7 @@ import { messageFor } from '../../api/session'
 import { codeOf } from '../../app/queryClient'
 import { useBusy } from '../../app/useBusy'
 import { placeKeys } from '../api'
-import { CLOSED, SKIPPED, type Outcome } from '../outcome'
+import { CLOSED, NOT_FOUND_TEXT, ROOM_GONE_TEXT, SKIPPED, type Outcome } from '../outcome'
 import type { FurnitureUpdate, Graph, Item, Room } from '../types'
 import { createFurniture, deleteFurniture, placeItem, updateFurniture } from './editApi'
 import { planPath } from './paths'
@@ -35,7 +35,6 @@ export type PlanActions = {
   unplaceItem: (itemId: number) => Promise<Outcome>
 }
 
-export const NOT_FOUND_TEXT = '見つかりませんでした。ほかの画面で消された可能性があります'
 // サーバの TOO_MANY は、この操作の中では家具の数（1 つの部屋に 100 個）だけ
 export const TOO_MANY_FURNITURE_TEXT = '家具は 100 個までです'
 
@@ -55,11 +54,12 @@ export function usePlanActions(placeId: number, room: Room, refresh: () => Promi
   const clearPlaced = useCallback(() => setPlaced(null), [])
   const roomId = room.id
 
-  // 取り直して、部屋が無くなっていたら、配置図の入口へ（残った部屋か、作るフォーム）
+  // 取り直して、部屋が無くなっていたら、配置図の入口へ（残った部屋か、作るフォーム）。
+  // 理由の文は、移った先（PlanPage）が出す（この部品は、移ると消えるため。履歴の state で渡す）
   const recheck = useCallback(() => {
     void refresh().then(() => {
       const g = client.getQueryData<Graph>(placeKeys.graph(placeId))
-      if (g && !g.rooms.some((r) => r.id === roomId)) navigate(planPath(placeId), { replace: true })
+      if (g && !g.rooms.some((r) => r.id === roomId)) navigate(planPath(placeId), { replace: true, state: { notice: ROOM_GONE_TEXT } })
     })
   }, [refresh, client, placeId, roomId, navigate])
 

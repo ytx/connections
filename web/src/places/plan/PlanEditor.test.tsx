@@ -45,6 +45,8 @@ async function pick(container: HTMLElement, nodeId: string) {
   return screen.findByRole('region', { name: '選んだもの' })
 }
 
+const ROOM_GONE = '部屋が見つかりません。ほかの画面で消された可能性があります'
+
 const graphCalls = (calls: { key: string }[]) => calls.filter((c) => c.key === 'GET /api/places/1/graph').length
 
 describe('PlanEditor', () => {
@@ -81,13 +83,13 @@ describe('PlanEditor', () => {
     const r = renderAt('/places/1/plan/4')
     const panel = await pick(r.container, 'item-1')
     await r.user.click(within(panel).getByRole('button', { name: '90 度回す' }))
-    expect(await screen.findByText('見つかりませんでした。ほかの画面で消された可能性があります')).toBeInTheDocument()
+    expect(await screen.findByText('見つかりません。ほかの画面で消された可能性があります')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument())
     expect(graphCalls(calls)).toBe(2)
     expect(r.path()).toBe('/places/1/plan/4')
   })
 
-  test('部屋そのものが別のタブで消されていた（404）→ 配置図の入口へ（残った部屋へ）', async () => {
+  test('部屋そのものが別のタブで消されていた（404）→ 理由の文を出して、配置図の入口へ（残った部屋へ）', async () => {
     let gone = false
     stubApi({
       'GET /api/places/1/graph': () => json(gone ? { ...full(), rooms: [full().rooms[1]], furniture: [], items: [itemOf({ id: 1, name: 'PC' }), full().items[1]] } : full()),
@@ -104,6 +106,49 @@ describe('PlanEditor', () => {
     await r.user.click(within(screen.getByRole('region', { name: '家具を足す' })).getByRole('button', { name: '家具を足す' }))
     await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'))
     expect(await screen.findByRole('heading', { name: '居間　400 × 300 cm' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(ROOM_GONE)
+  })
+
+  test('実物を回すときに部屋が消されていた（422 room_id）→ 理由の文を出して、入口へ。部屋が残っていなければ、作るフォームと文', async () => {
+    let gone = false
+    stubApi({
+      'GET /api/places/1/graph': () => json(gone ? graphOf({ items: [itemOf({ id: 1, name: 'PC' }), full().items[1]] }) : full()),
+      'PUT /api/items/1/placement': () => {
+        gone = true
+        return failure(422, 'VALIDATION', { room_id: 'この場所の部屋を選んでください' })
+      },
+    })
+    const r = renderAt('/places/1/plan/4')
+    const panel = await pick(r.container, 'item-1')
+    await r.user.click(within(panel).getByRole('button', { name: '90 度回す' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/plan'))
+    expect(await screen.findByRole('button', { name: '部屋を作る' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(ROOM_GONE)
+  })
+
+  test('理由の文は、部屋を切り替えたら消え、戻っても出ない', async () => {
+    let gone = false
+    const three = () => ({ ...full(), rooms: [...full().rooms, roomOf({ id: 6, name: '寝室' })] })
+    stubApi({
+      'GET /api/places/1/graph': () => json(gone ? { ...three(), rooms: three().rooms.slice(1), furniture: [], items: [itemOf({ id: 1, name: 'PC' }), full().items[1]] } : three()),
+      'DELETE /api/furniture/8': () => {
+        gone = true
+        return failure(404, 'NOT_FOUND')
+      },
+    })
+    const r = renderAt('/places/1/plan/4')
+    const panel = await pick(r.container, 'furniture-8')
+    await r.user.click(within(panel).getByRole('button', { name: '家具を消す' }))
+    await r.user.click(within(panel).getByRole('button', { name: '削除を確定する' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'))
+    expect(await screen.findByText(ROOM_GONE)).toBeInTheDocument()
+    const rooms = screen.getByRole('navigation', { name: '部屋' })
+    await r.user.click(within(rooms).getByRole('link', { name: '寝室' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/plan/6'))
+    expect(screen.queryByText(ROOM_GONE)).not.toBeInTheDocument()
+    await r.user.click(within(screen.getByRole('navigation', { name: '部屋' })).getByRole('link', { name: '居間' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'))
+    expect(screen.queryByText(ROOM_GONE)).not.toBeInTheDocument()
   })
 
   test('送っている最中に、もう一度押しても、1 回しか送らない', async () => {

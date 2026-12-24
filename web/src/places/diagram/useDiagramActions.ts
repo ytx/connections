@@ -8,7 +8,7 @@ import { definitionKeys } from '../../definitions/api'
 import { addItem, connect, deleteItem, disconnect, placeKeys, swapCable, updateItem } from '../api'
 import type { ConnectInput, ConnectResult, Graph, ItemUpdate, NewItem, SwapWith } from '../types'
 import type { Line } from './model'
-import { CLOSED, SKIPPED, type Outcome } from '../outcome'
+import { CLOSED, NOT_FOUND_TEXT, SKIPPED, type Outcome } from '../outcome'
 import { connectNotices } from './notices'
 
 // 結果の形と、文のまとめ方は、配置図と共通（../outcome）。これまでどおり、ここからも使える
@@ -35,7 +35,6 @@ export type DiagramActions = {
   swapCable: (line: Line, withCable: SwapWith) => Promise<Outcome>
 }
 
-export const NOT_FOUND_TEXT = '見つかりません。ほかの画面で消された可能性があります'
 // サーバの TOO_MANY は、場所の数（20 個）と実物の数（300 個）で同じコード。ここは実物
 export const TOO_MANY_ITEMS_TEXT = 'この場所の実物は 300 個までです'
 

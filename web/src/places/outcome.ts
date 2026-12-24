@@ -4,6 +4,10 @@
 // closed は、ページの側で扱った誤り（404、409 PORT_TAKEN、ログインの切れ）。開いている欄やパネルは閉じてよい
 export type Outcome = { ok: true } | { ok: false; fields: Record<string, string>; top: string | null; closed: boolean }
 
+// 404 の文（結線図と配置図で同じ）。部屋そのものが無くなっていて、配置図の入口へ移るときは ROOM_GONE_TEXT
+export const NOT_FOUND_TEXT = '見つかりません。ほかの画面で消された可能性があります'
+export const ROOM_GONE_TEXT = '部屋が見つかりません。ほかの画面で消された可能性があります'
+
 // 送らなかった（ほかの操作を送っている最中など）
 export const SKIPPED: Outcome = { ok: false, fields: {}, top: null, closed: false }
 // ページの側で扱った誤り

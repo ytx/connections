@@ -7,6 +7,7 @@ import type { Graph, GraphDefinition, Item } from '../types'
 import type { PlanSelection } from './Plan'
 import FurnitureForm from './FurnitureForm'
 import { HEIGHT_MESSAGE, MAX_HEIGHT, parseHeight } from './height'
+import { useDraft } from './useDraft'
 import { MARK_CM, type Plan, type PlacedItem } from './planModel'
 import type { PlanActions } from './usePlanActions'
 
@@ -28,7 +29,8 @@ function sizeText(def: GraphDefinition): string | null {
 // 床からの高さのフォーム。位置と向きは、いまの値のまま送る
 function HeightForm({ item, actions }: { item: Item; actions: PlanActions }) {
   const id = useId()
-  const [raw, setRaw] = useState(item.height_cm === null ? '' : String(item.height_cm))
+  const height = useDraft(item.height_cm === null ? '' : String(item.height_cm))
+  const raw = height.value
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
 
@@ -36,14 +38,17 @@ function HeightForm({ item, actions }: { item: Item; actions: PlanActions }) {
     e.preventDefault()
     if (actions.busy) return
     setSaved(false)
-    const height = parseHeight(raw)
-    if (height === undefined) {
+    const parsed = parseHeight(raw)
+    if (parsed === undefined) {
       setError(HEIGHT_MESSAGE)
       return
     }
     setError(null)
-    const outcome = await actions.setItemHeight(item, height)
-    if (outcome.ok) setSaved(true)
+    const outcome = await actions.setItemHeight(item, parsed)
+    if (outcome.ok) {
+      height.saved(raw)
+      setSaved(true)
+    }
     else if (!outcome.closed) setError(unplacedText(outcome))
   }
 
@@ -56,7 +61,7 @@ function HeightForm({ item, actions }: { item: Item; actions: PlanActions }) {
           id={`${id}-height`}
           inputMode="decimal"
           value={raw}
-          onChange={(e) => setRaw(e.target.value)}
+          onChange={(e) => height.set(e.target.value)}
           aria-invalid={error ? true : undefined}
           aria-describedby={described}
         />

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { unplacedText, type Outcome } from '../outcome'
 import type { Furniture, Room } from '../types'
 import { parseCm, sizeMessage } from './cm'
+import { useDraft } from './useDraft'
 import type { PlanActions } from './usePlanActions'
 
 // サーバの決まり（Furniture::NAME_MAX、RoomInput::MIN_FURNITURE）。大きさの上限は、部屋の幅と奥行き
@@ -46,9 +47,11 @@ type Props = {
 // 部屋に入らない大きさは、送らずに欄に文を出す
 export default function FurnitureForm({ room, furniture, actions, onDone, onCancel, focusOnOpen = false }: Props) {
   const id = useId()
-  const [name, setName] = useState(furniture?.name ?? '')
-  const [width, setWidth] = useState(furniture ? String(furniture.width_cm) : '')
-  const [depth, setDepth] = useState(furniture ? String(furniture.depth_cm) : '')
+  // 変えるときは、取り直したサーバの値を出す（書き換えた欄は、そのまま）
+  const nameField = useDraft(furniture?.name ?? '')
+  const widthField = useDraft(furniture ? String(furniture.width_cm) : '')
+  const depthField = useDraft(furniture ? String(furniture.depth_cm) : '')
+  const [name, width, depth] = [nameField.value, widthField.value, depthField.value]
   const [errors, setErrors] = useState<Errors>(NO_ERRORS)
   const [saved, setSaved] = useState(false)
   const nameInput = useRef<HTMLInputElement>(null)
@@ -76,6 +79,9 @@ export default function FurnitureForm({ room, furniture, actions, onDone, onCanc
     const input = { name: trimmed, width_cm: w, depth_cm: d }
     const outcome = furniture ? await actions.updateFurniture(furniture.id, input) : await actions.addFurniture(input)
     if (outcome.ok) {
+      nameField.saved(name)
+      widthField.saved(width)
+      depthField.saved(depth)
       if (furniture) setSaved(true)
       onDone?.()
     } else if (!outcome.closed) {
@@ -114,17 +120,17 @@ export default function FurnitureForm({ room, furniture, actions, onDone, onCanc
       <div className="room-form-fields">
         <div className="field room-form-name">
           <label htmlFor={`${id}-name`}>家具の名前</label>
-          <input ref={nameInput} id={`${id}-name`} value={name} maxLength={NAME_MAX} onChange={(e) => setName(e.target.value)} {...fieldProps('name')} />
+          <input ref={nameInput} id={`${id}-name`} value={name} maxLength={NAME_MAX} onChange={(e) => nameField.set(e.target.value)} {...fieldProps('name')} />
           {fieldError('name')}
         </div>
         <div className="field room-form-size">
           <label htmlFor={`${id}-width`}>幅（cm）</label>
-          <input id={`${id}-width`} inputMode="numeric" value={width} onChange={(e) => setWidth(e.target.value)} {...fieldProps('width_cm')} />
+          <input id={`${id}-width`} inputMode="numeric" value={width} onChange={(e) => widthField.set(e.target.value)} {...fieldProps('width_cm')} />
           {fieldError('width_cm')}
         </div>
         <div className="field room-form-size">
           <label htmlFor={`${id}-depth`}>奥行き（cm）</label>
-          <input id={`${id}-depth`} inputMode="numeric" value={depth} onChange={(e) => setDepth(e.target.value)} {...fieldProps('depth_cm')} />
+          <input id={`${id}-depth`} inputMode="numeric" value={depth} onChange={(e) => depthField.set(e.target.value)} {...fieldProps('depth_cm')} />
           {fieldError('depth_cm')}
         </div>
       </div>
