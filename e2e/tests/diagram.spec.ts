@@ -72,6 +72,17 @@ const panel = (page: Page) => page.getByRole('region', { name: '選んだもの'
 
 // 要素の中心（画面の座標）。図の枠の中に見えていること（枠の外や、ページの見えていない所を押さないように）
 async function center(l: Locator) {
+  // 図は、線が増えた後などに、次のフレームで全体を収め直す。動き終わるまで待つ
+  // （測った直後に図が動くと、古い位置を押してしまう。続けて 2 回、同じ位置なら止まったと見る）
+  let prev = ''
+  await expect
+    .poll(async () => {
+      const now = JSON.stringify(await l.boundingBox())
+      const same = now === prev
+      prev = now
+      return same
+    }, '端子の位置が止まる')
+    .toBe(true)
   const r = await l.boundingBox()
   const frame = await l.page().getByRole('region', { name: '結線図' }).boundingBox()
   const viewport = l.page().viewportSize()
