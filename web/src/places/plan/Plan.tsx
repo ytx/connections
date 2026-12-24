@@ -1,0 +1,315 @@
+import {
+  Background,
+  ConnectionMode,
+  Controls,
+  Position,
+  ReactFlow,
+  type CoordinateExtent,
+  type NodeChangeset,
+  type ReactFlowInstance,
+  type XYPosition,
+} from '@xyflow/react'
+import '@xyflow/react/dist/style.css'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ariaLabelConfig } from '../diagram/a11y'
+import FitViewButton from '../diagram/FitViewButton'
+import FurnitureNode, { type FurnitureNodeType } from './FurnitureNode'
+import PlanEdge, { type PlanEdgeType } from './PlanEdge'
+import PlanItemNode, { CENTER_HANDLE, type PlanItemNodeType } from './PlanItemNode'
+import {
+  carried,
+  furnitureCm,
+  furnitureNodePosition,
+  itemCenterCm,
+  itemNodePosition,
+  toPx,
+  type PlacedItem,
+  type Plan as PlanData,
+} from './planModel'
+import RoomNode, { type RoomNodeType } from './RoomNode'
+import type { PlanMove } from './usePlanSave'
+import type { Furniture } from '../types'
+
+type PlanNode = RoomNodeType | FurnitureNodeType | PlanItemNodeType
+
+// 図で選んでいるもの（Task 8 の、選んだときのパネルが使う）
+export type PlanSelection = { type: 'furniture'; id: number } | { type: 'item'; id: number }
+
+export type PlanProps = {
+  plan: PlanData
+  // 動かし終えたとき（指やマウスを離した、矢印キーで動かして 500 ms たった）。利用者が動かした家具と実物だけ（cm の整数）。
+  // 家具に乗っていて一緒に動いた実物は入らない（保存する側が、動かす前の位置から足す）
+  onMove: (moves: PlanMove[]) => void
+  // 選んだもの（無ければ null）が変わったとき
+  onSelectionChange?: (selection: PlanSelection | null) => void
+}
+
+const nodeTypes = { room: RoomNode, furniture: FurnitureNode, planItem: PlanItemNode }
+const edgeTypes = { planLine: PlanEdge }
+
+// 拡大の上限（4 倍）と、縮める下限（50 m の部屋が、幅 390 の画面に収まるまで）
+export const PLAN_MAX_ZOOM = 4
+const PLAN_MIN_ZOOM = 0.02
+// 全体を収めるときの余白。箱の下にはみ出す名前も入るように、結線図より広く取る
+const fitViewOptions = { padding: '40px', maxZoom: PLAN_MAX_ZOOM } as const
+// 方眼の点の間隔（50 cm。部屋の左上が原点なので、点は部屋の角にそろう）
+const GRID_PX = toPx(50)
+// 矢印キーで動かしたときは、続けて押す間をまとめてから渡す（ミリ秒）
+const KEYBOARD_SAVE_DELAY = 500
+
+// 重なりの順。部屋の枠 < 家具 < 線 < 実物（線のラベルは CSS で、どれよりも上）
+const Z = { room: 0, furniture: 1, line: 2, item: 3 } as const
+
+const planAriaLabelConfig = {
+  ...ariaLabelConfig,
+  'node.a11yDescription.ariaLiveMessage': () => '箱を動かしました。位置は、図の下の一覧にあります',
+}
+
+const furnitureNodeId = (id: number) => `furniture-${id}`
+const itemNodeId = (id: number) => `item-${id}`
+function selectionOf(nodeId: string): PlanSelection | null {
+  const m = /^(furniture|item)-([1-9]\d*)$/.exec(nodeId)
+  if (!m) return null
+  return m[1] === 'furniture' ? { type: 'furniture', id: Number(m[2]) } : { type: 'item', id: Number(m[2]) }
+}
+
+function toNodes(plan: PlanData): PlanNode[] {
+  const W = toPx(plan.room.width_cm)
+  const D = toPx(plan.room.depth_cm)
+  const room: RoomNodeType = {
+    id: 'room',
+    type: 'room',
+    position: { x: 0, y: 0 },
+    width: W,
+    height: D,
+    data: { room: plan.room },
+    draggable: false,
+    selectable: false,
+    focusable: false,
+    zIndex: Z.room,
+  }
+  // 家具は長方形の全体が、部屋の中
+  const furniture = plan.furniture.map(
+    (f): FurnitureNodeType => ({
+      id: furnitureNodeId(f.id),
+      type: 'furniture',
+      position: furnitureNodePosition(f),
+      width: toPx(f.width_cm),
+      height: toPx(f.depth_cm),
+      data: { furniture: f },
+      extent: [
+        [0, 0],
+        [W, D],
+      ],
+      zIndex: Z.furniture,
+      ariaLabel: `家具: ${f.name}`,
+    }),
+  )
+  // 実物は中心が、部屋の中（箱の半分まで、はみ出せる）
+  const items = plan.placed.map((p): PlanItemNodeType => {
+    const w = toPx(p.footprint.width_cm)
+    const h = toPx(p.footprint.depth_cm)
+    const extent: CoordinateExtent = [
+      [-w / 2, -h / 2],
+      [W + w / 2, D + h / 2],
+    ]
+    return {
+      id: itemNodeId(p.item.id),
+      type: 'planItem',
+      position: itemNodePosition(p.item.plan_x_cm ?? 0, p.item.plan_y_cm ?? 0, p.footprint),
+      width: w,
+      height: h,
+      data: { placed: p },
+      extent,
+      zIndex: Z.item,
+      ariaLabel: `実物: ${p.title}`,
+      // 線の端。測る前（と、jsdom）でも線を描けるように、中心の位置を渡しておく
+      handles: [{ id: CENTER_HANDLE, type: 'source', position: Position.Top, x: w / 2, y: h / 2, width: 1, height: 1 }],
+    }
+  })
+  return [room, ...furniture, ...items]
+}
+
+// 新しい内容に合わせる。選んでいる状態は引き継ぐ。つかんで動かしている最中の箱は、位置を上書きしない
+function syncNodes(current: PlanNode[], plan: PlanData): PlanNode[] {
+  const byId = new Map(current.map((n) => [n.id, n]))
+  return toNodes(plan).map((n) => {
+    const prev = byId.get(n.id)
+    if (!prev) return n
+    return { ...n, selected: prev.selected, dragging: prev.dragging, position: prev.dragging ? prev.position : n.position } as PlanNode
+  })
+}
+
+// いまの node の位置から、家具と実物の位置（cm）を読む（「乗っている」の判断に使う）
+function furnitureAt(n: FurnitureNodeType): Furniture {
+  return { ...n.data.furniture, ...furnitureCm(n.position) }
+}
+function itemAt(n: PlanItemNodeType): PlacedItem['item'] {
+  const c = itemCenterCm(n.position, n.data.placed.footprint)
+  return { ...n.data.placed.item, plan_x_cm: c.x_cm, plan_y_cm: c.y_cm }
+}
+
+// 配置図（React Flow）。ページと一緒に、後から読み込む。部屋を上から見た図に、家具と実物を cm の 2 倍の px で描く。
+// 家具と実物は、部屋の中だけを動く（node の extent）。家具を動かすと、乗っている実物も同じだけ動いて見える
+// （「乗っている」は、動かし始めた時点の位置で決める。React Flow の親子（parentId）は使わない。乗っているかは
+// 位置で決まり、動かすたびに変わるうえ、親子にすると実物の動ける範囲が家具の中に限られるため）。
+// 線は、つなげない・選べない・Tab で止まらない
+export default function Plan({ plan, onMove, onSelectionChange }: PlanProps) {
+  const [nodes, setNodes] = useState<PlanNode[]>(() => toNodes(plan))
+  const [shownPlan, setShownPlan] = useState(plan)
+  if (shownPlan !== plan) {
+    setShownPlan(plan)
+    setNodes((current) => syncNodes(current, plan))
+  }
+
+  const edges = useMemo<PlanEdgeType[]>(
+    () =>
+      plan.links.map((link) => ({
+        id: link.key,
+        type: 'planLine',
+        source: itemNodeId(link.fromItemId),
+        sourceHandle: CENTER_HANDLE,
+        target: itemNodeId(link.toItemId),
+        targetHandle: CENTER_HANDLE,
+        data: { link },
+        className: link.short ? 'plan-edge plan-edge-short' : 'plan-edge',
+        selectable: false,
+        focusable: false,
+        zIndex: Z.line,
+      })),
+    [plan.links],
+  )
+
+  // 動き終えた位置（まだ onMove に渡していないもの）と、動かしている家具に乗っている実物（家具の node の id → 実物の node の id）
+  const pending = useRef(new Map<string, XYPosition>())
+  const riders = useRef(new Map<string, string[]>())
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const nodesRef = useRef(nodes)
+  useEffect(() => {
+    nodesRef.current = nodes
+  }, [nodes])
+  const onMoveRef = useRef(onMove)
+  useEffect(() => {
+    onMoveRef.current = onMove
+  }, [onMove])
+  const selected = useRef<string | null>(null)
+  const onSelectRef = useRef(onSelectionChange)
+  useEffect(() => {
+    onSelectRef.current = onSelectionChange
+  }, [onSelectionChange])
+
+  const flush = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current)
+    timer.current = null
+    riders.current.clear()
+    const byId = new Map(nodesRef.current.map((n) => [n.id, n]))
+    const moves: PlanMove[] = []
+    for (const [id, p] of pending.current) {
+      const n = byId.get(id)
+      if (n?.type === 'furniture') moves.push({ type: 'furniture', id: n.data.furniture.id, ...furnitureCm(p) })
+      if (n?.type === 'planItem') moves.push({ type: 'item', id: n.data.placed.item.id, ...itemCenterCm(p, n.data.placed.footprint) })
+    }
+    pending.current.clear()
+    if (moves.length > 0) onMoveRef.current(moves)
+  }, [])
+
+  useEffect(() => flush, [flush])
+
+  const onNodesChange = useCallback(
+    (changes: NodeChangeset<PlanNode>) => {
+      const positions = changes.getByType('position')
+      let moved = false
+      for (const c of positions) {
+        if (c.dragging === false && c.position) {
+          pending.current.set(c.id, c.position)
+          moved = true
+        }
+      }
+      setNodes((current) => {
+        const next = changes.applyTo(current)
+        const shifts = new Map<string, XYPosition>()
+        const moving = new Set(positions.map((c) => c.id))
+        for (const c of positions) {
+          const before = current.find((n) => n.id === c.id)
+          const after = next.find((n) => n.id === c.id)
+          if (before?.type !== 'furniture' || after?.type !== 'furniture') continue
+          // 乗っている実物は、この動きの始めの位置で決め、動き終えるまで変えない
+          if (!riders.current.has(c.id)) {
+            const all = current.filter((n): n is FurnitureNodeType => n.type === 'furniture').map(furnitureAt)
+            const items = current.filter((n): n is PlanItemNodeType => n.type === 'planItem')
+            const on = new Set(carried(furnitureAt(before), items.map(itemAt), all).map((i) => i.id))
+            riders.current.set(
+              c.id,
+              items.filter((n) => on.has(n.data.placed.item.id)).map((n) => n.id),
+            )
+          }
+          const dx = after.position.x - before.position.x
+          const dy = after.position.y - before.position.y
+          if (dx === 0 && dy === 0) continue
+          for (const id of riders.current.get(c.id) ?? []) if (!moving.has(id)) shifts.set(id, { x: dx, y: dy })
+        }
+        if (shifts.size === 0) return next
+        return next.map((n) => {
+          const d = shifts.get(n.id)
+          return d ? ({ ...n, position: { x: n.position.x + d.x, y: n.position.y + d.y } } as PlanNode) : n
+        })
+      })
+      // 選んだもの。選ばれたものがあれば、それ。選ばれていたものが外れただけなら、なし
+      const selects = changes.getByType('select')
+      const picked = selects.filter((c) => c.selected).at(-1)
+      const next = picked ? picked.id : selects.some((c) => !c.selected && c.id === selected.current) ? null : selected.current
+      if (next !== selected.current) {
+        selected.current = next
+        onSelectRef.current?.(next === null ? null : selectionOf(next))
+      }
+      if (moved) {
+        if (timer.current !== null) clearTimeout(timer.current)
+        timer.current = setTimeout(flush, KEYBOARD_SAVE_DELAY)
+      }
+    },
+    [flush],
+  )
+
+  const instance = useRef<ReactFlowInstance<PlanNode, PlanEdgeType> | null>(null)
+  const onInit = useCallback((i: ReactFlowInstance<PlanNode, PlanEdgeType>) => {
+    instance.current = i
+  }, [])
+  const fit = useCallback(() => void instance.current?.fitView(fitViewOptions), [])
+
+  return (
+    <div className="plan" role="region" aria-label="配置図">
+      <ReactFlow<PlanNode, PlanEdgeType>
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
+        onNodesChange={onNodesChange}
+        onInit={onInit}
+        // つかむ前に、まだ渡していない動き（矢印キー）を渡す。指やマウスを離したら、待たずに渡す
+        onNodeDragStart={flush}
+        onNodeDragStop={flush}
+        connectionMode={ConnectionMode.Loose}
+        nodesConnectable={false}
+        edgesFocusable={false}
+        edgesReconnectable={false}
+        elementsSelectable
+        // 一度に動かすのは 1 つだけ（いくつも選ぶ操作を使わない）
+        multiSelectionKeyCode={null}
+        selectionKeyCode={null}
+        deleteKeyCode={null}
+        // 選んだ家具を、実物より上に上げない（上げると、乗っている実物が家具の下に隠れる）
+        elevateNodesOnSelect={false}
+        ariaLabelConfig={planAriaLabelConfig}
+        minZoom={PLAN_MIN_ZOOM}
+        maxZoom={PLAN_MAX_ZOOM}
+        fitView
+        fitViewOptions={fitViewOptions}
+      >
+        <Background gap={GRID_PX} />
+        <Controls showInteractive={false} showFitView={false}>
+          <FitViewButton onClick={fit} />
+        </Controls>
+      </ReactFlow>
+    </div>
+  )
+}

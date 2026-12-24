@@ -1,0 +1,318 @@
+import { describe, expect, test } from 'vitest'
+import { cableDefinition, connectionOf, furnitureOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, roomOf } from '../../test/places'
+import type { GraphDefinition, Item } from '../types'
+import {
+  MARK_CM,
+  PX_PER_CM,
+  carried,
+  clampToRoom,
+  footprint,
+  furnitureCm,
+  furnitureNodePosition,
+  furnitureUnder,
+  itemCenterCm,
+  itemNodePosition,
+  toCm,
+  toPlan,
+  toPx,
+} from './planModel'
+
+const placed = (over: Partial<Item>): Item => itemOf({ room_id: 1, plan_x_cm: 0, plan_y_cm: 0, ...over })
+const sized = (width_cm: number | null, depth_cm: number | null): GraphDefinition => graphDefinitionOf({ width_cm, depth_cm })
+
+describe('cm と px', () => {
+  test('1 cm は 2 px。丸は 20 cm', () => {
+    expect(PX_PER_CM).toBe(2)
+    expect(MARK_CM).toBe(20)
+    expect(toPx(120)).toBe(240)
+  })
+
+  test('toCm(toPx(n)) === n（0〜5000 の全部）', () => {
+    for (let n = 0; n <= 5000; n++) expect(toCm(toPx(n))).toBe(n)
+  })
+
+  test('toCm は整数に丸める（-0 は 0）', () => {
+    expect(toCm(241)).toBe(121)
+    expect(toCm(240.9)).toBe(120)
+    expect(Object.is(toCm(-0.4), 0)).toBe(true)
+  })
+})
+
+describe('footprint', () => {
+  const def = sized(60, 30)
+  test.each([
+    [0, 60, 30],
+    [90, 30, 60],
+    [180, 60, 30],
+    [270, 30, 60],
+  ] as const)('向き %i → 幅 %i、奥行き %i', (rotation, width_cm, depth_cm) => {
+    expect(footprint(placed({ rotation }), def)).toEqual({ shape: 'rect', width_cm, depth_cm })
+  })
+
+  test('幅だけ・奥行きだけ・どちらも無い定義は、20 cm の丸', () => {
+    for (const d of [sized(60, null), sized(null, 30), sized(null, null)]) {
+      expect(footprint(placed({ rotation: 90 }), d)).toEqual({ shape: 'mark', width_cm: 20, depth_cm: 20 })
+    }
+  })
+})
+
+describe('箱の位置（中心 ⇔ 左上）', () => {
+  // 向き 90・270 の長方形、小数の大きさ、丸
+  const cases = [
+    ['長方形 0 度', placed({ rotation: 0 }), sized(60, 30)],
+    ['長方形 90 度', placed({ rotation: 90 }), sized(60, 31)],
+    ['長方形 270 度、小数の大きさ', placed({ rotation: 270 }), sized(12.5, 7.3)],
+    ['丸', placed({ rotation: 90 }), sized(null, null)],
+  ] as const
+
+  test.each(cases)('%s：往復で値が変わらない', (_name, item, def) => {
+    const fp = footprint(item, def)
+    for (const [x, y] of [
+      [0, 0],
+      [1, 299],
+      [137, 88],
+      [5000, 5000],
+    ]) {
+      expect(itemCenterCm(itemNodePosition(x, y, fp), fp)).toEqual({ x_cm: x, y_cm: y })
+    }
+  })
+
+  test('左上は、中心から大きさの半分だけ戻ったところ', () => {
+    const fp = footprint(placed({ rotation: 90 }), sized(60, 30))
+    expect(itemNodePosition(100, 100, fp)).toEqual({ x: 200 - 30, y: 200 - 60 })
+  })
+
+  test('家具は左上のまま', () => {
+    const f = furnitureOf({ x_cm: 33, y_cm: 7 })
+    expect(furnitureNodePosition(f)).toEqual({ x: 66, y: 14 })
+    expect(furnitureCm(furnitureNodePosition(f))).toEqual({ x_cm: 33, y_cm: 7 })
+  })
+})
+
+describe('furnitureUnder', () => {
+  const desk = furnitureOf({ id: 1, x_cm: 50, y_cm: 50, width_cm: 120, depth_cm: 60 })
+  const shelf = furnitureOf({ id: 2, name: '棚', x_cm: 100, y_cm: 60, width_cm: 40, depth_cm: 30 })
+  const twin = furnitureOf({ id: 3, name: '同じ大きさ', x_cm: 100, y_cm: 60, width_cm: 40, depth_cm: 30 })
+
+  test('中心が中にある家具。縁の上は中', () => {
+    expect(furnitureUnder(60, 60, [desk])).toBe(desk)
+    expect(furnitureUnder(50, 50, [desk])).toBe(desk)
+    expect(furnitureUnder(170, 110, [desk])).toBe(desk)
+  })
+
+  test('どれにも無ければ null', () => {
+    expect(furnitureUnder(49, 50, [desk])).toBeNull()
+    expect(furnitureUnder(171, 80, [desk])).toBeNull()
+    expect(furnitureUnder(10, 10, [])).toBeNull()
+  })
+
+  test('重なっていれば面積の小さいほう。同じ面積なら id の大きいほう', () => {
+    expect(furnitureUnder(110, 70, [desk, shelf])).toBe(shelf)
+    expect(furnitureUnder(110, 70, [shelf, desk])).toBe(shelf)
+    expect(furnitureUnder(110, 70, [twin, shelf, desk])).toBe(twin)
+    // 小さい家具の外で、大きい家具の中
+    expect(furnitureUnder(60, 60, [desk, shelf])).toBe(desk)
+  })
+})
+
+describe('carried', () => {
+  const desk = furnitureOf({ id: 1, x_cm: 50, y_cm: 50, width_cm: 120, depth_cm: 60 })
+  const shelf = furnitureOf({ id: 2, name: '棚', x_cm: 100, y_cm: 60, width_cm: 40, depth_cm: 30 })
+  test('乗っている実物だけ。床の実物と、重なった小さい家具に乗る実物は入らない。置いていない実物も入らない', () => {
+    const onDesk = placed({ id: 1, plan_x_cm: 60, plan_y_cm: 60 })
+    const onShelf = placed({ id: 2, plan_x_cm: 110, plan_y_cm: 70 })
+    const onFloor = placed({ id: 3, plan_x_cm: 300, plan_y_cm: 200 })
+    const notPlaced = itemOf({ id: 4 })
+    const items = [onDesk, onShelf, onFloor, notPlaced]
+    expect(carried(desk, items, [desk, shelf])).toEqual([onDesk])
+    expect(carried(shelf, items, [desk, shelf])).toEqual([onShelf])
+  })
+})
+
+describe('clampToRoom', () => {
+  test('部屋の中に収める。(0, 0) と (幅, 奥行き) は通る', () => {
+    const room = roomOf({ width_cm: 400, depth_cm: 300 })
+    expect(clampToRoom(-5, 301, room)).toEqual({ x_cm: 0, y_cm: 300 })
+    expect(clampToRoom(0, 0, room)).toEqual({ x_cm: 0, y_cm: 0 })
+    expect(clampToRoom(400, 300, room)).toEqual({ x_cm: 400, y_cm: 300 })
+    expect(clampToRoom(410, 20, room)).toEqual({ x_cm: 400, y_cm: 20 })
+  })
+})
+
+// 定義 4（アダプタ。ポート 41、42）。定義 5（大きさのある機器、60 × 30。ポート 51）
+const adapterDefinition = (): GraphDefinition =>
+  graphDefinitionOf({
+    id: 4,
+    kind: 'adapter',
+    maker: '',
+    model: '',
+    name: '変換アダプタ',
+    ports: [
+      { ...graphDefinitionOf().ports[0], id: 41, label: 'A' },
+      { ...graphDefinitionOf().ports[1], id: 42, label: 'B' },
+    ],
+  })
+const twoRooms = [roomOf({ id: 1 }), roomOf({ id: 2, name: '居間' })]
+const cableItem = (id: number, over: Partial<Item> = {}) => itemOf({ id, definition_id: 3, ...over })
+// ケーブル cable で a と b をつなぐ 2 つの結線
+const viaCable = (cid: number, cable: number, a: { item_id: number; port_id: number }, b: { item_id: number; port_id: number }) => [
+  connectionOf({ id: cid, a, b: { item_id: cable, port_id: 31 } }),
+  connectionOf({ id: cid + 1, a: { item_id: cable, port_id: 32 }, b }),
+]
+
+describe('toPlan', () => {
+  test('部屋と、その部屋の家具だけ', () => {
+    const f1 = furnitureOf({ id: 1, room_id: 1 })
+    const f2 = furnitureOf({ id: 2, room_id: 2 })
+    const plan = toPlan(graphOf({ rooms: twoRooms, furniture: [f1, f2] }), 1)
+    expect(plan.room).toEqual(twoRooms[0])
+    expect(plan.furniture).toEqual([f1])
+  })
+
+  test('ほかの部屋の実物は placed に入らず、unplaced に部屋の名前つきで入る。置いていない機器は unplaced に null で入る。ケーブルはどこにも入らない', () => {
+    const graph = graphOf({
+      rooms: twoRooms,
+      furniture: [furnitureOf({ id: 1, room_id: 1 })],
+      definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition(), adapterDefinition()],
+      items: [
+        placed({ id: 1, plan_x_cm: 60, plan_y_cm: 60, name: '机の PC' }),
+        itemOf({ id: 2, definition_id: 2, room_id: 2, plan_x_cm: 10, plan_y_cm: 10 }),
+        itemOf({ id: 3, name: '予備' }),
+        cableItem(4),
+        itemOf({ id: 5, definition_id: 4 }),
+      ],
+    })
+    const plan = toPlan(graph, 1)
+    expect(plan.placed.map((p) => [p.item.id, p.title, p.on?.name ?? null, p.footprint.shape])).toEqual([[1, '机の PC', '机', 'mark']])
+    expect(plan.unplaced.map((c) => [c.item.id, c.title, c.roomName])).toEqual([
+      [2, 'メーカー MON-27 モニター', '居間'],
+      [3, '予備', null],
+      [5, '変換アダプタ', null],
+    ])
+  })
+
+  test('つないでいない、置いていないときは、線は無い', () => {
+    const plan = toPlan(graphOf({ rooms: twoRooms }), 1)
+    expect(plan.links).toEqual([])
+    expect(plan.elsewhere).toEqual([])
+  })
+
+  describe('線と直線距離（Review Focus 3）', () => {
+    const defs = [graphDefinitionOf(), monitorDefinition(), cableDefinition(), adapterDefinition()]
+    const pc = (over: Partial<Item> = {}) => placed({ id: 1, plan_x_cm: 0, plan_y_cm: 0, ...over })
+    const monitor = (over: Partial<Item> = {}) => placed({ id: 2, definition_id: 2, plan_x_cm: 300, plan_y_cm: 400, ...over })
+    const rooms = [roomOf({ id: 1, width_cm: 1000, depth_cm: 1000 }), roomOf({ id: 2, name: '居間' })]
+    const hdmi = (cable: Partial<Item> = {}, a: Partial<Item> = {}, b: Partial<Item> = {}) =>
+      graphOf({
+        rooms,
+        definitions: defs,
+        items: [pc(a), monitor(b), cableItem(3, cable)],
+        connections: viaCable(1, 3, { item_id: 1, port_id: 11 }, { item_id: 2, port_id: 21 }),
+      })
+
+    test('(0,0) と (300,400) は 500。ラベルはケーブルの名前と長さ。150 < 500 で足りない', () => {
+      expect(toPlan(hdmi(), 1).links).toEqual([
+        { key: 'k3', fromItemId: 1, toItemId: 2, label: 'HDMI ケーブル（150 cm）', distance_cm: 500, length_cm: 150, short: true },
+      ])
+    })
+
+    test('1. 高さが片方だけ → 高さの差を含めない', () => {
+      expect(toPlan(hdmi({}, { height_cm: 0 }), 1).links[0].distance_cm).toBe(500)
+      expect(toPlan(hdmi({}, {}, { height_cm: 120 }), 1).links[0].distance_cm).toBe(500)
+    })
+
+    test('両方の高さがあれば含める（0 と 120 → 514.2）', () => {
+      expect(toPlan(hdmi({}, { height_cm: 0 }, { height_cm: 120 }), 1).links[0].distance_cm).toBe(514.2)
+    })
+
+    test('2. 長さの分からないケーブル → 距離だけ（length は null、short は false）', () => {
+      const graph = hdmi()
+      graph.definitions = graph.definitions.map((d) => (d.id === 3 ? { ...d, cable_length_cm: null } : d))
+      expect(toPlan(graph, 1).links[0]).toMatchObject({ label: 'HDMI ケーブル', length_cm: null, distance_cm: 500, short: false })
+    })
+
+    test('3. 実物ごとの上書きの長さが、定義の長さより優先', () => {
+      expect(toPlan(hdmi({ cable_length_cm: 600 }), 1).links[0]).toMatchObject({ label: 'HDMI ケーブル（6 m）', length_cm: 600, short: false })
+    })
+
+    test('4. 長さと距離がちょうど同じ → 知らせない。0.1 足りなければ知らせる', () => {
+      expect(toPlan(hdmi({ cable_length_cm: 500 }), 1).links[0].short).toBe(false)
+      expect(toPlan(hdmi({ cable_length_cm: 499.9 }), 1).links[0].short).toBe(true)
+    })
+
+    test('5. 片方が別の部屋 → 線にせず、「別の部屋へ」に部屋の名前', () => {
+      const plan = toPlan(hdmi({}, {}, { room_id: 2, plan_x_cm: 10, plan_y_cm: 10 }), 1)
+      expect(plan.links).toEqual([])
+      expect(plan.elsewhere).toEqual([{ key: 'k3', itemId: 1, label: 'HDMI ケーブル（150 cm）', otherTitle: 'メーカー MON-27 モニター', otherRoomName: '居間' }])
+      // 別の部屋の側から見ても同じ
+      expect(toPlan(hdmi({}, {}, { room_id: 2, plan_x_cm: 10, plan_y_cm: 10 }), 2).elsewhere).toEqual([
+        { key: 'k3', itemId: 2, label: 'HDMI ケーブル（150 cm）', otherTitle: 'メーカー PC-1 パソコン', otherRoomName: '書斎' },
+      ])
+    })
+
+    test('6. 片方が置いていない → 線にせず、「別の部屋へ」に部屋の名前は null', () => {
+      const plan = toPlan(hdmi({}, {}, { room_id: null, plan_x_cm: null, plan_y_cm: null }), 1)
+      expect(plan.links).toEqual([])
+      expect(plan.elsewhere).toEqual([expect.objectContaining({ itemId: 1, otherRoomName: null })])
+    })
+
+    test('両方とも、ほかの部屋・置いていない → どちらにも出ない', () => {
+      const plan = toPlan(hdmi({}, { room_id: 2 }, { room_id: null, plan_x_cm: null, plan_y_cm: null }), 1)
+      expect(plan.links).toEqual([])
+      expect(plan.elsewhere).toEqual([])
+    })
+
+    test('7. 相手がアダプタ → ふつうに計算する', () => {
+      const graph = graphOf({
+        rooms,
+        definitions: defs,
+        items: [pc(), placed({ id: 2, definition_id: 4, plan_x_cm: 30, plan_y_cm: 40 }), cableItem(3)],
+        connections: viaCable(1, 3, { item_id: 1, port_id: 11 }, { item_id: 2, port_id: 41 }),
+      })
+      expect(toPlan(graph, 1).links).toEqual([
+        { key: 'k3', fromItemId: 1, toItemId: 2, label: 'HDMI ケーブル（150 cm）', distance_cm: 50, length_cm: 150, short: false },
+      ])
+    })
+
+    test('ケーブルをはさまない線は、ラベルと長さが null、short は false', () => {
+      const graph = graphOf({ rooms, definitions: defs, items: [pc(), monitor()], connections: [connectionOf({ id: 7 })] })
+      expect(toPlan(graph, 1).links).toEqual([{ key: 'c7', fromItemId: 1, toItemId: 2, label: null, distance_cm: 500, length_cm: null, short: false }])
+    })
+
+    test('8. 相手がケーブル（ケーブルどうしの鎖）→ 距離を計算しない。置いた機器の側だけ「別の部屋へ」（部屋は null）', () => {
+      // PC —(ケーブル 3)—(ケーブル 4)— モニター。どちらのケーブルも 1 本の線にならない
+      const graph = graphOf({
+        rooms,
+        definitions: defs,
+        items: [pc(), monitor(), cableItem(3), cableItem(4)],
+        connections: [
+          connectionOf({ id: 1, a: { item_id: 1, port_id: 11 }, b: { item_id: 3, port_id: 31 } }),
+          connectionOf({ id: 2, a: { item_id: 3, port_id: 32 }, b: { item_id: 4, port_id: 31 } }),
+          connectionOf({ id: 3, a: { item_id: 4, port_id: 32 }, b: { item_id: 2, port_id: 21 } }),
+        ],
+      })
+      const plan = toPlan(graph, 1)
+      expect(plan.links).toEqual([])
+      expect(plan.elsewhere.map((e) => [e.itemId, e.otherTitle, e.otherRoomName])).toEqual([
+        [1, 'HDMI ケーブル', null],
+        [2, 'HDMI ケーブル', null],
+      ])
+    })
+
+    test('9. 同じ実物の 2 つのポート → 距離 0', () => {
+      const graph = graphOf({
+        rooms,
+        definitions: defs,
+        items: [pc(), cableItem(3)],
+        connections: viaCable(1, 3, { item_id: 1, port_id: 11 }, { item_id: 1, port_id: 12 }),
+      })
+      expect(toPlan(graph, 1).links).toEqual([
+        { key: 'k3', fromItemId: 1, toItemId: 1, label: 'HDMI ケーブル（150 cm）', distance_cm: 0, length_cm: 150, short: false },
+      ])
+    })
+  })
+
+  test('無い部屋は、壊れた内容として投げる', () => {
+    expect(() => toPlan(graphOf({ rooms: twoRooms }), 9)).toThrow()
+  })
+})

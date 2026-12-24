@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { cableDefinition, graphDefinitionOf, itemOf } from '../../test/places'
-import { cableLabel, itemTitle, lengthLabel, warningTexts } from './labels'
+import { cableLabel, distanceText, itemTitle, lengthLabel, planLinkLabel, warningTexts } from './labels'
 
 describe('itemTitle', () => {
   test('名前があれば、名前', () => {
@@ -54,5 +54,17 @@ describe('warningTexts', () => {
       '出力どうし（または入力どうし）をつないでいます',
     ])
     expect(warningTexts({ warning: null, directionWarning: false })).toEqual([])
+  })
+})
+
+describe('distanceText と planLinkLabel（配置図の線）', () => {
+  test('距離の表し方は lengthLabel と同じ', () => {
+    expect(distanceText(141.4)).toBe('直線 141.4 cm')
+    expect(distanceText(200)).toBe('直線 2 m')
+    expect(distanceText(0)).toBe('直線 0 m')
+  })
+
+  test('ケーブルのラベルと、直線距離を「／」でつなぐ', () => {
+    expect(planLinkLabel('HDMI ケーブル（2 m）', 141.4)).toBe('HDMI ケーブル（2 m）／直線 141.4 cm')
   })
 })

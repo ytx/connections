@@ -932,15 +932,181 @@ input[type='checkbox'] {
   margin: 0 0 0.5rem;
 }
 
-/* 配置図の場所（Task 7 で図に替える） */
-.plan-placeholder {
+/* 配置図（React Flow）。1 cm を 2 px で描く。ライブラリの CSS は xyflow の層にあり、ここ（層の外）が優先する */
+.plan {
+  height: clamp(22rem, 65vh, 45rem);
+  margin-top: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.plan .react-flow {
+  --xy-background-color: var(--bg);
+}
+
+.plan .react-flow__controls {
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+.plan .react-flow__controls button {
+  width: 2.25rem;
+  height: 2.25rem;
+  min-height: 0;
+  padding: 0;
+  color: var(--fg);
+  background: var(--bg);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.plan .react-flow__controls button:last-child {
+  border-bottom: 0;
+}
+
+.plan .react-flow__controls button svg {
+  fill: currentColor;
+}
+
+/* 部屋の枠。床は、方眼の点の上に、薄く色を敷く */
+.plan-room {
+  width: 100%;
+  height: 100%;
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  border: 3px solid var(--fg);
+}
+
+.plan .react-flow__node-room {
+  cursor: default;
+}
+
+/* 家具。名前は家具の中 */
+.plan-furniture {
   display: grid;
   place-items: center;
-  min-height: 12rem;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--muted) 22%, var(--bg));
+  border: 2px solid var(--muted);
+  border-radius: 0.25rem;
+}
+
+.plan-furniture-name {
+  max-width: 100%;
+  padding: 0 0.25rem;
+  overflow: hidden;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 実物。定義の大きさの長方形か、20 cm の丸。名前は箱の下に、はみ出して出す */
+.plan-item {
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+  border: 2px solid var(--fg);
+  border-radius: 0.2rem;
+}
+
+.plan-item-mark {
+  border-radius: 50%;
+}
+
+.plan-item-name {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 50%;
+  padding: 0 0.25rem;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: var(--fg);
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  border-radius: 0.2rem;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.plan .react-flow__node.selected .plan-item,
+.plan .react-flow__node:focus-visible .plan-item,
+.plan .react-flow__node.selected .plan-furniture,
+.plan .react-flow__node:focus-visible .plan-furniture {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 線の端の印（線を描くためだけ。見えない、押せない） */
+.plan .plan-handle {
+  top: 50%;
+  left: 50%;
+  width: 1px;
+  min-width: 0;
+  height: 1px;
+  min-height: 0;
+  visibility: hidden;
+  pointer-events: none;
+  border: 0;
+}
+
+.plan .plan-edge .react-flow__edge-path {
+  stroke: var(--fg);
+  stroke-width: 2;
+}
+
+.plan .plan-edge-short .react-flow__edge-path {
+  stroke: var(--danger);
+  stroke-dasharray: 8 5;
+}
+
+/* 線のラベル。箱より上に重ね（箱に隠れない）、押しても箱の操作のじゃまをしない */
+.plan-label {
+  position: absolute;
+  z-index: 10;
+  display: grid;
+  max-width: 14rem;
+  padding: 0.1rem 0.4rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  pointer-events: none;
+}
+
+.plan-label-short {
+  border: 1px dashed var(--danger);
+}
+
+/* 配置図の下の一覧 */
+.plan-list {
   margin-top: 1rem;
+}
+
+.plan-list-section h3 {
+  margin: 1rem 0 0.4rem;
+  font-size: 1rem;
+}
+
+.plan-list-section ul {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.plan-list-section li {
+  margin: 0.2rem 0;
+}
+
+.plan-list-empty {
   color: var(--muted);
-  border: 1px dashed var(--line);
-  border-radius: 0.5rem;
 }
 
 /* 結線図（React Flow）。ライブラリの CSS は xyflow の層にあり、ここ（層の外）が優先する */

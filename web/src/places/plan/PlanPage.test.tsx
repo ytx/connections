@@ -1,11 +1,20 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
-import { describe, expect, test } from 'vitest'
+import { beforeAll, describe, expect, test } from 'vitest'
 import { failure, json, signedIn, stubApi } from '../../test/definitions'
 import { furnitureOf, graphOf, itemOf, roomOf } from '../../test/places'
 import { renderWithProviders } from '../../test/render'
 import type { Graph } from '../types'
 import PlanPage from './PlanPage'
+
+beforeAll(() => {
+  // jsdom には ResizeObserver が無い（配置図の React Flow が、箱の大きさを測るのに使う）
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver
+})
 
 const renderAt = (route: string) =>
   renderWithProviders(
@@ -28,7 +37,7 @@ describe('PlanPage', () => {
     expect(await screen.findByRole('heading', { name: '自宅' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '部屋を作る' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: '部屋' })).not.toBeInTheDocument()
-    expect(screen.queryByText('（配置図）')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '配置図' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '配置図' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('link', { name: '結線図' })).not.toHaveAttribute('aria-current')
     expect(screen.getByRole('link', { name: '結線図' })).toHaveAttribute('href', '/places/1')
@@ -58,7 +67,7 @@ describe('PlanPage', () => {
     expect(await screen.findByRole('heading', { name: '書斎　400 × 300 cm' })).toBeInTheDocument()
   })
 
-  test('部屋が 2 つ → 切り替えのリンクが 2 つで、いまの部屋に aria-current。図の場所に仮の枠', async () => {
+  test('部屋が 2 つ → 切り替えのリンクが 2 つで、いまの部屋に aria-current。その下に配置図と一覧', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(twoRooms()) })
     const r = renderAt('/places/1/plan/5')
     expect(await screen.findByRole('heading', { name: '居間　500 × 350 cm' })).toBeInTheDocument()
@@ -67,7 +76,8 @@ describe('PlanPage', () => {
       ['書斎', '/places/1/plan/4', null],
       ['居間', '/places/1/plan/5', 'page'],
     ])
-    expect(screen.getByText('（配置図）')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '配置図' })).toBeInTheDocument()
+    expect(screen.getByText('まだ何も置いていません')).toBeInTheDocument()
     await r.user.click(links[0])
     expect(r.path()).toBe('/places/1/plan/4')
     expect(await screen.findByRole('heading', { name: '書斎　400 × 300 cm' })).toBeInTheDocument()

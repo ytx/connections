@@ -1,12 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { codeOf } from '../../app/queryClient'
 import { idFromParam } from '../../definitions/api'
 import { getGraph, placeKeys } from '../api'
 import { GraphLoadFailed, PlaceNotFound } from '../PlaceStatus'
+import type { Graph } from '../types'
 import PlaceTabs from '../PlaceTabs'
 import { planPath } from './paths'
+import Plan from './Plan'
+import PlanList from './PlanList'
+import { toPlan } from './planModel'
 import RoomList, { CreateRoomForm } from './RoomList'
+import { usePlanSave } from './usePlanSave'
 
 function RoomNotFound({ placeId }: { placeId: number }) {
   return (
@@ -16,6 +22,30 @@ function RoomNotFound({ placeId }: { placeId: number }) {
         <Link to={planPath(placeId)}>配置図の入口へ</Link>
       </p>
     </section>
+  )
+}
+
+// 1 つの部屋の配置図と、その下の文字の一覧。動かした位置を保存する（失敗したら取り直して、誤りを出す）
+function RoomPlan({ placeId, graph, roomId }: { placeId: number; graph: Graph; roomId: number }) {
+  const save = usePlanSave(placeId, roomId)
+  const plan = useMemo(() => {
+    try {
+      return toPlan(graph, roomId)
+    } catch {
+      return null
+    }
+  }, [graph, roomId])
+  if (plan === null) return <p role="alert" className="error">場所の内容を読めませんでした。読み込み直してください</p>
+  return (
+    <>
+      {save.failed && (
+        <p role="alert" className="error">
+          位置を保存できませんでした
+        </p>
+      )}
+      <Plan plan={plan} onMove={save.onMove} />
+      <PlanList plan={plan} />
+    </>
   )
 }
 
@@ -55,10 +85,7 @@ export default function PlanPage() {
     body = (
       <>
         <RoomList key={room.id} placeId={id} rooms={rooms} current={room} />
-        {/* 配置図（Task 7 で、図に替える） */}
-        <div className="plan-placeholder">
-          <p>（配置図）</p>
-        </div>
+        <RoomPlan key={`plan-${room.id}`} placeId={id} graph={graph.data} roomId={room.id} />
       </>
     )
   }
