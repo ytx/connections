@@ -4,20 +4,9 @@ declare(strict_types=1);
 namespace Tests\Places;
 
 use App\Places\Rooms;
-use Tests\TestDb;
 
 final class RoomEndpointTest extends PlaceCase
 {
-    /**
-     * テーブルを消して終える。テストの DB は、稽古のデプロイ（scripts/rehearse-deploy.sh）の DB と同じなので、
-     * 最後に動くテストがテーブルを残すと、稽古の migrate が「適用なし」になり、新しい migration を確かめられない
-     */
-    protected function tearDown(): void
-    {
-        TestDb::dropAll($this->pdo);
-        parent::tearDown();
-    }
-
     /** @var array{id:int, cookies:array<string,string>} */
     private array $a;
     /** @var array{id:int, cookies:array<string,string>} */

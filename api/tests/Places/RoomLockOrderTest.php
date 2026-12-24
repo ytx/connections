@@ -5,7 +5,6 @@ namespace Tests\Places;
 
 use App\Places\Places;
 use App\Places\Rooms;
-use Tests\TestDb;
 
 /**
  * 部屋の作成・変更・削除も、トランザクションの最初の文で、場所の行を押さえること（実物の書き込みと同じ順）。
@@ -15,16 +14,6 @@ use Tests\TestDb;
  */
 final class RoomLockOrderTest extends PlaceCase
 {
-    /**
-     * テーブルを消して終える。テストの DB は、稽古のデプロイ（scripts/rehearse-deploy.sh）の DB と同じなので、
-     * 最後に動くテストがテーブルを残すと、稽古の migrate が「適用なし」になり、新しい migration を確かめられない
-     */
-    protected function tearDown(): void
-    {
-        TestDb::dropAll($this->pdo);
-        parent::tearDown();
-    }
-
     /** @return array{0:int, 1:int, 2:int} 持ち主の id、場所の id、部屋の id */
     private function fixture(): array
     {
