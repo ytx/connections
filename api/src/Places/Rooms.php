@@ -100,10 +100,10 @@ final class Rooms
      * 部屋の名前と大きさを変える。
      * 場所の id をトランザクションの前に読み、トランザクションの最初の文で場所の行を押さえ、部屋がまだその場所のものかを読み直す
      *
-     * 縮めた後の部屋から、家具の長方形がはみ出すなら断る（判断の読みは、場所の行のロックの後）
+     * 縮めた後の部屋から、家具の長方形、または置かれた実物の中心がはみ出すなら断る（判断の読みは、場所の行のロックの後）
      *
      * @return bool その人の部屋があったか
-     * @throws OutOfRoom 家具がはみ出す（右にはみ出せば width_cm、下だけなら depth_cm の欄）
+     * @throws OutOfRoom 家具・実物がはみ出す（右にはみ出せば width_cm、下だけなら depth_cm の欄）
      */
     public function update(int $roomId, int $ownerId, string $name, int $widthCm, int $depthCm): bool
     {
@@ -118,6 +118,12 @@ final class Rooms
             $st = $this->pdo->prepare('SELECT COALESCE(MAX(x_cm + width_cm), 0), COALESCE(MAX(y_cm + depth_cm), 0) FROM furniture WHERE room_id = ?');
             $st->execute([$roomId]);
             [$right, $bottom] = array_map('intval', $st->fetch(\PDO::FETCH_NUM));
+            // 置かれた実物は、中心が部屋の中にあること（中心がちょうど壁の上なら収まる）
+            $st = $this->pdo->prepare('SELECT COALESCE(MAX(plan_x_cm), 0), COALESCE(MAX(plan_y_cm), 0) FROM items WHERE room_id = ? AND place_id = ?');
+            $st->execute([$roomId, $placeId]);
+            [$itemX, $itemY] = array_map('intval', $st->fetch(\PDO::FETCH_NUM));
+            $right = max($right, $itemX);
+            $bottom = max($bottom, $itemY);
             if ($right > $widthCm) {
                 throw new OutOfRoom('width_cm');
             }

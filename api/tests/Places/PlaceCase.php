@@ -62,6 +62,21 @@ abstract class PlaceCase extends ApiCase
     }
 
     /**
+     * 実物を部屋に置く（200 を確かめる）。既定は 位置 (100, 100)、向き 0、高さ null
+     *
+     * @param array<string,string> $cookies
+     * @param array<string,mixed> $over 本文の値
+     * @return array<string,mixed> 置いた実物（Item）
+     */
+    protected function placeItem(array $cookies, int $itemId, int $roomId, array $over = []): array
+    {
+        $body = array_replace(['room_id' => $roomId, 'x_cm' => 100, 'y_cm' => 100, 'rotation' => 0, 'height_cm' => null], $over);
+        $res = $this->call('PUT', "/items/$itemId/placement", $body, $cookies);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        return $res->body['item'];
+    }
+
+    /**
      * 定義を登録し、その id と、ポートの行の id（並びの順）を返す
      *
      * @param array<string,string> $cookies

@@ -223,9 +223,17 @@ final class Items
         });
     }
 
-    /** @param array<string,mixed> $r @return Item */
+    /**
+     * 行を Item にする。graph と実物の API の応答は、どちらもここを通る。
+     * 部屋に置いていない（room_id が NULL）実物は、位置と高さを null、向きを 0 にする
+     * （部屋を消すと、外部キーで room_id だけが NULL になる。古い位置や高さを外へ出さない）
+     *
+     * @param array<string,mixed> $r
+     * @return Item
+     */
     private static function item(array $r): array
     {
+        $placed = $r['room_id'] !== null;
         return [
             'id' => (int) $r['id'],
             'definition_id' => (int) $r['definition_id'],
@@ -234,11 +242,11 @@ final class Items
             'y' => (int) $r['diagram_y'],
             'cable_length_cm' => $r['cable_length_cm'] === null ? null : (float) $r['cable_length_cm'],   // DECIMAL は文字列で返る
             // 配置図の位置。置いていない実物は room_id、plan_x_cm、plan_y_cm が null
-            'room_id' => $r['room_id'] === null ? null : (int) $r['room_id'],
-            'plan_x_cm' => $r['plan_x_cm'] === null ? null : (int) $r['plan_x_cm'],
-            'plan_y_cm' => $r['plan_y_cm'] === null ? null : (int) $r['plan_y_cm'],
-            'rotation' => (int) $r['rotation'],
-            'height_cm' => $r['height_cm'] === null ? null : (float) $r['height_cm'],
+            'room_id' => $placed ? (int) $r['room_id'] : null,
+            'plan_x_cm' => $placed && $r['plan_x_cm'] !== null ? (int) $r['plan_x_cm'] : null,
+            'plan_y_cm' => $placed && $r['plan_y_cm'] !== null ? (int) $r['plan_y_cm'] : null,
+            'rotation' => $placed ? (int) $r['rotation'] : 0,
+            'height_cm' => $placed && $r['height_cm'] !== null ? (float) $r['height_cm'] : null,
         ];
     }
 

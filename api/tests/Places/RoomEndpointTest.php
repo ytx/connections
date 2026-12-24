@@ -79,6 +79,58 @@ final class RoomEndpointTest extends PlaceCase
         $this->assertSame([170, 110], [$res->body['room']['width_cm'], $res->body['room']['depth_cm']]);
     }
 
+    public function testShrinkingPastItemCenterIsRejected(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $room = $this->room($this->a['cookies'], $place['id']);
+        $def = $this->create($this->a['cookies']);
+        $item = $this->item($this->a['cookies'], $place['id'], $def['id']);
+        $this->placeItem($this->a['cookies'], $item['id'], $room['id'], ['x_cm' => 200, 'y_cm' => 150]);
+        $before = $this->roomRows();
+        $res = $this->call('PUT', "/rooms/{$room['id']}", ['name' => '書斎', 'width_cm' => 199, 'depth_cm' => 300], $this->a['cookies']);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertSame(['width_cm' => '中のものが、はみ出します'], $res->body['error']['fields']);
+        $res = $this->call('PUT', "/rooms/{$room['id']}", ['name' => '書斎', 'width_cm' => 400, 'depth_cm' => 149], $this->a['cookies']);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertSame(['depth_cm' => '中のものが、はみ出します'], $res->body['error']['fields']);
+        $this->assertSame($before, $this->roomRows());
+        // 中心がちょうど壁の上になる大きさは通る
+        $res = $this->call('PUT', "/rooms/{$room['id']}", ['name' => '書斎', 'width_cm' => 200, 'depth_cm' => 150], $this->a['cookies']);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+    }
+
+    public function testShrinkingChecksOnlyItsOwnItems(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $room = $this->room($this->a['cookies'], $place['id']);
+        $other = $this->room($this->a['cookies'], $place['id'], ['name' => '居間', 'width_cm' => 1000]);
+        $def = $this->create($this->a['cookies']);
+        $item = $this->item($this->a['cookies'], $place['id'], $def['id']);
+        $this->placeItem($this->a['cookies'], $item['id'], $other['id'], ['x_cm' => 900]);
+        // 置いていない実物の古い値（部屋が無いのに位置がある）も見ない
+        $loose = $this->item($this->a['cookies'], $place['id'], $def['id']);
+        $this->pdo->prepare('UPDATE items SET plan_x_cm = 4000, plan_y_cm = 4000 WHERE id = ?')->execute([$loose['id']]);
+        $res = $this->call('PUT', "/rooms/{$room['id']}", ['name' => '書斎', 'width_cm' => 50, 'depth_cm' => 50], $this->a['cookies']);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+    }
+
+    public function testDeletingRoomUnplacesItemsAndHidesOldPlan(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $room = $this->room($this->a['cookies'], $place['id']);
+        $def = $this->create($this->a['cookies']);
+        $item = $this->item($this->a['cookies'], $place['id'], $def['id']);
+        $this->placeItem($this->a['cookies'], $item['id'], $room['id'], ['x_cm' => 120, 'y_cm' => 80, 'rotation' => 90, 'height_cm' => 72.5]);
+        $this->assertSame(200, $this->call('DELETE', "/rooms/{$room['id']}", null, $this->a['cookies'])->status);
+        $row = $this->pdo->query('SELECT room_id FROM items')->fetch(\PDO::FETCH_ASSOC);
+        $this->assertNull($row['room_id']);
+        $got = $this->graph($this->a['cookies'], $place['id'])['items'][0];
+        $this->assertSame(
+            ['room_id' => null, 'plan_x_cm' => null, 'plan_y_cm' => null, 'rotation' => 0, 'height_cm' => null],
+            array_intersect_key($got, array_flip(['room_id', 'plan_x_cm', 'plan_y_cm', 'rotation', 'height_cm'])),
+        );
+    }
+
     public function testShrinkingChecksOnlyItsOwnFurniture(): void
     {
         $place = $this->place($this->a['cookies']);
