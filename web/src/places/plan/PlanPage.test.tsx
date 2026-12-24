@@ -213,6 +213,23 @@ describe('PlanPage', () => {
     expect(await screen.findByRole('heading', { name: '部屋が見つかりません' })).toBeInTheDocument()
   })
 
+  test('部屋を作る途中で、場所が別の画面で消されていた（404）→ 取り直して「場所が見つかりません」', async () => {
+    let gone = false
+    stubApi({
+      'GET /api/places/1/graph': () => (gone ? failure(404, 'NOT_FOUND') : json(graphOf())),
+      'POST /api/places/1/rooms': () => {
+        gone = true
+        return failure(404, 'NOT_FOUND')
+      },
+    })
+    const r = renderAt('/places/1/plan')
+    await r.user.type(await screen.findByLabelText('部屋の名前'), '書斎')
+    await r.user.type(screen.getByLabelText('幅（cm）'), '400')
+    await r.user.type(screen.getByLabelText('奥行き（cm）'), '300')
+    await r.user.click(screen.getByRole('button', { name: '部屋を作る' }))
+    expect(await screen.findByRole('heading', { name: '場所が見つかりません' })).toBeInTheDocument()
+  })
+
   test('無い部屋の id → 「部屋が見つかりません」と、配置図の入口へのリンク', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(twoRooms()) })
     const r = renderAt('/places/1/plan/99')

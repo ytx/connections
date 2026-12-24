@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { messageFor } from '../../api/session'
@@ -9,14 +9,24 @@ import type { Room, RoomInput } from '../types'
 import { planPath, roomTitle } from './paths'
 import RoomForm from './RoomForm'
 
+// 別の画面で消されていたら（404）、graph を取り直す（ページが「場所が見つかりません」「部屋が見つかりません」を出す）
+function refetchIfNotFound(client: QueryClient, placeId: number, e: unknown) {
+  if (codeOf(e) === 'NOT_FOUND') void client.invalidateQueries({ queryKey: placeKeys.graph(placeId), exact: true })
+}
+
 // 部屋を作る。作ったら、その部屋へ移る
 export function CreateRoomForm({ placeId, onCancel, focusOnOpen }: { placeId: number; onCancel?: () => void; focusOnOpen?: boolean }) {
   const client = useQueryClient()
   const navigate = useNavigate()
   const save = async (input: RoomInput) => {
-    const room = await createRoom(placeId, input)
-    void afterRoomSaved(client, placeId, room)
-    navigate(planPath(placeId, room.id))
+    try {
+      const room = await createRoom(placeId, input)
+      void afterRoomSaved(client, placeId, room)
+      navigate(planPath(placeId, room.id))
+    } catch (e) {
+      refetchIfNotFound(client, placeId, e)
+      throw e
+    }
   }
   return <RoomForm submitLabel="部屋を作る" save={save} onCancel={onCancel} focusOnOpen={focusOnOpen} />
 }
@@ -38,10 +48,7 @@ export default function RoomList({ placeId, rooms, current }: Props) {
   // 欄や確かめから戻ったとき、フォーカスを、開いたボタンに戻す
   const returnTo = useRef<Mode | null>(null)
 
-  // 別の画面で消されていたら（404）、graph を取り直す（ページが「部屋が見つかりません」を出す）
-  const onNotFound = (e: unknown) => {
-    if (codeOf(e) === 'NOT_FOUND') void client.invalidateQueries({ queryKey: placeKeys.graph(placeId), exact: true })
-  }
+  const onNotFound = (e: unknown) => refetchIfNotFound(client, placeId, e)
   const remove = useMutation({
     mutationFn: () => deleteRoom(current.id),
     onSuccess: () => {
