@@ -60,7 +60,11 @@ describe('usePlanSave', () => {
   test('実物を動かす → その実物だけ（家具の上から床へ、もただの位置の変更）', async () => {
     const calls = stubApi({ 'PUT /api/rooms/1/layout': () => json({ ok: true }) })
     const { hook } = setup()
-    act(() => hook.result.current.onMove([{ type: 'item', id: 1, x_cm: 300, y_cm: 20 }]))
+    let sent: boolean | undefined
+    act(() => {
+      sent = hook.result.current.onMove([{ type: 'item', id: 1, x_cm: 300, y_cm: 20 }])
+    })
+    expect(sent).toBe(true)
     await waitFor(() => expect(puts(calls)).toHaveLength(1))
     expect(puts(calls)[0].body).toEqual({ furniture: [], items: [{ id: 1, x_cm: 300, y_cm: 20 }] })
   })
@@ -68,13 +72,19 @@ describe('usePlanSave', () => {
   test('動かしていなければ（同じ位置）、送らない', async () => {
     const calls = stubApi({})
     const { hook } = setup()
-    act(() =>
-      hook.result.current.onMove([
+    let sent: boolean | undefined
+    act(() => {
+      sent = hook.result.current.onMove([
         { type: 'furniture', id: 1, x_cm: 50, y_cm: 50 },
         { type: 'item', id: 2, x_cm: 350, y_cm: 250 },
-      ]),
-    )
-    act(() => hook.result.current.onMove([]))
+      ])
+    })
+    // 送らなかったことを返す（図は、箱を graph の位置に戻す）
+    expect(sent).toBe(false)
+    act(() => {
+      sent = hook.result.current.onMove([])
+    })
+    expect(sent).toBe(false)
     await new Promise((r) => setTimeout(r, 0))
     expect(calls).toHaveLength(0)
   })

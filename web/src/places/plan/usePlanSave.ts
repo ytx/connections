@@ -106,12 +106,14 @@ export function usePlanSave(placeId: number, roomId: number) {
     },
   })
 
-  const onMove = (moves: PlanMove[]) => {
+  // 送ったら true。位置の変わるものが無ければ送らず、false（図は、箱を graph の位置に戻す）
+  const onMove = (moves: PlanMove[]): boolean => {
     const graph = client.getQueryData<Graph>(key)
-    if (!graph) return
+    if (!graph) return false
     const layout = layoutOf(graph, roomId, moves)
-    if (layout.furniture.length === 0 && layout.items.length === 0) return
+    if (layout.furniture.length === 0 && layout.items.length === 0) return false
     save.mutate(layout)
+    return true
   }
   const failed = save.isError && codeOf(save.error) !== 'UNAUTHENTICATED'
   return { onMove, failed }

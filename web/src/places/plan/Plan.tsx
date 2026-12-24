@@ -38,8 +38,9 @@ export type PlanSelection = { type: 'furniture'; id: number } | { type: 'item'; 
 export type PlanProps = {
   plan: PlanData
   // 動かし終えたとき（指やマウスを離した、矢印キーで動かして 500 ms たった）。利用者が動かした家具と実物だけ（cm の整数）。
-  // 家具に乗っていて一緒に動いた実物は入らない（保存する側が、動かす前の位置から足す）
-  onMove: (moves: PlanMove[]) => void
+  // 家具に乗っていて一緒に動いた実物は入らない（保存する側が、動かす前の位置から足す）。
+  // 送らなかったとき（位置が変わらない）は false を返す。図は、箱を plan の位置に戻す
+  onMove: (moves: PlanMove[]) => boolean | void
   // 選んだもの（無ければ null）が変わったとき
   onSelectionChange?: (selection: PlanSelection | null) => void
 }
@@ -89,7 +90,9 @@ function toNodes(plan: PlanData): PlanNode[] {
     zIndex: Z.room,
   }
   // 家具は長方形の全体が、部屋の中
-  const furniture = plan.furniture.map(
+  // 重なった家具は、小さいほうを後に描く（上に見える。「乗っている」の決まり（面積の小さいほう）と同じ向き）
+  const byArea = [...plan.furniture].sort((a, b) => b.width_cm * b.depth_cm - a.width_cm * a.depth_cm || a.id - b.id)
+  const furniture = byArea.map(
     (f): FurnitureNodeType => ({
       id: furnitureNodeId(f.id),
       type: 'furniture',
@@ -188,6 +191,10 @@ export default function Plan({ plan, onMove, onSelectionChange }: PlanProps) {
   useEffect(() => {
     nodesRef.current = nodes
   }, [nodes])
+  const planRef = useRef(plan)
+  useEffect(() => {
+    planRef.current = plan
+  }, [plan])
   const onMoveRef = useRef(onMove)
   useEffect(() => {
     onMoveRef.current = onMove
@@ -210,7 +217,10 @@ export default function Plan({ plan, onMove, onSelectionChange }: PlanProps) {
       if (n?.type === 'planItem') moves.push({ type: 'item', id: n.data.placed.item.id, ...itemCenterCm(p, n.data.placed.footprint) })
     }
     pending.current.clear()
-    if (moves.length > 0) onMoveRef.current(moves)
+    if (moves.length === 0) return
+    // 送らなかった（cm に丸めると、どれも元の位置と同じ）ときは、箱を graph の位置に戻す
+    // （送ったときは、保存の側が graph を先に書き換えるので、その内容で合わせ直される）
+    if (onMoveRef.current(moves) === false) setNodes((current) => syncNodes(current, planRef.current))
   }, [])
 
   useEffect(() => flush, [flush])
@@ -225,28 +235,34 @@ export default function Plan({ plan, onMove, onSelectionChange }: PlanProps) {
           moved = true
         }
       }
+      // 乗っている実物は、この動きの最初の変化のときに、いま描いている位置（nodesRef）で決め、動き終える（flush）まで変えない。
+      // 状態を更新する関数の外で決める（更新の関数は、flush の後に動くことがあるため）
+      const moving = new Set(positions.map((c) => c.id))
+      for (const c of positions) {
+        if (riders.current.has(c.id)) continue
+        const current = nodesRef.current
+        const f = current.find((n): n is FurnitureNodeType => n.id === c.id && n.type === 'furniture')
+        if (!f) continue
+        const all = current.filter((n): n is FurnitureNodeType => n.type === 'furniture').map(furnitureAt)
+        const items = current.filter((n): n is PlanItemNodeType => n.type === 'planItem')
+        const on = new Set(carried(furnitureAt(f), items.map(itemAt), all).map((i) => i.id))
+        riders.current.set(
+          c.id,
+          items.filter((n) => on.has(n.data.placed.item.id)).map((n) => n.id),
+        )
+      }
+      const ridersNow = new Map(riders.current)
       setNodes((current) => {
         const next = changes.applyTo(current)
         const shifts = new Map<string, XYPosition>()
-        const moving = new Set(positions.map((c) => c.id))
         for (const c of positions) {
           const before = current.find((n) => n.id === c.id)
           const after = next.find((n) => n.id === c.id)
           if (before?.type !== 'furniture' || after?.type !== 'furniture') continue
-          // 乗っている実物は、この動きの始めの位置で決め、動き終えるまで変えない
-          if (!riders.current.has(c.id)) {
-            const all = current.filter((n): n is FurnitureNodeType => n.type === 'furniture').map(furnitureAt)
-            const items = current.filter((n): n is PlanItemNodeType => n.type === 'planItem')
-            const on = new Set(carried(furnitureAt(before), items.map(itemAt), all).map((i) => i.id))
-            riders.current.set(
-              c.id,
-              items.filter((n) => on.has(n.data.placed.item.id)).map((n) => n.id),
-            )
-          }
           const dx = after.position.x - before.position.x
           const dy = after.position.y - before.position.y
           if (dx === 0 && dy === 0) continue
-          for (const id of riders.current.get(c.id) ?? []) if (!moving.has(id)) shifts.set(id, { x: dx, y: dy })
+          for (const id of ridersNow.get(c.id) ?? []) if (!moving.has(id)) shifts.set(id, { x: dx, y: dy })
         }
         if (shifts.size === 0) return next
         return next.map((n) => {

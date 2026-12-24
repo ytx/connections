@@ -2,6 +2,7 @@ import { BaseEdge, EdgeLabelRenderer, getStraightPath, useNodesStore, useShallow
 import { memo, useCallback, useState } from 'react'
 import { planLinkLabel } from '../diagram/labels'
 import { SHORT_TEXT } from './lengths'
+import { furnitureNameRect, nameWidth, NAME_HEIGHT } from './furnitureName'
 import { labelSpot, type Rect } from './labelSpot'
 import type { PlanLink } from './planModel'
 
@@ -16,10 +17,8 @@ function centerOf(store: NodesStore, id: string): number[] {
   return [n.internals.positionAbsolute.x + w / 2, n.internals.positionAbsolute.y + h / 2]
 }
 
-// 箱の名前が占める所の見込み（px）。実物の名前は箱の下（はみ出す）、家具の名前は家具の中ほど。
+// 箱の名前が占める所の見込み（px。FurnitureNode の見込みを使う）。実物の名前は箱の下（はみ出す）、家具の名前は furnitureNameRect。
 // 幅は字の数から多めに見込む（測ると、箱が動くたびに測り直すことになるため）
-const NAME_HEIGHT = 22
-const nameWidth = (text: string) => text.length * 14 + 10
 
 // ラベルが重ならないようにする所（箱と名前）。[x, y, 幅, 高さ] を 4 個ずつ並べ、useShallow で比べる
 function obstaclesOf(store: NodesStore): number[] {
@@ -33,9 +32,8 @@ function obstaclesOf(store: NodesStore): number[] {
       const nw = nameWidth(title)
       out.push(x, y, w, h, x + w / 2 - nw / 2, y + h, nw, NAME_HEIGHT)
     } else if (n.type === 'furniture') {
-      const name = (n.data as { furniture: { name: string } }).furniture.name
-      const nw = Math.min(w, nameWidth(name))
-      out.push(x + w / 2 - nw / 2, y + h / 2 - NAME_HEIGHT / 2, nw, NAME_HEIGHT)
+      const r = furnitureNameRect((n.data as { furniture: { name: string } }).furniture.name, x, y, w)
+      out.push(r.x, r.y, r.width, r.height)
     }
   }
   return out

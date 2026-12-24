@@ -85,7 +85,7 @@ export type PlanLink = {
   length_cm: number | null
   short: boolean
 }
-// 片方だけがこの部屋にある線（itemId がこの部屋の側）
+// 片方だけがこの部屋にある線（itemId がこの部屋の側）。相手は機器かアダプタ（相手がケーブルの線は入れない）
 export type ElsewhereLink = { key: string; itemId: number; label: string | null; otherTitle: string; otherRoomName: string | null }
 
 export type Plan = {
@@ -139,6 +139,8 @@ export function toPlan(graph: Graph, roomId: number): Plan {
       const mine = (a ?? b)!
       const otherId = a ? line.to.item_id : line.from.item_id
       const other = items.get(otherId) ?? broken(`実物 ${otherId} が無い`)
+      // 相手がケーブル（ケーブルどうしの鎖、片側だけつながったケーブル）の線は対象外（ケーブルは部屋に置けない）
+      if (defOf(other).kind === 'cable') continue
       elsewhere.push({
         key: line.key,
         itemId: mine.id,

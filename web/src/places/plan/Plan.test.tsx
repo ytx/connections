@@ -5,6 +5,7 @@ import { cableDefinition, connectionOf, furnitureOf, graphDefinitionOf, graphOf,
 import type { Graph } from '../types'
 import Plan from './Plan'
 import { toPlan } from './planModel'
+import type { PlanMove } from './usePlanSave'
 
 beforeAll(() => {
   // jsdom には ResizeObserver が無い（React Flow が箱の大きさを測るのに使う）
@@ -40,15 +41,16 @@ function graph(): Graph {
   })
 }
 
-function renderPlan() {
-  const onMove = vi.fn()
+function renderPlan(sent = true) {
+  const onMove = vi.fn((_moves: PlanMove[]) => sent)
   const onSelectionChange = vi.fn()
-  const r = render(
+  const ui = (g: Graph) => (
     <div style={{ width: 800, height: 600 }}>
-      <Plan plan={toPlan(graph(), 1)} onMove={onMove} onSelectionChange={onSelectionChange} />
-    </div>,
+      <Plan plan={toPlan(g, 1)} onMove={onMove} onSelectionChange={onSelectionChange} />
+    </div>
   )
-  return { ...r, onMove, onSelectionChange }
+  const r = render(ui(graph()))
+  return { ...r, onMove, onSelectionChange, rerenderWith: (g: Graph) => r.rerender(ui(g)) }
 }
 
 const nodesOf = (container: HTMLElement, type: string) => [...container.querySelectorAll<HTMLElement>(`.react-flow__node-${type}`)]
@@ -62,10 +64,30 @@ describe('Plan', () => {
     expect(nodesOf(container, 'furniture').map((n) => n.textContent)).toEqual(['机', '棚'])
     expect(nodesOf(container, 'planItem').map((n) => n.textContent)).toEqual(['PC', 'モニター', 'ルーター', 'NAS'])
     expect(nodesOf(container, 'planItem').map((n) => n.getAttribute('aria-label'))).toEqual(['実物: PC', '実物: モニター', '実物: ルーター', '実物: NAS'])
+    // 名前の入る家具では、名前は家具の中（左上の角。CSS）
+    expect(container.querySelectorAll('.plan-furniture-name-outside')).toHaveLength(0)
     // 部屋の枠は、選べず、Tab で止まらない
     expect(nodesOf(container, 'room')[0]).not.toHaveAttribute('tabindex', '0')
     // 「React Flow」の表示は残す
     expect(container.querySelector('.react-flow__attribution')).not.toBeNull()
+  })
+
+  test('狭い家具（名前が入らない）では、名前を家具の外に出す。重なった家具は、小さいほうを後に描く', () => {
+    const g = graph()
+    g.furniture = [
+      ...g.furniture,
+      furnitureOf({ id: 3, name: 'ラグ', x_cm: 0, y_cm: 150, width_cm: 300, depth_cm: 150 }),
+      furnitureOf({ id: 4, name: 'サイドテーブル', x_cm: 60, y_cm: 55, width_cm: 30, depth_cm: 30 }),
+    ]
+    const { container } = render(
+      <div style={{ width: 800, height: 600 }}>
+        <Plan plan={toPlan(g, 1)} onMove={() => true} />
+      </div>,
+    )
+    const side = nodeOf(container, 'furniture-4')
+    expect(side.querySelector('.plan-furniture-name')).toHaveClass('plan-furniture-name-outside')
+    // 面積の大きい順（後ほど上に見える）。ラグ（id 3）が先頭
+    expect(nodesOf(container, 'furniture').map((n) => n.textContent)).toEqual(['ラグ', '机', '棚', 'サイドテーブル'])
   })
 
   test('箱の大きさは cm の 2 倍の px。PC は 120 × 60、モニター（大きさの無い定義）は 40 × 40 の丸', () => {
@@ -130,5 +152,43 @@ describe('Plan', () => {
     expect(moves[0]).toMatchObject({ type: 'furniture', id: 1, y_cm: 50 })
     expect(moves[0].x_cm).toBeGreaterThan(50)
     expect(Number.isInteger(moves[0].x_cm)).toBe(true)
+  })
+
+  test('onMove が「送らなかった」（false）を返したら、動かした家具と、一緒に動いた実物を、元の位置に戻す', async () => {
+    const { container, onMove } = renderPlan(false)
+    const desk = nodeOf(container, 'furniture-1')
+    const desk0 = desk.style.transform
+    const pc0 = nodeOf(container, 'item-1').style.transform
+    desk.focus()
+    fireEvent.keyDown(desk, { key: 'Enter' })
+    fireEvent.keyDown(desk, { key: 'ArrowRight' })
+    await waitFor(() => expect(nodeOf(container, 'item-1').style.transform).not.toBe(pc0))
+    await waitFor(() => expect(onMove).toHaveBeenCalledTimes(1), { timeout: 2000 })
+    await waitFor(() => expect(nodeOf(container, 'furniture-1').style.transform).toBe(desk0))
+    expect(nodeOf(container, 'item-1').style.transform).toBe(pc0)
+  })
+
+  test('動き終えた後に「乗っている」が変わったら、次の動きは、その時の位置で決める（前の動きの実物を引きずらない）', async () => {
+    const { container, onMove, rerenderWith } = renderPlan()
+    const desk = nodeOf(container, 'furniture-1')
+    desk.focus()
+    fireEvent.keyDown(desk, { key: 'Enter' })
+    fireEvent.keyDown(desk, { key: 'ArrowRight' })
+    await waitFor(() => expect(onMove).toHaveBeenCalledTimes(1), { timeout: 2000 })
+    const [[moved]] = onMove.mock.calls[0]
+    const dx = moved.x_cm - 50
+    // 保存の後の内容：机は動いた位置、モニターも一緒に動いた位置。PC は、その後に床 (300, 150) へ動かした
+    const next = graph()
+    next.furniture = next.furniture.map((f) => (f.id === 1 ? { ...f, x_cm: moved.x_cm } : f))
+    next.items = next.items.map((i) =>
+      i.id === 1 ? { ...i, plan_x_cm: 300, plan_y_cm: 150 } : i.id === 2 ? { ...i, plan_x_cm: 140 + dx } : i,
+    )
+    rerenderWith(next)
+    await waitFor(() => expect(nodeOf(container, 'furniture-1').style.transform).toContain(`${(50 + dx) * 2}px`))
+    const pc1 = nodeOf(container, 'item-1').style.transform
+    const monitor1 = nodeOf(container, 'item-2').style.transform
+    fireEvent.keyDown(nodeOf(container, 'furniture-1'), { key: 'ArrowDown' })
+    await waitFor(() => expect(nodeOf(container, 'item-2').style.transform).not.toBe(monitor1))
+    expect(nodeOf(container, 'item-1').style.transform).toBe(pc1)
   })
 })

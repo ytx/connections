@@ -279,7 +279,7 @@ describe('toPlan', () => {
       expect(toPlan(graph, 1).links).toEqual([{ key: 'c7', fromItemId: 1, toItemId: 2, label: null, distance_cm: 500, length_cm: null, short: false }])
     })
 
-    test('8. 相手がケーブル（ケーブルどうしの鎖）→ 距離を計算しない。置いた機器の側だけ「別の部屋へ」（部屋は null）', () => {
+    test('8. 相手がケーブル（ケーブルどうしの鎖）→ 距離を計算しない。「別の部屋へ」にも出さない（ケーブルは置けないため）', () => {
       // PC —(ケーブル 3)—(ケーブル 4)— モニター。どちらのケーブルも 1 本の線にならない
       const graph = graphOf({
         rooms,
@@ -293,10 +293,17 @@ describe('toPlan', () => {
       })
       const plan = toPlan(graph, 1)
       expect(plan.links).toEqual([])
-      expect(plan.elsewhere.map((e) => [e.itemId, e.otherTitle, e.otherRoomName])).toEqual([
-        [1, 'HDMI ケーブル', null],
-        [2, 'HDMI ケーブル', null],
-      ])
+      expect(plan.elsewhere).toEqual([])
+    })
+
+    test('片側だけつながったケーブル（1 本の線にならない）も、「別の部屋へ」に出さない', () => {
+      const graph = graphOf({
+        rooms,
+        definitions: defs,
+        items: [pc(), cableItem(3)],
+        connections: [connectionOf({ id: 1, a: { item_id: 1, port_id: 11 }, b: { item_id: 3, port_id: 31 } })],
+      })
+      expect(toPlan(graph, 1).elsewhere).toEqual([])
     })
 
     test('9. 同じ実物の 2 つのポート → 距離 0', () => {
