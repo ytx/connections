@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { corridor, sameSideRoute, type Point, type Rect } from './route'
+import { corridor, labelRect, oppositeSideRoute, sameSideRoute, type Point, type Rect } from './route'
 
 // 線分（縦か横）が、箱の内側を通るか
 function crosses(p: Point, q: Point, r: Rect): boolean {
@@ -129,3 +129,143 @@ describe('corridor', () => {
     expect(corridor('left', adapter, game)).toEqual({ x0: -24, x1: 480 })
   })
 })
+
+// ---- 両端が反対側の線（出力 → 入力、入力 → 出力）
+
+// 箱を 12 px 広げる（線は、箱からこれだけ離れて通る）
+const MARGIN = 12
+const grow = (r: Rect, m = MARGIN): Rect => ({ x: r.x - m, y: r.y - m, width: r.width + 2 * m, height: r.height + 2 * m })
+const overlap = (p: Rect, q: Rect) => p.x < q.x + q.width && p.x + p.width > q.x && p.y < q.y + q.height && p.y + p.height > q.y
+// 道の線分のどれかが、箱（広げたもの）の内側を通るか。最初と最後の線分（端子から出る短い線）は、両端の箱の縁に触れるので、
+// ends に入れた箱については、最初と最後の線分を除いて調べる
+function hitsAny(points: Point[], rects: Rect[], ends: Rect[] = []): boolean {
+  for (let i = 1; i < points.length; i++) {
+    const stub = i === 1 || i === points.length - 1
+    for (const r of rects) if (crosses(points[i - 1], points[i], grow(r))) return true
+    if (!stub) for (const r of ends) if (crosses(points[i - 1], points[i], grow(r))) return true
+  }
+  return false
+}
+// 端子から出る短い線も含めて、両端の箱そのもの（縁を除く内側）を通らない
+const throughEnds = (points: Point[], ends: Rect[]) => crossesAny(points, ends)
+
+describe('oppositeSideRoute', () => {
+  // 同じ定義の機器を、横に 3 台（端子の行の高さがそろう）
+  const left: Rect = { x: 0, y: 0, width: 200, height: 140 }
+  const middle: Rect = { x: 440, y: 0, width: 200, height: 140 }
+  const right: Rect = { x: 880, y: 0, width: 200, height: 140 }
+
+  test('間に箱が無ければ null（これまでのベジェ曲線を使う）', () => {
+    expect(oppositeSideRoute({ x: 200, y: 100 }, { x: 440, y: 100 }, left, middle, [right])).toBeNull()
+  })
+
+  test('横に 3 台：左の出力と右の入力。真ん中の箱を通らず、ラベルはどの箱とも重ならない', () => {
+    const s = { x: 200, y: 100 }
+    const t = { x: 880, y: 100 }
+    const r = oppositeSideRoute(s, t, left, right, [middle])
+    expect(r).not.toBeNull()
+    expect(r!.points[0]).toEqual(s)
+    expect(r!.points.at(-1)).toEqual(t)
+    expect(hitsAny(r!.points, [middle], [left, right])).toBe(false)
+    expect(throughEnds(r!.points, [left, right])).toBe(false)
+    // 出力からは右へ出て、入力には左から入る
+    expect(r!.points[1].x).toBeGreaterThan(s.x)
+    expect(r!.points.at(-2)!.x).toBeLessThan(t.x)
+    // 真ん中の箱の上か下を回る
+    const ys = r!.points.map((p) => p.y)
+    expect(Math.min(...ys) < middle.y || Math.max(...ys) > middle.y + middle.height).toBe(true)
+    // ラベル（見込みの大きさ）が、どの箱とも重ならない
+    for (const box of [left, middle, right]) expect(overlap(labelRect(r!), box)).toBe(false)
+    expect(r!.path.startsWith('M 200 100 L ')).toBe(true)
+    // 真ん中の箱の端子のすぐ横（左右 48 px）と、縁のすぐ近く（上下 24 px）を、線が通らない（その箱の端子につながって見えないように）
+    const near = { x: middle.x - 48, y: middle.y - 24, width: middle.width + 96, height: middle.height + 48 }
+    expect(r!.points.slice(1).some((p, i) => crosses(r!.points[i], p, near))).toBe(false)
+  })
+
+  test('間の箱が 2 つ', () => {
+    const second: Rect = { x: 1320, y: 20, width: 200, height: 140 }
+    const far: Rect = { x: 1760, y: 0, width: 200, height: 140 }
+    const r = oppositeSideRoute({ x: 200, y: 100 }, { x: 1760, y: 100 }, left, far, [middle, second, right])
+    expect(r).not.toBeNull()
+    expect(hitsAny(r!.points, [middle, second, right], [left, far])).toBe(false)
+    expect(throughEnds(r!.points, [left, far])).toBe(false)
+    for (const box of [left, middle, second, right, far]) expect(overlap(labelRect(r!), box)).toBe(false)
+  })
+
+  test('間の箱が上下にずれていて、線に触れない → null', () => {
+    const below: Rect = { x: 440, y: 300, width: 200, height: 140 }
+    const above: Rect = { x: 440, y: -400, width: 200, height: 140 }
+    expect(oppositeSideRoute({ x: 200, y: 100 }, { x: 880, y: 100 }, left, right, [below, above])).toBeNull()
+  })
+
+  test('右から左へ戻る向き（左の箱の入力と、右の箱の出力）：両端の箱も、間の箱も通らない', () => {
+    // 左の箱の入力（左の縁）から、右の箱の出力（右の縁）へ
+    const s = { x: 0, y: 100 }
+    const t = { x: 1080, y: 100 }
+    const r = oppositeSideRoute(s, t, left, right, [middle])
+    expect(r).not.toBeNull()
+    expect(hitsAny(r!.points, [middle], [left, right])).toBe(false)
+    expect(throughEnds(r!.points, [left, right])).toBe(false)
+    // 入力からは左へ出て、出力には右から入る
+    expect(r!.points[1].x).toBeLessThan(s.x)
+    expect(r!.points.at(-2)!.x).toBeGreaterThan(t.x)
+    for (const box of [left, middle, right]) expect(overlap(labelRect(r!), box)).toBe(false)
+  })
+
+  test('右から左へ戻る向きは、間に箱が無くても、両端の箱を通らない', () => {
+    // 右の箱の出力（右の縁）から、左の箱の入力（左の縁）へ。ベジェ曲線だと、両方の箱をくぐる
+    const r = oppositeSideRoute({ x: 640, y: 100 }, { x: 0, y: 90 }, middle, left, [])
+    expect(r).not.toBeNull()
+    expect(hitsAny(r!.points, [], [middle, left])).toBe(false)
+    expect(throughEnds(r!.points, [middle, left])).toBe(false)
+  })
+
+  test('同じ箱の出力から入力へ（ケーブルをはさむ前の、同じ実物の 2 つのポート）：箱を通らない', () => {
+    const r = oppositeSideRoute({ x: 200, y: 80 }, { x: 0, y: 120 }, left, left, [])
+    expect(r).not.toBeNull()
+    expect(throughEnds(r!.points, [left])).toBe(false)
+  })
+
+  test('乱数で 2000 通りの配置：返った道は、両端以外の箱（余白つき）と、両端の箱を通らない。ラベルの点は箱の外', () => {
+    const rand = mulberry32(20261224)
+    const int = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1))
+    let routed = 0
+    for (let n = 0; n < 2000; n++) {
+      // 箱を 3〜8 個。箱どうしのすき間は 40 以上（placement.ts と同じ）
+      const boxes: Rect[] = []
+      const count = int(3, 8)
+      for (let tries = 0; boxes.length < count && tries < 200; tries++) {
+        const r = { x: int(0, 1200), y: int(0, 800), width: int(120, 240), height: int(60, 180) }
+        if (!boxes.some((q) => overlap(grow(r, 20), grow(q, 20)))) boxes.push(r)
+      }
+      const [a, b, ...others] = boxes
+      // 反対側：右（出力）→ 左（入力）か、左（入力）→ 右（出力）
+      const fromRight = rand() < 0.5
+      const s = { x: fromRight ? a.x + a.width : a.x, y: int(a.y + 40, a.y + a.height - 10) }
+      const t = { x: fromRight ? b.x : b.x + b.width, y: int(b.y + 40, b.y + b.height - 10) }
+      const r = oppositeSideRoute(s, t, a, b, others)
+      if (r === null) continue
+      routed++
+      const where = JSON.stringify({ n, s, t, a, b, others, points: r.points })
+      expect(r.points[0], where).toEqual(s)
+      expect(r.points.at(-1), where).toEqual(t)
+      expect(hitsAny(r.points, others, [a, b]), where).toBe(false)
+      expect(throughEnds(r.points, [a, b]), where).toBe(false)
+      const inside = (p: Point, q: Rect) => p.x > q.x && p.x < q.x + q.width && p.y > q.y && p.y < q.y + q.height
+      expect(boxes.some((q) => inside({ x: r.labelX, y: r.labelY }, q)), where).toBe(false)
+    }
+    // 道を作った配置が、十分にある（null ばかりで通っていないのではない）
+    expect(routed).toBeGreaterThan(500)
+  })
+})
+
+// 種を決めた乱数（毎回同じ並び）
+function mulberry32(seed: number): () => number {
+  let a = seed
+  return () => {
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}

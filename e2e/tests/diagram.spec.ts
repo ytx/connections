@@ -536,6 +536,32 @@ test('幅 390 のタッチで、端子を順にタップしてつなぐ', async 
   expect((await getGraph(page, placeId)).connections).toHaveLength(1)
 })
 
+test('横に 3 台：左の出力と右の入力の線は、真ん中の箱の上か下を回る', async ({ page, signIn }) => {
+  await signIn(page)
+  const [pcDef, monitorDef] = await Promise.all([PC, MONITOR].map((d) => createDefinition(page, d)))
+  const placeId = await createPlace(page, '書斎')
+  const leftPc = await addItem(page, placeId, { definition_id: pcDef.id, name: '左の PC', x: 0, y: 0 })
+  await addItem(page, placeId, { definition_id: pcDef.id, name: '真ん中の PC', x: 400, y: 0 })
+  const monitorItem = await addItem(page, placeId, { definition_id: monitorDef.id, x: 800, y: 0 })
+  expect((await connect(page, placeId, portOf(leftPc, 'HDMI 出力'), portOf(monitorItem, 'HDMI 入力'))).status).toBe(201)
+  await openDiagram(page, placeId, 3)
+  await expect(lines(page)).toHaveCount(1)
+  await showDiagram(page)
+
+  // 線の path の外接の長方形が、真ん中の箱の上端より上か、下端より下まで伸びている（画面の座標で比べる）
+  const middle = box(page, '機器: 真ん中の PC')
+  const path = lines(page).locator('path').first()
+  await center(middle)
+  await expect
+    .poll(async () => {
+      const p = await path.boundingBox()
+      const m = await middle.boundingBox()
+      if (!p || !m) return false
+      return p.y < m.y || p.y + p.height > m.y + m.height
+    }, '線が、真ん中の箱を回る')
+    .toBe(true)
+})
+
 test('最初の読み込みに、図のライブラリが入らない', async ({ page, signIn }, testInfo) => {
   // 読み込むファイルの分かれ方は幅によらないので、desktop だけで確かめる
   test.skip(testInfo.project.name !== 'desktop', '幅によらない')
