@@ -306,8 +306,12 @@ export default function Plan({ plan, onMove, onSelectionChange, selection, revea
   )
 
   const instance = useRef<ReactFlowInstance<PlanNode, PlanEdgeType> | null>(null)
+  // 最初の収めが済んだら、図の枠に data-fitted を付ける（e2e が、収める前の位置を測らないように待つ印）。
+  // fitView は、箱を測り終えるまで待ってから収め、済んだら解決する
+  const [fitted, setFitted] = useState(false)
   const onInit = useCallback((i: ReactFlowInstance<PlanNode, PlanEdgeType>) => {
     instance.current = i
+    void i.fitView(fitViewOptions).then(() => setFitted(true))
   }, [])
   const fit = useCallback(() => void instance.current?.fitView(fitViewOptions), [])
 
@@ -330,7 +334,7 @@ export default function Plan({ plan, onMove, onSelectionChange, selection, revea
   }, [reveal, nodes, fit, onRevealed])
 
   return (
-    <div ref={wrapper} className="plan" role="region" aria-label="配置図">
+    <div ref={wrapper} className="plan" role="region" aria-label="配置図" data-fitted={fitted ? 'true' : undefined}>
       <ReactFlow<PlanNode, PlanEdgeType>
         nodes={shownNodes}
         edges={edges}
@@ -357,8 +361,6 @@ export default function Plan({ plan, onMove, onSelectionChange, selection, revea
         ariaLabelConfig={planAriaLabelConfig}
         minZoom={PLAN_MIN_ZOOM}
         maxZoom={PLAN_MAX_ZOOM}
-        fitView
-        fitViewOptions={fitViewOptions}
       >
         <Background gap={GRID_PX} />
         <Controls showInteractive={false} showFitView={false}>

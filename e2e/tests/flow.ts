@@ -27,6 +27,12 @@ export async function centerIn(frame: Locator, l: Locator) {
   return p
 }
 
+// 図を開いた直後の、最初の収め（全体を収める）が済むまで待つ。図は、収め終えると、枠に data-fitted="true" を付ける
+// （Plan.tsx、useDiagramView.ts）。箱が DOM に出た後、収める前の位置を測って押さないように（固定の待ち時間を使わない）
+export async function waitFitted(frame: Locator) {
+  await expect(frame).toHaveAttribute('data-fitted', 'true')
+}
+
 // 図の枠をページの真ん中へ（図の高さは画面より低い。上に何かが開くと、図が画面の下へ押し出されるため）
 export async function showFrame(frame: Locator) {
   await frame.evaluate((el) => el.scrollIntoView({ block: 'center' }))

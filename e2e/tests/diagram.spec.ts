@@ -11,7 +11,7 @@ import {
   portOf,
   type DefinitionOver,
 } from './fixtures'
-import { box, boxAt, centerIn, diagram, dragIn, expectBoxAt, freePort, line, lines, showFrame, takenPort } from './flow'
+import { box, boxAt, centerIn, diagram, dragIn, expectBoxAt, freePort, line, lines, showFrame, takenPort, waitFitted } from './flow'
 
 // ---- 準備に使う定義（API で登録する） ----
 
@@ -65,10 +65,12 @@ const center = (l: Locator) => centerIn(diagram(l.page()), l)
 const showDiagram = (page: Page) => showFrame(diagram(page))
 const dragTo = (page: Page, from: Locator, to: Locator | { dx: number; dy: number }) => dragIn(page, diagram(page), from, to)
 
-// 図が開き、箱が count 個描かれるまで待つ
+// 図が開き、箱が count 個描かれ、最初の収めが済むまで待つ
 async function openDiagram(page: Page, placeId: number, count: number) {
   await page.goto(`/places/${placeId}`)
-  await expect(diagram(page).getByRole('group', { name: /^(機器|ケーブル|アダプタ): / })).toHaveCount(count)
+  const boxes = diagram(page).getByRole('group', { name: /^(機器|ケーブル|アダプタ): / })
+  await expect(boxes).toHaveCount(count)
+  if (count > 0) await waitFitted(diagram(page))
 }
 
 // 線を選ぶ（線は Tab で止まれる。Enter で選ぶ）

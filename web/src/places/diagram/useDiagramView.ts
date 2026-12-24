@@ -1,6 +1,6 @@
 import { getViewportForBounds, type Edge, type Node, type ReactFlowInstance } from '@xyflow/react'
 import { nodeId } from './model'
-import { useCallback, useEffect, useImperativeHandle, useRef, type RefObject } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type RefObject } from 'react'
 import type { DiagramView } from './Diagram'
 import { insideRect, visibleRect, type Rect } from './placement'
 
@@ -80,12 +80,17 @@ export function useDiagramView<N extends Node, E extends Edge>(viewRef: RefObjec
     [fit],
   )
 
-  // 最初に、箱を測り終えたら一度だけ収め直す（線とラベルは、箱を測った後に描かれるので、次の描画を待つ）
-  const fitted = useRef(false)
+  // 最初に、箱を測り終えたら一度だけ収め直す（線とラベルは、箱を測った後に描かれるので、次の描画を待つ）。
+  // 収めたら fitted を true にする（図の枠の data-fitted。e2e が、収める前の位置を測らないように待つ印）
+  const started = useRef(false)
+  const [fitted, setFitted] = useState(false)
   useEffect(() => {
-    if (!measured || fitted.current) return
-    fitted.current = true
-    const frame = requestAnimationFrame(fit)
+    if (!measured || started.current) return
+    started.current = true
+    const frame = requestAnimationFrame(() => {
+      fit()
+      setFitted(true)
+    })
     return () => cancelAnimationFrame(frame)
   }, [measured, fit])
 
@@ -101,7 +106,7 @@ export function useDiagramView<N extends Node, E extends Edge>(viewRef: RefObjec
     }),
     [rects],
   )
-  return { wrapper, onInit, fit, reveal }
+  return { wrapper, onInit, fit, reveal, fitted }
 }
 
 // 置いたばかりの実物（itemId）の箱を、React Flow が測り終えてから見せる（取り直しで箱が現れた後）。見せたら onRevealed

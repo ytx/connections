@@ -15,7 +15,7 @@ import {
   portOf,
   type DefinitionOver,
 } from './fixtures'
-import { box, boxAt, centerIn, diagram, dragIn, expectBoxAt, freePort, line, showFrame } from './flow'
+import { box, boxAt, centerIn, diagram, dragIn, expectBoxAt, freePort, line, showFrame, waitFitted } from './flow'
 
 // ---- 準備に使う定義（API で登録する）。大きさは cm ----
 
@@ -70,11 +70,12 @@ const boxSize = (b: Locator) => b.evaluate((el) => [(el as HTMLElement).offsetWi
 const responseOf = (page: Page, method: string, path: string) =>
   page.waitForResponse((r) => r.request().method() === method && new URL(r.url()).pathname === path)
 
-// 部屋の配置図を開き、実物の箱が count 個描かれるまで待つ
+// 部屋の配置図を開き、実物の箱が count 個描かれ、最初の収めが済むまで待つ
 async function openPlan(page: Page, placeId: number, roomId: number, count: number) {
   await page.goto(`/places/${placeId}/plan/${roomId}`)
   await expect(plan(page)).toBeVisible()
   await expect(plan(page).getByRole('group', { name: /^実物: / })).toHaveCount(count)
+  await waitFitted(plan(page))
 }
 
 // 実物の箱を押して選ぶ（選んだもののパネルが出る）
