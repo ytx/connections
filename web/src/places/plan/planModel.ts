@@ -3,7 +3,7 @@
 // 図（React Flow）に渡すときだけ px に直す。cm と px の変換は、このファイルの中だけで行う
 import { itemTitle } from '../diagram/labels'
 import { toDiagram } from '../diagram/model'
-import type { Furniture, Graph, GraphDefinition, Item, Room } from '../types'
+import type { Furniture, Graph, GraphDefinition, Item, Room, Rotation } from '../types'
 import { distanceCm, isShort } from './lengths'
 
 // 図の倍率（1 cm を 2 px）と、大きさの分からない実物の丸の直径（cm）
@@ -151,4 +151,20 @@ export function toPlan(graph: Graph, roomId: number): Plan {
     }
   }
   return { room, furniture, placed, unplaced, links, elsewhere }
+}
+
+// 新しく置く実物の中心：部屋の真ん中（cm の整数に丸める）
+export function roomCenter(room: Room): { x_cm: number; y_cm: number } {
+  return { x_cm: Math.round(room.width_cm / 2), y_cm: Math.round(room.depth_cm / 2) }
+}
+
+// 新しく足す家具の左上の角：真ん中 − 大きさの半分（整数に丸め、長方形の全体が部屋に収まるように詰める）
+export function furnitureSpot(room: Room, width_cm: number, depth_cm: number): { x_cm: number; y_cm: number } {
+  const fit = (size: number, room_cm: number) => Math.min(Math.max(0, room_cm - size), Math.max(0, Math.round((room_cm - size) / 2)))
+  return { x_cm: fit(width_cm, room.width_cm), y_cm: fit(depth_cm, room.depth_cm) }
+}
+
+// 90 度回した向き（270 の次は 0）
+export function turned(rotation: Rotation): Rotation {
+  return ((rotation + 90) % 360) as Rotation
 }

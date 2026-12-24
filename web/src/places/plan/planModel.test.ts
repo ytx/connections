@@ -10,6 +10,9 @@ import {
   furnitureCm,
   furnitureNodePosition,
   furnitureUnder,
+  furnitureSpot,
+  roomCenter,
+  turned,
   itemCenterCm,
   itemNodePosition,
   toCm,
@@ -321,5 +324,23 @@ describe('toPlan', () => {
 
   test('無い部屋は、壊れた内容として投げる', () => {
     expect(() => toPlan(graphOf({ rooms: twoRooms }), 9)).toThrow()
+  })
+})
+
+describe('新しく置く位置と、回した向き', () => {
+  test('実物は部屋の真ん中（整数に丸める）', () => {
+    expect(roomCenter(roomOf({ width_cm: 400, depth_cm: 300 }))).toEqual({ x_cm: 200, y_cm: 150 })
+    expect(roomCenter(roomOf({ width_cm: 401, depth_cm: 301 }))).toEqual({ x_cm: 201, y_cm: 151 })
+  })
+
+  test('家具は、左上の角が「真ん中 − 大きさの半分」。部屋と同じ大きさなら (0, 0)', () => {
+    const room = roomOf({ width_cm: 400, depth_cm: 300 })
+    expect(furnitureSpot(room, 120, 50)).toEqual({ x_cm: 140, y_cm: 125 })
+    expect(furnitureSpot(room, 121, 51)).toEqual({ x_cm: 140, y_cm: 125 })
+    expect(furnitureSpot(room, 400, 300)).toEqual({ x_cm: 0, y_cm: 0 })
+  })
+
+  test('90 度ずつ回す。270 の次は 0', () => {
+    expect([0, 90, 180, 270].map((r) => turned(r as 0 | 90 | 180 | 270))).toEqual([90, 180, 270, 0])
   })
 })

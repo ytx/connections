@@ -126,4 +126,30 @@ describe('usePlanSave', () => {
     await waitFor(() => expect(calls.filter((c) => c.key === 'GET /api/places/1/graph')).toHaveLength(1))
     expect(puts(calls)).toHaveLength(1)
   })
+
+  test('refresh：位置の保存の途中なら、保存が終わってから取り直す。返す Promise は、その取り直しの後に解決する', async () => {
+    let release: (r: Response) => void = () => {}
+    const calls = stubApi({
+      'PUT /api/rooms/1/layout': () => new Promise<Response>((resolve) => (release = resolve)),
+      'GET /api/places/1/graph': () => json(start()),
+    })
+    const { hook } = setup()
+    act(() => void hook.result.current.onMove([{ type: 'item', id: 2, x_cm: 300, y_cm: 250 }]))
+    await waitFor(() => expect(puts(calls)).toHaveLength(1))
+    let done = false
+    act(() => void hook.result.current.refresh().then(() => (done = true)))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(calls.filter((c) => c.key.startsWith('GET'))).toHaveLength(0)
+    expect(done).toBe(false)
+    release(json({ ok: true }))
+    await waitFor(() => expect(done).toBe(true))
+    expect(calls.filter((c) => c.key.startsWith('GET'))).toHaveLength(1)
+  })
+
+  test('refresh：保存の途中でなければ、すぐ取り直す', async () => {
+    const calls = stubApi({ 'GET /api/places/1/graph': () => json(start()) })
+    const { hook } = setup()
+    await act(() => hook.result.current.refresh())
+    expect(calls.map((c) => c.key)).toEqual(['GET /api/places/1/graph'])
+  })
 })

@@ -1,0 +1,158 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, test, vi } from 'vitest'
+import { failure, json, signedIn, stubApi } from '../../test/definitions'
+import { PlanHarness } from '../../test/plan'
+import { furnitureOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, roomOf } from '../../test/places'
+import { renderWithProviders } from '../../test/render'
+import type { Item } from '../types'
+import PlanPanel from './PlanPanel'
+import type { PlanSelection } from './Plan'
+
+// 書斎（部屋 4）。PC（定義 1、60 × 30 × 10）は (100, 80)、モニター（定義 2、大きさの登録なし）は (300, 200)。机（家具 8）
+function serverWith(pc: Partial<Item> = {}) {
+  let items = [
+    itemOf({ id: 1, name: 'PC', room_id: 4, plan_x_cm: 100, plan_y_cm: 80, ...pc }),
+    itemOf({ id: 2, definition_id: 2, name: 'モニター', room_id: 4, plan_x_cm: 300, plan_y_cm: 200 }),
+  ]
+  const graph = () =>
+    graphOf({
+      rooms: [roomOf({ id: 4 })],
+      furniture: [furnitureOf({ id: 8, room_id: 4 })],
+      definitions: [graphDefinitionOf({ width_cm: 60, depth_cm: 30, height_cm: 10 }), monitorDefinition()],
+      items,
+    })
+  // 置き場所の PUT は、サーバと同じく、送った値で実物を書き換えて返す
+  const place = (id: number) => (body: unknown) => {
+    const b = body as { room_id: number | null; x_cm?: number; y_cm?: number; rotation?: 0 | 90 | 180 | 270; height_cm?: number | null }
+    items = items.map((i) =>
+      i.id !== id
+        ? i
+        : b.room_id === null
+          ? { ...i, room_id: null, plan_x_cm: null, plan_y_cm: null, rotation: 0, height_cm: null }
+          : { ...i, room_id: b.room_id, plan_x_cm: b.x_cm!, plan_y_cm: b.y_cm!, rotation: b.rotation!, height_cm: b.height_cm! },
+    )
+    return json({ item: items.find((i) => i.id === id) })
+  }
+  const calls = stubApi({
+    'GET /api/places/1/graph': () => json(graph()),
+    'PUT /api/items/1/placement': place(1),
+    'PUT /api/items/2/placement': place(2),
+  })
+  return { calls, bodies: (key: string) => calls.filter((c) => c.key === key).map((c) => c.body) }
+}
+
+function renderPanel(selection: PlanSelection, onClose = vi.fn()) {
+  const r = renderWithProviders(
+    <PlanHarness roomId={4}>
+      {({ graph, plan, actions }) => <PlanPanel graph={graph} plan={plan} selection={selection} actions={actions} onClose={onClose} />}
+    </PlanHarness>,
+    { route: '/places/1/plan/4', me: signedIn },
+  )
+  return { ...r, onClose }
+}
+
+const heightInput = () => screen.getByLabelText('床からの高さ（cm）')
+
+describe('PlanPanel（実物）', () => {
+  test('名前、定義の大きさ、向き、結線図へのリンク', async () => {
+    serverWith()
+    renderPanel({ type: 'item', id: 1 })
+    const panel = await screen.findByRole('region', { name: '選んだもの' })
+    expect(within(panel).getByRole('heading', { name: '機器: PC' })).toBeInTheDocument()
+    expect(within(panel).getByText('大きさ：60 × 30 × 10 cm')).toBeInTheDocument()
+    expect(within(panel).queryByText('大きさの登録がありません')).not.toBeInTheDocument()
+    expect(within(panel).getByText('向き：0 度')).toBeInTheDocument()
+    expect(within(panel).getByRole('link', { name: '結線図で見る' })).toHaveAttribute('href', '/places/1')
+  })
+
+  test('大きさの無い定義には「大きさの登録がありません」と、定義を直す画面へのリンク', async () => {
+    serverWith()
+    renderPanel({ type: 'item', id: 2 })
+    const panel = await screen.findByRole('region', { name: '選んだもの' })
+    expect(within(panel).getByText('大きさの登録がありません')).toBeInTheDocument()
+    expect(within(panel).getByRole('link', { name: '定義に大きさを入れる' })).toHaveAttribute('href', '/definitions/2/edit')
+  })
+
+  test('「90 度回す」を 4 回 → 向きは 90、180、270、0 の順に送られ、位置と高さは変わらない', async () => {
+    const server = serverWith({ height_cm: 72.5 })
+    const r = renderPanel({ type: 'item', id: 1 })
+    for (const deg of [90, 180, 270, 0]) {
+      await r.user.click(await screen.findByRole('button', { name: '90 度回す' }))
+      expect(await screen.findByText(`向き：${deg} 度`)).toBeInTheDocument()
+    }
+    expect(server.bodies('PUT /api/items/1/placement')).toEqual(
+      [90, 180, 270, 0].map((rotation) => ({ room_id: 4, x_cm: 100, y_cm: 80, rotation, height_cm: 72.5 })),
+    )
+  })
+
+  test('高さに 72.5 → 送る（位置と向きは、いまの値）', async () => {
+    const server = serverWith({ rotation: 180 })
+    const r = renderPanel({ type: 'item', id: 1 })
+    await r.user.type(await screen.findByLabelText('床からの高さ（cm）'), '72.5')
+    await r.user.click(screen.getByRole('button', { name: '高さを保存する' }))
+    expect(await screen.findByText('保存しました')).toBeInTheDocument()
+    expect(server.bodies('PUT /api/items/1/placement')).toEqual([{ room_id: 4, x_cm: 100, y_cm: 80, rotation: 180, height_cm: 72.5 }])
+  })
+
+  test.each([['501'], ['-1'], ['たかい'], ['72.55']])('高さに %s → 送らずに、欄に文', async (raw) => {
+    const server = serverWith()
+    const r = renderPanel({ type: 'item', id: 1 })
+    await r.user.type(await screen.findByLabelText('床からの高さ（cm）'), raw)
+    await r.user.click(screen.getByRole('button', { name: '高さを保存する' }))
+    expect(heightInput()).toHaveAccessibleDescription(expect.stringContaining('高さは 0 から 500 の数（cm、小数は 1 桁まで）で入れてください'))
+    expect(server.bodies('PUT /api/items/1/placement')).toEqual([])
+  })
+
+  test('高さを空にする → null を送る', async () => {
+    const server = serverWith({ height_cm: 70 })
+    const r = renderPanel({ type: 'item', id: 1 })
+    const input = await screen.findByLabelText('床からの高さ（cm）')
+    expect(input).toHaveValue('70')
+    await r.user.clear(input)
+    await r.user.click(screen.getByRole('button', { name: '高さを保存する' }))
+    await waitFor(() => expect(server.bodies('PUT /api/items/1/placement')).toEqual([{ room_id: 4, x_cm: 100, y_cm: 80, rotation: 0, height_cm: null }]))
+  })
+
+  test('「部屋から外す」→ { room_id: null } だけを送り、パネルを閉じる。実物が消えない旨の文がある', async () => {
+    const server = serverWith()
+    const r = renderPanel({ type: 'item', id: 1 })
+    expect(await screen.findByText('外しても、実物は消えません。結線図と結線は、そのまま残ります')).toBeInTheDocument()
+    await r.user.click(screen.getByRole('button', { name: '部屋から外す' }))
+    await waitFor(() => expect(r.onClose).toHaveBeenCalledTimes(1))
+    expect(server.bodies('PUT /api/items/1/placement')).toEqual([{ room_id: null }])
+  })
+})
+
+describe('PlanPanel（家具）', () => {
+  test('名前と大きさのフォームと、消す（確かめの文つき）', async () => {
+    let deleted = false
+    const calls = stubApi({
+      'GET /api/places/1/graph': () => json(graphOf({ rooms: [roomOf({ id: 4 })], furniture: deleted ? [] : [furnitureOf({ id: 8, room_id: 4 })] })),
+      'DELETE /api/furniture/8': () => {
+        deleted = true
+        return json({ ok: true })
+      },
+    })
+    const r = renderPanel({ type: 'furniture', id: 8 })
+    const panel = await screen.findByRole('region', { name: '選んだもの' })
+    expect(within(panel).getByRole('heading', { name: '家具: 机' })).toBeInTheDocument()
+    expect(within(panel).getByLabelText('家具の名前')).toHaveValue('机')
+    await r.user.click(within(panel).getByRole('button', { name: '家具を消す' }))
+    expect(within(panel).getByText('この家具を消します。上の実物は、その場所に残ります')).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'やめる' })).toHaveFocus()
+    await r.user.click(within(panel).getByRole('button', { name: '削除を確定する' }))
+    await waitFor(() => expect(r.onClose).toHaveBeenCalledTimes(1))
+    expect(calls.map((c) => c.key)).toContain('DELETE /api/furniture/8')
+  })
+
+  test('回す操作の失敗（422、知らない欄）は、パネルの上にまとめて出す', async () => {
+    stubApi({
+      'GET /api/places/1/graph': () =>
+        json(graphOf({ rooms: [roomOf({ id: 4 })], items: [itemOf({ id: 1, name: 'PC', room_id: 4, plan_x_cm: 10, plan_y_cm: 10 }), itemOf({ id: 2, definition_id: 2 })] })),
+      'PUT /api/items/1/placement': () => failure(422, 'VALIDATION', { x_cm: '部屋の外に出ます' }),
+    })
+    const r = renderPanel({ type: 'item', id: 1 })
+    await r.user.click(await screen.findByRole('button', { name: '90 度回す' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('部屋の外に出ます')
+  })
+})

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useRef } from 'react'
+import { useCallback, useRef } from 'react'
 import { codeOf } from '../../app/queryClient'
 import { placeKeys, saveRoomLayout } from '../api'
 import type { Graph, LayoutPosition, RoomLayout } from '../types'
@@ -67,12 +67,22 @@ function withLayout(graph: Graph, layout: RoomLayout): Graph {
 // 配置図の位置の保存（useLayoutSave と同じ作り）。動いた家具と実物だけを、1 回の PUT /rooms/{id}/layout で送る。
 // 送る前に graph の位置を先に書き換える（保存を待つ間に、箱が元の位置へ戻らないように）。
 // 失敗したら（422 を含む）、位置を元に戻し、graph を取り直す。送り直さない。
-// 矢印キーで続けて動かしたときのまとめ（500 ms）は、図（Plan）が行う
+// 矢印キーで続けて動かしたときのまとめ（500 ms）は、図（Plan）が行う。
+// refresh（配置図の編集の後の取り直し）：位置の保存の途中なら、保存が終わるまで待つ（useLayoutSave と同じ）。
+// 返す Promise は、取り直しが終わったときに解決する
 export function usePlanSave(placeId: number, roomId: number) {
   const client = useQueryClient()
   const key = placeKeys.graph(placeId)
   const saving = useRef(0)
   const refreshLater = useRef(false)
+  // 保存の後の取り直しを待っている refresh
+  const waiting = useRef<(() => void)[]>([])
+
+  const refresh = useCallback((): Promise<void> => {
+    if (saving.current === 0) return client.invalidateQueries({ queryKey: placeKeys.graph(placeId), exact: true })
+    refreshLater.current = true
+    return new Promise<void>((resolve) => waiting.current.push(resolve))
+  }, [client, placeId])
 
   const save = useMutation({
     mutationFn: (layout: RoomLayout) => saveRoomLayout(roomId, layout),
@@ -101,7 +111,8 @@ export function usePlanSave(placeId: number, roomId: number) {
       saving.current -= 1
       if (saving.current === 0 && refreshLater.current) {
         refreshLater.current = false
-        void client.invalidateQueries({ queryKey: key })
+        const done = waiting.current.splice(0)
+        void client.invalidateQueries({ queryKey: key }).then(() => done.forEach((resolve) => resolve()))
       }
     },
   })
@@ -116,5 +127,5 @@ export function usePlanSave(placeId: number, roomId: number) {
     return true
   }
   const failed = save.isError && codeOf(save.error) !== 'UNAUTHENTICATED'
-  return { onMove, failed }
+  return { onMove, failed, refresh }
 }

@@ -4,12 +4,13 @@ import { messageFor } from '../../api/session'
 import { codeOf } from '../../app/queryClient'
 import { useBusy } from '../../app/useBusy'
 import type { Room, RoomInput } from '../types'
+import { parseCm, sizeMessage } from './cm'
 
 // サーバの決まり（Rooms::NAME_MAX、RoomInput::MIN_ROOM、MAX_ROOM）
 const NAME_MAX = 60
 const MIN_CM = 50
 const MAX_CM = 5000
-const SIZE_MESSAGE = `${MIN_CM} から ${MAX_CM} の整数（cm）で入れてください`
+const SIZE_MESSAGE = sizeMessage(MIN_CM, MAX_CM)
 const NAME_MESSAGE = '名前を入れてください'
 
 type Field = 'name' | 'width_cm' | 'depth_cm'
@@ -17,13 +18,6 @@ const FIELDS: readonly Field[] = ['name', 'width_cm', 'depth_cm']
 type Errors = { fields: Partial<Record<Field, string>>; top: string | null }
 const NO_ERRORS: Errors = { fields: {}, top: null }
 
-// 全角の数字も受ける。整数で、範囲の中だけ
-function parseCm(raw: string): number | null {
-  const s = raw.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).trim()
-  if (!/^\d+$/.test(s)) return null
-  const n = Number(s)
-  return n >= MIN_CM && n <= MAX_CM ? n : null
-}
 
 // サーバの誤り。欄のある文は欄に、ほかはフォームの上に出す。ログインの切れは、ログインの画面に任せる
 function errorsOf(error: unknown): Errors {
@@ -71,8 +65,8 @@ export default function RoomForm({ room, submitLabel, save, onCancel, focusOnOpe
     e.preventDefault()
     if (busy) return
     const trimmed = name.trim()
-    const w = parseCm(width)
-    const d = parseCm(depth)
+    const w = parseCm(width, MIN_CM, MAX_CM)
+    const d = parseCm(depth, MIN_CM, MAX_CM)
     const fields: Errors['fields'] = {}
     if (trimmed === '') fields.name = NAME_MESSAGE
     if (w === null) fields.width_cm = SIZE_MESSAGE

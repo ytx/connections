@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeAll, describe, expect, test, vi } from 'vitest'
 import { cableDefinition, connectionOf, furnitureOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, roomOf } from '../../test/places'
 import type { Graph } from '../types'
-import Plan from './Plan'
+import Plan, { type PlanSelection } from './Plan'
 import { toPlan } from './planModel'
 import type { PlanMove } from './usePlanSave'
 
@@ -190,5 +190,47 @@ describe('Plan', () => {
     fireEvent.keyDown(nodeOf(container, 'furniture-1'), { key: 'ArrowDown' })
     await waitFor(() => expect(nodeOf(container, 'item-2').style.transform).not.toBe(monitor1))
     expect(nodeOf(container, 'item-1').style.transform).toBe(pc1)
+  })
+
+  test('選択を外から渡すと、箱の選ばれた状態が合う（null で外れる）。外れた後に同じ箱を選び直せる', async () => {
+    const onSelectionChange = vi.fn()
+    const ui = (selection: PlanSelection | null) => (
+      <div style={{ width: 800, height: 600 }}>
+        <Plan plan={toPlan(graph(), 1)} onMove={() => true} selection={selection} onSelectionChange={onSelectionChange} />
+      </div>
+    )
+    const { container, rerender } = render(ui({ type: 'furniture', id: 2 }))
+    await waitFor(() => expect(nodeOf(container, 'furniture-2')).toHaveClass('selected'))
+    rerender(ui(null))
+    await waitFor(() => expect(nodeOf(container, 'furniture-2')).not.toHaveClass('selected'))
+    const shelf = nodeOf(container, 'furniture-2')
+    shelf.focus()
+    fireEvent.keyDown(shelf, { key: 'Enter' })
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ type: 'furniture', id: 2 })
+  })
+
+  test('足したばかりのもの（reveal）は、図に現れてから onRevealed を呼ぶ', async () => {
+    const onRevealed = vi.fn()
+    const ui = (g: Graph) => (
+      <div style={{ width: 800, height: 600 }}>
+        <Plan plan={toPlan(g, 1)} onMove={() => true} reveal={{ type: 'furniture', id: 9 }} onRevealed={onRevealed} />
+      </div>
+    )
+    const { rerender } = render(ui(graph()))
+    expect(onRevealed).not.toHaveBeenCalled()
+    const next = graph()
+    next.furniture = [...next.furniture, furnitureOf({ id: 9, name: 'ラック', x_cm: 10, y_cm: 200, width_cm: 40, depth_cm: 40 })]
+    rerender(ui(next))
+    await waitFor(() => expect(onRevealed).toHaveBeenCalledTimes(1))
+  })
+
+  test('実物を選んでも、その線は実物の箱より上に上がらない（箱の上を線が横切らない）', async () => {
+    const { container } = renderPlan()
+    const pc = nodeOf(container, 'item-1')
+    pc.focus()
+    fireEvent.keyDown(pc, { key: 'Enter' })
+    await waitFor(() => expect(pc).toHaveClass('selected'))
+    const edge = container.querySelector<SVGElement>('.react-flow__edge')!.closest<SVGElement>('svg')!
+    expect(Number(edge.style.zIndex)).toBeLessThan(Number(pc.style.zIndex))
   })
 })

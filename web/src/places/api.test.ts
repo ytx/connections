@@ -7,25 +7,22 @@ import {
   afterRoomDeleted,
   afterRoomSaved,
   connect,
-  createFurniture,
   createPlace,
   createRoom,
-  deleteFurniture,
   deleteItem,
   deletePlace,
   deleteRoom,
   disconnect,
   getGraph,
   listPlaces,
-  placeItem,
   renamePlace,
   saveLayout,
   saveRoomLayout,
   swapCable,
-  updateFurniture,
   updateItem,
   updateRoom,
 } from './api'
+import { createFurniture, deleteFurniture, placeItem, updateFurniture } from './plan/editApi'
 
 const ok = () => json({ ok: true })
 const direct = () => json({ connections: [connectionOf()], item: null, definition: null }, 201)

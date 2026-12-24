@@ -1,0 +1,20 @@
+// 画面の保存の操作（結線図、配置図）の結果の形と、失敗の文のまとめ方
+
+// 操作の結果。失敗のときは、欄の誤り（422 の fields）と、上に出す文。
+// closed は、ページの側で扱った誤り（404、409 PORT_TAKEN、ログインの切れ）。開いている欄やパネルは閉じてよい
+export type Outcome = { ok: true } | { ok: false; fields: Record<string, string>; top: string | null; closed: boolean }
+
+// 送らなかった（ほかの操作を送っている最中など）
+export const SKIPPED: Outcome = { ok: false, fields: {}, top: null, closed: false }
+// ページの側で扱った誤り
+export const CLOSED: Outcome = { ok: false, fields: {}, top: null, closed: true }
+
+// 失敗の文のうち、欄の近くに出していないもの（上の文と、置き場の無い欄の文）を 1 つの文にする。無ければ null
+export function unplacedText(outcome: Outcome, placed: readonly string[] = []): string | null {
+  if (outcome.ok) return null
+  const rest = Object.entries(outcome.fields)
+    .filter(([key]) => !placed.includes(key))
+    .map(([, text]) => text)
+  const texts = [outcome.top, ...rest].filter((t): t is string => t !== null && t !== '')
+  return texts.length > 0 ? texts.join('。') : null
+}

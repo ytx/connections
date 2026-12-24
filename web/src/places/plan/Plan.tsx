@@ -13,6 +13,7 @@ import '@xyflow/react/dist/style.css'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ariaLabelConfig } from '../diagram/a11y'
 import FitViewButton from '../diagram/FitViewButton'
+import { insideRect, visibleRect } from '../diagram/placement'
 import FurnitureNode, { type FurnitureNodeType } from './FurnitureNode'
 import PlanEdge, { type PlanEdgeType } from './PlanEdge'
 import PlanItemNode, { CENTER_HANDLE, type PlanItemNodeType } from './PlanItemNode'
@@ -43,6 +44,11 @@ export type PlanProps = {
   onMove: (moves: PlanMove[]) => boolean | void
   // 選んだもの（無ければ null）が変わったとき
   onSelectionChange?: (selection: PlanSelection | null) => void
+  // 渡すと、箱の選ばれた状態を、これに合わせる（図の外で選ぶのをやめたとき、選んだものが消えたとき）
+  selection?: PlanSelection | null
+  // 足した・置いたばかりのもの。図に現れたら、見えている範囲に無ければ全体を収め直し、onRevealed を呼ぶ
+  reveal?: PlanSelection | null
+  onRevealed?: () => void
 }
 
 const nodeTypes = { room: RoomNode, furniture: FurnitureNode, planItem: PlanItemNode }
@@ -68,6 +74,7 @@ const planAriaLabelConfig = {
 
 const furnitureNodeId = (id: number) => `furniture-${id}`
 const itemNodeId = (id: number) => `item-${id}`
+const nodeIdOf = (s: PlanSelection) => (s.type === 'furniture' ? furnitureNodeId(s.id) : itemNodeId(s.id))
 function selectionOf(nodeId: string): PlanSelection | null {
   const m = /^(furniture|item)-([1-9]\d*)$/.exec(nodeId)
   if (!m) return null
@@ -157,7 +164,7 @@ function itemAt(n: PlanItemNodeType): PlacedItem['item'] {
 // （「乗っている」は、動かし始めた時点の位置で決める。React Flow の親子（parentId）は使わない。乗っているかは
 // 位置で決まり、動かすたびに変わるうえ、親子にすると実物の動ける範囲が家具の中に限られるため）。
 // 線は、つなげない・選べない・Tab で止まらない
-export default function Plan({ plan, onMove, onSelectionChange }: PlanProps) {
+export default function Plan({ plan, onMove, onSelectionChange, selection, reveal = null, onRevealed }: PlanProps) {
   const [nodes, setNodes] = useState<PlanNode[]>(() => toNodes(plan))
   const [shownPlan, setShownPlan] = useState(plan)
   if (shownPlan !== plan) {
@@ -204,6 +211,18 @@ export default function Plan({ plan, onMove, onSelectionChange }: PlanProps) {
   useEffect(() => {
     onSelectRef.current = onSelectionChange
   }, [onSelectionChange])
+  // 外から選択を渡されたら、箱の選ばれた状態を、それに合わせる（React Flow の中の選択の変化は、onSelectionChange で伝える）
+  const controlledId = selection === undefined ? undefined : selection === null ? null : nodeIdOf(selection)
+  useEffect(() => {
+    if (controlledId !== undefined) selected.current = controlledId
+  }, [controlledId])
+  const shownNodes = useMemo(
+    () =>
+      controlledId === undefined
+        ? nodes
+        : nodes.map((n) => (Boolean(n.selected) === (n.id === controlledId) ? n : ({ ...n, selected: n.id === controlledId } as PlanNode))),
+    [nodes, controlledId],
+  )
 
   const flush = useCallback(() => {
     if (timer.current !== null) clearTimeout(timer.current)
@@ -292,10 +311,28 @@ export default function Plan({ plan, onMove, onSelectionChange }: PlanProps) {
   }, [])
   const fit = useCallback(() => void instance.current?.fitView(fitViewOptions), [])
 
+  // 足した・置いたばかりのものが現れたら、その箱が見えている範囲に無いときだけ、全体を収め直す
+  const wrapper = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (reveal === null) return
+    const node = nodes.find((n) => n.id === nodeIdOf(reveal))
+    if (!node) return
+    const i = instance.current
+    const root = wrapper.current
+    if (i && root) {
+      const box = { ...node.position, width: node.width ?? 0, height: node.height ?? 0 }
+      if (!insideRect(visibleRect(i.getViewport(), root.clientWidth, root.clientHeight), box)) {
+        // 図の中の箱の一覧（React Flow の store）が新しい内容になってから収める
+        requestAnimationFrame(fit)
+      }
+    }
+    onRevealed?.()
+  }, [reveal, nodes, fit, onRevealed])
+
   return (
-    <div className="plan" role="region" aria-label="配置図">
+    <div ref={wrapper} className="plan" role="region" aria-label="配置図">
       <ReactFlow<PlanNode, PlanEdgeType>
-        nodes={nodes}
+        nodes={shownNodes}
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
@@ -315,6 +352,8 @@ export default function Plan({ plan, onMove, onSelectionChange }: PlanProps) {
         deleteKeyCode={null}
         // 選んだ家具を、実物より上に上げない（上げると、乗っている実物が家具の下に隠れる）
         elevateNodesOnSelect={false}
+        // 選んだ実物の線を、実物の箱より上に上げない（上げると、選んだ箱の上を線が横切る）
+        elevateEdgesOnSelect={false}
         ariaLabelConfig={planAriaLabelConfig}
         minZoom={PLAN_MIN_ZOOM}
         maxZoom={PLAN_MAX_ZOOM}

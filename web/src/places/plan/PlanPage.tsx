@@ -8,11 +8,9 @@ import { GraphLoadFailed, PlaceNotFound } from '../PlaceStatus'
 import type { Graph } from '../types'
 import PlaceTabs from '../PlaceTabs'
 import { planPath } from './paths'
-import Plan from './Plan'
-import PlanList from './PlanList'
+import PlanEditor from './PlanEditor'
 import { toPlan } from './planModel'
 import RoomList, { CreateRoomForm } from './RoomList'
-import { usePlanSave } from './usePlanSave'
 
 function RoomNotFound({ placeId }: { placeId: number }) {
   return (
@@ -25,9 +23,8 @@ function RoomNotFound({ placeId }: { placeId: number }) {
   )
 }
 
-// 1 つの部屋の配置図と、その下の文字の一覧。動かした位置を保存する（失敗したら取り直して、誤りを出す）
-function RoomPlan({ placeId, graph, roomId }: { placeId: number; graph: Graph; roomId: number }) {
-  const save = usePlanSave(placeId, roomId)
+// 1 つの部屋の配置図。graph から部屋の分を作り、編集（PlanEditor）に渡す
+function RoomPlan({ graph, roomId }: { graph: Graph; roomId: number }) {
   const plan = useMemo(() => {
     try {
       return toPlan(graph, roomId)
@@ -36,17 +33,7 @@ function RoomPlan({ placeId, graph, roomId }: { placeId: number; graph: Graph; r
     }
   }, [graph, roomId])
   if (plan === null) return <p role="alert" className="error">場所の内容を読めませんでした。読み込み直してください</p>
-  return (
-    <>
-      {save.failed && (
-        <p role="alert" className="error">
-          位置を保存できませんでした
-        </p>
-      )}
-      <Plan plan={plan} onMove={save.onMove} />
-      <PlanList plan={plan} />
-    </>
-  )
+  return <PlanEditor graph={graph} plan={plan} />
 }
 
 // 場所の配置図（/places/:id/plan と /places/:id/plan/:roomId）。
@@ -85,7 +72,7 @@ export default function PlanPage() {
     body = (
       <>
         <RoomList key={room.id} placeId={id} rooms={rooms} current={room} />
-        <RoomPlan key={`plan-${room.id}`} placeId={id} graph={graph.data} roomId={room.id} />
+        <RoomPlan key={`plan-${room.id}`} graph={graph.data} roomId={room.id} />
       </>
     )
   }
