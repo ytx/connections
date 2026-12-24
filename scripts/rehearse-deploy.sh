@@ -79,8 +79,10 @@ if ! grep -Eq '^送る [01] 件、消す 0 件' .rehearse-run2.log; then
   echo "2 回目の件数が想定と違います（送る 0 件か 1 件、消す 0 件のはず）" >&2; rm -f .rehearse-run*.log; exit 1
 fi
 # 空の DB への 1 回目は、すべての migration を適用し、2 回目は何も適用しない
+# 結果をいったん変数に受ける（pipefail の下で grep -q をパイプの後ろに置くと、前の grep が SIGPIPE で止まり、失敗と判断されうる）
+migrate_lines="$(grep -E '^migrate: ' .rehearse-run1.log || true)"
 for f in api/migrations/*.sql; do
-  if ! grep -E '^migrate: ' .rehearse-run1.log | grep -Fq "\"$(basename "$f")\""; then
+  if [[ "$migrate_lines" != *"\"$(basename "$f")\""* ]]; then
     echo "1 回目の migrate で $(basename "$f") が適用されていません" >&2; rm -f .rehearse-run*.log; exit 1
   fi
 done

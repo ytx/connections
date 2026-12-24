@@ -84,7 +84,7 @@ final class Furniture
      * @return int 新しい家具の id
      * @throws \OutOfBoundsException その人の部屋が無い
      * @throws TooManyFurniture 部屋の家具が、すでに上限の数ある
-     * @throws OutOfRoom 部屋からはみ出す（x_cm の欄）
+     * @throws OutOfRoom 部屋からはみ出す（横にはみ出せば x_cm、縦だけなら y_cm の欄）
      */
     public function create(int $roomId, int $ownerId, string $name, int $x, int $y, int $w, int $d): int
     {
@@ -100,7 +100,8 @@ final class Furniture
                 throw new TooManyFurniture('家具の数が上限です');
             }
             if (!self::fits($x, $y, $w, $d, $room['width_cm'], $room['depth_cm'])) {
-                throw new OutOfRoom('x_cm', self::OUTSIDE_MESSAGE);
+                // 横（x の向き）にはみ出すなら x_cm、縦だけなら y_cm
+                throw new OutOfRoom($x < 0 || $x + $w > $room['width_cm'] ? 'x_cm' : 'y_cm', self::OUTSIDE_MESSAGE);
             }
             $now = $this->now();
             $this->pdo->prepare('INSERT INTO furniture (room_id, name, x_cm, y_cm, width_cm, depth_cm, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')

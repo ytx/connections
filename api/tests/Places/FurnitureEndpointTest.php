@@ -159,8 +159,10 @@ final class FurnitureEndpointTest extends PlaceCase
             'x が負' => [['x_cm' => -1] + $ok, 'x_cm'],
             'y が負' => [['y_cm' => -1] + $ok, 'y_cm'],
             '右端が部屋の幅を 1 cm 超える' => [['x_cm' => 281] + $ok, 'x_cm'],
-            '下端が部屋の奥行きを 1 cm 超える' => [['y_cm' => 241] + $ok, 'x_cm'],
+            '下端が部屋の奥行きを 1 cm 超える（下だけ）' => [['y_cm' => 241] + $ok, 'y_cm'],
             '幅が部屋より広い' => [['x_cm' => 0, 'width_cm' => 401] + $ok, 'x_cm'],
+            '奥行きが部屋より深い（下だけ）' => [['y_cm' => 0, 'depth_cm' => 301] + $ok, 'y_cm'],
+            '右にも下にもはみ出す' => [['x_cm' => 281, 'y_cm' => 241] + $ok, 'x_cm'],
             '幅が 4' => [['width_cm' => 4] + $ok, 'width_cm'],
             '奥行きが 4' => [['depth_cm' => 4] + $ok, 'depth_cm'],
             '幅が小数' => [['width_cm' => 120.5] + $ok, 'width_cm'],
@@ -208,6 +210,8 @@ final class FurnitureEndpointTest extends PlaceCase
         ], $res->body['error']['fields']);
         $res = $this->call('POST', "/rooms/{$room['id']}/furniture", ['name' => '机', 'x_cm' => 281, 'y_cm' => 0, 'width_cm' => 120, 'depth_cm' => 60], $this->a['cookies']);
         $this->assertSame(['x_cm' => '部屋の外に出ます'], $res->body['error']['fields']);
+        $res = $this->call('POST', "/rooms/{$room['id']}/furniture", ['name' => '机', 'x_cm' => 0, 'y_cm' => 241, 'width_cm' => 120, 'depth_cm' => 60], $this->a['cookies']);
+        $this->assertSame(['y_cm' => '部屋の外に出ます'], $res->body['error']['fields']);
     }
 
     /** @return array<string, array{0:array<string,mixed>, 1:string}> 机（(50, 50)、120 × 60）を変える本文と、誤りの欄 */
