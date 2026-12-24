@@ -51,7 +51,7 @@ export default function PlanList({ plan }: { plan: Plan }) {
       </Section>
       <Section title="ケーブル" empty={plan.links.length === 0}>
         {plan.links.map((l) => (
-          <li key={l.key} className={l.short ? 'plan-list-short' : undefined}>
+          <li key={l.key}>
             {linkText(l)}
             {l.short && (
               <>

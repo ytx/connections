@@ -5,7 +5,7 @@ type Props = { placeId: number; current: 'diagram' | 'plan' }
 // 場所のページの、結線図と配置図の切り替え。いまのほうに aria-current="page"
 export default function PlaceTabs({ placeId, current }: Props) {
   const tab = (to: string, label: string, me: Props['current']) => (
-    <Link to={to} className="place-tab" aria-current={current === me ? 'page' : undefined}>
+    <Link to={to} aria-current={current === me ? 'page' : undefined}>
       {label}
     </Link>
   )
