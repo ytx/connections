@@ -59,6 +59,36 @@ final class RoomEndpointTest extends PlaceCase
         $this->assertSame(200, $again->status);
     }
 
+    public function testShrinkingPastFurnitureIsRejected(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $room = $this->room($this->a['cookies'], $place['id']);
+        // 机は (50, 50)、120 × 60。右端は 170、下端は 110
+        $this->furniture($this->a['cookies'], $room['id']);
+        $before = $this->roomRows();
+        $res = $this->call('PUT', "/rooms/{$room['id']}", ['name' => '書斎', 'width_cm' => 169, 'depth_cm' => 300], $this->a['cookies']);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertSame(['width_cm' => '中のものが、はみ出します'], $res->body['error']['fields']);
+        $res = $this->call('PUT', "/rooms/{$room['id']}", ['name' => '書斎', 'width_cm' => 400, 'depth_cm' => 109], $this->a['cookies']);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertSame(['depth_cm' => '中のものが、はみ出します'], $res->body['error']['fields']);
+        $this->assertSame($before, $this->roomRows());
+        // ちょうど収まる大きさは通る
+        $res = $this->call('PUT', "/rooms/{$room['id']}", ['name' => '書斎', 'width_cm' => 170, 'depth_cm' => 110], $this->a['cookies']);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame([170, 110], [$res->body['room']['width_cm'], $res->body['room']['depth_cm']]);
+    }
+
+    public function testShrinkingChecksOnlyItsOwnFurniture(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $room = $this->room($this->a['cookies'], $place['id']);
+        $other = $this->room($this->a['cookies'], $place['id'], ['name' => '居間', 'width_cm' => 1000]);
+        $this->furniture($this->a['cookies'], $other['id'], ['x_cm' => 800]);
+        $res = $this->call('PUT', "/rooms/{$room['id']}", ['name' => '書斎', 'width_cm' => 50, 'depth_cm' => 50], $this->a['cookies']);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+    }
+
     public function testDelete(): void
     {
         $place = $this->place($this->a['cookies']);

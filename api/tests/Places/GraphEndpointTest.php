@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Tests\Places;
 
 use App\Places\Connections;
+use App\Places\Furniture;
 use App\Places\Graph;
 use App\Places\Items;
 use App\Places\Places;
@@ -188,12 +189,14 @@ final class GraphEndpointTest extends PlaceCase
         }
         $places = new Places($this->pdo, $this->clock->closure());
         $items = new Items($this->pdo, $this->clock->closure(), $places);
+        $rooms = new Rooms($this->pdo, $this->clock->closure(), $places);
         $graph = new Graph(
             $this->pdo,
             $places,
             $items,
             new Connections($this->pdo, $this->clock->closure(), $places, $items),
-            new Rooms($this->pdo, $this->clock->closure(), $places),
+            $rooms,
+            new Furniture($this->pdo, $this->clock->closure(), $places, $rooms),
         );
         $before = $this->questions();
         $result = $graph->load($place['id'], $this->a['id']);

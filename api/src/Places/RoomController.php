@@ -46,7 +46,12 @@ final class RoomController
         $viewerId = $this->viewer($request);
         $room = $this->owned(Ids::path($roomId), $viewerId);
         $input = RoomInput::room($request->json());
-        if (!$this->rooms->update($room['id'], $viewerId, $input['name'], $input['width_cm'], $input['depth_cm'])) {
+        try {
+            $found = $this->rooms->update($room['id'], $viewerId, $input['name'], $input['width_cm'], $input['depth_cm']);
+        } catch (OutOfRoom $e) {
+            throw ItemInput::invalid([$e->field => $e->getMessage()]);
+        }
+        if (!$found) {
             throw self::notFound();
         }
         $updated = $this->rooms->find($room['id']) ?? throw self::notFound();

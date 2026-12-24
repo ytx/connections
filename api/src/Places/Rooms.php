@@ -100,7 +100,10 @@ final class Rooms
      * 部屋の名前と大きさを変える。
      * 場所の id をトランザクションの前に読み、トランザクションの最初の文で場所の行を押さえ、部屋がまだその場所のものかを読み直す
      *
+     * 縮めた後の部屋から、家具の長方形がはみ出すなら断る（判断の読みは、場所の行のロックの後）
+     *
      * @return bool その人の部屋があったか
+     * @throws OutOfRoom 家具がはみ出す（右にはみ出せば width_cm、下だけなら depth_cm の欄）
      */
     public function update(int $roomId, int $ownerId, string $name, int $widthCm, int $depthCm): bool
     {
@@ -111,6 +114,15 @@ final class Rooms
         return $this->transaction(function () use ($roomId, $ownerId, $name, $widthCm, $depthCm, $placeId): bool {
             if ($this->places->ownedBy($placeId, $ownerId, true) === null || $this->inLockedPlace($roomId, $placeId) === null) {
                 return false;
+            }
+            $st = $this->pdo->prepare('SELECT COALESCE(MAX(x_cm + width_cm), 0), COALESCE(MAX(y_cm + depth_cm), 0) FROM furniture WHERE room_id = ?');
+            $st->execute([$roomId]);
+            [$right, $bottom] = array_map('intval', $st->fetch(\PDO::FETCH_NUM));
+            if ($right > $widthCm) {
+                throw new OutOfRoom('width_cm');
+            }
+            if ($bottom > $depthCm) {
+                throw new OutOfRoom('depth_cm');
             }
             // 同じ内容・同じ時刻では、変わった行の数が 0 になるので、あるかどうかは上の読みで決める
             $this->pdo->prepare('UPDATE rooms SET name = ?, width_cm = ?, depth_cm = ?, updated_at = ? WHERE id = ? AND place_id = ?')

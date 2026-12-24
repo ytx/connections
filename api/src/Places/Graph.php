@@ -5,14 +5,16 @@ namespace App\Places;
 
 /**
  * 場所 1 つぶんの内容（場所、実物が指す定義とポート、実物、結線、部屋、家具）を読む。HTTP のことは知らない。
- * 問い合わせの数は、実物や結線の数に比例しない（場所、実物、定義、ポート、結線、部屋を 1 回ずつ）。
+ * 問い合わせの数は、実物や結線の数に比例しない（場所、実物、定義、ポート、結線、部屋、家具を 1 回ずつ）。
  *
  * @phpstan-import-type Item from Items
  * @phpstan-import-type Connection from Connections
+ * @phpstan-import-type FurnitureRow from Furniture
  * @phpstan-type GraphPort array{id:int, port_key:string, label:string, shape:string, gender:string, standard:string, direction:string}
  * @phpstan-type GraphDefinition array{id:int, kind:string, maker:string, model:string, name:string, cable_length_cm:?float, width_cm:?float, depth_cm:?float, height_cm:?float, ports:list<GraphPort>}
  * @phpstan-type GraphRoom array{id:int, name:string, width_cm:int, depth_cm:int}
- * @phpstan-type GraphData array{place:array{id:int, name:string}, definitions:list<GraphDefinition>, items:list<Item>, connections:list<Connection>, rooms:list<GraphRoom>, furniture:list<array<string,mixed>>}
+ * @phpstan-type GraphFurniture array{id:int, room_id:int, name:string, x_cm:int, y_cm:int, width_cm:int, depth_cm:int}
+ * @phpstan-type GraphData array{place:array{id:int, name:string}, definitions:list<GraphDefinition>, items:list<Item>, connections:list<Connection>, rooms:list<GraphRoom>, furniture:list<GraphFurniture>}
  */
 final class Graph
 {
@@ -22,6 +24,7 @@ final class Graph
         private readonly Items $items,
         private readonly Connections $connections,
         private readonly Rooms $rooms,
+        private readonly Furniture $furniture,
     ) {
     }
 
@@ -91,7 +94,26 @@ final class Graph
         return ['id' => $r['id'], 'name' => $r['name'], 'width_cm' => $r['width_cm'], 'depth_cm' => $r['depth_cm']];
     }
 
-    /** @return array{definitions:list<GraphDefinition>, items:list<Item>, connections:list<Connection>, rooms:list<GraphRoom>, furniture:list<array<string,mixed>>} */
+    /**
+     * 家具の行（Furniture の FurnitureRow）を、応答の GraphFurniture にする（場所の id を除く）。家具の API の応答も、これを使う
+     *
+     * @param FurnitureRow $r
+     * @return GraphFurniture
+     */
+    public static function furniture(array $r): array
+    {
+        return [
+            'id' => $r['id'],
+            'room_id' => $r['room_id'],
+            'name' => $r['name'],
+            'x_cm' => $r['x_cm'],
+            'y_cm' => $r['y_cm'],
+            'width_cm' => $r['width_cm'],
+            'depth_cm' => $r['depth_cm'],
+        ];
+    }
+
+    /** @return array{definitions:list<GraphDefinition>, items:list<Item>, connections:list<Connection>, rooms:list<GraphRoom>, furniture:list<GraphFurniture>} */
     private function contents(int $placeId): array
     {
         $items = $this->items->inPlace($placeId);
@@ -136,8 +158,7 @@ final class Graph
             'items' => $items,
             'connections' => $this->connections->inPlace($placeId),
             'rooms' => array_map(self::room(...), $this->rooms->inPlace($placeId)),
-            // 家具は区切り 6 の Task 4 で入る
-            'furniture' => [],
+            'furniture' => array_map(self::furniture(...), $this->furniture->inPlace($placeId)),
         ];
     }
 

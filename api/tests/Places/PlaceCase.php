@@ -47,6 +47,21 @@ abstract class PlaceCase extends ApiCase
     }
 
     /**
+     * 家具を置く（201 を確かめる）。既定は 名前「机」、位置 (50, 50)、120 × 60
+     *
+     * @param array<string,string> $cookies
+     * @param array<string,mixed> $over 本文の値
+     * @return array<string,mixed> 置いた家具（Furniture）
+     */
+    protected function furniture(array $cookies, int $roomId, array $over = []): array
+    {
+        $body = array_replace(['name' => '机', 'x_cm' => 50, 'y_cm' => 50, 'width_cm' => 120, 'depth_cm' => 60], $over);
+        $res = $this->call('POST', "/rooms/$roomId/furniture", $body, $cookies);
+        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        return $res->body['furniture'];
+    }
+
+    /**
      * 定義を登録し、その id と、ポートの行の id（並びの順）を返す
      *
      * @param array<string,string> $cookies
