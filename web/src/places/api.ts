@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { z } from 'zod/mini'
 import { apiFetch } from '../api/client'
 import { parse } from '../definitions/api'
+import { placeKeys } from './keys'
 import {
   AddedItem,
   ConnectResult,
@@ -16,12 +17,8 @@ import {
   type Via,
 } from './types'
 
-// 問い合わせのキー。どれも ['places'] で始まる（まとめて古い扱いにできる）
-export const placeKeys = {
-  all: ['places'] as const,
-  list: () => ['places', 'list'] as const,
-  graph: (id: number) => ['places', id, 'graph'] as const,
-}
+// 問い合わせのキーは keys.ts（定義の API も使うので、別のファイルに置く）。これまでどおり、ここからも使える
+export { placeKeys }
 
 const ListBody = z.object({ places: z.array(Place) })
 const PlaceBody = z.object({ place: Place })

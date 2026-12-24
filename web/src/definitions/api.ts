@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { z } from 'zod/mini'
 import { ApiFailure, apiFetch } from '../api/client'
+import { isGraphKey } from '../places/keys'
 import { Detail, DiffResponse, Summary, type DefinitionInput, type Kind, type MergeBody } from './types'
 
 // 「探す」の条件
@@ -79,17 +80,23 @@ export async function mergeDefinition(id: number, body: MergeBody): Promise<Deta
 
 const isDetailOf = (key: readonly unknown[], id: number) => key[1] === 'detail' && key[2] === id
 
-// 保存の後。その定義は応答で書き換え、ほかの定義の問い合わせ（一覧、探す、写しを持つ定義）は取り直す
+// 場所の内容（graph）には、定義の名前やポートが入っている。定義を直したら、どの場所の graph も古い扱いにする
+// （開いている図は取り直し、後で開く図も新しい内容を出す）
+const invalidateGraphs = (client: QueryClient) => client.invalidateQueries({ predicate: (q) => isGraphKey(q.queryKey) })
+
+// 保存の後（作る、変える、写す、取り込む）。その定義は応答で書き換え、ほかの定義の問い合わせ（一覧、探す、写しを持つ定義）と、
+// 場所の内容は取り直す
 export function afterSave(client: QueryClient, saved: Detail): Promise<void> {
   client.setQueryData(definitionKeys.detail(saved.id), saved)
-  return client.invalidateQueries({ queryKey: definitionKeys.all, predicate: (q) => !isDetailOf(q.queryKey, saved.id) })
+  const definitions = client.invalidateQueries({ queryKey: definitionKeys.all, predicate: (q) => !isDetailOf(q.queryKey, saved.id) })
+  return Promise.all([definitions, invalidateGraphs(client)]).then(() => undefined)
 }
 
-// 削除の後。その定義の結果は捨て、ほかは取り直す。消した定義のページから移った後に呼ぶ
+// 削除の後。その定義の結果は捨て、ほかと、場所の内容は取り直す。消した定義のページから移った後に呼ぶ
 // （ページが残っているうちに捨てると、そのページが取り直して 404 になる）
 export function afterDelete(client: QueryClient, id: number): Promise<void> {
   client.removeQueries({ queryKey: definitionKeys.detail(id), exact: true })
-  return client.invalidateQueries({ queryKey: definitionKeys.all })
+  return Promise.all([client.invalidateQueries({ queryKey: definitionKeys.all }), invalidateGraphs(client)]).then(() => undefined)
 }
 
 // URL の :id を数にする。正の整数でなければ null（問い合わせずに「見つかりません」を出す）
