@@ -17,15 +17,16 @@ namespace App\Places;
  * なっていれば、見つからない扱い）。JOIN で場所と実物を一度に書き換えると、
  * 実物 → 場所の順にロックを取り、逆の順の書き込み（位置の保存、実物の追加）とデッドロックになる。
  *
- * @phpstan-type Item array{id:int, definition_id:int, name:?string, x:int, y:int, cable_length_cm:?float}
- * @phpstan-type Found array{id:int, definition_id:int, name:?string, x:int, y:int, cable_length_cm:?float, place_id:int, kind:string}
+ * @phpstan-type Item array{id:int, definition_id:int, name:?string, x:int, y:int, cable_length_cm:?float, room_id:?int, plan_x_cm:?int, plan_y_cm:?int, rotation:int, height_cm:?float}
+ * @phpstan-type Found array{id:int, definition_id:int, name:?string, x:int, y:int, cable_length_cm:?float, room_id:?int, plan_x_cm:?int, plan_y_cm:?int, rotation:int, height_cm:?float, place_id:int, kind:string}
  */
 final class Items
 {
     public const MAX_PER_PLACE = 300;
     public const TOO_MANY_MESSAGE = '1 つの場所に置ける実物は ' . self::MAX_PER_PLACE . ' 個までです';
 
-    private const COLUMNS = 'i.id, i.definition_id, i.name, i.diagram_x, i.diagram_y, i.cable_length_cm';
+    private const COLUMNS = 'i.id, i.definition_id, i.name, i.diagram_x, i.diagram_y, i.cable_length_cm,
+        i.room_id, i.plan_x_cm, i.plan_y_cm, i.rotation, i.height_cm';
 
     /**
      * @param \Closure(): \DateTimeImmutable $clock
@@ -232,6 +233,12 @@ final class Items
             'x' => (int) $r['diagram_x'],
             'y' => (int) $r['diagram_y'],
             'cable_length_cm' => $r['cable_length_cm'] === null ? null : (float) $r['cable_length_cm'],   // DECIMAL は文字列で返る
+            // 配置図の位置。置いていない実物は room_id、plan_x_cm、plan_y_cm が null
+            'room_id' => $r['room_id'] === null ? null : (int) $r['room_id'],
+            'plan_x_cm' => $r['plan_x_cm'] === null ? null : (int) $r['plan_x_cm'],
+            'plan_y_cm' => $r['plan_y_cm'] === null ? null : (int) $r['plan_y_cm'],
+            'rotation' => (int) $r['rotation'],
+            'height_cm' => $r['height_cm'] === null ? null : (float) $r['height_cm'],
         ];
     }
 

@@ -1,0 +1,8 @@
+ALTER TABLE items
+  ADD COLUMN room_id BIGINT UNSIGNED NULL,
+  ADD COLUMN plan_x_cm INT NULL,
+  ADD COLUMN plan_y_cm INT NULL,
+  ADD COLUMN rotation SMALLINT NOT NULL DEFAULT 0,
+  ADD COLUMN height_cm DECIMAL(5,1) NULL,
+  ADD KEY ix_items_room (room_id),
+  ADD CONSTRAINT fk_items_room FOREIGN KEY (room_id) REFERENCES rooms (id) ON DELETE SET NULL

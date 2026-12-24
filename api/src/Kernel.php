@@ -21,6 +21,8 @@ use App\Places\ItemController;
 use App\Places\Items;
 use App\Places\PlaceController;
 use App\Places\Places;
+use App\Places\RoomController;
+use App\Places\Rooms;
 
 final class Kernel
 {
@@ -68,6 +70,7 @@ final class Kernel
         // コントローラは、ログインを確かめた後に、初めて要るときに作る（DB につなぐのも、そのとき）
         $placeRepo = self::lazy(fn (): Places => new Places(($this->sharedPdo)(), $clock));
         $itemRepo = self::lazy(fn (): Items => new Items(($this->sharedPdo)(), $clock, $placeRepo()));
+        $roomRepo = self::lazy(fn (): Rooms => new Rooms(($this->sharedPdo)(), $clock, $placeRepo()));
         $connectionRepo = self::lazy(fn (): Connections => new Connections(($this->sharedPdo)(), $clock, $placeRepo(), $itemRepo()));
         $repo = self::lazy(fn (): Definitions => new Definitions(($this->sharedPdo)(), $clock, $connectionRepo(), $itemRepo()));
         $definitions = self::lazy(fn (): DefinitionController => new DefinitionController($repo(), $auth));
@@ -87,10 +90,11 @@ final class Kernel
             $itemRepo(),
             $placeRepo(),
             $repo(),
-            new Graph(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $connectionRepo()),
+            new Graph(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $connectionRepo(), $roomRepo()),
             $auth,
         ));
         $connections = self::lazy(fn (): ConnectionController => new ConnectionController($connectionRepo(), $itemRepo(), $placeRepo(), $repo(), $auth));
+        $rooms = self::lazy(fn (): RoomController => new RoomController($roomRepo(), $placeRepo(), $auth));
         $this->router->add('GET', '/places', $this->authed($places, fn (PlaceController $c, Request $r, array $p): Response => $c->list($r)));
         $this->router->add('POST', '/places', $this->authed($places, fn (PlaceController $c, Request $r, array $p): Response => $c->create($r)));
         $this->router->add('PUT', '/places/{id}', $this->authed($places, fn (PlaceController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
@@ -103,6 +107,9 @@ final class Kernel
         $this->router->add('POST', '/places/{id}/connections', $this->authed($connections, fn (ConnectionController $c, Request $r, array $p): Response => $c->create($r, $p['id'])));
         $this->router->add('DELETE', '/connections/{id}', $this->authed($connections, fn (ConnectionController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
         $this->router->add('POST', '/items/{id}/swap', $this->authed($connections, fn (ConnectionController $c, Request $r, array $p): Response => $c->swap($r, $p['id'])));
+        $this->router->add('POST', '/places/{id}/rooms', $this->authed($rooms, fn (RoomController $c, Request $r, array $p): Response => $c->create($r, $p['id'])));
+        $this->router->add('PUT', '/rooms/{id}', $this->authed($rooms, fn (RoomController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
+        $this->router->add('DELETE', '/rooms/{id}', $this->authed($rooms, fn (RoomController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
     }
 
     /**

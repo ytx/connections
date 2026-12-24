@@ -49,7 +49,8 @@ final class CableEndpointTest extends PlaceCase
         $this->assertSame(2, $this->rows('connections'));
 
         $item = $res->body['item'];
-        $this->assertSame(['definition_id' => $this->dpHdmi['id'], 'name' => null, 'x' => 150, 'y' => 40, 'cable_length_cm' => null], array_diff_key($item, ['id' => 0]));
+        $this->assertSame(['definition_id' => $this->dpHdmi['id'], 'name' => null, 'x' => 150, 'y' => 40, 'cable_length_cm' => null,
+            'room_id' => null, 'plan_x_cm' => null, 'plan_y_cm' => null, 'rotation' => 0, 'height_cm' => null], array_diff_key($item, ['id' => 0]));
         $this->assertSame($this->dpHdmi['id'], $res->body['definition']['id']);
         $this->assertSame('cable', $res->body['definition']['kind']);
         $this->assertSame($this->dpHdmi['ports'], array_column($res->body['definition']['ports'], 'id'));
