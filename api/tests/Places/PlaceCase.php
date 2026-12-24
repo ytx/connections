@@ -1,0 +1,83 @@
+<?php
+declare(strict_types=1);
+
+namespace Tests\Places;
+
+use Tests\Definitions\ApiCase;
+
+/** 場所（と、後の Task の実物、結線）の API の通しのテストの土台 */
+abstract class PlaceCase extends ApiCase
+{
+    /** @param array<string,string> $cookies @return array<string,mixed> 作った場所（Place） */
+    protected function place(array $cookies, string $name = '自宅'): array
+    {
+        $res = $this->call('POST', '/places', ['name' => $name], $cookies);
+        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        return $res->body['place'];
+    }
+
+    /**
+     * 実物を置く（201 を確かめる）
+     *
+     * @param array<string,string> $cookies
+     * @param array<string,mixed> $over 本文の値
+     * @return array<string,mixed> 置いた実物（Item）
+     */
+    protected function item(array $cookies, int $placeId, int $definitionId, array $over = []): array
+    {
+        $body = array_replace(['definition_id' => $definitionId, 'name' => null, 'x' => 0, 'y' => 0, 'cable_length_cm' => null], $over);
+        $res = $this->call('POST', "/places/$placeId/items", $body, $cookies);
+        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        return $res->body['item'];
+    }
+
+    /**
+     * 定義を登録し、その id と、ポートの行の id（並びの順）を返す
+     *
+     * @param array<string,string> $cookies
+     * @param list<array{0:string,1:string}> $ports 形とオス・メスの組
+     * @return array{id:int, ports:list<int>}
+     */
+    protected function definitionWith(array $cookies, string $kind, array $ports, string $name = '機器'): array
+    {
+        $body = [];
+        foreach ($ports as $i => [$shape, $gender]) {
+            $body[] = ['label' => 'P' . ($i + 1), 'shape' => $shape, 'gender' => $gender, 'standard' => ''];
+        }
+        $def = $this->create($cookies, ['kind' => $kind, 'name' => $name, 'width_cm' => null, 'depth_cm' => null, 'ports' => $body]);
+        return ['id' => $def['id'], 'ports' => $this->portRowIds($def['id'])];
+    }
+
+    /** 定義のポートの行の id（並びの順） @return list<int> */
+    protected function portRowIds(int $definitionId): array
+    {
+        $st = $this->pdo->prepare('SELECT id FROM definition_ports WHERE definition_id = ? ORDER BY position, id');
+        $st->execute([$definitionId]);
+        return array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * 結線を作るリクエストを送る（応答は確かめない）
+     *
+     * @param array<string,string> $cookies
+     * @param array{0:int,1:int} $a 実物の id とポートの行の id
+     * @param array{0:int,1:int} $b
+     * @param array<string,mixed>|null $via
+     */
+    protected function connect(array $cookies, int $placeId, array $a, array $b, ?array $via = null): \App\Http\Response
+    {
+        return $this->call('POST', "/places/$placeId/connections", [
+            'a' => ['item_id' => $a[0], 'port_id' => $a[1]],
+            'b' => ['item_id' => $b[0], 'port_id' => $b[1]],
+            'via' => $via,
+        ], $cookies);
+    }
+
+    /** @param array<string,string> $cookies @return array<string,mixed> 場所の内容（Graph） */
+    protected function graph(array $cookies, int $placeId): array
+    {
+        $res = $this->call('GET', "/places/$placeId/graph", null, $cookies);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        return $res->body;
+    }
+}

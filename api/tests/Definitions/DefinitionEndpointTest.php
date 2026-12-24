@@ -24,7 +24,7 @@ final class DefinitionEndpointTest extends ApiCase
 
     private function definitions(): Definitions
     {
-        return new Definitions($this->pdo, $this->clock->closure());
+        return $this->definitionsRepo();
     }
 
     /** @param array<string,mixed> $detail @return array<string,mixed> PUT の本文（読んだ内容そのまま） */
@@ -76,7 +76,9 @@ final class DefinitionEndpointTest extends ApiCase
         $this->assertSame([
             'id', 'kind', 'maker', 'model', 'name', 'version', 'updated_at', 'import_count', 'mine', 'hidden', 'source', 'my_copy_ids',
             'purchase_url', 'manual_url', 'memo', 'width_cm', 'depth_cm', 'height_cm', 'cable_length_cm', 'ports', 'copies',
+            'item_count',
         ], array_keys($d));
+        $this->assertSame(0, $d['item_count']);
         $this->assertIsInt($d['id']);
         $this->assertSame(1, $d['version']);
         $this->assertTrue($d['mine']);
@@ -93,14 +95,51 @@ final class DefinitionEndpointTest extends ApiCase
         $this->assertNull($d['height_cm']);
         $this->assertCount(2, $d['ports']);
         foreach ($d['ports'] as $p) {
-            $this->assertSame(['port_key', 'label', 'shape', 'gender', 'standard'], array_keys($p));
+            $this->assertSame(['port_key', 'label', 'shape', 'gender', 'standard', 'direction'], array_keys($p));
             $this->assertMatchesRegularExpression('/\A[0-9a-f]{16}\z/', $p['port_key']);
         }
         $this->assertSame(['入力', '出力 1'], array_column($d['ports'], 'label'));
+        $this->assertSame(['in', 'none'], array_column($d['ports'], 'direction'));
 
         $get = $this->call('GET', '/definitions/' . $d['id'], null, $this->a['cookies']);
         $this->assertSame(200, $get->status);
         $this->assertSame($d, $get->body['definition']);
+    }
+
+    public function testCreateWithDirectionOut(): void
+    {
+        $d = $this->create($this->a['cookies'], ['ports' => [
+            ['label' => 'HDMI 出力', 'shape' => 'hdmi', 'gender' => 'female', 'standard' => '', 'direction' => 'out'],
+        ]]);
+        $this->assertSame('out', $d['ports'][0]['direction']);
+        $get = $this->call('GET', '/definitions/' . $d['id'], null, $this->a['cookies']);
+        $this->assertSame('out', $get->body['definition']['ports'][0]['direction']);
+        $this->assertSame('out', $this->pdo->query('SELECT direction FROM definition_ports')->fetchColumn());
+    }
+
+    public function testOldBodyWithoutDirectionIsNone(): void
+    {
+        // 向きを送らない古い形の本文も通る
+        $d = $this->create($this->a['cookies'], ['ports' => [['label' => 'USB', 'shape' => 'usb-c', 'gender' => 'female', 'standard' => '']]]);
+        $this->assertSame('none', $d['ports'][0]['direction']);
+        $body = $this->bodyOf($d);
+        $body['ports'] = array_map(static fn (array $p): array => array_diff_key($p, ['direction' => true]), $body['ports']);
+        $res = $this->call('PUT', '/definitions/' . $d['id'], ['name' => '直した'] + $body, $this->a['cookies']);
+        $this->assertSame(200, $res->status);
+        $this->assertSame('none', $res->body['definition']['ports'][0]['direction']);
+    }
+
+    public function testChangingOnlyDirectionBumpsVersion(): void
+    {
+        $d = $this->create($this->a['cookies']);
+        $ports = $d['ports'];
+        $ports[1]['direction'] = 'out';
+        $res = $this->call('PUT', '/definitions/' . $d['id'], ['ports' => $ports] + $this->bodyOf($d), $this->a['cookies']);
+        $this->assertSame(200, $res->status);
+        $this->assertSame(2, $res->body['definition']['version']);
+        $this->assertSame(['in', 'out'], array_column($res->body['definition']['ports'], 'direction'));
+        $get = $this->call('GET', '/definitions/' . $d['id'], null, $this->a['cookies']);
+        $this->assertSame(['in', 'out'], array_column($get->body['definition']['ports'], 'direction'));
     }
 
     public function testCreateValidationError(): void
@@ -186,12 +225,24 @@ final class DefinitionEndpointTest extends ApiCase
         $this->assertSame([0, 1, 2], [$positions[$got[0]['port_key']], $positions[$got[1]['port_key']], $positions[$got[2]['port_key']]]);
     }
 
-    public function testReorderOnlyBumpsVersion(): void
+    public function testReorderOnlyKeepsVersion(): void
     {
         $d = $this->create($this->a['cookies']);
-        $body = ['ports' => array_reverse($d['ports'])] + $this->bodyOf($d);
-        $res = $this->call('PUT', '/definitions/' . $d['id'], $body, $this->a['cookies']);
+        $this->clock->advance(90);
+        $reversed = array_reverse($d['ports']);
+        $res = $this->call('PUT', '/definitions/' . $d['id'], ['ports' => $reversed] + $this->bodyOf($d), $this->a['cookies']);
+        $this->assertSame(200, $res->status);
+        // 並びは保存するが、版番号と最後に直した日時は変えない
+        $this->assertSame(1, $res->body['definition']['version']);
+        $this->assertSame($d['updated_at'], $res->body['definition']['updated_at']);
+        $this->assertSame($reversed, $res->body['definition']['ports']);
+        $this->assertSame($reversed, $this->call('GET', '/definitions/' . $d['id'], null, $this->a['cookies'])->body['definition']['ports']);
+
+        // 続けて、並び以外を変えると、これまでどおり増える
+        $res = $this->call('PUT', '/definitions/' . $d['id'], ['name' => '新しい名前', 'ports' => $reversed, 'version' => 1] + $this->bodyOf($d), $this->a['cookies']);
+        $this->assertSame(200, $res->status);
         $this->assertSame(2, $res->body['definition']['version']);
+        $this->assertSame($reversed, $res->body['definition']['ports']);
     }
 
     public function testUpdateWithStaleVersionIs409(): void
@@ -337,8 +388,8 @@ final class DefinitionEndpointTest extends ApiCase
     {
         $orig = $this->create($this->a['cookies']);
         $defs = $this->definitions();
-        $copyId = $defs->create($this->b['id'], DefinitionInput::parse($this->sample()), $orig['id'], 1);
-        $hiddenCopyId = $defs->create($this->b['id'], DefinitionInput::parse($this->sample()), $orig['id'], 1);
+        $copyId = $defs->createCopy($this->b['id'], $orig['id']);
+        $hiddenCopyId = $defs->createCopy($this->b['id'], $orig['id']);
         $this->pdo->prepare('UPDATE definitions SET hidden_at = ? WHERE id = ?')->execute(['2026-01-01 00:00:00', $hiddenCopyId]);
         $row = $defs->find($copyId);
         $this->assertNotNull($row);

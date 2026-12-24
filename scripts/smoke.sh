@@ -104,6 +104,10 @@ req GET /api/definitions
 ok=1; [ "$code" = 401 ] && body_has '"code":"UNAUTHENTICATED"' && ok=0
 report "$ok" "GET /api/definitions はログインなしで 401"
 
+req GET /api/places
+ok=1; [ "$code" = 401 ] && body_has '"code":"UNAUTHENTICATED"' && ok=0
+report "$ok" "GET /api/places はログインなしで 401"
+
 req POST /api/auth/logout
 ok=1; [ "$code" = 403 ] && body_has '"code":"CSRF"' && ok=0
 report "$ok" "POST /api/auth/logout は独自のヘッダなしで 403"

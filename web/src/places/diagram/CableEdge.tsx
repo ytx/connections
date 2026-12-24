@@ -1,0 +1,105 @@
+import {
+  BaseEdge,
+  EdgeLabelRenderer,
+  getBezierPath,
+  Position,
+  useNodesStore,
+  useShallow,
+  type Edge,
+  type EdgeProps,
+  type NodesStore,
+} from '@xyflow/react'
+import { memo } from 'react'
+import { warningTexts } from './labels'
+import type { Line } from './model'
+import { corridor, sameSideRoute, type Rect, type Side } from './route'
+
+export type LineEdgeData = { line: Line }
+export type LineEdgeType = Edge<LineEdgeData, 'line'>
+
+// 箱の位置と大きさ（測る前は null）。[x, y, 幅, 高さ] の数の並びで返し、useShallow で比べる
+// （数が変わったときだけ描き直す。どれかの箱が動くたびに、すべての線を描き直さないように）
+function rectOf(store: NodesStore, id: string): number[] {
+  const n = store.nodeLookup.get(id)
+  const w = n?.measured.width
+  const h = n?.measured.height
+  if (!n || w === undefined || h === undefined) return []
+  return [n.internals.positionAbsolute.x, n.internals.positionAbsolute.y, w, h]
+}
+const toRect = (v: number[]): Rect | null => (v.length === 4 ? { x: v[0], y: v[1], width: v[2], height: v[3] } : null)
+
+// 同じ側の線の、両端の箱と、横の線分が通りうる範囲（corridor）に x が重なる、ほかの箱の数の並び。
+// 先頭の 8 個が両端の箱、その後に 4 個ずつ、ほかの箱。範囲の外の箱は入れないので、遠くの箱が動いても描き直さない
+function sameSideRects(store: NodesStore, side: Side, source: string, target: string): number[] {
+  const ends = [...rectOf(store, source), ...rectOf(store, target)]
+  const a = toRect(ends.slice(0, 4))
+  const b = toRect(ends.slice(4, 8))
+  if (!a || !b) return ends
+  const { x0, x1 } = corridor(side, a, b)
+  for (const n of store.nodeLookup.values()) {
+    if (n.id === source || n.id === target) continue
+    const w = n.measured.width
+    const h = n.measured.height
+    if (w === undefined || h === undefined) continue
+    const { x, y } = n.internals.positionAbsolute
+    if (x + w > x0 && x < x1) ends.push(x, y, w, h)
+  }
+  return ends
+}
+
+// 図の線（直接の結線と、2 ポートのケーブルの線）。ケーブルの線には、ラベル（題名と長さ）。
+// 警告のある線は、色に加えて、線の形（破線。CSS の .line-edge-warning）と、「⚠」と文で示す。
+// 両端が同じ側の端子（右と右、左と左）の線は、箱の外側を回る通り道で描き（route.ts）、ラベルは通り道の外側に置く。
+// 通り道の横の線分は、両端以外の箱の内側の高さも通らない（その箱の端子につながって見えないように）
+function CableEdge(props: EdgeProps<LineEdgeType>) {
+  const { id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data } = props
+  const sameSide = sourcePosition === targetPosition
+  const side: Side = sourcePosition === Position.Left ? 'left' : 'right'
+  // 右と左のふつうの線は、空の並び（どの箱が動いても描き直さない）
+  const rects = useNodesStore(useShallow((s: NodesStore) => (sameSide ? sameSideRects(s, side, source, target) : [])))
+  const a = toRect(rects.slice(0, 4))
+  const b = toRect(rects.slice(4, 8))
+
+  let path: string
+  let labelX: number
+  let labelY: number
+  let labelTransform = 'translate(-50%, -50%)'
+  if (sameSide && a && b) {
+    const obstacles: Rect[] = []
+    for (let i = 8; i + 4 <= rects.length; i += 4) obstacles.push(toRect(rects.slice(i, i + 4))!)
+    const route = sameSideRoute({ x: sourceX, y: sourceY }, { x: targetX, y: targetY }, side, a, b, obstacles)
+    path = route.path
+    labelX = route.labelX + (side === 'right' ? 6 : -6)
+    labelY = route.labelY
+    labelTransform = side === 'right' ? 'translate(0, -50%)' : 'translate(-100%, -50%)'
+  } else {
+    ;[path, labelX, labelY] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition })
+  }
+
+  const line = data?.line
+  const warnings = line ? warningTexts(line) : []
+  const label = line?.label ?? ''
+  return (
+    <>
+      <BaseEdge id={id} path={path} />
+      {(label !== '' || warnings.length > 0) && (
+        <EdgeLabelRenderer>
+          <div
+            className={warnings.length > 0 ? 'line-label line-label-warning nodrag nopan' : 'line-label nodrag nopan'}
+            style={{ transform: `${labelTransform} translate(${labelX}px, ${labelY}px)` }}
+          >
+            {label !== '' && <span>{label}</span>}
+            {warnings.map((text) => (
+              <span key={text} className="line-warning">
+                <span aria-hidden="true">⚠ </span>
+                {text}
+              </span>
+            ))}
+          </div>
+        </EdgeLabelRenderer>
+      )}
+    </>
+  )
+}
+
+export default memo(CableEdge)

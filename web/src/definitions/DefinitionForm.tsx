@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { ApiFailure } from '../api/client'
 import { messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
+import { useBusy } from '../app/useBusy'
 import { kindLabel } from './format'
 import { bindPortErrors, fieldErrorTarget, toInput, type FieldErrors, type FormState } from './form'
 import PortsEditor from './PortsEditor'
@@ -10,11 +11,10 @@ import { KINDS, type DefinitionInput } from './types'
 type Props = {
   initial: FormState
   submitLabel: string
-  // 送っている間は true（保存のボタンを押せなくする）
-  busy: boolean
   // 送った結果の誤り（無ければ null）
   error: unknown
-  onSubmit: (input: DefinitionInput) => void
+  // 送る。送り終わるまで（Promise が決着するまで）、次は送らない
+  onSubmit: (input: DefinitionInput) => Promise<unknown>
   // 409（ほかの画面で変更されている）のときに出す「読み込み直す」
   onReload?: () => void
 }
@@ -38,8 +38,9 @@ const PLACED = new Set([
 type TextKey = 'maker' | 'model' | 'name' | 'purchase_url' | 'manual_url' | 'width_cm' | 'depth_cm' | 'height_cm' | 'cable_length_cm'
 
 // 定義の登録と変更のフォーム。送る前に画面で確かめるのは、製品名が空と、数値でない大きさだけ
-export default function DefinitionForm({ initial, submitLabel, busy, error, onSubmit, onReload }: Props) {
+export default function DefinitionForm({ initial, submitLabel, error, onSubmit, onReload }: Props) {
   const id = useId()
+  const { busy, run } = useBusy()
   const [state, setState] = useState(initial)
   // 画面で見つけた誤り。送るたびに作り直す（null なら、サーバの誤りを出す）
   const [clientErrors, setClientErrors] = useState<FieldErrors | null>(null)
@@ -67,7 +68,10 @@ export default function DefinitionForm({ initial, submitLabel, busy, error, onSu
     return true
   })
   // ログインが切れたときは、ログインの画面に移るので、ここでは出さない
-  const topMessage = code && code !== 'VALIDATION' && code !== 'UNAUTHENTICATED' ? messageFor(code) : null
+  // 結線で使っているポートを消そうとしたときは、サーバの文（消せないポートの名前入り）を優先して出す
+  const serverMessage = code === 'PORT_IN_USE' && error instanceof ApiFailure ? error.error.message : ''
+  const topMessage =
+    code && code !== 'VALIDATION' && code !== 'UNAUTHENTICATED' ? serverMessage || messageFor(code) : null
 
   // 誤りが出たら、最初の誤りの欄（画面の上から）にフォーカスを移す。欄が無ければ、上の文へ
   useEffect(() => {
@@ -80,15 +84,14 @@ export default function DefinitionForm({ initial, submitLabel, busy, error, onSu
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    // 送っている最中は、もう 1 回は送らない（ボタンの無効化が描き直しで効く前の、2 回目の送信を防ぐ）
-    if (busy) return
     const r = toInput(state)
     if (!r.ok) {
       setClientErrors(r.errors)
       return
     }
     setClientErrors(null)
-    onSubmit(r.input)
+    // 送っている最中は、もう 1 回は送らない（useBusy の ref で、描き直しの前の 2 回目も止める）
+    void run(() => onSubmit(r.input))
   }
 
   const errId = (key: string) => `${id}-${key}-error`
@@ -132,6 +135,7 @@ export default function DefinitionForm({ initial, submitLabel, busy, error, onSu
             {unplaced.map(([key, message]) => (
               <p key={key}>{message}</p>
             ))}
+            {code === 'PORT_IN_USE' && <p>結線を外してから、消してください</p>}
             {code === 'VERSION_CONFLICT' && onReload && (
               <>
                 <p>読み込み直すと、いまの入力は消えます</p>

@@ -1,86 +1,30 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useId, useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ApiFailure } from '../api/client'
 import { messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
+import { useBusy } from '../app/useBusy'
 import { afterSave, definitionKeys, getDefinition, getDiff, idFromParam, mergeDefinition } from './api'
 import { DefinitionNotFound } from './DefinitionPage'
-import { formatCm, genderLabel, kindLabel, titleOf } from './format'
-import { emptySelection, fieldLabel, selectAll, toggle, toMergeBody, type Group, type Selection } from './merge'
-import { shapeLabel } from './portShapes'
-import { KINDS, type Kind, type MergeBody, type Port } from './types'
+import { titleOf } from './format'
+import { emptySelection, selectAll, toggle, toMergeBody } from './merge'
+import MergeSections from './MergeSections'
+import type { MergeBody } from './types'
 
 // 「差分を読み込み直す」を出す誤り（差分を見た後に、どちらかが変わった）
 const RELOAD_CODES = new Set(['OTHER_CHANGED', 'VERSION_CONFLICT', 'VALIDATION'])
 
-function fieldValue(field: string, v: string | number | null): string {
-  if (v === null || v === '') return '—'
-  if (field === 'kind' && (KINDS as readonly string[]).includes(String(v))) return kindLabel(v as Kind)
-  if (field.endsWith('_cm')) return typeof v === 'number' ? formatCm(v) : `${v} cm`
-  return String(v)
-}
-
-const PORT_ATTRS = [
-  ['label', '表示名'],
-  ['shape', '形'],
-  ['gender', 'オスとメス'],
-  ['standard', '規格'],
-] as const
-
-// ポートの 4 つの属性。changed に入っている属性は強調する
-function PortAttrs({ port, changed = [] }: { port: Port; changed?: readonly string[] }) {
-  const text = (key: (typeof PORT_ATTRS)[number][0]) =>
-    key === 'shape' ? shapeLabel(port.shape) : key === 'gender' ? genderLabel(port.gender) : port[key] || '—'
+// 自分の定義が無いときと、相手の定義が無いときの画面（見出しと、文と、リンク）
+function Missing({ message, to, link }: { message: string; to: string; link: string }) {
   return (
-    <dl className="port-attrs">
-      {PORT_ATTRS.map(([key, label]) => (
-        <div key={key} className={changed.includes(key) ? 'changed' : undefined}>
-          <dt>{label}</dt>
-          <dd>{changed.includes(key) ? <strong>{text(key)}</strong> : text(key)}</dd>
-        </div>
-      ))}
-    </dl>
-  )
-}
-
-// 自分の値と相手の値。狭い幅では縦に積む
-function Sides({ mine, other }: { mine: ReactNode; other: ReactNode }) {
-  return (
-    <div className="merge-sides">
-      <div className="side side-mine">
-        <span className="side-label">自分</span>
-        <div className="side-value">{mine}</div>
-      </div>
-      <div className="side side-other">
-        <span className="side-label">相手</span>
-        <div className="side-value">{other}</div>
-      </div>
-    </div>
-  )
-}
-
-function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
-  const headingId = useId()
-  return (
-    <section className="merge-section" aria-labelledby={headingId}>
-      <h2 id={headingId}>{title}</h2>
-      {note && <p className="small">{note}</p>}
-      <ul className="merge-rows">{children}</ul>
+    <section>
+      <h1>取り込む</h1>
+      <p>{message}</p>
+      <p>
+        <Link to={to}>{link}</Link>
+      </p>
     </section>
-  )
-}
-
-// 1 行。チェックボックスのラベルは、欄の名前かポートの表示名
-function Row(props: { label: string; checked: boolean; disabled?: boolean; onToggle: () => void; children: ReactNode }) {
-  return (
-    <li className="merge-row">
-      <label className="merge-check">
-        <input type="checkbox" checked={props.checked} disabled={props.disabled} onChange={props.onToggle} />
-        <span>{props.label}</span>
-      </label>
-      {props.children}
-    </li>
   )
 }
 
@@ -111,7 +55,7 @@ function Merge({ id, otherId }: { id: number | null; otherId: number | null }) {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   })
-  const [selection, setSelection] = useState<Selection>(emptySelection)
+  const [selection, setSelection] = useState(emptySelection)
   const merge = useMutation({
     mutationFn: (body: MergeBody) => mergeDefinition(id ?? 0, body),
     onSuccess: (saved) => {
@@ -120,10 +64,9 @@ function Merge({ id, otherId }: { id: number | null; otherId: number | null }) {
       void afterSave(client, saved)
     },
   })
-  // 送っている最中は、もう 1 回は送らない
-  const send = (body: MergeBody) => {
-    if (!merge.isPending) merge.mutate(body)
-  }
+  // 送っている最中は、もう 1 回は送らない（useBusy の ref で、描き直しの前の 2 回目も止める）
+  const { busy, run } = useBusy()
+  const send = (body: MergeBody) => void run(() => merge.mutateAsync(body))
   const reload = () => {
     merge.reset()
     setSelection(emptySelection())
@@ -132,22 +75,17 @@ function Merge({ id, otherId }: { id: number | null; otherId: number | null }) {
   }
 
   if (id === null) return <DefinitionNotFound />
-  if (otherId === null) {
-    return (
-      <section>
-        <h1>取り込む</h1>
-        <p>相手の定義が、指定されていません</p>
-        <p>
-          <Link to="/definitions">定義の一覧へ</Link>
-        </p>
-      </section>
-    )
-  }
+  if (otherId === null) return <Missing message="相手の定義が、指定されていません" to="/definitions" link="定義の一覧へ" />
   // ほかの人の定義には取り込めない。表示へ移す
   if (detail.data && !detail.data.mine) return <Navigate to={`/definitions/${detail.data.id}`} replace />
   const loadError = detail.error ?? diff.error
   if (loadError) {
     const code = codeOf(loadError)
+    // 差分だけが 404 なら、相手の定義が無い。自分の定義が読めるまで待って、自分の定義へのリンクを出す
+    if (code === 'NOT_FOUND' && !detail.error) {
+      if (!detail.data) return <p>読み込み中…</p>
+      return <Missing message="相手の定義が見つかりません。消されたか、見られなくなりました" to={`/definitions/${id}`} link="自分の定義へ" />
+    }
     if (code === 'NOT_FOUND') return <DefinitionNotFound />
     if (code === 'UNAUTHENTICATED') return null
     return (
@@ -163,9 +101,9 @@ function Merge({ id, otherId }: { id: number | null; otherId: number | null }) {
 
   const mine = detail.data
   const r = diff.data
-  const { fields, ports } = r.diff
-  const has = (group: Group, key: string) => selection[group].includes(key)
-  const flip = (group: Group, key: string) => () => setSelection((s) => toggle(s, group, key))
+  const { ports } = r.diff
+  // 差分の取り直しの間は、古い差分のまま選んだり送ったりできないようにする
+  const reloading = diff.isFetching
   const code = merge.error ? codeOf(merge.error) : null
   // 422 のときは、欄ごとの理由（ポートが多すぎる、など）も並べる
   const fieldMessages =
@@ -214,7 +152,7 @@ function Merge({ id, otherId }: { id: number | null; otherId: number | null }) {
                 type="button"
                 className="primary"
                 onClick={() => send(toMergeBody(r, emptySelection()))}
-                disabled={merge.isPending}
+                disabled={busy || reloading}
               >
                 確認済みにする
               </button>
@@ -229,68 +167,23 @@ function Merge({ id, otherId }: { id: number | null; otherId: number | null }) {
             </p>
           )}
           <div className="actions">
-            <button type="button" onClick={() => setSelection(selectAll(r.diff))}>
+            <button type="button" onClick={() => setSelection(selectAll(r.diff))} disabled={reloading}>
               すべて選ぶ
             </button>
-            <button type="button" onClick={() => setSelection(emptySelection())}>
+            <button type="button" onClick={() => setSelection(emptySelection())} disabled={reloading}>
               すべて外す
             </button>
           </div>
 
-          {fields.length > 0 && (
-            <Section title="項目の違い">
-              {fields.map((f) => (
-                <Row key={f.field} label={fieldLabel(f.field)} checked={has('fields', f.field)} onToggle={flip('fields', f.field)}>
-                  <Sides mine={fieldValue(f.field, f.mine)} other={fieldValue(f.field, f.other)} />
-                </Row>
-              ))}
-            </Section>
-          )}
-          {ports.added.length > 0 && (
-            <Section title="相手にだけあるポート" note="選ぶと、自分の定義に足されます">
-              {ports.added.map((p) => (
-                <Row key={p.port_key} label={p.label} checked={has('add_ports', p.port_key)} onToggle={flip('add_ports', p.port_key)}>
-                  <PortAttrs port={p} />
-                </Row>
-              ))}
-            </Section>
-          )}
-          {ports.changed.length > 0 && (
-            <Section title="違いのあるポート" note="選ぶと、自分のポートが相手のとおりになります">
-              {ports.changed.map((c) => {
-                const differs = PORT_ATTRS.map(([k]) => k).filter((k) => c.mine[k] !== c.other[k])
-                return (
-                  <Row
-                    key={c.port_key}
-                    label={c.mine.label}
-                    checked={has('update_ports', c.port_key)}
-                    onToggle={flip('update_ports', c.port_key)}
-                  >
-                    <Sides mine={<PortAttrs port={c.mine} changed={differs} />} other={<PortAttrs port={c.other} changed={differs} />} />
-                  </Row>
-                )
-              })}
-            </Section>
-          )}
-          {ports.missing.length > 0 && (
-            <Section title="自分にだけあるポート" note="選ぶと、自分の定義から消えます">
-              {ports.missing.map((m) => (
-                <Row
-                  key={m.port.port_key}
-                  label={m.port.label}
-                  checked={has('remove_ports', m.port.port_key)}
-                  disabled={m.in_use}
-                  onToggle={flip('remove_ports', m.port.port_key)}
-                >
-                  <PortAttrs port={m.port} />
-                  {m.in_use && <p className="small">結線で使っています</p>}
-                </Row>
-              ))}
-            </Section>
-          )}
+          <MergeSections
+            diff={r.diff}
+            selection={selection}
+            disabled={reloading}
+            onToggle={(group, key) => setSelection((s) => toggle(s, group, key))}
+          />
 
           <div className="actions">
-            <button type="button" className="primary" onClick={() => send(toMergeBody(r, selection))} disabled={merge.isPending}>
+            <button type="button" className="primary" onClick={() => send(toMergeBody(r, selection))} disabled={busy || reloading}>
               選んだものを取り込む
             </button>
           </div>

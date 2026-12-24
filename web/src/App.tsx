@@ -50,11 +50,16 @@ export default function App() {
   const userId = me.data?.user?.id ?? null
 
   // 利用者が変わったら（ログアウト、退会、ログインの切れ）、前の利用者のデータを捨てる。
-  // ページが外れた後（この effect の時点）に捨てるので、捨てた問い合わせが取り直されることはない
+  // ページが外れた後（この effect の時点）に捨てるので、捨てた問い合わせが取り直されることはない。
+  // 別のタブでログインし直して、ほかの利用者に直接替わったときは、ページが外れないので、
+  // いま使われている問い合わせも古い扱いにして、新しい利用者として取り直す
   const prevUserId = useRef(userId)
   useEffect(() => {
-    if (prevUserId.current !== null && prevUserId.current !== userId) forgetUserData(client)
+    const prev = prevUserId.current
     prevUserId.current = userId
+    if (prev === null || prev === userId) return
+    forgetUserData(client)
+    if (userId !== null) void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== meKey[0] })
   }, [client, userId])
 
   if (!me.data) {

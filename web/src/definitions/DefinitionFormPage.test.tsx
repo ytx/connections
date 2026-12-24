@@ -46,6 +46,10 @@ describe('DefinitionFormPage', () => {
     const r = renderAt('/definitions/1/edit')
     const name = await screen.findByLabelText('製品名')
     expect(name).toHaveValue('USB ハブ')
+    // 読み込んだ向きが選ばれている
+    expect(screen.getByLabelText('ポート 1 の向き')).toHaveValue('in')
+    expect(screen.getByLabelText('ポート 2 の向き')).toHaveValue('none')
+    await r.user.selectOptions(screen.getByLabelText('ポート 2 の向き'), '出力')
     await r.user.clear(name)
     await r.user.type(name, '新しい名前')
     await r.user.click(screen.getByRole('button', { name: '保存する' }))
@@ -55,7 +59,10 @@ describe('DefinitionFormPage', () => {
     expect(put?.body).toMatchObject({
       version: 3,
       name: '新しい名前',
-      ports: [{ port_key: '0123456789abcdef', label: '入力' }, { port_key: 'fedcba9876543210', label: '出力 1' }],
+      ports: [
+        { port_key: '0123456789abcdef', label: '入力', direction: 'in' },
+        { port_key: 'fedcba9876543210', label: '出力 1', direction: 'out' },
+      ],
     })
   })
 
@@ -78,6 +85,25 @@ describe('DefinitionFormPage', () => {
     await r.user.click(screen.getByRole('button', { name: '保存する' }))
     await screen.findByRole('alert')
     expect(calls.filter((c) => c.key === 'PUT /api/definitions/1').map((c) => (c.body as { version: number }).version)).toEqual([3, 5])
+  })
+
+  test('409 PORT_IN_USE なら、サーバの文（ポートの名前入り）と「結線を外してから、消してください」。入力は残す', async () => {
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf() }),
+      'PUT /api/definitions/1': () =>
+        json({ error: { code: 'PORT_IN_USE', message: '結線で使っているポートは消せません（入力）' } }, 409),
+    })
+    const r = renderAt('/definitions/1/edit')
+    await r.user.type(await screen.findByLabelText('製品名'), ' 直した')
+    await r.user.click(screen.getByRole('button', { name: 'ポート 1 を消す' }))
+    await r.user.click(screen.getByRole('button', { name: '保存する' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('結線で使っているポートは消せません（入力）')
+    expect(alert).toHaveTextContent('結線を外してから、消してください')
+    expect(r.path()).toBe('/definitions/1/edit')
+    expect(screen.getByLabelText('製品名')).toHaveValue('USB ハブ 直した')
+    expect(screen.queryByDisplayValue('入力')).not.toBeInTheDocument()
+    expect(screen.getByDisplayValue('出力 1')).toBeInTheDocument()
   })
 
   test('ほかの人の定義の変更のページは、定義の表示へ移す', async () => {

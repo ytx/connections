@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
 import { describe, expect, test } from 'vitest'
 import { detailOf, failure, json, signedIn, stubApi } from '../test/definitions'
@@ -36,6 +36,11 @@ describe('DefinitionPage', () => {
     expect(rows[1]).toHaveTextContent('USB-C')
     expect(rows[1]).toHaveTextContent('メス')
     expect(rows[1]).toHaveTextContent('USB 3.2 Gen 2')
+    // 向き（指定なしは「—」）
+    const cellsOf = (row: HTMLElement) => within(row).getAllByRole('cell').map((c) => c.textContent)
+    expect(within(rows[0]).getAllByRole('columnheader').map((c) => c.textContent)).toEqual(['表示名', '形', 'オスとメス', '向き', '規格'])
+    expect(cellsOf(rows[1])).toEqual(['入力', 'USB-C', 'メス', '入力', 'USB 3.2 Gen 2'])
+    expect(cellsOf(rows[2])).toEqual(['出力 1', 'USB-A', 'メス', '—', '—'])
   })
 
   test('ほかの人の定義なら、「変更する」も「削除する」も出ない', async () => {
@@ -87,6 +92,38 @@ describe('DefinitionPage', () => {
     expect(r.path()).toBe('/definitions/1')
   })
 
+  test('実物があれば、「削除する」を出さず、実物の数と、消すための手順を出す', async () => {
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ item_count: 3 }) }) })
+    renderPage()
+    expect(await screen.findByText('この定義の実物が 3 個あります。実物を消すと、定義を消せます')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '削除する' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '変更する' })).toBeInTheDocument()
+  })
+
+  test('実物が 0 個なら、実物の文は出さない。ほかの人の定義（null）でも出さない', async () => {
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ item_count: 0 }) }) })
+    const r = renderPage()
+    expect(await screen.findByRole('button', { name: '削除する' })).toBeInTheDocument()
+    expect(screen.queryByText(/この定義の実物が/)).not.toBeInTheDocument()
+    r.unmount()
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false, item_count: null }) }) })
+    renderPage()
+    await screen.findByRole('button', { name: '取り込む' })
+    expect(screen.queryByText(/この定義の実物が/)).not.toBeInTheDocument()
+  })
+
+  test('削除が 409 DEFINITION_IN_USE なら、その文を出して、ページに残る', async () => {
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf() }),
+      'DELETE /api/definitions/1': () => failure(409, 'DEFINITION_IN_USE'),
+    })
+    const r = renderPage()
+    await r.user.click(await screen.findByRole('button', { name: '削除する' }))
+    await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('この定義の実物があるので、消せません')
+    expect(r.path()).toBe('/definitions/1')
+  })
+
   test('404 なら「見つかりません」と、一覧へのリンク', async () => {
     stubApi({ 'GET /api/definitions/1': () => failure(404, 'NOT_FOUND') })
     renderPage()
@@ -115,6 +152,26 @@ describe('DefinitionPage', () => {
     expect(calls.filter((c) => c.key === 'POST /api/definitions/1/copy')).toHaveLength(1)
     // 探すの結果（取り込み済みの印）は取り直す
     expect(r.client.getQueryState(['definitions', 'catalog', { q: '', kind: '', page: 1 }])?.isInvalidated).toBe(true)
+  })
+
+  test('「取り込む」を続けて 2 回押しても、送るのは 1 回', async () => {
+    let finish!: (r: Response) => void
+    const calls = stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false }) }),
+      'POST /api/definitions/1/copy': () => new Promise<Response>((res) => (finish = res)),
+      'GET /api/definitions/20': () => json({ definition: detailOf({ id: 20, name: '写し' }) }),
+    })
+    const r = renderPage()
+    const button = await screen.findByRole('button', { name: '取り込む' })
+    // 描き直しを待たずに、続けて 2 回
+    fireEvent.click(button)
+    fireEvent.click(button)
+    await waitFor(() => expect(button).toBeDisabled())
+    expect(calls.filter((c) => c.key === 'POST /api/definitions/1/copy')).toHaveLength(1)
+    finish(json({ definition: detailOf({ id: 20, name: '写し' }) }, 201))
+    expect(await screen.findByRole('heading', { level: 1, name: 'メーカー X-1 写し' })).toBeInTheDocument()
+    expect(r.path()).toBe('/definitions/20')
+    expect(calls.filter((c) => c.key === 'POST /api/definitions/1/copy')).toHaveLength(1)
   })
 
   test('取り込みに失敗したら、文を出して、ページに残る', async () => {

@@ -1,0 +1,50 @@
+import { titleOf } from '../../definitions/format'
+import type { End, GraphDefinition, Item } from '../types'
+import type { Box, Line } from './model'
+
+// 実物の題名。名前があれば名前。無ければ、定義のメーカー、型番、製品名を空白でつないだもの
+export function itemTitle(item: Pick<Item, 'name'>, definition: Pick<GraphDefinition, 'maker' | 'model' | 'name'>): string {
+  const name = item.name?.trim() ?? ''
+  return name !== '' ? name : titleOf(definition)
+}
+
+// 長さ。100 cm で割り切れれば m（200 → 2 m）、それ以外は cm（50 → 50 cm、150.5 → 150.5 cm）
+export function lengthLabel(cm: number): string {
+  return cm % 100 === 0 ? `${cm / 100} m` : `${cm} cm`
+}
+
+// ケーブルの線のラベル。題名と、長さがあれば長さ。実物の長さ（上書き）が、定義の長さより優先
+export function cableLabel(item: Pick<Item, 'name' | 'cable_length_cm'>, definition: GraphDefinition): string {
+  const title = itemTitle(item, definition)
+  const cm = item.cable_length_cm ?? definition.cable_length_cm
+  return cm === null ? title : `${title}（${lengthLabel(cm)}）`
+}
+
+const WARNING_TEXTS = {
+  shape: '端子の形が合いません',
+  gender: 'オスとメスの組み合わせが合いません',
+} as const
+export const DIRECTION_WARNING_TEXT = '出力どうし（または入力どうし）をつないでいます'
+
+// 線の警告の文（図の線のラベルと、一覧に出す）。形・オス・メスはサーバの判定、向きは model.ts の判定
+export function warningTexts(line: Pick<Line, 'warning' | 'directionWarning'>): string[] {
+  const texts: string[] = []
+  if (line.warning !== null) texts.push(WARNING_TEXTS[line.warning])
+  if (line.directionWarning) texts.push(DIRECTION_WARNING_TEXT)
+  return texts
+}
+
+// 線を文で表す（一覧と、図の線の読み上げの名前）。
+// 「A の HDMI 1 — B の HDMI 入力（ケーブル: …）。注意: …」
+export function lineText(line: Line, boxes: Box[]): string {
+  const end = (e: End) => {
+    const box = boxes.find((b) => b.itemId === e.item_id)
+    const port = box?.ports.find((p) => p.portId === e.port_id)
+    return `${box?.title ?? '？'} の ${port?.label ?? '？'}`
+  }
+  let text = `${end(line.from)} — ${end(line.to)}`
+  if (line.cableItemId !== null) text += `（ケーブル: ${line.label}）`
+  const warnings = warningTexts(line)
+  if (warnings.length > 0) text += `。注意: ${warnings.join('。')}`
+  return text
+}

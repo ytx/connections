@@ -5,8 +5,10 @@ namespace App\Definitions;
 
 use App\Auth\AuthController;
 use App\Http\HttpError;
+use App\Http\Ids;
 use App\Http\Request;
 use App\Http\Response;
+use App\Places\Connections;
 
 /**
  * 取り込みの API（写しを作る、差分を見る、選んで取り込む）。
@@ -18,18 +20,20 @@ final class ImportController
         private readonly Definitions $definitions,
         private readonly AuthController $auth,
         private readonly DefinitionController $definitionController,
+        private readonly Connections $connections,
     ) {
     }
 
     public function copy(Request $request, string $id): Response
     {
         $viewerId = $this->viewer($request);
-        $other = $this->definitionController->visible(DefinitionController::id($id), $viewerId);
+        // 先に読むのは、見てよいかと、自分の定義かを確かめるためだけ。写しの内容は createCopy がロックの後に読む
+        $other = $this->definitionController->visible(Ids::path($id), $viewerId);
         if ($other['owner_id'] === $viewerId) {
             throw new HttpError(409, 'OWN_DEFINITION', '自分の定義の写しは作れません');
         }
         try {
-            $newId = $this->definitions->create($viewerId, DefinitionDiff::inputOf($other), $other['id'], $other['version']);
+            $newId = $this->definitions->createCopy($viewerId, $other['id']);
         } catch (TooManyDefinitions) {
             throw DefinitionController::tooMany();
         } catch (SourceUnavailable) {
@@ -42,8 +46,8 @@ final class ImportController
     public function diff(Request $request, string $id): Response
     {
         $viewerId = $this->viewer($request);
-        $mine = $this->definitionController->owned(DefinitionController::id($id), $viewerId);
-        $otherId = self::positiveIdText($request->query['other'] ?? null);
+        $mine = $this->definitionController->owned(Ids::path($id), $viewerId);
+        $otherId = Ids::positive($request->query['other'] ?? null);
         if ($otherId === null) {
             throw self::invalid(['other' => '比べる定義を指定してください']);
         }
@@ -51,6 +55,15 @@ final class ImportController
             throw self::invalid(['other' => '同じ定義とは比べられません']);
         }
         $other = $this->definitionController->visible($otherId, $viewerId);
+        // 結線で使っているポートのキー。表示のための読みなので、ロックなしでよい
+        // （取り込みで実際に消すときは、Definitions::writeContent が、ロックの後に確かめ直す）
+        $used = array_flip($this->connections->usedPortIds($mine['id']));
+        $usedKeys = [];
+        foreach ($mine['ports'] as $p) {
+            if (isset($used[$p['id']])) {
+                $usedKeys[] = $p['port_key'];
+            }
+        }
         return Response::json([
             'mine' => ['id' => $mine['id'], 'version' => $mine['version']],
             'other' => [
@@ -58,14 +71,19 @@ final class ImportController
                 'maker' => $other['maker'], 'model' => $other['model'], 'name' => $other['name'],
             ],
             'is_source' => $mine['source_definition_id'] === $other['id'],
-            'diff' => DefinitionDiff::between($mine, $other),
+            // 応答のポートには、行の id を出さない（定義の API の決まり）
+            'diff' => DefinitionDiff::between(
+                ['ports' => DefinitionController::publicPorts($mine['ports'])] + $mine,
+                ['ports' => DefinitionController::publicPorts($other['ports'])] + $other,
+                $usedKeys,
+            ),
         ]);
     }
 
     public function merge(Request $request, string $id): Response
     {
         $viewerId = $this->viewer($request);
-        $mine = $this->definitionController->owned(DefinitionController::id($id), $viewerId);
+        $mine = $this->definitionController->owned(Ids::path($id), $viewerId);
         $body = $request->json();
 
         $errors = [];
@@ -100,6 +118,8 @@ final class ImportController
             $updated = $this->definitions->replace($mine['id'], $numbers['version'], $input, $isSource ? $other['version'] : null);
         } catch (VersionConflict) {
             throw DefinitionController::versionConflict();
+        } catch (PortInUse $e) {
+            throw DefinitionController::portInUse($e);
         } catch (\OutOfBoundsException) {
             throw DefinitionController::notFound();
         }
@@ -109,15 +129,6 @@ final class ImportController
     private function viewer(Request $request): int
     {
         return $this->auth->requireUser($request)['id'];
-    }
-
-    /** 1〜18 桁の数字で、0 でないもの。ほかは null */
-    private static function positiveIdText(mixed $raw): ?int
-    {
-        if (!is_string($raw) || preg_match('/\A[0-9]{1,18}\z/', $raw) !== 1 || (int) $raw < 1) {
-            return null;
-        }
-        return (int) $raw;
     }
 
     /** @param array<string,string> $fields */

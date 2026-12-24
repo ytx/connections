@@ -1,10 +1,18 @@
-import type { DefinitionInput, Detail, Kind, PortInput } from './types'
+import type { DefinitionInput, Detail, Direction, Kind, PortInput } from './types'
 
 // フォームの状態と、送る値との変換。部品から切り離した関数にする（form.test.ts で試す）
 
 // ポートの 1 行。key は画面の中で行を見分けるためのもの（送らない）。
 // port_key は、サーバから読んだポートにだけある（新しく足した行と、複製した行には無い）
-export type PortRow = { key: string; port_key?: string; label: string; shape: string; gender: string; standard: string }
+export type PortRow = {
+  key: string
+  port_key?: string
+  label: string
+  shape: string
+  gender: string
+  standard: string
+  direction: Direction
+}
 
 // 大きさは、入力のまま文字で持つ（送るときに数値にする）
 export type FormState = {
@@ -31,13 +39,13 @@ export const SIZE_FIELDS = ['width_cm', 'depth_cm', 'height_cm', 'cable_length_c
 
 // サーバ（DefinitionInput.php）と同じ文
 const NAME_REQUIRED = '名前を入れてください'
-const NOT_NUMBER = '数字で入れてください'
+export const NOT_NUMBER = '数字で入れてください'
 
 let seq = 0
 const nextKey = () => `row-${++seq}`
 
 export function newPort(): PortRow {
-  return { key: nextKey(), label: '', shape: '', gender: '', standard: '' }
+  return { key: nextKey(), label: '', shape: '', gender: '', standard: '', direction: 'none' }
 }
 
 export function emptyForm(): FormState {
@@ -80,8 +88,8 @@ export function fromDetail(d: Detail): FormState {
 const toHalfWidth = (s: string) => s.replace(/[０-９．＋－]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/
 
-// 空は null、数値でなければ undefined。範囲（0.1〜9999.9）は、サーバに任せる
-function parseSize(raw: string): number | null | undefined {
+// 空は null、数値でなければ undefined。範囲（0.1〜9999.9）は、サーバに任せる（結線図の、実物の長さの欄も使う）
+export function parseSize(raw: string): number | null | undefined {
   const s = toHalfWidth(raw).trim()
   if (s === '') return null
   return NUMBER.test(s) ? Number(s) : undefined
@@ -105,8 +113,8 @@ export function toInput(s: FormState): ToInputResult {
   }
   if (Object.keys(errors).length > 0) return { ok: false, errors }
 
-  const ports = s.ports.map(({ port_key, label, shape, gender, standard }): PortInput => {
-    const p: PortInput = { label, shape, gender, standard }
+  const ports = s.ports.map(({ port_key, label, shape, gender, standard, direction }): PortInput => {
+    const p: PortInput = { label, shape, gender, standard, direction }
     return port_key === undefined ? p : { port_key, ...p }
   })
   return {

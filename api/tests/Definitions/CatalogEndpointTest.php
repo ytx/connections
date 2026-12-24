@@ -81,6 +81,17 @@ final class CatalogEndpointTest extends ApiCase
         $this->assertSame([], $this->names(['q' => '!']));
     }
 
+    public function testCatalogFindsEmoji(): void
+    {
+        $this->create($this->b['cookies'], ['name' => '電源タップ 🔌']);
+        $this->create($this->b['cookies'], ['name' => 'ゲーム機 🎮']);
+        $this->create($this->b['cookies'], ['name' => '絵文字なし']);
+        // 4 バイトの文字も、ほかの絵文字と取り違えずに探せる
+        $this->assertSame(['電源タップ 🔌'], $this->names(['q' => '🔌']));
+        $this->assertSame(['ゲーム機 🎮'], $this->names(['q' => '🎮']));
+        $this->assertSame(['電源タップ 🔌'], $this->names(['q' => 'タップ 🔌']));
+    }
+
     public function testKindFilter(): void
     {
         $this->create($this->b['cookies'], ['kind' => 'device', 'name' => '機器']);

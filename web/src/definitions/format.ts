@@ -1,7 +1,8 @@
-import type { Kind } from './types'
+import type { Direction, Kind } from './types'
 
 const KIND_LABELS: Record<Kind, string> = { device: '機器', cable: 'ケーブル', adapter: 'アダプタ' }
 const GENDER_LABELS: Record<string, string> = { male: 'オス', female: 'メス' }
+const DIRECTION_LABELS: Record<Direction, string> = { none: '指定なし', in: '入力', out: '出力' }
 
 export function kindLabel(kind: Kind): string {
   return KIND_LABELS[kind]
@@ -10,6 +11,10 @@ export function kindLabel(kind: Kind): string {
 // 知らない値は、そのまま
 export function genderLabel(gender: string): string {
   return Object.hasOwn(GENDER_LABELS, gender) ? GENDER_LABELS[gender] : gender
+}
+
+export function directionLabel(direction: Direction): string {
+  return DIRECTION_LABELS[direction]
 }
 
 // 定義の名前。メーカー、型番、製品名のうち、空でないものを空白でつなぐ

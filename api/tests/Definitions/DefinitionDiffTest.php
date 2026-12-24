@@ -25,11 +25,11 @@ final class DefinitionDiffTest extends TestCase
         ], $over);
     }
 
-    /** @param array<string,string> $over @return array{port_key:string, label:string, shape:string, gender:string, standard:string} */
+    /** @param array<string,string> $over @return array{port_key:string, label:string, shape:string, gender:string, standard:string, direction:string} */
     private static function port(string $c, array $over = []): array
     {
         return array_replace([
-            'port_key' => str_repeat($c, 16), 'label' => "ポート $c", 'shape' => 'usb-c', 'gender' => 'female', 'standard' => '',
+            'port_key' => str_repeat($c, 16), 'label' => "ポート $c", 'shape' => 'usb-c', 'gender' => 'female', 'standard' => '', 'direction' => 'none',
         ], $over);
     }
 
@@ -91,6 +91,19 @@ final class DefinitionDiffTest extends TestCase
         $this->assertFalse($diff['empty']);
     }
 
+    public function testMissingInUseFollowsGivenKeys(): void
+    {
+        $mine = self::row(['ports' => [self::port('a'), self::port('b'), self::port('c')]]);
+        $other = self::row(['ports' => [self::port('a')]]);
+        // 使っているキーは、呼ぶ側が渡す。missing に無いキー（a）や、知らないキーは、何も変えない
+        $diff = DefinitionDiff::between($mine, $other, [str_repeat('c', 16), str_repeat('a', 16), 'zzzz']);
+        $this->assertSame(
+            [['port' => self::port('b'), 'in_use' => false], ['port' => self::port('c'), 'in_use' => true]],
+            $diff['ports']['missing'],
+        );
+        $this->assertSame([], $diff['ports']['changed']);
+    }
+
     public function testPortOrderAloneIsNotADifference(): void
     {
         $diff = DefinitionDiff::between(
@@ -142,6 +155,19 @@ final class DefinitionDiffTest extends TestCase
         ], $input['ports']);
     }
 
+    public function testDirectionOnlyDifferenceIsChangedAndApplied(): void
+    {
+        $mine = self::row(['ports' => [self::port('a'), self::port('b')]]);
+        $other = self::row(['ports' => [self::port('a', ['direction' => 'out']), self::port('b')]]);
+        $diff = DefinitionDiff::between($mine, $other);
+        $this->assertSame([
+            ['port_key' => str_repeat('a', 16), 'mine' => self::port('a'), 'other' => self::port('a', ['direction' => 'out'])],
+        ], $diff['ports']['changed']);
+        $this->assertFalse($diff['empty']);
+        $input = DefinitionDiff::apply($mine, $other, ['update_ports' => [str_repeat('a', 16)]] + self::NONE);
+        $this->assertSame(['out', 'none'], array_column($input['ports'], 'direction'));
+    }
+
     public function testApplyNothingReturnsMine(): void
     {
         $mine = self::row(['memo' => '自分']);
@@ -167,7 +193,7 @@ final class DefinitionDiffTest extends TestCase
     public function testApplyOver100PortsIs422(): void
     {
         $key = static fn (int $i): string => sprintf('%016x', $i);
-        $p = static fn (int $i): array => ['port_key' => $key($i), 'label' => "P$i", 'shape' => 'usb-c', 'gender' => 'female', 'standard' => ''];
+        $p = static fn (int $i): array => ['port_key' => $key($i), 'label' => "P$i", 'shape' => 'usb-c', 'gender' => 'female', 'standard' => '', 'direction' => 'none'];
         $mine = self::row(['ports' => array_map($p, range(1, 60))]);
         $other = self::row(['ports' => array_map($p, range(101, 150))]);
         $fields = self::applyFails($mine, $other, ['add_ports' => array_map($key, range(101, 150))] + self::NONE);

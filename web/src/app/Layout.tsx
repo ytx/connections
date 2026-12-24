@@ -13,10 +13,11 @@ export default function Layout() {
   return (
     <div className="layout">
       <header className="app-header">
-        <Link to="/definitions" className="app-name">
+        <Link to="/places" className="app-name">
           connections
         </Link>
         <nav aria-label="メニュー">
+          <NavLink to="/places">場所</NavLink>
           <NavLink to="/definitions">定義</NavLink>
           <NavLink to="/catalog">探す</NavLink>
           <NavLink to="/account">アカウント</NavLink>

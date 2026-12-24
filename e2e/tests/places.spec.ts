@@ -1,0 +1,70 @@
+import type { Page } from '@playwright/test'
+import { test, expect, addItem, createDefinition, createPlace } from './fixtures'
+
+const EMPTY = '場所を作ると、機器を置いて、つなげます'
+
+// 場所の一覧の行（名前のリンクを含むもの）
+const row = (page: Page, name: string) =>
+  page.getByRole('listitem').filter({ has: page.getByRole('link', { name, exact: true }) })
+
+test('場所を作り、結線図へ進み、一覧に戻る', async ({ page, signIn }) => {
+  await signIn(page)
+  await page.goto('/places')
+  await expect(page.getByRole('heading', { name: '場所', level: 1 })).toBeVisible()
+  await expect(page.getByText(EMPTY)).toBeVisible()
+
+  await page.getByRole('textbox', { name: '場所の名前' }).fill('居間')
+  await page.getByRole('button', { name: '場所を作る' }).click()
+
+  // 作ると、その場所の結線図へ進む
+  await expect(page).toHaveURL(/\/places\/\d+$/)
+  await expect(page.getByRole('heading', { name: '居間', level: 1 })).toBeVisible()
+  await expect(page.getByText('実物を置いてください')).toBeVisible()
+
+  await page.getByRole('link', { name: '場所の一覧へ' }).click()
+  await expect(page).toHaveURL(/\/places$/)
+  await expect(row(page, '居間')).toHaveCount(1)
+  await expect(row(page, '居間')).toContainText('実物 0 個')
+  await expect(page.getByText(EMPTY)).toHaveCount(0)
+})
+
+test('名前を変える。消す', async ({ page, signIn }) => {
+  await signIn(page)
+  const def = await createDefinition(page, { name: '置く機器' })
+  const placeId = await createPlace(page, '仕事部屋')
+  await addItem(page, placeId, { definition_id: def.id })
+  await addItem(page, placeId, { definition_id: def.id, x: 300 })
+  await page.goto('/places')
+
+  // 名前を変える
+  await row(page, '仕事部屋').getByRole('button', { name: '名前を変える' }).click()
+  const input = page.getByRole('textbox', { name: '新しい名前' })
+  await expect(input).toBeFocused()
+  await input.fill('書斎')
+  await page.getByRole('button', { name: '保存する' }).click()
+  await expect(row(page, '書斎')).toContainText('実物 2 個')
+  await expect(row(page, '仕事部屋')).toHaveCount(0)
+  // 再読み込みしても、新しい名前
+  await page.reload()
+  await expect(row(page, '書斎')).toHaveCount(1)
+
+  // 消す。確かめの文に、実物の数
+  await row(page, '書斎').getByRole('button', { name: '削除する' }).click()
+  await expect(page.getByText('この場所の実物 2 個と、その結線も消えます')).toBeVisible()
+  await page.getByRole('button', { name: '削除を確定する' }).click()
+  await expect(row(page, '書斎')).toHaveCount(0)
+  await expect(page.getByText(EMPTY)).toBeVisible()
+  const res = await page.request.get(`/api/places/${placeId}/graph`)
+  expect(res.status()).toBe(404)
+})
+
+test('ほかの人の場所は、見つからない', async ({ page, other, signIn }) => {
+  await signIn(page)
+  await other.signIn()
+  const placeId = await createPlace(other.page, '寿限無の部屋')
+
+  await page.goto(`/places/${placeId}`)
+  await expect(page.getByRole('heading', { name: '場所が見つかりません' })).toBeVisible()
+  await expect(page.getByText('寿限無の部屋')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '場所の一覧へ' })).toBeVisible()
+})

@@ -5,6 +5,7 @@ namespace App\Definitions;
 
 use App\Auth\AuthController;
 use App\Http\HttpError;
+use App\Http\Ids;
 use App\Http\Request;
 use App\Http\Response;
 
@@ -14,6 +15,7 @@ use App\Http\Response;
  *
  * @phpstan-import-type Row from Definitions
  * @phpstan-import-type ListRow from Definitions
+ * @phpstan-import-type RowPort from Definitions
  */
 final class DefinitionController
 {
@@ -51,13 +53,13 @@ final class DefinitionController
     public function show(Request $request, string $id): Response
     {
         $viewerId = $this->viewer($request);
-        return Response::json(['definition' => $this->detail($this->visible(self::id($id), $viewerId), $viewerId)]);
+        return Response::json(['definition' => $this->detail($this->visible(Ids::path($id), $viewerId), $viewerId)]);
     }
 
     public function update(Request $request, string $id): Response
     {
         $viewerId = $this->viewer($request);
-        $row = $this->owned(self::id($id), $viewerId);
+        $row = $this->owned(Ids::path($id), $viewerId);
         $body = $request->json();
 
         $errors = [];
@@ -89,6 +91,8 @@ final class DefinitionController
             $updated = $this->definitions->replace($row['id'], $version, $input);
         } catch (VersionConflict) {
             throw self::versionConflict();
+        } catch (PortInUse $e) {
+            throw self::portInUse($e);
         } catch (\OutOfBoundsException) {
             throw self::notFound();
         }
@@ -98,8 +102,13 @@ final class DefinitionController
     public function delete(Request $request, string $id): Response
     {
         $viewerId = $this->viewer($request);
-        $row = $this->owned(self::id($id), $viewerId);
-        $this->definitions->delete($row['id']);
+        // 持ち主の確かめは、削除のトランザクションの前に済ませる（その中では、定義の行のロックを最初の文にする）
+        $row = $this->owned(Ids::path($id), $viewerId);
+        try {
+            $this->definitions->delete($row['id']);
+        } catch (DefinitionInUse) {
+            throw new HttpError(409, 'DEFINITION_IN_USE', 'この定義の実物があるので、消せません');
+        }
         return Response::json(['ok' => true]);
     }
 
@@ -168,8 +177,10 @@ final class DefinitionController
             'depth_cm' => $row['depth_cm'],
             'height_cm' => $row['height_cm'],
             'cable_length_cm' => $row['cable_length_cm'],
-            'ports' => $row['ports'],
+            'ports' => self::publicPorts($row['ports']),
             'copies' => $mine ? $this->definitions->copiesOf($row['id']) : [],
+            // 自分の定義の実物の数。ほかの人の定義では null（ほかの人が実物を持っているかは、だれにも見せない）
+            'item_count' => $mine ? $this->definitions->itemCount($row['id']) : null,
         ];
     }
 
@@ -264,18 +275,23 @@ final class DefinitionController
         ];
     }
 
+    /**
+     * 応答に出すポート。行の id を除く（ポートは port_key で指す。行の id は、場所の内容の API だけが出す）
+     *
+     * @param list<RowPort> $ports
+     * @return list<array{port_key:string, label:string, shape:string, gender:string, standard:string, direction:string}>
+     */
+    public static function publicPorts(array $ports): array
+    {
+        return array_map(static function (array $p): array {
+            unset($p['id']);
+            return $p;
+        }, $ports);
+    }
+
     private function viewer(Request $request): int
     {
         return $this->auth->requireUser($request)['id'];
-    }
-
-    /** 1〜18 桁の数字だけを id として読む。ほかは 404 */
-    public static function id(string $raw): int
-    {
-        if (preg_match('/\A[0-9]{1,18}\z/', $raw) !== 1) {
-            throw self::notFound();
-        }
-        return (int) $raw;
     }
 
     public static function tooMany(): HttpError
@@ -286,6 +302,15 @@ final class DefinitionController
     public static function versionConflict(): HttpError
     {
         return new HttpError(409, 'VERSION_CONFLICT', 'ほかの画面で変更されています。読み込み直してください');
+    }
+
+    /**
+     * 消そうとしたポートが使われている。message に、そのポートの表示名を入れる
+     * （自分の定義のポートの名前なので、応答に入れてよい。ログには書かない）
+     */
+    public static function portInUse(PortInUse $e): HttpError
+    {
+        return new HttpError(409, 'PORT_IN_USE', '結線で使っているポートは消せません（' . implode('、', $e->labels) . '）');
     }
 
     public static function notFound(): HttpError

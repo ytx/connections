@@ -17,9 +17,9 @@ test('未ログインの画面', async ({ page }) => {
 
 test('ログインして、ログアウトする', async ({ page, account, signIn }) => {
   await signIn(page)
-  // / は定義の一覧に移る。アカウントの画面へは、上のリンクから行く
+  // / は場所の一覧に移る。アカウントの画面へは、上のリンクから行く
   await page.goto('/')
-  await expect(page).toHaveURL(/\/definitions$/)
+  await expect(page).toHaveURL(/\/places$/)
   await page.getByRole('link', { name: 'アカウント' }).click()
   await expect(page).toHaveURL(/\/account$/)
   await expect(page.getByText(account.name)).toBeVisible()

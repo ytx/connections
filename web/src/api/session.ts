@@ -66,6 +66,9 @@ const MESSAGES: Record<string, string> = {
   TOO_MANY: '登録できる数の上限です',
   OWN_DEFINITION: '自分の定義は、取り込めません',
   VALIDATION: '入力を確かめてください',
+  PORT_IN_USE: '結線で使っているポートは消せません',
+  DEFINITION_IN_USE: 'この定義の実物があるので、消せません',
+  PORT_TAKEN: 'そのポートは、すでにつながっています',
 }
 
 // 誤りのコードから、画面に出す文。サーバの message は使わない

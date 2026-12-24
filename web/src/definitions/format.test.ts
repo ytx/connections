@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { formatCm, formatDate, genderLabel, kindLabel, titleOf } from './format'
+import { directionLabel, formatCm, formatDate, genderLabel, kindLabel, titleOf } from './format'
 import { shapeLabel } from './portShapes'
 
 describe('format', () => {
@@ -21,6 +21,12 @@ describe('format', () => {
     expect(kindLabel('adapter')).toBe('アダプタ')
     expect(genderLabel('male')).toBe('オス')
     expect(genderLabel('female')).toBe('メス')
+  })
+
+  test('directionLabel', () => {
+    expect(directionLabel('in')).toBe('入力')
+    expect(directionLabel('out')).toBe('出力')
+    expect(directionLabel('none')).toBe('指定なし')
   })
 
   test('知らない形のコードは、コードのまま', () => {

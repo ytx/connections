@@ -83,6 +83,9 @@ describe('messageFor', () => {
     expect(messageFor('TOO_MANY')).toBe('登録できる数の上限です')
     expect(messageFor('OWN_DEFINITION')).toBe('自分の定義は、取り込めません')
     expect(messageFor('VALIDATION')).toBe('入力を確かめてください')
+    expect(messageFor('PORT_IN_USE')).toBe('結線で使っているポートは消せません')
+    expect(messageFor('DEFINITION_IN_USE')).toBe('この定義の実物があるので、消せません')
+    expect(messageFor('PORT_TAKEN')).toBe('そのポートは、すでにつながっています')
   })
 
   test('知らないコードは「エラーが起きました」', () => {

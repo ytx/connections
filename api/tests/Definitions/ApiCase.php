@@ -4,9 +4,13 @@ declare(strict_types=1);
 namespace Tests\Definitions;
 
 use App\Config;
+use App\Definitions\Definitions;
 use App\Http\Request;
 use App\Http\Response;
 use App\Kernel;
+use App\Places\Connections;
+use App\Places\Items;
+use App\Places\Places;
 use PHPUnit\Framework\TestCase;
 use Tests\Auth\AuthDb;
 use Tests\Auth\FakeClock;
@@ -56,6 +60,15 @@ abstract class ApiCase extends TestCase
         gc_collect_cycles();
     }
 
+    /** テストの接続の Definitions（Kernel と同じ組み立て） */
+    protected function definitionsRepo(): Definitions
+    {
+        $clock = $this->clock->closure();
+        $places = new Places($this->pdo, $clock);
+        $items = new Items($this->pdo, $clock, $places);
+        return new Definitions($this->pdo, $clock, new Connections($this->pdo, $clock, $places, $items), $items);
+    }
+
     /** @return array{id:int, cookies:array<string,string>} */
     protected function login(string $email): array
     {
@@ -90,7 +103,7 @@ abstract class ApiCase extends TestCase
             'purchase_url' => 'https://example.com/buy', 'manual_url' => null, 'memo' => "机の下\n左側",
             'width_cm' => 12.5, 'depth_cm' => 4, 'height_cm' => null, 'cable_length_cm' => null,
             'ports' => [
-                ['label' => '入力', 'shape' => 'usb-c', 'gender' => 'female', 'standard' => 'USB 3.2'],
+                ['label' => '入力', 'shape' => 'usb-c', 'gender' => 'female', 'standard' => 'USB 3.2', 'direction' => 'in'],
                 ['label' => '出力 1', 'shape' => 'usb-a', 'gender' => 'female', 'standard' => ''],
             ],
         ], $over);

@@ -62,13 +62,13 @@ describe('toInput', () => {
       ...base,
       purchase_url: '',
       manual_url: 'https://connections.example.com/m',
-      ports: [row('A', { port_key: '0123456789abcdef', shape: 'hdmi', gender: 'male' }), row('B')],
+      ports: [row('A', { port_key: '0123456789abcdef', shape: 'hdmi', gender: 'male', direction: 'out' }), row('B')],
     })
     expect(i.purchase_url).toBeNull()
     expect(i.manual_url).toBe('https://connections.example.com/m')
     expect(i.ports).toEqual([
-      { port_key: '0123456789abcdef', label: 'A', shape: 'hdmi', gender: 'male', standard: '' },
-      { label: 'B', shape: '', gender: '', standard: '' },
+      { port_key: '0123456789abcdef', label: 'A', shape: 'hdmi', gender: 'male', standard: '', direction: 'out' },
+      { label: 'B', shape: '', gender: '', standard: '', direction: 'none' },
     ])
   })
 })
@@ -96,23 +96,42 @@ describe('fromDetail', () => {
       height_cm: null,
       cable_length_cm: 200,
       ports: [
-        { port_key: '0123456789abcdef', label: 'A 側', shape: 'hdmi', gender: 'male', standard: 'HDMI 2.1' },
-        { port_key: 'fedcba9876543210', label: 'B 側', shape: 'hdmi-micro', gender: 'male', standard: '' },
+        { port_key: '0123456789abcdef', label: 'A 側', shape: 'hdmi', gender: 'male', standard: 'HDMI 2.1', direction: 'out' },
+        { port_key: 'fedcba9876543210', label: 'B 側', shape: 'hdmi-micro', gender: 'male', standard: '', direction: 'none' },
       ],
       copies: [],
+      item_count: 0,
     }
-    const { id: _id, version: _v, updated_at: _u, import_count: _c, mine: _m, hidden: _h, source: _s, my_copy_ids: _y, copies: _p, ...expected } =
-      detail
+    const {
+      id: _id,
+      version: _v,
+      updated_at: _u,
+      import_count: _c,
+      mine: _m,
+      hidden: _h,
+      source: _s,
+      my_copy_ids: _y,
+      copies: _p,
+      item_count: _n,
+      ...expected
+    } = detail
     expect(input(fromDetail(detail))).toEqual(expected)
   })
 })
 
 describe('ポートの操作', () => {
+  test('newPort の向きは、指定なし', () => {
+    expect(newPort().direction).toBe('none')
+  })
+
   test('duplicatePort は、表示名の末尾の数字を 1 増やし、port_key なしで、すぐ後ろに足す', () => {
-    const ports = [row('HDMI 1', { port_key: '0123456789abcdef', shape: 'hdmi', gender: 'female', standard: 'HDMI 2.1' }), row('LAN')]
+    const ports = [
+      row('HDMI 1', { port_key: '0123456789abcdef', shape: 'hdmi', gender: 'female', standard: 'HDMI 2.1', direction: 'out' }),
+      row('LAN'),
+    ]
     const once = duplicatePort(ports, 0)
     expect(once.map((p) => p.label)).toEqual(['HDMI 1', 'HDMI 2', 'LAN'])
-    expect(once[1]).toMatchObject({ shape: 'hdmi', gender: 'female', standard: 'HDMI 2.1' })
+    expect(once[1]).toMatchObject({ shape: 'hdmi', gender: 'female', standard: 'HDMI 2.1', direction: 'out' })
     expect(once[1].port_key).toBeUndefined()
     expect(once[1].key).not.toBe(once[0].key)
     expect(duplicatePort(ports, 1).map((p) => p.label)).toEqual(['HDMI 1', 'LAN', 'LAN 2'])

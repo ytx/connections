@@ -19,16 +19,15 @@ final class DefinitionDiff
 {
     public const SELECTION_KEYS = ['fields', 'add_ports', 'update_ports', 'remove_ports'];
 
-    private const SIZES = ['width_cm', 'depth_cm', 'height_cm', 'cable_length_cm'];
-    private const PORT_ATTRS = ['label', 'shape', 'gender', 'standard'];
-
     /**
      * @param Row $mine
      * @param Row $other
+     * @param list<string> $usedPortKeys 自分のポートのうち、結線で使っているもののキー（呼ぶ側が調べて渡す）
      * @return Diff
      */
-    public static function between(array $mine, array $other): array
+    public static function between(array $mine, array $other, array $usedPortKeys = []): array
     {
+        $used = array_flip($usedPortKeys);
         $fields = [];
         foreach (DefinitionInput::FIELDS as $f) {
             if (!self::sameValue($f, $mine[$f], $other[$f])) {
@@ -55,8 +54,7 @@ final class DefinitionDiff
         $missing = [];
         foreach ($mine['ports'] as $p) {
             if (!isset($otherByKey[$p['port_key']])) {
-                // 結線で使っているかは、区切り 5 で入れる
-                $missing[] = ['port' => $p, 'in_use' => false];
+                $missing[] = ['port' => $p, 'in_use' => isset($used[$p['port_key']])];
             }
         }
 
@@ -70,6 +68,8 @@ final class DefinitionDiff
 
     /**
      * 選んだ差分を自分の内容に当てた入力。差分は、ここで計算し直す。
+     * 使っているポートは、ここでは調べない（in_use は false として計算する）。取り込みで実際に消すときの判断は、
+     * Definitions::writeContent が、ロックの後に行う（409 PORT_IN_USE）。
      *
      * @param Row $mine
      * @param Row $other
@@ -94,7 +94,7 @@ final class DefinitionDiff
                 continue;
             }
             if (isset($sel['update_ports'][$key])) {
-                foreach (self::PORT_ATTRS as $a) {
+                foreach (DefinitionShape::PORT_ATTRS as $a) {
                     $p[$a] = $otherByKey[$key][$a];
                 }
             }
@@ -182,7 +182,7 @@ final class DefinitionDiff
 
     private static function sameValue(string $field, mixed $a, mixed $b): bool
     {
-        if (in_array($field, self::SIZES, true) && $a !== null && $b !== null) {
+        if (in_array($field, DefinitionShape::SIZES, true) && $a !== null && $b !== null) {
             // 大きさは、小数 1 桁までの値として比べる
             return (int) round((float) $a * 10) === (int) round((float) $b * 10);
         }
@@ -192,7 +192,7 @@ final class DefinitionDiff
     /** @param RowPort $a @param RowPort $b */
     private static function samePort(array $a, array $b): bool
     {
-        foreach (self::PORT_ATTRS as $attr) {
+        foreach (DefinitionShape::PORT_ATTRS as $attr) {
             if ($a[$attr] !== $b[$attr]) {
                 return false;
             }

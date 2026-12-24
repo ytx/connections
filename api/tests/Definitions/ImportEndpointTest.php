@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Tests\Definitions;
 
+use App\Definitions\DefinitionController;
 use App\Definitions\DefinitionInput;
 use App\Definitions\Definitions;
 use App\Definitions\SourceUnavailable;
@@ -104,6 +105,7 @@ final class ImportEndpointTest extends ApiCase
         $this->assertSame(['id' => $orig['id'], 'version' => 2, 'latest_version' => 2, 'has_update' => false], $c['source']);
         $this->assertSame(array_column($orig['ports'], 'port_key'), array_column($c['ports'], 'port_key'));
         $this->assertSame($orig['ports'], $c['ports']);
+        $this->assertSame(['in', 'none'], array_column($c['ports'], 'direction'));
         foreach ([...DefinitionInput::FIELDS] as $f) {
             $this->assertSame($orig[$f], $c[$f], $f);
         }
@@ -149,11 +151,11 @@ final class ImportEndpointTest extends ApiCase
         $this->assertSame(1, $this->rows('definitions'));
     }
 
-    public function testCreateWithMissingSourceThrowsAndAddsNothing(): void
+    public function testCreateCopyWithMissingSourceThrowsAndAddsNothing(): void
     {
-        $defs = new Definitions($this->pdo, $this->clock->closure());
+        $defs = $this->definitionsRepo();
         try {
-            $defs->create($this->b['id'], DefinitionInput::parse($this->sample()), 999999, 1);
+            $defs->createCopy($this->b['id'], 999999);
             $this->fail('例外が出ない');
         } catch (SourceUnavailable) {
         }
@@ -161,19 +163,45 @@ final class ImportEndpointTest extends ApiCase
         $this->assertSame(0, $this->rows('definition_ports'));
     }
 
-    public function testCreateWithHiddenSourceThrowsAndAddsNothing(): void
+    public function testCreateCopyWithHiddenSourceThrowsAndAddsNothing(): void
     {
         $orig = $this->create($this->a['cookies']);
         $this->hide($orig['id']);
-        $defs = new Definitions($this->pdo, $this->clock->closure());
+        $defs = $this->definitionsRepo();
         try {
-            $defs->create($this->b['id'], DefinitionInput::parse($this->sample()), $orig['id'], $orig['version']);
+            $defs->createCopy($this->b['id'], $orig['id']);
             $this->fail('例外が出ない');
         } catch (SourceUnavailable) {
         }
         $this->assertSame(1, $this->rows('definitions'));
         $this->assertSame(2, $this->rows('definition_ports'));
         $this->assertSame(0, $this->importCount($orig['id']));
+    }
+
+    public function testCopyReadsSourceInsideTransaction(): void
+    {
+        $orig = $this->create($this->a['cookies']);
+        $defs = $this->definitionsRepo();
+        // 元を直した後に写す。写しの内容と覚える版番号は、どちらも直した後のもの
+        $edited = $this->edit($this->a['cookies'], $orig['id'], [
+            'name' => '直した',
+            'ports' => [['label' => '足した', 'shape' => 'hdmi', 'gender' => 'female', 'standard' => ''], ...$orig['ports']],
+        ]);
+        $this->assertSame(2, $edited['version']);
+        $newId = $defs->createCopy($this->b['id'], $orig['id']);
+        $copy = $defs->find($newId);
+        $this->assertNotNull($copy);
+        $this->assertSame($this->b['id'], $copy['owner_id']);
+        $this->assertSame($orig['id'], $copy['source_definition_id']);
+        $this->assertSame(2, $copy['source_version']);
+        $this->assertSame(1, $copy['version']);
+        $this->assertSame('直した', $copy['name']);
+        // find() のポートには行の id がある（写しは新しい行）。内容は、id を除いて比べる
+        $this->assertSame($edited['ports'], DefinitionController::publicPorts($copy['ports']));
+        foreach (DefinitionInput::FIELDS as $f) {
+            $this->assertSame($edited[$f], $copy[$f], $f);
+        }
+        $this->assertSame(1, $this->importCount($orig['id']));
     }
 
     public function testCopyTwiceMakesTwoCopies(): void
@@ -269,6 +297,28 @@ final class ImportEndpointTest extends ApiCase
         $this->assertSame(3, $d['version']);
         $this->assertSame(['id' => $orig['id'], 'version' => 2, 'latest_version' => 2, 'has_update' => false], $d['source']);
         $this->assertSame($d, $this->get($this->b['cookies'], $c['id']));
+    }
+
+    public function testDirectionOnlyChangeIsDiffedAndMerged(): void
+    {
+        $orig = $this->create($this->a['cookies']);
+        $c = $this->copied($this->b['cookies'], $orig['id']);
+        $ports = $orig['ports'];
+        $ports[1]['direction'] = 'out';
+        $orig = $this->edit($this->a['cookies'], $orig['id'], ['ports' => $ports]);
+        $this->assertSame(2, $orig['version']);
+
+        $diff = $this->diff($this->b['cookies'], $c['id'], (string) $orig['id'])->body['diff'];
+        $this->assertSame([], $diff['fields']);
+        $this->assertSame([
+            ['port_key' => $orig['ports'][1]['port_key'], 'mine' => $c['ports'][1], 'other' => $orig['ports'][1]],
+        ], $diff['ports']['changed']);
+
+        $res = $this->merge($this->b['cookies'], $c['id'], 1, $orig['id'], 2, ['update_ports' => [$orig['ports'][1]['port_key']]]);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame(['in', 'out'], array_column($res->body['definition']['ports'], 'direction'));
+        $this->assertSame(2, $res->body['definition']['version']);
+        $this->assertSame($orig['ports'], $res->body['definition']['ports']);
     }
 
     public function testMergeNothingStillAdvancesSourceVersion(): void

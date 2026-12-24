@@ -3,12 +3,13 @@ import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
+import { useBusy } from '../app/useBusy'
 import { afterDelete, afterSave, copyDefinition, definitionKeys, deleteDefinition, getDefinition, idFromParam } from './api'
-import { formatCm, formatDate, genderLabel, kindLabel, titleOf } from './format'
+import { directionLabel, formatCm, formatDate, genderLabel, kindLabel, titleOf } from './format'
 import { shapeLabel } from './portShapes'
 import type { Copy, Detail, Port, Source } from './types'
 
-// ポートの表（表示名、形、オスとメス、規格）
+// ポートの表（表示名、形、オスとメス、向き、規格）
 export function PortList({ ports }: { ports: Port[] }) {
   if (ports.length === 0) return <p className="small">ポートはありません</p>
   return (
@@ -19,6 +20,9 @@ export function PortList({ ports }: { ports: Port[] }) {
             <th scope="col">表示名</th>
             <th scope="col">形</th>
             <th scope="col">オスとメス</th>
+            <th scope="col" className="nowrap">
+              向き
+            </th>
             <th scope="col">規格</th>
           </tr>
         </thead>
@@ -28,6 +32,7 @@ export function PortList({ ports }: { ports: Port[] }) {
               <td>{p.label}</td>
               <td>{shapeLabel(p.shape)}</td>
               <td>{genderLabel(p.gender)}</td>
+              <td className="nowrap">{p.direction === 'none' ? '—' : directionLabel(p.direction)}</td>
               <td>{p.standard || '—'}</td>
             </tr>
           ))}
@@ -105,10 +110,9 @@ function ImportActions({ d }: { d: Detail }) {
       void afterSave(client, saved)
     },
   })
-  // 送っている最中は、もう 1 回は送らない
-  const start = () => {
-    if (!copy.isPending) copy.mutate(d.id)
-  }
+  // 送っている最中は、もう 1 回は送らない（useBusy の ref で、描き直しの前の 2 回目も止める）
+  const { busy, run } = useBusy()
+  const start = () => void run(() => copy.mutateAsync(d.id))
   const ids = d.my_copy_ids
   return (
     <div className="import-box">
@@ -118,7 +122,7 @@ function ImportActions({ d }: { d: Detail }) {
         </p>
       )}
       {ids.length === 0 ? (
-        <button type="button" className="primary" onClick={start} disabled={copy.isPending}>
+        <button type="button" className="primary" onClick={start} disabled={busy}>
           取り込む
         </button>
       ) : (
@@ -139,7 +143,7 @@ function ImportActions({ d }: { d: Detail }) {
               )
             })}
           </ul>
-          <button type="button" onClick={start} disabled={copy.isPending}>
+          <button type="button" onClick={start} disabled={busy}>
             もう 1 つ写しを作る
           </button>
         </>
@@ -227,6 +231,8 @@ function DefinitionView({ raw }: { raw: string | undefined }) {
 
   const d = detail.data
   const removeFailed = remove.error && codeOf(remove.error) !== 'UNAUTHENTICATED'
+  // 実物がある定義は消せない（サーバも 409 で断る）。消すボタンの代わりに、数と手順を出す
+  const itemCount = d.item_count ?? 0
   return (
     <article>
       <h1 className="def-heading">{titleOf(d)}</h1>
@@ -235,12 +241,15 @@ function DefinitionView({ raw }: { raw: string | undefined }) {
           <Link to={`/definitions/${d.id}/edit`} className="button-link">
             変更する
           </Link>
-          {!confirming && (
+          {!confirming && itemCount === 0 && (
             <button type="button" className="danger-outline" onClick={() => setConfirming(true)}>
               削除する
             </button>
           )}
         </div>
+      )}
+      {d.mine && itemCount > 0 && (
+        <p className="small">{`この定義の実物が ${itemCount} 個あります。実物を消すと、定義を消せます`}</p>
       )}
       {d.mine && confirming && (
         <div className="confirm">
