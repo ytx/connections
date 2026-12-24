@@ -12,11 +12,10 @@ namespace App\Places;
  *   トランザクションを開く → 最初の文で Places::ownedBy($placeId, $ownerId, true) で場所の行を押さえる → 実物・結線などの行を読み書きする。
  * 場所の行のロックは、トランザクションの最初の文にする（Connections と同じ）。REPEATABLE READ では、
  * 最初のロックなしの読み取りの時点で見える内容が決まるので、ロックの前に読むと、待っている間の書き込みが見えない。
- * 実物の id しか分からないときは、トランザクションの前に実物の place_id を読み、トランザクションの最初の文で場所の行を押さえ、
- * WHERE id = ? AND place_id = ? で書き換える。JOIN で場所と実物を一度に書き換えると、
+ * 実物の id しか分からないときは、トランザクションの前に placeIdOf で実物の place_id を読み、トランザクションの最初の文で
+ * 場所の行を押さえ、WHERE id = ? AND place_id = ? で読み直す・書き換える（読んだ後に、実物が消えている・別の場所のものに
+ * なっていれば、見つからない扱い）。JOIN で場所と実物を一度に書き換えると、
  * 実物 → 場所の順にロックを取り、逆の順の書き込み（位置の保存、実物の追加）とデッドロックになる。
- * 既存の update と delete は、古い形（lockPlaceOf。トランザクションの中で、ロックなしで読んでからロックする）のまま。
- * 新しく書く処理は、この形にしない。
  *
  * @phpstan-type Item array{id:int, definition_id:int, name:?string, x:int, y:int, cable_length_cm:?float}
  * @phpstan-type Found array{id:int, definition_id:int, name:?string, x:int, y:int, cable_length_cm:?float, place_id:int, kind:string}
@@ -126,32 +125,59 @@ final class Items
         return (int) $st->fetchColumn();
     }
 
-    /** @return bool その人の実物があったか（場所の行を先にロックする） */
+    /**
+     * 実物の場所の id。無ければ null。持ち主は確かめない。
+     * トランザクションの外で呼ぶ（実物の id しか分からない書き込みが、トランザクションの前に場所の id を知るため）。
+     * 呼ぶ側は、トランザクションの最初の文で Places::ownedBy($placeId, $ownerId, true) で場所の行を押さえ、
+     * その後で、実物がまだその場所のものかを確かめる。
+     */
+    public function placeIdOf(int $itemId): ?int
+    {
+        $st = $this->pdo->prepare('SELECT place_id FROM items WHERE id = ?');
+        $st->execute([$itemId]);
+        $placeId = $st->fetchColumn();
+        return $placeId === false ? null : (int) $placeId;
+    }
+
+    /**
+     * @return bool その人の実物があったか。
+     * 場所の id をトランザクションの前に読み、トランザクションの最初の文で場所の行を押さえ、実物がまだその場所のものかを読み直す
+     */
     public function update(int $itemId, int $ownerId, ?string $name, ?float $cableLengthCm): bool
     {
-        return $this->transaction(function () use ($itemId, $ownerId, $name, $cableLengthCm): bool {
-            $placeId = $this->lockPlaceOf($itemId, $ownerId);
-            if ($placeId === null) {
+        $placeId = $this->placeIdOf($itemId);
+        if ($placeId === null) {
+            return false;
+        }
+        return $this->transaction(function () use ($itemId, $ownerId, $name, $cableLengthCm, $placeId): bool {
+            if ($this->places->ownedBy($placeId, $ownerId, true) === null) {
                 return false;
             }
-            $st = $this->pdo->prepare('UPDATE items SET name = ?, cable_length_cm = ?, updated_at = ? WHERE id = ? AND place_id = ?');
-            $st->execute([$name, self::decimal($cableLengthCm), $this->now(), $itemId, $placeId]);
-            if ($st->rowCount() > 0) {
-                return true;
-            }
-            // 同じ内容・同じ時刻では、変わった行の数が 0 になるので、あるかどうかは別に確かめる
+            // ロックの後の読み。読んだ後に、実物が消えた・別の場所のものになったときは、見つからない扱い
             $st = $this->pdo->prepare('SELECT 1 FROM items WHERE id = ? AND place_id = ?');
             $st->execute([$itemId, $placeId]);
-            return $st->fetchColumn() !== false;
+            if ($st->fetchColumn() === false) {
+                return false;
+            }
+            // 同じ内容・同じ時刻では、変わった行の数が 0 になるので、あるかどうかは上の読みで決める
+            $this->pdo->prepare('UPDATE items SET name = ?, cable_length_cm = ?, updated_at = ? WHERE id = ? AND place_id = ?')
+                ->execute([$name, self::decimal($cableLengthCm), $this->now(), $itemId, $placeId]);
+            return true;
         });
     }
 
-    /** @return bool 消したか（結線は外部キーで一緒に消える）。ほかの人の実物は消さない。場所の行を先にロックする */
+    /**
+     * @return bool 消したか（結線は外部キーで一緒に消える）。ほかの人の実物は消さない。
+     * 場所の id をトランザクションの前に読み、トランザクションの最初の文で場所の行を押さえ、place_id も条件に入れて消す
+     */
     public function delete(int $itemId, int $ownerId): bool
     {
-        return $this->transaction(function () use ($itemId, $ownerId): bool {
-            $placeId = $this->lockPlaceOf($itemId, $ownerId);
-            if ($placeId === null) {
+        $placeId = $this->placeIdOf($itemId);
+        if ($placeId === null) {
+            return false;
+        }
+        return $this->transaction(function () use ($itemId, $ownerId, $placeId): bool {
+            if ($this->places->ownedBy($placeId, $ownerId, true) === null) {
                 return false;
             }
             $st = $this->pdo->prepare('DELETE FROM items WHERE id = ? AND place_id = ?');
@@ -194,27 +220,6 @@ final class Items
                 "UPDATE items SET diagram_x = CASE id $cases END, diagram_y = CASE id $cases END WHERE place_id = ? AND id IN ($in)"
             )->execute([...$params, $placeId, ...$ids]);
         });
-    }
-
-    /**
-     * 実物の場所の行を押さえる（トランザクションの中で呼ぶ）。実物の place_id はロックなしで読む（実物は場所を移らない）。
-     * 実物が無い、その人の場所でない → null
-     *
-     * 注意：この形（トランザクションの中で、ロックなしで読んでから、場所の行をロックする）では、
-     * 見える内容（REPEATABLE READ の読み取りの時点）が、ロックの前に決まる。ロックを待っている間に、ほかの処理が
-     * コミットした行は、この後のロックなしの読みに見えない。この後に、ロックなしの読みで何かを判断してはならない
-     * （書き換えの文と、ロックをかける読みだけを使う）。新しく書く処理は、Connections の形
-     * （場所の id をトランザクションの前に読み、トランザクションの最初の文で場所の行をロックする）にする。
-     */
-    private function lockPlaceOf(int $itemId, int $ownerId): ?int
-    {
-        $st = $this->pdo->prepare('SELECT place_id FROM items WHERE id = ?');
-        $st->execute([$itemId]);
-        $placeId = $st->fetchColumn();
-        if ($placeId === false || $this->places->ownedBy((int) $placeId, $ownerId, true) === null) {
-            return null;
-        }
-        return (int) $placeId;
     }
 
     /** @param array<string,mixed> $r @return Item */
