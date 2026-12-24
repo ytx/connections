@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { corridor, labelRect, oppositeSideRoute, sameSideRoute, type Point, type Rect } from './route'
+import { corridor, labelRect, oppositeSideRoute, routeArea, sameSideRoute, type Point, type Rect, type RouteStats } from './route'
 
 // 線分（縦か横）が、箱の内側を通るか
 function crosses(p: Point, q: Point, r: Rect): boolean {
@@ -256,6 +256,109 @@ describe('oppositeSideRoute', () => {
     }
     // 道を作った配置が、十分にある（null ばかりで通っていないのではない）
     expect(routed).toBeGreaterThan(500)
+  })
+})
+
+// ---- 回り道の重さ。箱を 1 つ動かすたびに、反対側の線は回り道を計算し直すので、両端の近くの箱だけを見る。
+// 時間（ms）は機械によって揺れるので、機械に左右されない量（見た箱の数と、格子の点の数）で確かめる
+
+// 列ごとに箱を縦に並べる（列の間 420 px、箱 220 × 116〜200、縦の間 40）。結線図の、ふつうの並びに近い形
+function columns(cols: number, perCol: number): Rect[][] {
+  const out: Rect[][] = []
+  for (let c = 0; c < cols; c++) {
+    const col: Rect[] = []
+    let y = 0
+    for (let r = 0; r < perCol; r++) {
+      const height = 116 + 28 * ((c + r) % 4)
+      col.push({ x: c * 420, y, width: 220, height })
+      y += height + 40
+    }
+    out.push(col)
+  }
+  return out
+}
+
+describe('oppositeSideRoute の重さ（近くの箱だけを見る）', () => {
+  // 40 箱（5 列 × 8）。2 列目の上から 3 つ目の出力から、4 列目の上から 3 つ目の入力へ（3 列目をまたぐ）
+  const grid = columns(5, 8)
+  const all = grid.flat()
+  const a = grid[1][2]
+  const b = grid[3][2]
+  const s = { x: a.x + a.width, y: a.y + 60 }
+  const t = { x: b.x, y: b.y + 60 }
+  const others = all.filter((r) => r !== a && r !== b)
+
+  test('40 箱の並びで、1 本の線が道に使う箱は 16 個以下、格子の点は 1000 個以下（絞る前は 38 個と 2910 個）。道は、どの箱も通らない', () => {
+    const stats: RouteStats = { obstacles: -1, points: -1 }
+    const r = oppositeSideRoute(s, t, a, b, others, stats)
+    expect(r).not.toBeNull()
+    expect(hitsAny(r!.points, others, [a, b])).toBe(false)
+    expect(throughEnds(r!.points, [a, b])).toBe(false)
+    expect(stats.obstacles).toBeGreaterThan(0)
+    expect(stats.obstacles).toBeLessThanOrEqual(16)
+    expect(stats.points).toBeGreaterThan(0)
+    expect(stats.points).toBeLessThanOrEqual(1000)
+  })
+
+  test('遠く離れた箱を足しても、道も、見る箱の数も、格子の点の数も変わらない', () => {
+    const near: RouteStats = { obstacles: -1, points: -1 }
+    const far: RouteStats = { obstacles: -1, points: -1 }
+    const away = columns(4, 6).flat().map((r) => ({ ...r, x: r.x + 4000, y: r.y + 3000 }))
+    const r1 = oppositeSideRoute(s, t, a, b, others, near)
+    const r2 = oppositeSideRoute(s, t, a, b, [...others, ...away], far)
+    expect(r2).toEqual(r1)
+    expect(far).toEqual(near)
+  })
+
+  test('見る範囲（routeArea）は、両端の箱を含み、遠くの箱とは重ならない', () => {
+    const area = routeArea(s, t, a, b)
+    for (const box of [a, b]) {
+      expect(area.x).toBeLessThanOrEqual(box.x)
+      expect(area.y).toBeLessThanOrEqual(box.y)
+      expect(area.x + area.width).toBeGreaterThanOrEqual(box.x + box.width)
+      expect(area.y + area.height).toBeGreaterThanOrEqual(box.y + box.height)
+    }
+    expect(overlap(area, grid[1][7])).toBe(false)
+    expect(overlap(area, grid[3][7])).toBe(false)
+  })
+
+  test('範囲の縁にかかる、縦に長い箱があっても、道はその箱を通らない（範囲の外へ回らない）', () => {
+    const left: Rect = { x: 0, y: 0, width: 200, height: 140 }
+    const right: Rect = { x: 880, y: 0, width: 200, height: 140 }
+    // 間の箱が、上下に範囲の外まで伸びている
+    const tall: Rect = { x: 440, y: -3000, width: 200, height: 6000 }
+    const r = oppositeSideRoute({ x: 200, y: 100 }, { x: 880, y: 100 }, left, right, [tall])
+    if (r !== null) expect(hitsAny(r.points, [tall], [left, right])).toBe(false)
+  })
+
+  test('乱数で 300 通りの、箱の多い配置（20〜60 個）：返った道は、範囲の外の箱も含めて、両端以外のどの箱も通らない', () => {
+    const rand = mulberry32(20261225)
+    const int = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1))
+    let routed = 0
+    for (let n = 0; n < 300; n++) {
+      const boxes: Rect[] = []
+      const count = int(20, 60)
+      for (let tries = 0; boxes.length < count && tries < 2000; tries++) {
+        const r = { x: int(0, 3000), y: int(0, 2400), width: int(120, 240), height: int(60, 400) }
+        if (!boxes.some((q) => overlap(grow(r, 20), grow(q, 20)))) boxes.push(r)
+      }
+      const [a, b, ...rest] = boxes
+      const fromRight = rand() < 0.5
+      const s = { x: fromRight ? a.x + a.width : a.x, y: int(a.y + 40, a.y + a.height - 10) }
+      const t = { x: fromRight ? b.x : b.x + b.width, y: int(b.y + 40, b.y + b.height - 10) }
+      const r = oppositeSideRoute(s, t, a, b, rest)
+      if (r === null) continue
+      routed++
+      const where = JSON.stringify({ n, s, t, a, b, points: r.points })
+      expect(hitsAny(r.points, rest, [a, b]), where).toBe(false)
+      expect(throughEnds(r.points, [a, b]), where).toBe(false)
+      // ラベル（見込みの大きさ）は、道を作れた場所に置けたなら、範囲の外の箱とも重ならない
+      const label = labelRect(r)
+      const area = routeArea(s, t, a, b)
+      const hidden = rest.filter((q) => overlap(label, q))
+      expect(hidden.every((q) => overlap(q, area)), where).toBe(true)
+    }
+    expect(routed).toBeGreaterThan(100)
   })
 })
 

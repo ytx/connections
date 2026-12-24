@@ -9,16 +9,16 @@ import {
   type EdgeProps,
   type NodesStore,
 } from '@xyflow/react'
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import { warningTexts } from './labels'
 import type { Line } from './model'
-import { corridor, oppositeSideRoute, sameSideRoute, type LabelSide, type Rect, type Route, type Side } from './route'
+import { corridor, oppositeSideRoute, routeArea, sameSideRoute, type LabelSide, type Point, type Rect, type Route, type Side } from './route'
 
 export type LineEdgeData = { line: Line }
 export type LineEdgeType = Edge<LineEdgeData, 'line'>
 
-// 箱の位置と大きさ（測る前は null）。[x, y, 幅, 高さ] の数の並びで返し、useShallow で比べる
-// （数が変わったときだけ描き直す。どれかの箱が動くたびに、すべての線を描き直さないように）
+// 箱の位置と大きさ（測る前は空の並び）。[x, y, 幅, 高さ] の数の並びで返す。
+// 線ごとに、関わる箱だけの数の並びを作って useShallow で比べるので、関わらない箱が動いても、その線は描き直さない
 function rectOf(store: NodesStore, id: string): number[] {
   const n = store.nodeLookup.get(id)
   const w = n?.measured.width
@@ -47,17 +47,21 @@ function sameSideRects(store: NodesStore, side: Side, source: string, target: st
   return ends
 }
 
-// 反対側の線の、両端の箱と、ほかのすべての箱の数の並び（先頭の 8 個が両端の箱、その後に 4 個ずつ）。
-// どの箱が間に入っても線を描き直すため、ほかの箱は範囲で絞らない（どれかの箱が動くと、反対側の線はすべて描き直す）
-function allRects(store: NodesStore, source: string, target: string): number[] {
+// 反対側の線の、両端の箱と、見る範囲（route.ts の routeArea。両端の箱とベジェ曲線のまわり）に重なる、ほかの箱の数の並び
+// （先頭の 8 個が両端の箱、その後に 4 個ずつ）。範囲の外の箱は道にもラベルにも関わらないので入れない。遠くの箱が動いても描き直さない
+function oppositeRects(store: NodesStore, s: Point, t: Point, source: string, target: string): number[] {
   const out = [...rectOf(store, source), ...rectOf(store, target)]
-  if (out.length < 8) return out
+  const a = toRect(out.slice(0, 4))
+  const b = toRect(out.slice(4, 8))
+  if (!a || !b) return out
+  const area = routeArea(s, t, a, b)
   for (const n of store.nodeLookup.values()) {
     if (n.id === source || n.id === target) continue
     const w = n.measured.width
     const h = n.measured.height
     if (w === undefined || h === undefined) continue
-    out.push(n.internals.positionAbsolute.x, n.internals.positionAbsolute.y, w, h)
+    const { x, y } = n.internals.positionAbsolute
+    if (x < area.x + area.width && x + w > area.x && y < area.y + area.height && y + h > area.y) out.push(x, y, w, h)
   }
   return out
 }
@@ -80,22 +84,33 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
   const sameSide = sourcePosition === targetPosition
   const side: Side = sourcePosition === Position.Left ? 'left' : 'right'
   const rects = useNodesStore(
-    useShallow((s: NodesStore) => (sameSide ? sameSideRects(s, side, source, target) : allRects(s, source, target))),
+    useShallow((store: NodesStore) =>
+      sameSide
+        ? sameSideRects(store, side, source, target)
+        : oppositeRects(store, { x: sourceX, y: sourceY }, { x: targetX, y: targetY }, source, target),
+    ),
   )
-  const a = toRect(rects.slice(0, 4))
-  const b = toRect(rects.slice(4, 8))
-  const obstacles: Rect[] = []
-  for (let i = 8; i + 4 <= rects.length; i += 4) obstacles.push(toRect(rects.slice(i, i + 4))!)
-  const s = { x: sourceX, y: sourceY }
-  const t = { x: targetX, y: targetY }
-  const around: Route | null = !sameSide && a && b ? oppositeSideRoute(s, t, a, b, obstacles) : null
+  // 通り道は、両端の位置と、関わる箱（rects。useShallow で、数が同じなら同じ並び）が変わらないかぎり、求め直さない
+  const routed = useMemo(() => {
+    const a = toRect(rects.slice(0, 4))
+    const b = toRect(rects.slice(4, 8))
+    if (!a || !b) return null
+    const obstacles: Rect[] = []
+    for (let i = 8; i + 4 <= rects.length; i += 4) obstacles.push(toRect(rects.slice(i, i + 4))!)
+    const s = { x: sourceX, y: sourceY }
+    const t = { x: targetX, y: targetY }
+    return sameSide
+      ? { same: sameSideRoute(s, t, side, a, b, obstacles), around: null }
+      : { same: null, around: oppositeSideRoute(s, t, a, b, obstacles) }
+  }, [rects, sameSide, side, sourceX, sourceY, targetX, targetY])
+  const around: Route | null = routed?.around ?? null
 
   let path: string
   let labelX: number
   let labelY: number
   let labelTransform = 'translate(-50%, -50%)'
-  if (sameSide && a && b) {
-    const route = sameSideRoute(s, t, side, a, b, obstacles)
+  if (routed?.same) {
+    const route = routed.same
     path = route.path
     labelX = route.labelX + (side === 'right' ? 6 : -6)
     labelY = route.labelY
