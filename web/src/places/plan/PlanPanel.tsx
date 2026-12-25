@@ -4,12 +4,12 @@ import { kindLabel } from '../../definitions/format'
 import DeleteButton from '../diagram/DeleteButton'
 import { usePlacePaths } from '../placePaths'
 import { unplacedText, type Outcome } from '../outcome'
-import type { Graph, GraphDefinition, Item } from '../types'
+import type { Furniture, Graph, GraphDefinition, Item } from '../types'
 import type { PlanSelection } from './Plan'
 import FurnitureForm from './FurnitureForm'
 import { HEIGHT_MESSAGE, MAX_HEIGHT, parseHeight } from './height'
 import { useDraft } from './useDraft'
-import { MARK_CM, type Plan, type PlacedItem } from './planModel'
+import { MARK_CM, carried, type Plan, type PlacedItem } from './planModel'
 import type { PlanActions } from './usePlanActions'
 
 type Props = {
@@ -91,6 +91,42 @@ function HeightForm({ item, actions }: { item: Item; actions: PlanActions }) {
   )
 }
 
+// 家具を 90 度回す。上に載っている実物があれば、その数と、一緒に回ることを、ボタンのそばに出す。
+// 回せなかった（部屋からはみ出す、など）ときの文も、ボタンのそばに出す。回した後も、この家具を選んだまま
+function RotateFurniture({ furniture, plan, actions }: { furniture: Furniture; plan: Plan; actions: PlanActions }) {
+  const id = useId()
+  const [error, setError] = useState<string | null>(null)
+  const riders = carried(
+    furniture,
+    plan.placed.map((p) => p.item),
+    plan.furniture,
+  ).length
+  const rotate = async () => {
+    const outcome = await actions.rotateFurniture(furniture.id)
+    if (outcome.ok || !outcome.closed) setError(unplacedText(outcome))
+  }
+  const described = [riders > 0 ? `${id}-riders` : '', error ? `${id}-error` : ''].filter((s) => s !== '').join(' ')
+  return (
+    <>
+      <div className="actions">
+        <button type="button" aria-disabled={actions.busy} aria-describedby={described || undefined} onClick={() => void rotate()}>
+          90 度回す
+        </button>
+        {riders > 0 && (
+          <span id={`${id}-riders`} className="field-hint">
+            上に載っている実物（{riders} 個）も、一緒に回ります
+          </span>
+        )}
+      </div>
+      {error && (
+        <p id={`${id}-error`} role="alert" className="error">
+          {error}
+        </p>
+      )}
+    </>
+  )
+}
+
 function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; placed: PlacedItem; def: GraphDefinition; actions: PlanActions; finish: (o: Outcome, close: boolean) => void }) {
   const { item } = placed
   const size = sizeText(def)
@@ -153,6 +189,7 @@ export default function PlanPanel({ graph, plan, selection, actions, onClose, pa
     body = (
       <>
         <FurnitureForm key={furniture.id} room={plan.room} furniture={furniture} actions={actions} />
+        <RotateFurniture furniture={furniture} plan={plan} actions={actions} />
         <div className="actions">
           <DeleteButton
             label="家具を消す"

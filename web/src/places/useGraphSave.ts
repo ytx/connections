@@ -13,6 +13,9 @@ type Options<V> = {
   previous: (graph: Graph | undefined, value: V) => V
   // ログインの切れ以外の失敗のとき
   onFailed?: () => void
+  // 渡すと、同じ値の保存を、1 つずつ順に送る（前の保存の応答を待ってから、次を送る。TanStack Query の scope）。
+  // 先に書き換える（apply）のは、送る前のまま、すぐ。配置図は、家具を回す保存が、その前の位置の保存と入れ違わないように使う
+  scope?: string
 }
 
 // 図の位置の保存（結線図の useLayoutSave と、配置図の usePlanSave）と、graph の取り直しの時期を決める。
@@ -42,6 +45,7 @@ export function useGraphSave<V>(placeId: number, options: Options<V>) {
   }, [client, placeId])
 
   const save = useMutation({
+    scope: options.scope === undefined ? undefined : { id: options.scope },
     mutationFn: (value: V) => optionsRef.current.send(value),
     onMutate: async (value) => {
       saving.current += 1
@@ -70,5 +74,5 @@ export function useGraphSave<V>(placeId: number, options: Options<V>) {
   const failed = save.isError && codeOf(save.error) !== 'UNAUTHENTICATED'
   // variables は、最後に送った値（失敗したときに、どこへ送ったものかを見分ける）。
   // dismiss は、失敗の印を消す（送っている途中の保存は、そのまま続く）
-  return { mutate: save.mutate, failed, variables: save.variables, refresh, dismiss: save.reset }
+  return { mutate: save.mutate, mutateAsync: save.mutateAsync, failed, variables: save.variables, refresh, dismiss: save.reset }
 }

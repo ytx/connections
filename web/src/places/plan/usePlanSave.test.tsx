@@ -152,4 +152,142 @@ describe('usePlanSave', () => {
     await act(() => hook.result.current.refresh())
     expect(calls.map((c) => c.key)).toEqual(['GET /api/places/1/graph'])
   })
+  describe('家具を回す（rotate）', () => {
+    test('机と、上の PC を、1 回の PUT で送る（大きさと向きつき）。床のモニターは送らない。図は、送った値のまま', async () => {
+      const calls = stubApi({ 'PUT /api/rooms/1/layout': () => json({ ok: true }) })
+      const { hook, cached } = setup()
+      let result: string | undefined
+      await act(async () => {
+        result = await hook.result.current.rotate(1)
+      })
+      expect(result).toBe('sent')
+      // 机 (50, 50) 120 × 60 → (80, 20) 60 × 120。PC (80, 70)：u = 30、v = 20 → (80 + 60 − 20, 20 + 30)
+      expect(puts(calls).map((c) => c.body)).toEqual([
+        { furniture: [{ id: 1, x_cm: 80, y_cm: 20, width_cm: 60, depth_cm: 120 }], items: [{ id: 1, x_cm: 120, y_cm: 50, rotation: 90 }] },
+      ])
+      expect(cached().furniture[0]).toMatchObject({ x_cm: 80, y_cm: 20, width_cm: 60, depth_cm: 120 })
+      expect(cached().items.map((i) => [i.plan_x_cm, i.plan_y_cm, i.rotation])).toEqual([
+        [120, 50, 90],
+        [350, 250, 0],
+      ])
+      expect(hook.result.current.failed).toBe(false)
+      expect(calls.filter((c) => c.key.startsWith('GET'))).toHaveLength(0)
+    })
+
+    test('続けて 2 回回す → 2 回目は、1 回目の後の位置から計算する（1 回目の応答を待つ間でも）', async () => {
+      let release: (r: Response) => void = () => {}
+      const calls = stubApi({
+        'PUT /api/rooms/1/layout': () => (puts(calls).length === 1 ? new Promise<Response>((resolve) => (release = resolve)) : json({ ok: true })),
+      })
+      const { hook, cached } = setup()
+      let first: Promise<string> = Promise.resolve('')
+      act(() => {
+        first = hook.result.current.rotate(1)
+      })
+      await waitFor(() => expect(puts(calls)).toHaveLength(1))
+      let second: Promise<string> = Promise.resolve('')
+      act(() => {
+        second = hook.result.current.rotate(1)
+      })
+      // 2 回目は、1 回目が終わるまで送らない（順に送る）
+      await new Promise((r) => setTimeout(r, 20))
+      expect(puts(calls)).toHaveLength(1)
+      release(json({ ok: true }))
+      await act(async () => {
+        await Promise.all([first, second])
+      })
+      // 2 回で、机は元の位置と大きさ。PC は机の中心のまわりに 180 度：(80, 70) → (140, 90)、向き 180
+      expect(puts(calls)[1].body).toEqual({ furniture: [{ id: 1, x_cm: 50, y_cm: 50, width_cm: 120, depth_cm: 60 }], items: [{ id: 1, x_cm: 140, y_cm: 90, rotation: 180 }] })
+      expect(cached().furniture[0]).toMatchObject({ x_cm: 50, y_cm: 50, width_cm: 120, depth_cm: 60 })
+      expect(cached().items[0]).toMatchObject({ plan_x_cm: 140, plan_y_cm: 90, rotation: 180 })
+    })
+
+    test('動かした直後（その保存の途中）に回す → 動かした後の位置から計算し、動かした保存を送り切ってから送る', async () => {
+      let release: (r: Response) => void = () => {}
+      const calls = stubApi({
+        'PUT /api/rooms/1/layout': () => (puts(calls).length === 1 ? new Promise<Response>((resolve) => (release = resolve)) : json({ ok: true })),
+      })
+      const { hook, cached } = setup()
+      let rotated: Promise<string> = Promise.resolve('')
+      act(() => {
+        // 机を (60, 40) へ（PC も (90, 60) へ）動かし、すぐに回す
+        hook.result.current.onMove([{ type: 'furniture', id: 1, x_cm: 60, y_cm: 40 }])
+        rotated = hook.result.current.rotate(1)
+      })
+      await waitFor(() => expect(puts(calls)).toHaveLength(1))
+      expect(puts(calls)[0].body).toEqual({ furniture: [{ id: 1, x_cm: 60, y_cm: 40 }], items: [{ id: 1, x_cm: 90, y_cm: 60 }] })
+      await new Promise((r) => setTimeout(r, 20))
+      expect(puts(calls)).toHaveLength(1)
+      release(json({ ok: true }))
+      await act(async () => {
+        await rotated
+      })
+      // 机 (60, 40) → (90, 10) 60 × 120。PC (90, 60)：u = 30、v = 20 → (90 + 60 − 20, 10 + 30)
+      expect(puts(calls)[1].body).toEqual({ furniture: [{ id: 1, x_cm: 90, y_cm: 10, width_cm: 60, depth_cm: 120 }], items: [{ id: 1, x_cm: 130, y_cm: 40, rotation: 90 }] })
+      expect(cached().furniture[0]).toMatchObject({ x_cm: 90, y_cm: 10, width_cm: 60, depth_cm: 120 })
+    })
+
+    test('回した直後に引く → 引いた位置は、回した後の位置から決まり、回した保存の後に送る', async () => {
+      let release: (r: Response) => void = () => {}
+      const calls = stubApi({
+        'PUT /api/rooms/1/layout': () => (puts(calls).length === 1 ? new Promise<Response>((resolve) => (release = resolve)) : json({ ok: true })),
+      })
+      const { hook, cached } = setup()
+      let rotated: Promise<string> = Promise.resolve('')
+      act(() => {
+        rotated = hook.result.current.rotate(1)
+      })
+      await waitFor(() => expect(puts(calls)).toHaveLength(1))
+      // 回した机 (80, 20) を (100, 30) へ引く。上の PC (120, 50) も同じだけ動く
+      act(() => void hook.result.current.onMove([{ type: 'furniture', id: 1, x_cm: 100, y_cm: 30 }]))
+      await new Promise((r) => setTimeout(r, 20))
+      expect(puts(calls)).toHaveLength(1)
+      release(json({ ok: true }))
+      await act(async () => {
+        await rotated
+      })
+      await waitFor(() => expect(puts(calls)).toHaveLength(2))
+      expect(puts(calls)[1].body).toEqual({ furniture: [{ id: 1, x_cm: 100, y_cm: 30 }], items: [{ id: 1, x_cm: 140, y_cm: 60 }] })
+      expect(cached().furniture[0]).toMatchObject({ x_cm: 100, y_cm: 30, width_cm: 60, depth_cm: 120 })
+      expect(cached().items[0]).toMatchObject({ plan_x_cm: 140, plan_y_cm: 60, rotation: 90 })
+    })
+
+    test('回すと部屋からはみ出す → 送らず、outside。図は、そのまま', async () => {
+      const calls = stubApi({})
+      // 部屋の奥行き 100 に、机 (0, 20) 120 × 60。回すと 60 × 120 で、上が −10
+      const { hook, cached } = setup(graphOf({ rooms: [roomOf({ id: 1, depth_cm: 100 })], furniture: [furnitureOf({ id: 1, x_cm: 0, y_cm: 20 })], items: [] }))
+      let result: string | undefined
+      await act(async () => {
+        result = await hook.result.current.rotate(1)
+      })
+      expect(result).toBe('outside')
+      expect(calls).toHaveLength(0)
+      expect(cached().furniture[0]).toMatchObject({ x_cm: 0, y_cm: 20, width_cm: 120, depth_cm: 60 })
+    })
+
+    test('失敗（422）→ 大きさ・位置・向きを元に戻し、取り直す。投げる。位置の保存の失敗の印は出さない。送り直さない', async () => {
+      let release: (r: Response) => void = () => {}
+      const calls = stubApi({
+        'PUT /api/rooms/1/layout': () => new Promise<Response>((resolve) => (release = resolve)),
+        'GET /api/places/1/graph': () => json(start()),
+      })
+      const { hook, cached } = setup()
+      let rotated: Promise<string> = Promise.resolve('')
+      act(() => {
+        rotated = hook.result.current.rotate(1)
+      })
+      await waitFor(() => expect(cached().furniture[0].width_cm).toBe(60))
+      release(failure(422, 'VALIDATION', { furniture: '部屋の外に出ます' }))
+      let error: unknown
+      await act(async () => {
+        await rotated.catch((e: unknown) => (error = e))
+      })
+      expect(error).toBeDefined()
+      expect(cached().furniture[0]).toMatchObject({ x_cm: 50, y_cm: 50, width_cm: 120, depth_cm: 60 })
+      expect(cached().items[0]).toMatchObject({ plan_x_cm: 80, plan_y_cm: 70, rotation: 0 })
+      expect(hook.result.current.failed).toBe(false)
+      await waitFor(() => expect(calls.filter((c) => c.key === 'GET /api/places/1/graph')).toHaveLength(1))
+      expect(puts(calls)).toHaveLength(1)
+    })
+  })
 })

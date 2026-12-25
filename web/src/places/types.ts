@@ -177,6 +177,9 @@ export type PlacementInput =
   | { room_id: null; x_cm?: never; y_cm?: never; rotation?: never; height_cm?: never }
   | { room_id: number; x_cm: number; y_cm: number; rotation: Rotation; height_cm: number | null }
 
-// 部屋の中の位置を、まとめて保存する。家具は左上の角、実物は中心
+// 部屋の中の位置を、まとめて保存する。家具は左上の角、実物は中心。
+// 家具を回すときだけ、家具の大きさ（幅と奥行きの両方）と、実物の向きを足す
 export type LayoutPosition = { id: number; x_cm: number; y_cm: number }
-export type RoomLayout = { furniture: LayoutPosition[]; items: LayoutPosition[] }
+export type FurnitureLayout = LayoutPosition & { width_cm?: number; depth_cm?: number }
+export type ItemLayout = LayoutPosition & { rotation?: Rotation }
+export type RoomLayout = { furniture: FurnitureLayout[]; items: ItemLayout[] }

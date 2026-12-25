@@ -10,7 +10,7 @@ import {
   type XYPosition,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { ariaLabelConfig } from '../diagram/a11y'
 import FitViewButton from '../diagram/FitViewButton'
 import { useShowNodes, type ShowRequest } from '../workspace/useShowNodes'
@@ -50,6 +50,9 @@ export type PlanProps = {
   onPick?: (selection: PlanSelection) => void
   // 見せたい箱（見えていなければ、倍率を変えずに、見える位置へ動かす。workspace/useShowNodes）
   show?: ShowRequest<PlanSelection> | null
+  // 渡すと、まだ onMove に渡していない動き（矢印キーで動かして 500 ms たつ前）を、すぐ渡す関数を置く
+  // （家具を回す前に、動かした分を先に送るため。usePlanSave の flushRef）
+  flushRef?: RefObject<(() => void) | null>
 }
 
 const nodeTypes = { room: RoomNode, furniture: FurnitureNode, planItem: PlanItemNode }
@@ -165,7 +168,7 @@ function itemAt(n: PlanItemNodeType): PlacedItem['item'] {
 // （「乗っている」は、動かし始めた時点の位置で決める。React Flow の親子（parentId）は使わない。乗っているかは
 // 位置で決まり、動かすたびに変わるうえ、親子にすると実物の動ける範囲が家具の中に限られるため）。
 // 線は、つなげない・選べない・Tab で止まらない
-export default function Plan({ plan, onMove, onSelectionChange, selection, onPick, show = null }: PlanProps) {
+export default function Plan({ plan, onMove, onSelectionChange, selection, onPick, show = null, flushRef }: PlanProps) {
   const [nodes, setNodes] = useState<PlanNode[]>(() => toNodes(plan))
   const [shownPlan, setShownPlan] = useState(plan)
   if (shownPlan !== plan) {
@@ -244,6 +247,13 @@ export default function Plan({ plan, onMove, onSelectionChange, selection, onPic
   }, [])
 
   useEffect(() => flush, [flush])
+  useEffect(() => {
+    if (!flushRef) return
+    flushRef.current = flush
+    return () => {
+      if (flushRef.current === flush) flushRef.current = null
+    }
+  }, [flushRef, flush])
 
   const onNodesChange = useCallback(
     (changes: NodeChangeset<PlanNode>) => {

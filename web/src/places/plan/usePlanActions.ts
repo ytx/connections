@@ -11,6 +11,7 @@ import { createFurniture, deleteFurniture, placeItem, updateFurniture } from './
 import { usePlacePaths } from '../placePaths'
 import type { PlanSelection } from './Plan'
 import { furnitureSpot, roomCenter, turned } from './planModel'
+import type { RotateResult } from './usePlanSave'
 
 export type PlanActions = {
   // 送っている最中（ボタンを aria-disabled にする）
@@ -24,6 +25,8 @@ export type PlanActions = {
   addFurniture: (input: FurnitureUpdate) => Promise<Outcome>
   updateFurniture: (id: number, input: FurnitureUpdate) => Promise<Outcome>
   deleteFurniture: (id: number) => Promise<Outcome>
+  // 家具を時計回りに 90 度回す。上の実物も一緒に回る（位置の保存と同じ道。usePlanSave の rotate）
+  rotateFurniture: (id: number) => Promise<Outcome>
   // 実物をこの部屋の真ん中に置く（向き 0、高さなし）。ほかの部屋にあれば、この部屋へ移す
   placeItem: (itemId: number) => Promise<Outcome>
   // 置いてある実物を 90 度回す（位置と高さは、いまの値で送る。中心は動かない）
@@ -39,12 +42,21 @@ export type PlanActions = {
 
 // サーバの TOO_MANY は、この操作の中では家具の数（1 つの部屋に 100 個）だけ
 export const TOO_MANY_FURNITURE_TEXT = '家具は 100 個までです'
+// 回すと、家具か上の実物が部屋からはみ出す（画面で分かったときも、サーバの 422 のときも）
+export const ROTATE_OUTSIDE_TEXT = '回すと、部屋の外に出ます'
+const ROTATE_OUTSIDE: Outcome = { ok: false, fields: {}, top: ROTATE_OUTSIDE_TEXT, closed: false }
 
 // 配置図の編集の操作（結線図の useDiagramActions と同じ作り）。どれも useBusy で 1 つずつ送り、送り直さない。
 // 成功したら refresh（graph の取り直し。位置の保存の途中なら、その後）を呼ぶ。
 // 404 は、ページの上に文を出して取り直す。取り直した内容に、いまの部屋が無ければ、配置図の入口へ移る
 // （部屋の誤りの 422（room_id の欄）も、部屋が消されたときに起きるので、同じく取り直して確かめる）
-export function usePlanActions(placeId: number, room: Room, refresh: () => Promise<void>): PlanActions {
+// rotate は usePlanSave の rotate（家具を回すのは、位置の保存と同じ道を通す。二重の送信は、ほかの操作と同じ useBusy で防ぐ）
+export function usePlanActions(
+  placeId: number,
+  room: Room,
+  refresh: () => Promise<void>,
+  rotate: (furnitureId: number) => Promise<RotateResult>,
+): PlanActions {
   const { busy, run } = useBusy()
   // useMutation を通す（ログインの切れを、ほかの保存と同じく MutationCache で扱うため）
   const mutation = useMutation({ mutationFn: (job: () => Promise<unknown>) => job() })
@@ -96,6 +108,30 @@ export function usePlanActions(placeId: number, room: Room, refresh: () => Promi
     [run, mutateAsync, refresh, failed],
   )
 
+  // 家具を回す。失敗したとき、位置・大きさ・向きは usePlanSave が元に戻し、取り直す（ログインの切れ以外は recheck も、
+  // usePlanSave の onFailed から呼ばれる）。ここでは、ボタンのそばに出す文を決める
+  const rotateFurniture = useCallback(
+    async (id: number): Promise<Outcome> => {
+      let outcome = SKIPPED
+      await run(async () => {
+        setMessage(null)
+        try {
+          const result = await rotate(id)
+          outcome = result === 'outside' ? ROTATE_OUTSIDE : { ok: true }
+        } catch (e) {
+          const code = codeOf(e)
+          if (code === 'UNAUTHENTICATED') outcome = CLOSED
+          else if (code === 'NOT_FOUND') {
+            setMessage(NOT_FOUND_TEXT)
+            outcome = CLOSED
+          } else outcome = code === 'VALIDATION' ? ROTATE_OUTSIDE : { ok: false, fields: {}, top: messageFor(code), closed: false }
+        }
+      })
+      return outcome
+    },
+    [run, rotate],
+  )
+
   return useMemo((): PlanActions => {
     // 置いてある実物の、いまの位置・向き・高さに、変えるものを重ねて送る
     const replace = (item: Item, change: { rotation?: Item['rotation']; height_cm?: number | null }) =>
@@ -120,6 +156,7 @@ export function usePlanActions(placeId: number, room: Room, refresh: () => Promi
         ),
       updateFurniture: (id, input) => perform(() => updateFurniture(id, input)),
       deleteFurniture: (id) => perform(() => deleteFurniture(id)),
+      rotateFurniture,
       placeItem: (itemId) =>
         perform(
           () => placeItem(itemId, { room_id: roomId, ...roomCenter(room), rotation: 0, height_cm: null }),
@@ -130,5 +167,5 @@ export function usePlanActions(placeId: number, room: Room, refresh: () => Promi
       unplaceItem: (itemId) => perform(() => placeItem(itemId, { room_id: null })),
       recheck,
     }
-  }, [busy, message, placed, clearPlaced, perform, roomId, room, recheck])
+  }, [busy, message, placed, clearPlaced, perform, rotateFurniture, roomId, room, recheck])
 }

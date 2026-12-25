@@ -122,10 +122,15 @@ export async function deleteRoom(roomId: number): Promise<void> {
   await apiFetch<unknown>(`/rooms/${roomId}`, { method: 'DELETE' })
 }
 
-// 部屋の中の家具と実物の位置を、まとめて保存する（向きと高さは変えない）
+// 部屋の中の家具と実物の位置を、まとめて保存する（高さは変えない。向きと家具の大きさは、家具を回すときだけ）
 export async function saveRoomLayout(roomId: number, layout: RoomLayout): Promise<void> {
-  const pick = ({ id, x_cm, y_cm }: { id: number; x_cm: number; y_cm: number }) => ({ id, x_cm, y_cm })
-  const body = { furniture: layout.furniture.map(pick), items: layout.items.map(pick) }
+  // 家具の大きさ（両方あるときだけ）と、実物の向きは、付いている行だけに書く（家具を回すとき）
+  const body = {
+    furniture: layout.furniture.map(({ id, x_cm, y_cm, width_cm, depth_cm }) =>
+      width_cm === undefined || depth_cm === undefined ? { id, x_cm, y_cm } : { id, x_cm, y_cm, width_cm, depth_cm },
+    ),
+    items: layout.items.map(({ id, x_cm, y_cm, rotation }) => (rotation === undefined ? { id, x_cm, y_cm } : { id, x_cm, y_cm, rotation })),
+  }
   await apiFetch<unknown>(`/rooms/${roomId}/layout`, { method: 'PUT', body })
 }
 

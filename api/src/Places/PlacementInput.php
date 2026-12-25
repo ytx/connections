@@ -24,6 +24,9 @@ final class PlacementInput
     private const PLACE_KEYS = ['room_id', 'x_cm', 'y_cm', 'rotation', 'height_cm'];
     private const LAYOUT_KEYS = ['furniture', 'items'];
     private const ROW_KEYS = ['id', 'x_cm', 'y_cm'];
+    /** 位置の保存の行に、任意で足せるキー（家具を回すとき） */
+    private const FURNITURE_ROW_KEYS = ['width_cm', 'depth_cm'];
+    private const ITEM_ROW_KEYS = ['rotation'];
 
     /**
      * 向き。JSON の整数の 0、90、180、270 だけ（90.0、"90" は誤り）
@@ -112,10 +115,12 @@ final class PlacementInput
     /**
      * 部屋の中の位置の保存の本文。furniture と items のキーがどちらも要る（空の配列でよい）。
      * 各行は {"id","x_cm","y_cm"}（位置は 0〜MAX_ROOM の整数）。同じ id が 2 回あれば誤り。合わせて MAX_LAYOUT_ROWS 行まで。
+     * 家具を回すときは、家具の行に width_cm と depth_cm（両方か、両方なし。家具を作る・変えるときと同じ範囲）、
+     * 実物の行に rotation（0、90、180、270）を足せる。付けた行だけ、返す行にもそのキーが入る。
      * 誤りは、furniture か items の欄に、文を 1 つ（どの行かは示さない）
      *
      * @param array<string,mixed> $body
-     * @return array{furniture:list<array{id:int, x_cm:int, y_cm:int}>, items:list<array{id:int, x_cm:int, y_cm:int}>}
+     * @return array{furniture:list<array{id:int, x_cm:int, y_cm:int, width_cm?:int, depth_cm?:int}>, items:list<array{id:int, x_cm:int, y_cm:int, rotation?:int}>}
      * @throws HttpError 422
      */
     public static function layout(array $body): array
@@ -124,7 +129,7 @@ final class PlacementInput
         $out = ['furniture' => [], 'items' => []];
         foreach (self::LAYOUT_KEYS as $key) {
             try {
-                $out[$key] = self::rows($body[$key] ?? null, $key === 'furniture' ? '家具' : '実物');
+                $out[$key] = $key === 'furniture' ? self::furnitureRows($body[$key] ?? null) : self::itemRows($body[$key] ?? null);
             } catch (\InvalidArgumentException $ex) {
                 $e[$key] = $ex->getMessage();
             }
@@ -142,10 +147,48 @@ final class PlacementInput
     }
 
     /**
-     * @return list<array{id:int, x_cm:int, y_cm:int}>
+     * 家具の行。width_cm と depth_cm は、両方か、両方なし
+     *
+     * @return list<array{id:int, x_cm:int, y_cm:int, width_cm?:int, depth_cm?:int}>
      * @throws \InvalidArgumentException
      */
-    private static function rows(mixed $raw, string $what): array
+    private static function furnitureRows(mixed $raw): array
+    {
+        return self::rows($raw, '家具', self::FURNITURE_ROW_KEYS, static function (array $row): array {
+            $has = array_intersect(self::FURNITURE_ROW_KEYS, array_keys($row));
+            if ($has === []) {
+                return [];
+            }
+            if (count($has) !== count(self::FURNITURE_ROW_KEYS)) {
+                throw new \InvalidArgumentException('家具の幅と奥行きは、両方を送ってください');
+            }
+            return [
+                'width_cm' => RoomInput::size($row['width_cm'], RoomInput::MIN_FURNITURE, RoomInput::MAX_ROOM),
+                'depth_cm' => RoomInput::size($row['depth_cm'], RoomInput::MIN_FURNITURE, RoomInput::MAX_ROOM),
+            ];
+        });
+    }
+
+    /**
+     * 実物の行。rotation は任意
+     *
+     * @return list<array{id:int, x_cm:int, y_cm:int, rotation?:int}>
+     * @throws \InvalidArgumentException
+     */
+    private static function itemRows(mixed $raw): array
+    {
+        return self::rows($raw, '実物', self::ITEM_ROW_KEYS, static fn (array $row): array => array_key_exists('rotation', $row)
+            ? ['rotation' => self::rotation($row['rotation'])]
+            : []);
+    }
+
+    /**
+     * @param list<string> $optional 行に任意で足せるキー
+     * @param \Closure(array<array-key,mixed>): array<string,int> $extra 任意のキーを検査して、返す行に足す値
+     * @return list<array<string,int>>
+     * @throws \InvalidArgumentException
+     */
+    private static function rows(mixed $raw, string $what, array $optional, \Closure $extra): array
     {
         if (!is_array($raw) || !array_is_list($raw)) {
             throw new \InvalidArgumentException("{$what}の並びを送ってください");
@@ -156,7 +199,7 @@ final class PlacementInput
         $out = [];
         $seen = [];
         foreach ($raw as $row) {
-            if (!is_array($row) || array_is_list($row) || array_diff(array_map('strval', array_keys($row)), self::ROW_KEYS) !== []) {
+            if (!is_array($row) || array_is_list($row) || array_diff(array_map('strval', array_keys($row)), [...self::ROW_KEYS, ...$optional]) !== []) {
                 throw new \InvalidArgumentException("{$what}の行の形が正しくありません");
             }
             $id = $row['id'] ?? null;
@@ -171,6 +214,7 @@ final class PlacementInput
                 'id' => $id,
                 'x_cm' => RoomInput::size($row['x_cm'] ?? null, 0, RoomInput::MAX_ROOM),
                 'y_cm' => RoomInput::size($row['y_cm'] ?? null, 0, RoomInput::MAX_ROOM),
+                ...$extra($row),
             ];
         }
         return $out;

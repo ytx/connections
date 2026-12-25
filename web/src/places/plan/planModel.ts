@@ -180,3 +180,34 @@ export function furnitureSpot(room: Room, width_cm: number, depth_cm: number): {
 export function turned(rotation: Rotation): Rotation {
   return ((rotation + 90) % 360) as Rotation
 }
+
+// 家具を回した結果（送る値）。家具は左上の角と大きさ、上の実物は中心と向き
+export type RotatedFurniture = {
+  furniture: { id: number; x_cm: number; y_cm: number; width_cm: number; depth_cm: number }
+  items: { id: number; x_cm: number; y_cm: number; rotation: Rotation }[]
+}
+
+// 家具を、中心のまわりに時計回りに 90 度回す（設計書 5.7）。riders は、その家具の上の実物（carried で集めたもの）。
+// 家具（左上 (fx, fy)、w × d）は、d × w になり、左上は (fx + trunc((w − d) / 2), fy + trunc((d − w) / 2))。
+// 上の実物（中心 (ix, iy)）は、u = ix − fx、v = iy − fy として、中心が (fx' + d − v, fy' + u)、向きが 90 度進む。
+// どれも整数のまま。4 回回すと、元の位置・大きさ・向きに戻る（幅と奥行きの差が奇数でも）
+export function rotateFurniture(furniture: Furniture, riders: Item[]): RotatedFurniture {
+  const { id, x_cm: fx, y_cm: fy, width_cm: w, depth_cm: d } = furniture
+  const x_cm = fx + Math.trunc((w - d) / 2)
+  const y_cm = fy + Math.trunc((d - w) / 2)
+  return {
+    furniture: { id, x_cm, y_cm, width_cm: d, depth_cm: w },
+    items: riders.map((i) => {
+      const u = (i.plan_x_cm ?? 0) - fx
+      const v = (i.plan_y_cm ?? 0) - fy
+      return { id: i.id, x_cm: x_cm + d - v, y_cm: y_cm + u, rotation: turned(i.rotation) }
+    }),
+  }
+}
+
+// 回した後の家具（長方形の全体）と、上の実物（中心）が、部屋に収まるか（サーバの検査と同じ決まり）
+export function rotationFits(rotated: RotatedFurniture, room: Room): boolean {
+  const f = rotated.furniture
+  const furnitureFits = f.x_cm >= 0 && f.y_cm >= 0 && f.x_cm + f.width_cm <= room.width_cm && f.y_cm + f.depth_cm <= room.depth_cm
+  return furnitureFits && rotated.items.every((i) => i.x_cm >= 0 && i.y_cm >= 0 && i.x_cm <= room.width_cm && i.y_cm <= room.depth_cm)
+}

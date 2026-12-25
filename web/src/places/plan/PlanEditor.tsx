@@ -41,7 +41,7 @@ export default function PlanEditor({ graph, plan, panel, notice }: Props) {
   const recheck = useRef(() => {})
   const onSaveFailed = useCallback(() => recheck.current(), [])
   const save = usePlanSave(placeId, plan.room.id, onSaveFailed)
-  const actions = usePlanActions(placeId, plan.room, save.refresh)
+  const actions = usePlanActions(placeId, plan.room, save.refresh, save.rotate)
   useEffect(() => {
     recheck.current = actions.recheck
   }, [actions.recheck])
@@ -122,6 +122,7 @@ export default function PlanEditor({ graph, plan, panel, notice }: Props) {
       <Plan
         plan={plan}
         onMove={save.onMove}
+        flushRef={save.flushRef}
         selection={selected.current}
         onSelectionChange={selected.setSelection}
         onPick={selected.pick}

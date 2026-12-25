@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { cableDefinition, connectionOf, furnitureOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, roomOf } from '../../test/places'
-import type { GraphDefinition, Item } from '../types'
+import type { Furniture, GraphDefinition, Item } from '../types'
 import {
   MARK_CM,
   PX_PER_CM,
@@ -12,6 +12,8 @@ import {
   furnitureUnder,
   furnitureSpot,
   roomCenter,
+  rotateFurniture,
+  rotationFits,
   turned,
   itemCenterCm,
   itemNodePosition,
@@ -406,5 +408,96 @@ describe('新しく置く位置と、回した向き', () => {
 
   test('90 度ずつ回す。270 の次は 0', () => {
     expect([0, 90, 180, 270].map((r) => turned(r as 0 | 90 | 180 | 270))).toEqual([90, 180, 270, 0])
+  })
+})
+
+describe('rotateFurniture（家具を時計回りに 90 度回す）', () => {
+  // 回した結果を、次の回の家具と実物に戻す
+  const apply = (f: Furniture, riders: Item[], r: ReturnType<typeof rotateFurniture>): [Furniture, Item[]] => [
+    { ...f, ...r.furniture },
+    riders.map((i) => {
+      const p = r.items.find((x) => x.id === i.id)!
+      return { ...i, plan_x_cm: p.x_cm, plan_y_cm: p.y_cm, rotation: p.rotation }
+    }),
+  ]
+
+  test('計画の例：机 (100, 100) 120 × 60、上の実物 (130, 110) 向き 0 → 机 (130, 70) 60 × 120、実物 (180, 100) 向き 90', () => {
+    const desk = furnitureOf({ x_cm: 100, y_cm: 100, width_cm: 120, depth_cm: 60 })
+    const pc = itemOf({ room_id: 1, plan_x_cm: 130, plan_y_cm: 110, rotation: 0 })
+    expect(rotateFurniture(desk, [pc])).toEqual({
+      furniture: { id: 1, x_cm: 130, y_cm: 70, width_cm: 60, depth_cm: 120 },
+      items: [{ id: 1, x_cm: 180, y_cm: 100, rotation: 90 }],
+    })
+  })
+
+  test('向きは 270 の次が 0', () => {
+    const desk = furnitureOf({ x_cm: 100, y_cm: 100 })
+    const pc = itemOf({ room_id: 1, plan_x_cm: 130, plan_y_cm: 110, rotation: 270 })
+    expect(rotateFurniture(desk, [pc]).items[0].rotation).toBe(0)
+  })
+
+  test.each([
+    ['幅と奥行きの差が偶数', 120, 60],
+    ['幅と奥行きの差が奇数', 121, 60],
+    ['奥行きのほうが大きく、差が奇数', 45, 90],
+  ])('4 回で、家具も上の実物も、元の位置・大きさ・向きに戻る（%s）', (_name, width_cm, depth_cm) => {
+    const start = furnitureOf({ x_cm: 101, y_cm: 77, width_cm, depth_cm })
+    const riders = [
+      itemOf({ id: 1, room_id: 1, plan_x_cm: 130, plan_y_cm: 110, rotation: 0 }),
+      itemOf({ id: 2, room_id: 1, plan_x_cm: 101, plan_y_cm: 77, rotation: 90 }),
+      itemOf({ id: 3, room_id: 1, plan_x_cm: 101 + width_cm, plan_y_cm: 77 + depth_cm, rotation: 180 }),
+    ]
+    let f = start
+    let items = riders
+    const seen: string[] = []
+    for (let n = 0; n < 4; n++) {
+      ;[f, items] = apply(f, items, rotateFurniture(f, items))
+      seen.push(`${f.x_cm},${f.y_cm},${f.width_cm}x${f.depth_cm}`)
+      // 回した後も、上の実物は家具の上にある（縁の上は中）
+      for (const i of items) {
+        expect(i.plan_x_cm! >= f.x_cm && i.plan_x_cm! <= f.x_cm + f.width_cm).toBe(true)
+        expect(i.plan_y_cm! >= f.y_cm && i.plan_y_cm! <= f.y_cm + f.depth_cm).toBe(true)
+      }
+    }
+    // 1 回目と 3 回目は、幅と奥行きが入れ替わっている
+    expect(seen[0]).toContain(`${depth_cm}x${width_cm}`)
+    expect(f).toEqual(start)
+    expect(items).toEqual(riders)
+  })
+
+  test('上に何も無い家具は、家具だけ', () => {
+    expect(rotateFurniture(furnitureOf({ x_cm: 50, y_cm: 50, width_cm: 120, depth_cm: 60 }), [])).toEqual({
+      furniture: { id: 1, x_cm: 80, y_cm: 20, width_cm: 60, depth_cm: 120 },
+      items: [],
+    })
+  })
+
+  test('正方形の家具は、位置も大きさも変わらず、上の実物だけが回る', () => {
+    const table = furnitureOf({ x_cm: 100, y_cm: 100, width_cm: 80, depth_cm: 80 })
+    const pc = itemOf({ room_id: 1, plan_x_cm: 110, plan_y_cm: 120, rotation: 0 })
+    expect(rotateFurniture(table, [pc])).toEqual({
+      furniture: { id: 1, x_cm: 100, y_cm: 100, width_cm: 80, depth_cm: 80 },
+      // u = 10、v = 20 → (100 + 80 − 20, 100 + 10)
+      items: [{ id: 1, x_cm: 160, y_cm: 110, rotation: 90 }],
+    })
+  })
+})
+
+describe('rotationFits（回した後が、部屋に収まるか）', () => {
+  const room = roomOf({ width_cm: 400, depth_cm: 300 })
+  test('収まる。壁の上（家具の端が部屋の端ちょうど、実物の中心が壁の上）も収まる', () => {
+    expect(rotationFits({ furniture: { id: 1, x_cm: 0, y_cm: 180, width_cm: 400, depth_cm: 120 }, items: [{ id: 1, x_cm: 400, y_cm: 300, rotation: 90 }] }, room)).toBe(true)
+  })
+  test('家具が、右・下・左・上に出ると、収まらない', () => {
+    const f = { id: 1, width_cm: 60, depth_cm: 120 }
+    expect(rotationFits({ furniture: { ...f, x_cm: 341, y_cm: 0 }, items: [] }, room)).toBe(false)
+    expect(rotationFits({ furniture: { ...f, x_cm: 0, y_cm: 181 }, items: [] }, room)).toBe(false)
+    expect(rotationFits({ furniture: { ...f, x_cm: -1, y_cm: 0 }, items: [] }, room)).toBe(false)
+    expect(rotationFits({ furniture: { ...f, x_cm: 0, y_cm: -1 }, items: [] }, room)).toBe(false)
+  })
+  test('上の実物の中心が部屋の外に出ると、収まらない', () => {
+    const furniture = { id: 1, x_cm: 0, y_cm: 0, width_cm: 60, depth_cm: 120 }
+    expect(rotationFits({ furniture, items: [{ id: 1, x_cm: -1, y_cm: 10, rotation: 90 }] }, room)).toBe(false)
+    expect(rotationFits({ furniture, items: [{ id: 1, x_cm: 10, y_cm: 301, rotation: 90 }] }, room)).toBe(false)
   })
 })

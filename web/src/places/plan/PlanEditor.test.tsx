@@ -398,4 +398,136 @@ describe('PlanEditor', () => {
     await waitFor(() => expect(planNotice().getAllByRole('alert')).toHaveLength(2), { timeout: 3000 })
     expect(planNotice().getAllByRole('alert').map((a) => a.textContent)).toEqual([ROOM_GONE, '位置を保存できませんでした'])
   })
+
+  describe('家具を回す', () => {
+    // 書斎（部屋 4、400 × 300）に机（家具 8、(50, 50) 120 × 60）。机の上に PC（実物 1、(80, 70)）とルーター（実物 3、(150, 100)）。
+    // モニター（実物 2）は床 (350, 250)
+    const desk = (over: Partial<Graph> = {}): Graph =>
+      graphOf({
+        rooms: [roomOf({ id: 4 })],
+        furniture: [furnitureOf({ id: 8, room_id: 4 })],
+        items: [
+          itemOf({ id: 1, name: 'PC', room_id: 4, plan_x_cm: 80, plan_y_cm: 70 }),
+          itemOf({ id: 2, definition_id: 2, name: 'モニター', room_id: 4, plan_x_cm: 350, plan_y_cm: 250 }),
+          itemOf({ id: 3, name: 'ルーター', room_id: 4, plan_x_cm: 150, plan_y_cm: 100, rotation: 270 }),
+        ],
+        ...over,
+      })
+    const layoutPuts = (calls: { key: string; body: unknown }[]) => calls.filter((c) => c.key === 'PUT /api/rooms/4/layout').map((c) => c.body)
+    const ROTATED = {
+      // 机 → (80, 20) 60 × 120。PC：u = 30、v = 20 → (120, 50)。ルーター：u = 100、v = 50 → (90, 120)、向き 270 → 0
+      furniture: [{ id: 8, x_cm: 80, y_cm: 20, width_cm: 60, depth_cm: 120 }],
+      items: [
+        { id: 1, x_cm: 120, y_cm: 50, rotation: 90 },
+        { id: 3, x_cm: 90, y_cm: 120, rotation: 0 },
+      ],
+    }
+
+    test('家具を選ぶと「90 度回す」と、上の実物の数。押すと、机と上の実物を 1 回の PUT で送る（床の実物は送らない）。家具は選ばれたまま', async () => {
+      const calls = stubApi({ 'GET /api/places/1/graph': () => json(desk()), 'PUT /api/rooms/4/layout': () => json({ ok: true }) })
+      const r = renderAt('/places/1/plan/4')
+      const panel = await pick(r.container, 'furniture-8')
+      const button = within(panel).getByRole('button', { name: '90 度回す' })
+      expect(within(panel).getByText('上に載っている実物（2 個）も、一緒に回ります')).toBeInTheDocument()
+      expect(button).toHaveAccessibleDescription('上に載っている実物（2 個）も、一緒に回ります')
+      // キーボードで押せる
+      button.focus()
+      await r.user.keyboard('{Enter}')
+      await waitFor(() => expect(layoutPuts(calls)).toHaveLength(1))
+      expect(layoutPuts(calls)[0]).toEqual(ROTATED)
+      // 図も回る（幅 60 cm = 120 px、奥行き 120 cm = 240 px）。家具は選ばれたまま。大きさの欄も新しい値
+      await waitFor(() => expect(nodeOf(r.container, 'furniture-8')).toHaveStyle({ width: '120px', height: '240px' }))
+      expect(nodeOf(r.container, 'furniture-8')).toHaveClass('selected')
+      expect(within(screen.getByRole('region', { name: '選んだもの' })).getByRole('heading', { name: '家具: 机' })).toBeInTheDocument()
+      expect(screen.getByLabelText('幅（cm）')).toHaveValue('60')
+      expect(screen.getByLabelText('奥行き（cm）')).toHaveValue('120')
+      expect(button).toHaveFocus()
+      // 取り直さない（位置の保存と同じ）
+      expect(graphCalls(calls)).toBe(1)
+    })
+
+    test('上に何も無い家具には、実物の数の文を出さない', async () => {
+      stubApi({ 'GET /api/places/1/graph': () => json(desk({ items: [] })) })
+      const r = renderAt('/places/1/plan/4')
+      const panel = await pick(r.container, 'furniture-8')
+      expect(within(panel).getByRole('button', { name: '90 度回す' })).toBeInTheDocument()
+      expect(within(panel).queryByText(/一緒に回ります/)).not.toBeInTheDocument()
+    })
+
+    test('422 → 「回すと、部屋の外に出ます」をボタンのそばに出し、図は元のまま。位置を保存できなかった文は出さない', async () => {
+      const calls = stubApi({
+        'GET /api/places/1/graph': () => json(desk()),
+        'PUT /api/rooms/4/layout': () => failure(422, 'VALIDATION', { furniture: '部屋の外に出ます' }),
+      })
+      const r = renderAt('/places/1/plan/4')
+      const panel = await pick(r.container, 'furniture-8')
+      await r.user.click(within(panel).getByRole('button', { name: '90 度回す' }))
+      expect(await within(panel).findByRole('alert')).toHaveTextContent('回すと、部屋の外に出ます')
+      await waitFor(() => expect(nodeOf(r.container, 'furniture-8')).toHaveStyle({ width: '240px', height: '120px' }))
+      await waitFor(() => expect(graphCalls(calls)).toBe(2))
+      expect(layoutPuts(calls)).toHaveLength(1)
+      expect(planNotice().queryByText('位置を保存できませんでした')).not.toBeInTheDocument()
+      expect(r.path()).toBe('/places/1/plan/4')
+    })
+
+    test('回すと部屋からはみ出す（画面で分かる）→ 送らずに、同じ文', async () => {
+      // 部屋の奥行き 100 に、机 (0, 20) 120 × 60。回すと 60 × 120 で、奥行きに収まらない
+      const calls = stubApi({ 'GET /api/places/1/graph': () => json(desk({ rooms: [roomOf({ id: 4, depth_cm: 100 })], furniture: [furnitureOf({ id: 8, room_id: 4, x_cm: 0, y_cm: 20 })], items: [] })) })
+      const r = renderAt('/places/1/plan/4')
+      const panel = await pick(r.container, 'furniture-8')
+      await r.user.click(within(panel).getByRole('button', { name: '90 度回す' }))
+      expect(await within(panel).findByRole('alert')).toHaveTextContent('回すと、部屋の外に出ます')
+      expect(calls.filter((c) => c.key.startsWith('PUT '))).toHaveLength(0)
+    })
+
+    test('矢印キーで動かした直後（保存を待つ 500 ms の間）に回す → 動かした分を先に送り、回すのは動かした後の位置から', async () => {
+      const calls = stubApi({ 'GET /api/places/1/graph': () => json(desk()), 'PUT /api/rooms/4/layout': () => json({ ok: true }) })
+      const r = renderAt('/places/1/plan/4')
+      const panel = await pick(r.container, 'furniture-8')
+      const node = nodeOf(r.container, 'furniture-8')!
+      node.focus()
+      for (let i = 0; i < 4; i++) fireEvent.keyDown(node, { key: 'ArrowRight' })
+      await r.user.click(within(panel).getByRole('button', { name: '90 度回す' }))
+      await waitFor(() => expect(layoutPuts(calls)).toHaveLength(2))
+      const [moved, rotated] = layoutPuts(calls) as { furniture: { x_cm: number; y_cm: number }[]; items: unknown[] }[]
+      const x = moved.furniture[0].x_cm
+      expect(x).toBeGreaterThan(50)
+      expect(moved).toEqual({ furniture: [{ id: 8, x_cm: x, y_cm: 50 }], items: [{ id: 1, x_cm: x + 30, y_cm: 70 }, { id: 3, x_cm: x + 100, y_cm: 100 }] })
+      expect(rotated).toEqual({
+        furniture: [{ id: 8, x_cm: x + 30, y_cm: 20, width_cm: 60, depth_cm: 120 }],
+        items: [
+          { id: 1, x_cm: x + 70, y_cm: 50, rotation: 90 },
+          { id: 3, x_cm: x + 40, y_cm: 120, rotation: 0 },
+        ],
+      })
+    })
+
+    test('種類で絞っている間も回せる。絞り込みは外れない', async () => {
+      const calls = stubApi({ 'GET /api/places/1/graph': () => json(desk()), 'PUT /api/rooms/4/layout': () => json({ ok: true }) })
+      const r = renderAt('/places/1/plan/4?only=power')
+      const panel = await pick(r.container, 'furniture-8')
+      await r.user.click(within(panel).getByRole('button', { name: '90 度回す' }))
+      await waitFor(() => expect(layoutPuts(calls)).toEqual([ROTATED]))
+      expect(r.path()).toBe('/places/1/plan/4?only=power')
+      expect(screen.getByRole('button', { name: /^種類で絞る/ })).toHaveAccessibleName('種類で絞る：電源')
+    })
+
+    test('送っている最中に、もう一度押しても、1 回しか送らない', async () => {
+      let release: (r: Response) => void = () => {}
+      const calls = stubApi({
+        'GET /api/places/1/graph': () => json(desk()),
+        'PUT /api/rooms/4/layout': () => new Promise<Response>((resolve) => (release = resolve)),
+      })
+      const r = renderAt('/places/1/plan/4')
+      const panel = await pick(r.container, 'furniture-8')
+      const button = within(panel).getByRole('button', { name: '90 度回す' })
+      await r.user.click(button)
+      await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'))
+      await r.user.click(button)
+      expect(layoutPuts(calls)).toHaveLength(1)
+      release(json({ ok: true }))
+      await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled', 'true'))
+      expect(layoutPuts(calls)).toHaveLength(1)
+    })
+  })
 })

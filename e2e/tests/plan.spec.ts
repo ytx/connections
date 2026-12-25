@@ -102,6 +102,43 @@ async function selectItem(page: Page, title: string) {
   await expect(panel(page).getByRole('heading', { name: `機器: ${title}` })).toBeVisible()
 }
 
+// 家具の箱を押して選ぶ（selectItem と同じ。見出しは「家具: 名前」）
+async function selectFurniture(page: Page, name: string) {
+  await closeSheet(page)
+  await showFrame(plan(page))
+  const b = planBox(page, `家具: ${name}`)
+  await centerIn(plan(page), b)
+  await b.click()
+  await expect(panel(page).getByRole('heading', { name: `家具: ${name}` })).toBeVisible()
+}
+
+// 選んだ家具の「90 度回す」を押し、位置の保存（PUT /rooms/{id}/layout、1 回）の応答を待つ。送った本文を返す
+async function rotateSelectedFurniture(page: Page, roomId: number) {
+  const saved = responseOf(page, 'PUT', `/api/rooms/${roomId}/layout`)
+  await panel(page).getByRole('button', { name: '90 度回す' }).click()
+  const res = await saved
+  expect(res.status()).toBe(200)
+  return res.request().postDataJSON() as {
+    furniture: { id: number; x_cm: number; y_cm: number; width_cm?: number; depth_cm?: number }[]
+    items: { id: number; x_cm: number; y_cm: number; rotation?: number }[]
+  }
+}
+
+// 図の家具の箱が、左上 (x_cm, y_cm)、大きさ w_cm × d_cm に描かれている
+async function expectFurnitureBox(page: Page, name: string, x_cm: number, y_cm: number, w_cm: number, d_cm: number) {
+  const b = planBox(page, `家具: ${name}`)
+  await expectBoxAt(b, px(x_cm), px(y_cm))
+  await expect.poll(() => boxSize(b)).toEqual([px(w_cm), px(d_cm)])
+}
+
+// 図の実物の箱が、中心 (x_cm, y_cm)、大きさ w_cm × d_cm（向きを入れた後の大きさ）に描かれている
+async function expectItemBox(page: Page, title: string, x_cm: number, y_cm: number, w_cm: number, d_cm: number) {
+  const b = planBox(page, `実物: ${title}`)
+  const at = itemBoxAt(x_cm, y_cm, w_cm, d_cm)
+  await expectBoxAt(b, at.x, at.y)
+  await expect.poll(() => boxSize(b)).toEqual([px(w_cm), px(d_cm)])
+}
+
 test('部屋を作り、家具を足し、機器を置く。読み込み直しても、同じ位置', async ({ page, signIn }) => {
   await signIn(page)
   const [pcDef, monitorDef] = await Promise.all([PC, MONITOR].map((d) => createDefinition(page, d)))
@@ -317,6 +354,48 @@ test('実物を回すと、箱の幅と高さが入れ替わり、中心は変�
   expect({ x: shown.x + px(20) / 2, y: shown.y + px(45) / 2 }).toEqual({ x: px(200), y: px(150) })
   const item = (await getGraph(page, placeId)).items.find((i) => i.id === pc.item.id)
   expect({ rotation: item?.rotation, x: item?.plan_x_cm, y: item?.plan_y_cm }).toEqual({ rotation: 90, x: 200, y: 150 })
+})
+
+test('家具を回すと、大きさが入れ替わり、上の実物も中心のまわりに回る。床の実物は変わらない', async ({ page, signIn }) => {
+  await signIn(page)
+  const [pcDef, monitorDef] = await Promise.all([PC, MONITOR].map((d) => createDefinition(page, d)))
+  const placeId = await createPlace(page, '自宅')
+  const roomId = await createRoom(page, placeId, '書斎', 400, 300)
+  const deskId = await createFurniture(page, roomId, { name: '机', x_cm: 100, y_cm: 100, width_cm: 120, depth_cm: 60 })
+  const pc = await addItem(page, placeId, { definition_id: pcDef.id })
+  const monitor = await addItem(page, placeId, { definition_id: monitorDef.id, x: 300 })
+  await placeItem(page, pc.item.id, { room_id: roomId, x_cm: 130, y_cm: 110 }) // 机の上
+  await placeItem(page, monitor.item.id, { room_id: roomId, x_cm: 300, y_cm: 250 }) // 床
+  await openPlan(page, placeId, roomId, 2)
+
+  await selectFurniture(page, '机')
+  await expect(panel(page).getByText('上に載っている実物（1 個）も、一緒に回ります')).toBeVisible()
+  const body = await rotateSelectedFurniture(page, roomId)
+  // 1 回の PUT で、机（大きさつき）と、上の PC（向きつき）だけ。床のモニターは送らない
+  expect(body).toEqual({
+    furniture: [{ id: deskId, x_cm: 130, y_cm: 70, width_cm: 60, depth_cm: 120 }],
+    items: [{ id: pc.item.id, x_cm: 180, y_cm: 100, rotation: 90 }],
+  })
+
+  // サーバの内容（計画の式）：机 (130, 70) 60 × 120、PC (180, 100) 向き 90。モニターはそのまま
+  const graph = await getGraph(page, placeId)
+  const desk = graph.furniture.find((f) => f.id === deskId)!
+  expect([desk.x_cm, desk.y_cm, desk.width_cm, desk.depth_cm]).toEqual([130, 70, 60, 120])
+  const at = (id: number) => {
+    const i = graph.items.find((x) => x.id === id)!
+    return [i.plan_x_cm, i.plan_y_cm, i.rotation]
+  }
+  expect(at(pc.item.id)).toEqual([180, 100, 90])
+  expect(at(monitor.item.id)).toEqual([300, 250, 0])
+
+  // 図も、読み込み直した後も、その位置と大きさ（PC は 45 × 20 を入れ替えた 20 × 45）。家具は選ばれたまま
+  await expect(panel(page).getByRole('heading', { name: '家具: 机' })).toBeVisible()
+  for (const reload of [false, true]) {
+    if (reload) await page.reload()
+    await expectFurnitureBox(page, '机', 130, 70, 60, 120)
+    await expectItemBox(page, 'PC', 180, 100, 20, 45)
+    await expectItemBox(page, 'モニター', 300, 250, 60, 20)
+  }
 })
 
 test('部屋を消すと、実物と結線は結線図に残り、新しい部屋に置ける', async ({ page, signIn }) => {

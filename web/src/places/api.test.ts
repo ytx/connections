@@ -137,6 +137,21 @@ describe('places/api', () => {
     ])
   })
 
+  test('家具を回す保存：大きさと向きは、付いている行だけに書く。余計なキーは書かない', async () => {
+    const calls = stubApi({ 'PUT /api/rooms/4/layout': ok })
+    const extra = { name: '机' } as object
+    await saveRoomLayout(4, {
+      furniture: [{ id: 8, x_cm: 80, y_cm: 20, width_cm: 60, depth_cm: 120, ...extra }, { id: 9, x_cm: 1, y_cm: 2 }],
+      items: [{ id: 2, x_cm: 120, y_cm: 50, rotation: 90 }, { id: 3, x_cm: 5, y_cm: 6 }],
+    })
+    expect(calls.map((c) => c.body)).toEqual([
+      {
+        furniture: [{ id: 8, x_cm: 80, y_cm: 20, width_cm: 60, depth_cm: 120 }, { id: 9, x_cm: 1, y_cm: 2 }],
+        items: [{ id: 2, x_cm: 120, y_cm: 50, rotation: 90 }, { id: 3, x_cm: 5, y_cm: 6 }],
+      },
+    ])
+  })
+
   test('部屋を作った・変えた後：graph の部屋を足す・差し替える。部屋を消した後：家具を消し、実物を「置いていない」に戻す', async () => {
     const client = createQueryClient()
     const key = ['places', 1, 'graph']
