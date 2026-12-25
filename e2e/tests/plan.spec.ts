@@ -67,7 +67,7 @@ async function chooseRoom(page: Page, name: string) {
 // 下から引き出したパネルが開いている（たたむボタンがある）
 const sidePanelOpen = (page: Page) => page.getByRole('complementary', { name: 'パネル' }).getByRole('button', { name: 'パネルをたたむ' })
 // 図の枠の知らせ（部屋が消されて移ってきた理由、位置を保存できなかった、など。1 つの領域の中に、文が並ぶ）
-const planNotice = (page: Page) => page.getByRole('region', { name: '配置図の知らせ' }).getByRole('alert')
+const planNotice = (page: Page) => page.getByRole('group', { name: '配置図の知らせ' }).getByRole('alert')
 const unplaced = (page: Page) => page.getByRole('region', { name: '置けるもの' })
 const unplacedRow = (page: Page, title: string) =>
   unplaced(page).getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) })
@@ -111,8 +111,8 @@ test('部屋を作り、家具を足し、機器を置く。読み込み直し�
   await page.goto('/places')
   await page.getByRole('textbox', { name: '場所の名前' }).fill('自宅')
   await page.getByRole('button', { name: '場所を作る' }).click()
-  await expect(page).toHaveURL(/\/places\/\d+$/)
-  const placeId = Number(/\/places\/(\d+)$/.exec(page.url())?.[1])
+  await expect(page).toHaveURL(/\/places\/\d+\/diagrams\/\d+$/)
+  const placeId = Number(/\/places\/(\d+)\//.exec(page.url())?.[1])
   const pc = await addItem(page, placeId, { definition_id: pcDef.id })
   const monitor = await addItem(page, placeId, { definition_id: monitorDef.id, x: 300 })
   // 帯の「配置図」を押すと、配置図の入口へ移る。部屋が無いので、図の枠に「部屋がありません」、「管理」のタブが開く。

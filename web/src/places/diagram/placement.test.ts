@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { cableMidpoint, insideRect, placeNear, visibleRect } from './placement'
+import { cableMidpoint, insideRect, placeMany, placeNear, visibleRect } from './placement'
 
 const size = { width: 200, height: 100 }
 
@@ -21,6 +21,28 @@ describe('placeNear', () => {
 
   test('±100000 に収める', () => {
     expect(placeNear({ x: 500000, y: -500000 }, [], size)).toEqual({ x: 100000, y: -100000 })
+  })
+})
+
+describe('placeMany', () => {
+  test('n 個を、中央のまわりに、互いにもほかの箱とも重ならない整数の位置で', () => {
+    const taken = [{ x: -100, y: -50, width: 200, height: 100 }]
+    const points = placeMany({ x: 0, y: 0 }, taken, 7, size)
+    expect(points).toHaveLength(7)
+    const rects = [...taken, ...points.map((p) => ({ ...p, ...size }))]
+    for (const [i, a] of rects.entries()) {
+      for (const b of rects.slice(i + 1)) {
+        const overlaps = a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
+        expect(overlaps).toBe(false)
+      }
+    }
+    expect(points.every((p) => Number.isInteger(p.x) && Number.isInteger(p.y))).toBe(true)
+    // 中央の近く（格子は 3 列 × 3 行の大きさ）
+    expect(points.every((p) => Math.abs(p.x) < 1000 && Math.abs(p.y) < 700)).toBe(true)
+  })
+
+  test('1 個なら placeNear と同じ', () => {
+    expect(placeMany({ x: 100.4, y: 50.6 }, [], 1, size)).toEqual([placeNear({ x: 100.4, y: 50.6 }, [], size)])
   })
 })
 

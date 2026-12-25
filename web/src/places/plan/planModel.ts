@@ -2,7 +2,7 @@
 // 位置はどれも部屋の左上を原点とした cm（右が x、下が y）。家具は左上の角、実物は中心。
 // 図（React Flow）に渡すときだけ px に直す。cm と px の変換は、このファイルの中だけで行う
 import { itemTitle } from '../diagram/labels'
-import { toDiagram } from '../diagram/model'
+import { allLines } from '../diagram/model'
 import type { Furniture, Graph, GraphDefinition, Item, Room, Rotation } from '../types'
 import { distanceCm, isShort } from './lengths'
 
@@ -101,7 +101,7 @@ function broken(message: string): never {
   throw new Error(`場所の内容が壊れています: ${message}`)
 }
 
-// graph のうち、1 つの部屋の分。線は、結線図と同じ 1 本の線（toDiagram。2 ポートのケーブルを 1 本にまとめる決まり）から作る
+// graph のうち、1 つの部屋の分。線は、結線図と同じ 1 本の線（allLines。2 ポートのケーブルを 1 本にまとめる決まり）から作る
 export function toPlan(graph: Graph, roomId: number): Plan {
   const room = graph.rooms.find((r) => r.id === roomId) ?? broken(`部屋 ${roomId} が無い`)
   const roomNames = new Map(graph.rooms.map((r) => [r.id, r.name]))
@@ -126,7 +126,7 @@ export function toPlan(graph: Graph, roomId: number): Plan {
   const here = new Map(placed.map((p) => [p.item.id, p.item]))
   const links: PlanLink[] = []
   const elsewhere: ElsewhereLink[] = []
-  for (const line of toDiagram(graph).lines) {
+  for (const line of allLines(graph)) {
     const a = here.get(line.from.item_id)
     const b = here.get(line.to.item_id)
     const cable = line.cableItemId === null ? null : (items.get(line.cableItemId) ?? broken('ケーブル'))

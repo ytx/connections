@@ -21,7 +21,8 @@ type Props = {
   headingRef?: Ref<HTMLHeadingElement>
 }
 
-// 選んだもの（箱、ケーブルの線、直接の線）の操作。左のパネルの「選択」のタブの中に出す
+// 選んだもの（箱、ケーブルの線、直接の線）の操作。左のパネルの「選択」のタブの中に出す。
+// 箱は「この図から外す」（実物は残る）と「実物を消す」（すべての図から消える）を、別のボタンにする
 export default function SelectionPanel({ graph, boxes, lines, selection, actions, onClose, panelRef, headingRef }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
@@ -52,9 +53,21 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
           <Link to={`/definitions/${definition.id}`} className="button-link">
             定義を見る
           </Link>
+        </div>
+        <div className="take-off">
+          <div className="actions">
+            <button type="button" aria-disabled={actions.busy} aria-describedby={`${id}-take-off`} onClick={() => void actions.takeOff(item.id).then((o) => finish(o))}>
+              この図から外す
+            </button>
+          </div>
+          <p id={`${id}-take-off`} className="small">
+            図から外しても、実物と結線は消えません（ほかの図と配置図に残ります）
+          </p>
+        </div>
+        <div className="actions">
           <DeleteButton
             label="実物を消す"
-            confirmText={count > 0 ? `この実物の結線 ${count} 本も消えます` : 'この実物を消します'}
+            confirmText={count > 0 ? `この実物の結線 ${count} 本も消えます（すべての図から消えます）` : 'この実物を消します（すべての図から消えます）'}
             busy={actions.busy}
             onConfirm={() => void actions.deleteItem(item.id).then((o) => finish(o))}
           />

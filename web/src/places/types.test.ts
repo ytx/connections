@@ -48,6 +48,15 @@ const graph = {
   ],
   rooms: [{ id: 4, name: '書斎', width_cm: 400, depth_cm: 300 }],
   furniture: [{ id: 9, room_id: 4, name: '机', x_cm: 50, y_cm: 50, width_cm: 120, depth_cm: 60 }],
+  diagrams: [
+    { id: 2, name: '全体' },
+    { id: 5, name: '書斎' },
+  ],
+  diagram_items: [
+    { diagram_id: 2, item_id: 7, x: -20, y: 0 },
+    { diagram_id: 2, item_id: 20, x: 150, y: 40 },
+    { diagram_id: 5, item_id: 7, x: 10, y: 10 },
+  ],
 }
 
 describe('places/types', () => {
@@ -57,6 +66,10 @@ describe('places/types', () => {
     expect(r.success).toBe(true)
     expect(r.data?.definitions[0].ports[1].direction).toBe('none')
     expect(r.data?.connections[1].warning).toBe('shape')
+    expect(r.data?.diagrams.map((d) => d.name)).toEqual(['全体', '書斎'])
+    expect(r.data?.diagram_items[2]).toEqual({ diagram_id: 5, item_id: 7, x: 10, y: 10 })
+    // 実物の古い列（x、y）は、画面では読まない（スキーマに無いキーは捨てる）
+    expect(r.data?.items[0]).not.toHaveProperty('x')
   })
 
   test('部屋、家具、実物の置き場所、定義の大きさのある graph が通る', () => {
@@ -127,8 +140,12 @@ describe('places/types', () => {
     expect(portIds(c.b.item_id)).toContain(c.b.port_id)
   })
 
-  test('形の違うもの（位置が小数、ポートの向きが知らない値、item_count が無い）は、通らない', () => {
-    expect(Item.safeParse({ ...graph.items[0], x: 1.5 }).success).toBe(false)
+  test('形の違うもの（図の上の位置が小数、図が無い、ポートの向きが知らない値、item_count が無い）は、通らない', () => {
+    expect(Graph.safeParse({ ...graph, diagram_items: [{ ...graph.diagram_items[0], x: 1.5 }] }).success).toBe(false)
+    const { diagrams: _d, ...noDiagrams } = graph
+    expect(Graph.safeParse(noDiagrams).success).toBe(false)
+    const { diagram_items: _i, ...noRows } = graph
+    expect(Graph.safeParse(noRows).success).toBe(false)
     const def = graph.definitions[1]
     const badPort = { ...def.ports[0], direction: 'both' }
     expect(Graph.safeParse({ ...graph, definitions: [{ ...def, ports: [badPort] }] }).success).toBe(false)

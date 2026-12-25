@@ -20,8 +20,10 @@ const graph = graphOf({
 function renderList(g: Graph, handlers: Record<string, (body: unknown) => Response> = {}) {
   const calls = stubApi(handlers)
   const onSelect = vi.fn()
-  const { boxes, lines } = toDiagram(g)
-  const r = renderWithActions(g, (actions) => <ConnectionList graph={g} boxes={boxes} lines={lines} actions={actions} onSelect={onSelect} />)
+  const { boxes, lines, stubs } = toDiagram(g, 1)
+  const r = renderWithActions(g, (actions) => (
+    <ConnectionList graph={g} boxes={boxes} lines={lines} stubs={stubs} actions={actions} onSelect={onSelect} />
+  ))
   return { ...r, calls, onSelect }
 }
 

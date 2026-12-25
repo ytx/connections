@@ -16,7 +16,6 @@ import {
   getGraph,
   listPlaces,
   renamePlace,
-  saveLayout,
   saveRoomLayout,
   swapCable,
   updateItem,
@@ -44,23 +43,20 @@ describe('places/api', () => {
     expect(calls.map((c) => c.body)).toEqual([undefined, { name: '事務所' }, { name: '倉庫' }, undefined, undefined])
   })
 
-  test('実物の追加、変更（name と cable_length_cm の両方を送る）、削除、位置の保存', async () => {
+  test('実物の追加（開いている図の diagram_id を送る）、変更（name と cable_length_cm の両方を送る）、削除', async () => {
     const calls = stubApi({
       'POST /api/places/1/items': () => json({ item: itemOf({ id: 9, definition_id: 3 }), definition: cableDefinition() }, 201),
       'PUT /api/items/9': () => json({ item: itemOf({ id: 9, name: 'テレビ裏' }) }),
       'DELETE /api/items/9': ok,
-      'PUT /api/places/1/layout': ok,
     })
-    const added = await addItem(1, { definition_id: 3, x: 10, y: -20 })
+    const added = await addItem(1, { definition_id: 3, x: 10, y: -20 }, 4)
     expect(added.definition.kind).toBe('cable')
     await updateItem(9, { name: 'テレビ裏', cable_length_cm: null })
     await deleteItem(9)
-    await saveLayout(1, [{ id: 9, x: 1, y: 2 }])
     expect(calls.map((c) => c.body)).toEqual([
-      { definition_id: 3, name: null, x: 10, y: -20, cable_length_cm: null },
+      { diagram_id: 4, definition_id: 3, name: null, x: 10, y: -20, cable_length_cm: null },
       { name: 'テレビ裏', cable_length_cm: null },
       undefined,
-      { items: [{ id: 9, x: 1, y: 2 }] },
     ])
   })
 
@@ -68,13 +64,13 @@ describe('places/api', () => {
     const calls = stubApi({ 'POST /api/places/1/connections': direct })
     const a = { item_id: 1, port_id: 11 }
     const b = { item_id: 2, port_id: 21 }
-    await connect(1, { a, b, via: null })
-    await connect(1, { a, b, via: { item_id: 5 } })
-    await connect(1, { a, b, via: { definition_id: 3, x: 150, y: 40 } })
+    await connect(1, { a, b, via: null }, 4)
+    await connect(1, { a, b, via: { item_id: 5 } }, 4)
+    await connect(1, { a, b, via: { definition_id: 3, x: 150, y: 40 } }, 4)
     expect(calls.map((c) => c.body)).toEqual([
-      { a, b, via: null },
-      { a, b, via: { item_id: 5 } },
-      { a, b, via: { definition_id: 3, x: 150, y: 40 } },
+      { diagram_id: 4, a, b, via: null },
+      { diagram_id: 4, a, b, via: { item_id: 5 } },
+      { diagram_id: 4, a, b, via: { definition_id: 3, x: 150, y: 40 } },
     ])
   })
 
@@ -166,7 +162,7 @@ describe('places/api', () => {
 
   test('応答の形が違えば UNKNOWN', async () => {
     stubApi({ 'POST /api/places/1/connections': () => json({ connections: [{ ...connectionOf(), warning: 'x' }], item: null, definition: null }, 201) })
-    const err = await connect(1, { a: { item_id: 1, port_id: 11 }, b: { item_id: 2, port_id: 21 }, via: null }).catch(
+    const err = await connect(1, { a: { item_id: 1, port_id: 11 }, b: { item_id: 2, port_id: 21 }, via: null }, 1).catch(
       (e: unknown) => e,
     )
     expect((err as { error: { code: string } }).error.code).toBe('UNKNOWN')
@@ -178,9 +174,9 @@ describe('places/api', () => {
 const typeChecks = () => {
   const a = { item_id: 1, port_id: 11 }
   // @ts-expect-error via に item_id と definition_id の両方
-  void connect(1, { a, b: a, via: { item_id: 1, definition_id: 2, x: 0, y: 0 } })
+  void connect(1, { a, b: a, via: { item_id: 1, definition_id: 2, x: 0, y: 0 } }, 1)
   // @ts-expect-error definition_id だけで、位置が無い
-  void connect(1, { a, b: a, via: { definition_id: 2 } })
+  void connect(1, { a, b: a, via: { definition_id: 2 } }, 1)
   // @ts-expect-error swap に両方
   void swapCable(1, { item_id: 1, definition_id: 2 })
   // @ts-expect-error cable_length_cm が無い

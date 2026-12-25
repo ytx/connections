@@ -54,8 +54,8 @@ export function layoutPositions(moves: Move[]): Position[] {
   return moves.map((m) => ({ id: m.itemId, x: coord(m.x), y: coord(m.y) }))
 }
 
-// 図で選んでいるもの（箱か線）。線は Line.key で指す
-export type Selection = { type: 'item'; itemId: number } | { type: 'line'; key: string }
+// 図で選んでいるもの（箱、線、相手がこの図に無い線の印）。線は Line.key、印は Stub.key で指す
+export type Selection = { type: 'item'; itemId: number } | { type: 'line'; key: string } | { type: 'stub'; key: string }
 
 // 出力と出力、入力と入力。どちらかが指定なしなら警告しない
 export const clashes = (a: Direction, b: Direction) => a !== 'none' && a === b
@@ -67,7 +67,20 @@ function broken(message: string): never {
   throw new Error(`場所の内容が壊れています: ${message}`)
 }
 
-export function toDiagram(graph: Graph): { boxes: Box[]; lines: Line[] } {
+// 相手がこの図に無い線の印（設計書 5.6）。線の、図に載っている側の端子（itemId、portId）に出す。
+// 相手は、線の反対側の箱（線になるケーブルをはさんでいれば、その先）。diagramIds は、相手が載っている図（id の順。無ければ空）
+export type Stub = { key: string; itemId: number; portId: number; other: { itemId: number; title: string; diagramIds: number[] } }
+
+type Analysis = {
+  items: Map<number, { item: Item; definition: GraphDefinition }>
+  byEnd: Map<string, Connection>
+  // 線として描くケーブル（図によらない）→ その 2 つの結線（ケーブルのポートの並びの順）
+  collapsed: Map<number, [Connection, Connection]>
+  directionOf: (e: End) => Direction
+}
+
+// 図によらない部分（実物と定義、端ごとの結線、線として描くケーブル）。内容が壊れていれば投げる
+function analyze(graph: Graph): Analysis {
   const definitions = new Map(graph.definitions.map((d) => [d.id, d]))
   const items = new Map<number, { item: Item; definition: GraphDefinition }>()
   for (const item of graph.items) {
@@ -96,23 +109,42 @@ export function toDiagram(graph: Graph): { boxes: Box[]; lines: Line[] } {
     const [c0, c1] = definition.ports.map((p) => byEnd.get(endKey({ item_id: item.id, port_id: p.id })))
     if (c0 && c1) candidates.set(item.id, [c0, c1])
   }
-  // 相手の端（ケーブルでない側）
-  const otherEnd = (c: Connection, itemId: number): End => (c.a.item_id === itemId ? c.b : c.a)
   // 候補のうち、両方の相手が候補でないものだけを線にする（ケーブルどうしをつないだときは、線の端になる箱が無いため）
   const collapsed = new Map<number, [Connection, Connection]>()
   for (const [itemId, pair] of candidates) {
     if (pair.every((c) => !candidates.has(otherEnd(c, itemId).item_id))) collapsed.set(itemId, pair)
   }
+  return { items, byEnd, collapsed, directionOf }
+}
+
+// 相手の端（itemId でない側）
+const otherEnd = (c: Connection, itemId: number): End => (c.a.item_id === itemId ? c.b : c.a)
+
+// 1 枚の結線図の箱、線、相手の印（設計書 5.6）。図に載っているかは、diagram_items の行があるかで決める。
+// - 箱：その図に行がある実物（線として描くケーブルは、行があっても箱にしない）。位置は、その図の行の位置。
+// - 線：両端の箱が、どちらもその図にあるとき。2 ポートで両端がつながったケーブルは、行が無くても、1 本の線。
+// - 印：片方の箱だけがその図にあるとき、その箱の端子に。どちらも無ければ、何も出さない
+export function toDiagram(graph: Graph, diagramId: number): { boxes: Box[]; lines: Line[]; stubs: Stub[] } {
+  const analysis = analyze(graph)
+  const { items, byEnd, collapsed } = analysis
+  const positions = new Map<number, { x: number; y: number }>()
+  const diagramsOf = new Map<number, number[]>()
+  for (const row of graph.diagram_items) {
+    if (row.diagram_id === diagramId) positions.set(row.item_id, { x: row.x, y: row.y })
+    diagramsOf.set(row.item_id, [...(diagramsOf.get(row.item_id) ?? []), row.diagram_id].sort((a, b) => a - b))
+  }
+  const shown = (itemId: number) => positions.has(itemId) && !collapsed.has(itemId)
 
   const boxes: Box[] = []
   for (const { item, definition } of items.values()) {
-    if (collapsed.has(item.id)) continue
+    const at = positions.get(item.id)
+    if (!at || !shown(item.id)) continue
     boxes.push({
       itemId: item.id,
       title: itemTitle(item, definition),
       kind: definition.kind,
-      x: item.x,
-      y: item.y,
+      x: at.x,
+      y: at.y,
       ports: definition.ports.map((p) => ({
         portId: p.id,
         label: p.label,
@@ -124,15 +156,42 @@ export function toDiagram(graph: Graph): { boxes: Box[]; lines: Line[] } {
     })
   }
 
-  // 線は、結線の id の順（ケーブルの線は、その 2 つの結線のうち先に出てきたほうの場所）
+  // 片方の端だけが図にあるとき、その端に印を出す
+  const stubs: Stub[] = []
+  const stubAt = (here: End, there: End) => {
+    const other = items.get(there.item_id) ?? broken('相手')
+    stubs.push({
+      key: `s${here.item_id}-${here.port_id}`,
+      itemId: here.item_id,
+      portId: here.port_id,
+      other: { itemId: there.item_id, title: itemTitle(other.item, other.definition), diagramIds: diagramsOf.get(there.item_id) ?? [] },
+    })
+  }
+  // 両端が図にあれば線、片方だけなら印
   const lines: Line[] = []
+  const add = (line: Line) => {
+    const a = shown(line.from.item_id)
+    const b = shown(line.to.item_id)
+    if (a && b) lines.push(line)
+    else if (a) stubAt(line.from, line.to)
+    else if (b) stubAt(line.to, line.from)
+  }
+
+  eachLine(graph, analysis, add)
+
+  return { boxes, lines, stubs }
+}
+
+// 場所の結線を、図の 1 本の線にして、順に渡す（図によらない）。
+// 線は、結線の id の順（ケーブルの線は、その 2 つの結線のうち先に出てきたほうの場所）
+function eachLine(graph: Graph, { items, collapsed, directionOf }: Analysis, add: (line: Line) => void) {
   const done = new Set<number>()
   for (const c of graph.connections) {
     if (done.has(c.id)) continue
     const cableId = [c.a.item_id, c.b.item_id].find((id) => collapsed.has(id))
     if (cableId === undefined) {
       done.add(c.id)
-      lines.push({
+      add({
         key: `c${c.id}`,
         from: c.a,
         to: c.b,
@@ -150,7 +209,7 @@ export function toDiagram(graph: Graph): { boxes: Box[]; lines: Line[] } {
     const from = otherEnd(c0, cableId)
     const to = otherEnd(c1, cableId)
     const cable = items.get(cableId) ?? broken('ケーブル')
-    lines.push({
+    add({
       key: `k${cableId}`,
       from,
       to,
@@ -161,6 +220,19 @@ export function toDiagram(graph: Graph): { boxes: Box[]; lines: Line[] } {
       directionWarning: clashes(directionOf(from), directionOf(to)),
     })
   }
+}
 
-  return { boxes, lines }
+// 場所のすべての線（図によらない。配置図が、結線図と同じ 1 本の線の決まりで使う）
+export function allLines(graph: Graph): Line[] {
+  const lines: Line[] = []
+  eachLine(graph, analyze(graph), (line) => lines.push(line))
+  return lines
+}
+
+// その図に載っていない実物（「足す」の、この図に載せられるもの）。並びは graph の順。
+// 線として描くケーブルは入れない（載せても箱にならない。両端の箱を載せれば、線として出る）
+export function offDiagram(graph: Graph, diagramId: number): Item[] {
+  const { collapsed } = analyze(graph)
+  const on = new Set(graph.diagram_items.filter((r) => r.diagram_id === diagramId).map((r) => r.item_id))
+  return graph.items.filter((i) => !on.has(i.id) && !collapsed.has(i.id))
 }

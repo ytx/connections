@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { ConnectionMode, ReactFlow, type NodeChange, type NodeChangeset, type NodeProps } from '@xyflow/react'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import ItemNode, { type ItemNodeType } from './ItemNode'
-import type { Box } from './model'
+import type { Box, Stub } from './model'
+import { StubContext } from './stubContext'
 
 // React Flow の外で描けるよう、端子はにせものにし、useUpdateNodeInternals の呼び出しを数える。
 // 端子を押したときの確かめ（下の describe）では、本物の React Flow の中で、本物の端子を使う
@@ -31,7 +32,7 @@ const boxOf = (over: Partial<Box> = {}): Box => ({
   ...over,
 })
 
-const propsOf = (box: Box) => ({ id: 'item-1', data: { box } }) as unknown as NodeProps<ItemNodeType>
+const propsOf = (box: Box, stubs: Stub[] = []) => ({ id: 'item-1', data: { box, stubs } }) as unknown as NodeProps<ItemNodeType>
 
 describe('ItemNode', () => {
   test('出力の端子は右、ほかは左', () => {
@@ -60,6 +61,31 @@ describe('ItemNode', () => {
     r.rerender(<ItemNode {...propsOf({ ...flipped, ports: [...flipped.ports].reverse() })} />)
     expect(update.mock.calls.length).toBe(afterMount + 2)
   })
+
+  test('線の相手がこの図に無い端子の横に、相手の印。押すと、その印を選ぶ（箱の押した知らせへは伝えない）', () => {
+    const pick = vi.fn()
+    const outer = vi.fn()
+    const stub: Stub = { key: 's1-11', itemId: 1, portId: 11, other: { itemId: 2, title: 'モニター', diagramIds: [] } }
+    const box = boxOf({ ports: boxOf().ports.map((p) => (p.portId === 11 ? { ...p, connectionId: 5 } : p)) })
+    render(
+      <div onClick={outer}>
+        <StubContext value={{ pick, selected: 's1-11' }}>
+          <ItemNode {...propsOf(box, [stub])} />
+        </StubContext>
+      </div>,
+    )
+    const marks = screen.getAllByRole('button')
+    expect(marks).toHaveLength(1)
+    const mark = screen.getByRole('button', { name: 'この図に無い相手: モニター' })
+    // 出力の端子（右）の行に、名前つきで出る。選んでいる印は押された状態
+    expect(mark.closest('li')).toHaveTextContent('HDMI')
+    expect(mark).toHaveClass('item-stub-right', 'nodrag')
+    expect(mark).toHaveTextContent('モニター')
+    expect(mark).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(mark)
+    expect(pick).toHaveBeenCalledWith('s1-11')
+    expect(outer).not.toHaveBeenCalled()
+  })
 })
 
 // 本物の React Flow の中の箱。箱の選択の変化（select）と、つないだ端子を記録する
@@ -83,8 +109,8 @@ describe('ItemNode：端子を押す', () => {
     const selects: NodeChange<ItemNodeType>[] = []
     const onConnect = vi.fn()
     const nodes: ItemNodeType[] = [
-      { id: 'item-1', type: 'item', position: { x: 0, y: 0 }, data: { box: boxOf() } },
-      { id: 'item-2', type: 'item', position: { x: 400, y: 0 }, data: { box: boxOf({ itemId: 2, title: 'モニター' }) } },
+      { id: 'item-1', type: 'item', position: { x: 0, y: 0 }, data: { box: boxOf(), stubs: [] } },
+      { id: 'item-2', type: 'item', position: { x: 400, y: 0 }, data: { box: boxOf({ itemId: 2, title: 'モニター' }), stubs: [] } },
     ]
     render(
       <div style={{ width: 800, height: 600 }}>

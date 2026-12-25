@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
-import { failure, json, stubApi } from '../../test/definitions'
+import { failure, json, stubApi, summaryOf } from '../../test/definitions'
 import { renderWithActions } from '../../test/diagram'
 import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition } from '../../test/places'
 import { toDiagram, type Selection } from './model'
@@ -12,11 +12,11 @@ const graph = graphOf({
   definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()],
   items: [
     itemOf(),
-    itemOf({ id: 2, definition_id: 2, x: 300 }),
-    itemOf({ id: 3, name: '予備の PC', y: 200 }),
-    itemOf({ id: 4, definition_id: 3, x: 150 }),
-    itemOf({ id: 5, definition_id: 3, y: 400 }),
-    itemOf({ id: 6, definition_id: 3, name: '短いの', y: 500, cable_length_cm: 50 }),
+    itemOf({ id: 2, definition_id: 2 }),
+    itemOf({ id: 3, name: '予備の PC' }),
+    itemOf({ id: 4, definition_id: 3 }),
+    itemOf({ id: 5, definition_id: 3 }),
+    itemOf({ id: 6, definition_id: 3, name: '短いの', cable_length_cm: 50 }),
   ],
   connections: [
     connectionOf({ id: 1, a: { item_id: 1, port_id: 11 }, b: { item_id: 4, port_id: 31 } }),
@@ -30,7 +30,7 @@ const itemBody = (body: unknown) => json({ item: { ...itemOf(), ...(body as obje
 function renderPanel(selection: Selection, handlers: Record<string, (body: unknown) => Response | Promise<Response>> = {}) {
   const calls = stubApi({ 'GET /api/definitions': () => json({ definitions: [] }), ...handlers })
   const onClose = vi.fn()
-  const { boxes, lines } = toDiagram(graph)
+  const { boxes, lines } = toDiagram(graph, 1)
   const r = renderWithActions(graph, (actions) => (
     <SelectionPanel graph={graph} boxes={boxes} lines={lines} selection={selection} actions={actions} onClose={onClose} />
   ))
@@ -54,7 +54,7 @@ describe('SelectionPanel：箱', () => {
   test('「実物を消す」→ 結線の本数を示して確かめる → 消す', async () => {
     const r = renderPanel({ type: 'item', itemId: 1 }, { 'DELETE /api/items/1': ok })
     await r.user.click(screen.getByRole('button', { name: '実物を消す' }))
-    expect(screen.getByText('この実物の結線 1 本も消えます')).toBeInTheDocument()
+    expect(screen.getByText('この実物の結線 1 本も消えます（すべての図から消えます）')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'やめる' })).toHaveFocus()
     await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
     await waitFor(() => expect(r.sent('DELETE /api/items/1')).toHaveLength(1))
@@ -64,7 +64,7 @@ describe('SelectionPanel：箱', () => {
   test('つながっていない実物を消すときは「この実物を消します」', async () => {
     const r = renderPanel({ type: 'item', itemId: 5 })
     await r.user.click(screen.getByRole('button', { name: '実物を消す' }))
-    expect(screen.getByText('この実物を消します')).toBeInTheDocument()
+    expect(screen.getByText('この実物を消します（すべての図から消えます）')).toBeInTheDocument()
   })
 
   test('ケーブルの箱：長さ（小数 1 桁）を送る。空は null。数でなければ送らない', async () => {
@@ -123,6 +123,27 @@ describe('SelectionPanel：ケーブルの線', () => {
     expect(within(panel).getByText('このケーブルと、その結線 2 本が消えます')).toBeInTheDocument()
     await r.user.click(within(panel).getByRole('button', { name: '削除を確定する' }))
     await waitFor(() => expect(r.sent('DELETE /api/items/4')).toHaveLength(1))
+  })
+})
+
+describe('SelectionPanel：ケーブルを定義から替える', () => {
+  test('替わりに作ったケーブルを、開いている図に、元のケーブルと同じ位置で載せる（片方を外して箱になったとき、この図に出るように）', async () => {
+    const r = renderPanel(
+      { type: 'line', key: 'k4' },
+      {
+        'GET /api/definitions': () => json({ definitions: [summaryOf({ id: 3, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル', port_count: 2 })] }),
+        'POST /api/items/4/swap': () =>
+          json({ connections: [], item: itemOf({ id: 9, definition_id: 3 }), definition: cableDefinition() }),
+        'POST /api/diagrams/1/items': ok,
+      },
+    )
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    await r.user.click(within(panel).getByRole('button', { name: 'ケーブルを替える' }))
+    await r.user.click(await within(panel).findByRole('button', { name: 'HDMI ケーブル' }))
+    await waitFor(() => expect(r.sent('POST /api/diagrams/1/items')).toHaveLength(1))
+    expect(r.sent('POST /api/items/4/swap')[0].body).toEqual({ definition_id: 3 })
+    // ケーブル 4 は、図 1 の 4 番目（(900, 0)）
+    expect(r.sent('POST /api/diagrams/1/items')[0].body).toEqual({ items: [{ id: 9, x: 900, y: 0 }] })
   })
 })
 

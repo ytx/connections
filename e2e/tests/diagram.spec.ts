@@ -9,6 +9,7 @@ import {
   getDefinition,
   getGraph,
   portOf,
+  positionOn,
   type DefinitionOver,
 } from './fixtures'
 import {
@@ -191,7 +192,7 @@ test('直接つなぐと、警告', async ({ page, signIn }) => {
   await openDiagram(page, placeId, 4)
   const pc = box(page, '機器: PC')
   const monitor = box(page, '機器: モニター')
-  const status = page.getByRole('region', { name: '結線図の知らせ' }).getByRole('status')
+  const status = page.getByRole('group', { name: '結線図の知らせ' }).getByRole('status')
 
   // 形の違うポートを、直接つなぐ → 知らせ。線は残る
   await dragTo(page, freePort(pc, 'LAN'), freePort(monitor, 'USB-C'))
@@ -303,7 +304,8 @@ test('箱を動かす', async ({ page, signIn }) => {
   const pcItem = await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
   const monitorItem = await addItem(page, placeId, { definition_id: monitorDef.id, x: 400, y: 0 })
   await openDiagram(page, placeId, 2)
-  const itemOf = async (id: number) => (await getGraph(page, placeId)).items.find((i) => i.id === id)
+  // 実物の、結線図（最初の図）の上の位置
+  const itemOf = async (id: number) => positionOn(await getGraph(page, placeId), id)
 
   // マウスで、箱の題名をつかんで動かす → API の位置が変わる
   await dragTo(page, box(page, '機器: PC').getByText('PC', { exact: true }), { dx: 80, dy: 120 })

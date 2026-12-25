@@ -28,7 +28,9 @@ describe('Workspace', () => {
     expect(within(screen.getByRole('complementary', { name: 'パネル' })).getByText('一覧の中身')).toBeVisible()
     const frame = screen.getByRole('region', { name: '図のにせもの' }).parentElement
     expect(frame).toHaveClass('workspace-frame')
-    const notices = within(frame as HTMLElement).getByRole('region', { name: '図の知らせ' })
+    const notices = within(frame as HTMLElement).getByRole('group', { name: '図の知らせ' })
     expect(within(notices).getByRole('alert')).toHaveTextContent('位置を保存できませんでした')
+    // 知らせのまとまりは、ランドマーク（region）にしない（知らせが無いときに、空の目印が増えないように）
+    expect(screen.queryByRole('region', { name: '図の知らせ' })).not.toBeInTheDocument()
   })
 })

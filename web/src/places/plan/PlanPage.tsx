@@ -1,44 +1,34 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
+import { useMemo, type ReactNode } from 'react'
+import { Link, Navigate, useParams } from 'react-router'
 import { codeOf } from '../../app/queryClient'
 import { idFromParam } from '../../definitions/api'
 import { getGraph, placeKeys } from '../api'
 import { GraphLoadFailed, PlaceNotFound } from '../PlaceStatus'
 import type { Graph } from '../types'
-import type { Panel, PanelTab } from '../workspace/usePanel'
+import FrameOnly from '../workspace/FrameOnly'
+import type { Panel } from '../workspace/usePanel'
 import { usePanel } from '../workspace/usePanel'
-import Workspace from '../workspace/Workspace'
+import { useNotice } from '../workspace/useNotice'
 import { planPath } from './paths'
 import PlanEditor from './PlanEditor'
 import { toPlan } from './planModel'
 import PlanManageTab from './PlanManageTab'
 
-// 部屋の配置図が出せないとき（部屋が無い入口、無い部屋、内容が壊れている）の骨組み。図の枠に文を出し、
-// 左のパネルは「管理」のタブだけ（部屋を作る）。開いたときに「管理」のタブを開く
+// 部屋の配置図が出せないとき（部屋が無い入口、無い部屋、内容が壊れている）の骨組み（結線図と共通の FrameOnly）。
+// 左のパネルは「管理」のタブだけ（部屋を作る）
 function PlanFrameOnly({ graph, panel, notice, children }: { graph: Graph; panel: Panel; notice: ReactNode; children: ReactNode }) {
-  const { reveal } = panel
-  useEffect(() => {
-    reveal('manage')
-  }, [reveal])
-  const tabs: PanelTab[] = [{ id: 'manage', label: '管理', content: <PlanManageTab placeId={graph.place.id} rooms={graph.rooms} /> }]
   return (
-    <Workspace
-      placeId={graph.place.id}
-      placeName={graph.place.name}
+    <FrameOnly
+      graph={graph}
       current="plan"
-      rooms={graph.rooms}
-      roomId={null}
-      tabs={tabs}
-      noticeLabel="配置図の知らせ"
-      tab="manage"
-      onTab={panel.setTab}
-      open={panel.open}
-      onOpenChange={panel.setOpen}
+      panel={panel}
+      manage={<PlanManageTab placeId={graph.place.id} rooms={graph.rooms} />}
       notice={notice}
+      noticeLabel="配置図の知らせ"
     >
-      <div className="workspace-empty">{children}</div>
-    </Workspace>
+      {children}
+    </FrameOnly>
   )
 }
 
@@ -61,27 +51,6 @@ function RoomPlan({ graph, roomId, panel, notice }: { graph: Graph; roomId: numb
     )
   }
   return <PlanEditor graph={graph} plan={plan} panel={panel} notice={notice} />
-}
-
-type Notice = { text: string; path: string }
-
-// 移ってきた理由の文（部屋が別の画面で消されていて、配置図の入口へ移ったとき。usePlanActions が履歴の state で渡す）。
-// 受け取ったら（ready：入口から最初の部屋へ移る途中でなければ）覚えて、履歴の state は消す（読み込み直しで、また出ないように）。
-// 出すのは、受け取ったときのパスにいる間だけ（部屋を切り替えたら消え、戻っても出ない）
-function useNotice(ready: boolean): { text: string | null; forward: unknown } {
-  const location = useLocation()
-  const navigate = useNavigate()
-  const incoming = (location.state as { notice?: unknown } | null)?.notice
-  const [notice, setNotice] = useState<Notice | null>(null)
-  if (ready && typeof incoming === 'string' && (notice?.text !== incoming || notice.path !== location.pathname)) {
-    setNotice({ text: incoming, path: location.pathname })
-  } else if (notice && notice.path !== location.pathname) {
-    setNotice(null)
-  }
-  useEffect(() => {
-    if (ready && typeof incoming === 'string') void navigate(location.pathname + location.search, { replace: true, state: null })
-  }, [ready, incoming, navigate, location.pathname, location.search])
-  return { text: notice && notice.path === location.pathname ? notice.text : null, forward: location.state }
 }
 
 // 場所の配置図（/places/:id/plan と /places/:id/plan/:roomId）。図の画面の骨組み（Workspace）に載せる。

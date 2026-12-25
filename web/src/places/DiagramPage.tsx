@@ -1,72 +1,178 @@
 import { useQuery } from '@tanstack/react-query'
-import { useMemo } from 'react'
-import { Link, useParams } from 'react-router'
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { Link, Navigate, useParams } from 'react-router'
 import { codeOf } from '../app/queryClient'
 import { idFromParam } from '../definitions/api'
 import { getGraph, placeKeys } from './api'
+import DiagramManageTab from './diagram/DiagramManageTab'
 import Editor from './diagram/Editor'
-import { toDiagram } from './diagram/model'
+import { toDiagram, type Move } from './diagram/model'
+import { diagramPath } from './diagram/paths'
+import { DIAGRAM_GONE_TEXT } from './outcome'
 import { GraphLoadFailed, PlaceNotFound } from './PlaceStatus'
 import { planPath } from './plan/paths'
+import type { Graph, GraphDiagram } from './types'
 import { useLayoutSave } from './useLayoutSave'
+import FrameOnly from './workspace/FrameOnly'
+import type { Panel } from './workspace/usePanel'
+import { usePanel } from './workspace/usePanel'
+import { useNotice } from './workspace/useNotice'
+import { useRecheck } from './workspace/useRecheck'
 
-// 場所の結線図（/places/:id）。箱を動かすと、その位置を保存する。置く、つなぐ、外す、消すは Editor。
-// 読み込み中、見つからない、読めない、のときは、図の画面の骨組みを使わない（アプリ全体の見出しが出たまま）。
+// 内容が壊れているとき（ありえない）。図の画面の骨組みを使わない（アプリ全体の見出しが出たまま）
+function Broken({ graph, onRetry, retrying }: { graph: Graph; onRetry: () => void; retrying: boolean }) {
+  return (
+    <article className="diagram-page">
+      <div className="page-head">
+        <h1>{graph.place.name}</h1>
+        <Link to="/places">場所の一覧へ</Link>
+        <Link to={planPath(graph.place.id)}>配置図へ</Link>
+      </div>
+      <div role="alert" className="error">
+        <p>場所の内容を読めませんでした。読み込み直してください</p>
+        <button type="button" onClick={onRetry} disabled={retrying}>
+          やり直す
+        </button>
+      </div>
+    </article>
+  )
+}
+
+type DiagramViewProps = {
+  graph: Graph
+  diagram: GraphDiagram
+  panel: Panel
+  onMove: (diagramId: number, moves: Move[]) => void
+  refresh: () => Promise<void>
+  recheck: () => void
+  notice: ReactNode
+  onRetry: () => void
+  retrying: boolean
+}
+
+// 1 枚の結線図。graph から、その図の箱と線と印を作り、編集（Editor）に渡す。図ごとに作り直す（ページが key で分ける）
+function DiagramView({ graph, diagram, panel, onMove, refresh, recheck, notice, onRetry, retrying }: DiagramViewProps) {
+  const content = useMemo(() => {
+    try {
+      return toDiagram(graph, diagram.id)
+    } catch {
+      return null
+    }
+  }, [graph, diagram.id])
+  // 動かした位置は、この図へ送る（図を切り替えた後に、前の図に残っていた位置が渡されても、前の図へ送る）
+  const diagramId = diagram.id
+  const move = useCallback((moves: Move[]) => onMove(diagramId, moves), [onMove, diagramId])
+  if (content === null) return <Broken graph={graph} onRetry={onRetry} retrying={retrying} />
+  return (
+    <Editor
+      graph={graph}
+      diagram={diagram}
+      boxes={content.boxes}
+      lines={content.lines}
+      stubs={content.stubs}
+      onMove={move}
+      refresh={refresh}
+      recheck={recheck}
+      panel={panel}
+      notice={notice}
+    />
+  )
+}
+
+// 場所の結線図（/places/:id と /places/:id/diagrams/:diagramId）。図の画面の骨組み（Workspace）に載せる。
+// :diagramId が無ければ、最初の図（id の小さい順）へ移る。図が無ければ、図の枠に「結線図がありません」と出し、「管理」のタブを開く。
+// 箱を動かすと、その図の上の位置を保存する。置く、つなぐ、外す、消す、載せるは Editor。
+// 左のパネルの開閉とタブは、ここで持つ（図を切り替えても、開いているタブは変えない）。
+// 図が別の画面で消されていたときは、どの操作でも、入口へ移って理由の文を出す（useRecheck。配置図の部屋と同じ道）。
+// 読み込み中、見つからない、読めない、のときは、骨組みを使わない（アプリ全体の見出しが出たまま）。
 // このページは、図（React Flow）と一緒に、経路の側（routes.tsx）で後から読み込む
 export default function DiagramPage() {
-  const id = idFromParam(useParams().id)
+  const params = useParams()
+  const id = idFromParam(params.id)
   const graph = useQuery({ queryKey: placeKeys.graph(id ?? 0), queryFn: () => getGraph(id ?? 0), enabled: id !== null })
-  const layout = useLayoutSave(id ?? 0)
+  const notice = useNotice(graph.data !== undefined && !(params.diagramId === undefined && graph.data.diagrams.length > 0))
+  const panel = usePanel()
+  const diagramId = params.diagramId === undefined ? null : idFromParam(params.diagramId)
 
-  const diagram = useMemo(() => {
-    if (!graph.data) return null
-    try {
-      return toDiagram(graph.data)
-    } catch {
-      return 'broken' as const
-    }
-  }, [graph.data])
+  // 位置の保存の失敗も、図が消されていないかを確かめる（recheck は、保存の取り直しを待つ refresh を使うので、後で作る）
+  const recheckRef = useRef(() => {})
+  const onSaveFailed = useCallback(() => recheckRef.current(), [])
+  const layout = useLayoutSave(id ?? 0, onSaveFailed)
+  const recheck = useRecheck(
+    id ?? 0,
+    layout.refresh,
+    (g) => g.diagrams.some((d) => d.id === diagramId),
+    diagramPath(id ?? 0),
+    DIAGRAM_GONE_TEXT,
+  )
+  useEffect(() => {
+    recheckRef.current = recheck
+  }, [recheck])
 
   if (id === null || (graph.isError && codeOf(graph.error) === 'NOT_FOUND')) return <PlaceNotFound />
   if (graph.isError && !graph.data) {
     if (codeOf(graph.error) === 'UNAUTHENTICATED') return null
     return <GraphLoadFailed code={codeOf(graph.error)} onRetry={() => void graph.refetch()} retrying={graph.isFetching} />
   }
-  if (!graph.data || diagram === null) return <p>読み込み中…</p>
+  if (!graph.data) return <p>読み込み中…</p>
 
-  if (diagram === 'broken') {
-    return (
-      <article className="diagram-page">
-        <div className="page-head">
-          <h1>{graph.data.place.name}</h1>
-          <Link to="/places">場所の一覧へ</Link>
-          <Link to={planPath(id)}>配置図へ</Link>
-        </div>
-        <div role="alert" className="error">
-          <p>場所の内容を読めませんでした。読み込み直してください</p>
-          <button type="button" onClick={() => graph.refetch()} disabled={graph.isFetching}>
-            やり直す
-          </button>
-        </div>
-      </article>
-    )
+  const { diagrams } = graph.data
+  // 入口から最初の図へ移るときは、移ってきた理由の文（履歴の state）も渡す
+  if (params.diagramId === undefined && diagrams.length > 0) {
+    return <Navigate to={diagramPath(id, diagrams[0].id)} replace state={notice.forward} />
   }
 
-  // 図は画面いっぱい。一覧と操作は、左のパネルのタブ（Editor が、図の画面の骨組みに載せる）
+  const diagram = diagramId === null ? undefined : diagrams.find((d) => d.id === diagramId)
+  const noticeNode = (
+    <>
+      {notice.text && (
+        <p role="alert" className="error">
+          {notice.text}
+        </p>
+      )}
+      {layout.failedOn !== null && layout.failedOn === diagramId && (
+        <p role="alert" className="error">
+          位置を保存できませんでした
+        </p>
+      )}
+    </>
+  )
+
+  if (diagram) {
+    return (
+      <DiagramView
+        key={diagram.id}
+        graph={graph.data}
+        diagram={diagram}
+        panel={panel}
+        onMove={layout.onMove}
+        refresh={layout.refresh}
+        recheck={recheck}
+        notice={noticeNode}
+        onRetry={() => void graph.refetch()}
+        retrying={graph.isFetching}
+      />
+    )
+  }
   return (
-    <Editor
+    <FrameOnly
       graph={graph.data}
-      boxes={diagram.boxes}
-      lines={diagram.lines}
-      onMove={layout.onMove}
-      refresh={layout.refresh}
-      notice={
-        layout.failed && (
-          <p role="alert" className="error">
-            位置を保存できませんでした
+      current="diagram"
+      panel={panel}
+      manage={<DiagramManageTab placeId={id} diagrams={diagrams} />}
+      notice={noticeNode}
+      noticeLabel="結線図の知らせ"
+    >
+      {params.diagramId === undefined ? (
+        <p className="empty">結線図がありません</p>
+      ) : (
+        <section>
+          <h2>結線図が見つかりません</h2>
+          <p>
+            <Link to={diagramPath(id)}>結線図の入口へ</Link>
           </p>
-        )
-      }
-    />
+        </section>
+      )}
+    </FrameOnly>
   )
 }

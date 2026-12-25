@@ -51,8 +51,8 @@ export function useDiagramView<N extends Node, E extends Edge>(
     if (!i || !root) return
     // 線の path は、図の座標で描かれている
     const paths = [...root.querySelectorAll<SVGGraphicsElement>('.react-flow__edge-path')].map((p) => p.getBBox())
-    // ラベルは画面の上の位置を測り、図の座標に直す
-    const labels = [...root.querySelectorAll('.line-label')].map((l) => {
+    // ラベルと、相手の印（箱の外へ出る）は、画面の上の位置を測り、図の座標に直す
+    const labels = [...root.querySelectorAll('.line-label, .item-stub')].map((l) => {
       const r = l.getBoundingClientRect()
       const p = i.screenToFlowPosition({ x: r.left, y: r.top }, { snapToGrid: false })
       const q = i.screenToFlowPosition({ x: r.right, y: r.bottom }, { snapToGrid: false })

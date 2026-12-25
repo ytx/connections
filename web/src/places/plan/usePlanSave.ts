@@ -1,8 +1,7 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef } from 'react'
-import { codeOf } from '../../app/queryClient'
+import { useQueryClient } from '@tanstack/react-query'
 import { placeKeys, saveRoomLayout } from '../api'
 import type { Graph, LayoutPosition, RoomLayout } from '../types'
+import { useGraphSave } from '../useGraphSave'
 import { carried, clampToRoom } from './planModel'
 
 // 図で動かしたもの（cm の整数）。家具は左上の角、実物は中心。家具に乗っている実物は入れない（ここで足す）
@@ -64,74 +63,34 @@ function withLayout(graph: Graph, layout: RoomLayout): Graph {
   }
 }
 
-// 配置図の位置の保存（useLayoutSave と同じ作り）。動いた家具と実物だけを、1 回の PUT /rooms/{id}/layout で送る。
-// 送る前に graph の位置を先に書き換える（保存を待つ間に、箱が元の位置へ戻らないように）。
-// 失敗したら（422 を含む）、位置を元に戻し、graph を取り直す。送り直さない。ログインの切れ以外の失敗では、onFailed を呼ぶ
-// （配置図の編集は、部屋が別の画面で消されていたかを確かめる。usePlanActions の recheck）。
-// 矢印キーで続けて動かしたときのまとめ（500 ms）は、図（Plan）が行う。
-// refresh（配置図の編集の後の取り直し）：位置の保存の途中なら、保存が終わるまで待つ（useLayoutSave と同じ）。
-// 返す Promise は、取り直しが終わったときに解決する
+// 配置図の位置の保存。動いた家具と実物だけを、1 回の PUT /rooms/{id}/layout で送る。
+// 先に書き換える、失敗したら戻して取り直す、送り直さない、取り直しの時期は、結線図と同じ（useGraphSave）。
+// ログインの切れ以外の失敗では、onFailed を呼ぶ（配置図の編集は、部屋が別の画面で消されていたかを確かめる。usePlanActions の recheck）。
+// 矢印キーで続けて動かしたときのまとめ（500 ms）は、図（Plan）が行う
 export function usePlanSave(placeId: number, roomId: number, onFailed?: () => void) {
   const client = useQueryClient()
-  const onFailedRef = useRef(onFailed)
-  useEffect(() => {
-    onFailedRef.current = onFailed
-  }, [onFailed])
-  const key = placeKeys.graph(placeId)
-  const saving = useRef(0)
-  const refreshLater = useRef(false)
-  // 保存の後の取り直しを待っている refresh
-  const waiting = useRef<(() => void)[]>([])
-
-  const refresh = useCallback((): Promise<void> => {
-    if (saving.current === 0) return client.invalidateQueries({ queryKey: placeKeys.graph(placeId), exact: true })
-    refreshLater.current = true
-    return new Promise<void>((resolve) => waiting.current.push(resolve))
-  }, [client, placeId])
-
-  const save = useMutation({
-    mutationFn: (layout: RoomLayout) => saveRoomLayout(roomId, layout),
-    onMutate: async (layout) => {
-      saving.current += 1
-      if (client.isFetching({ queryKey: key }) > 0) refreshLater.current = true
-      // 取り直しの途中なら止める（古い位置の応答で、動かした箱が戻らないように）
-      await client.cancelQueries({ queryKey: key })
-      const before = client.getQueryData<Graph>(key)
-      const previous: RoomLayout = {
-        furniture: (before?.furniture ?? [])
-          .filter((f) => layout.furniture.some((p) => p.id === f.id))
-          .map(({ id, x_cm, y_cm }) => ({ id, x_cm, y_cm })),
-        items: (before?.items ?? [])
-          .filter((i) => layout.items.some((p) => p.id === i.id))
-          .map(({ id, plan_x_cm, plan_y_cm }) => ({ id, x_cm: plan_x_cm ?? 0, y_cm: plan_y_cm ?? 0 })),
-      }
-      client.setQueryData<Graph>(key, (g) => (g ? withLayout(g, layout) : g))
-      return { previous }
-    },
-    onError: (error, _layout, context) => {
-      if (context) client.setQueryData<Graph>(key, (g) => (g ? withLayout(g, context.previous) : g))
-      refreshLater.current = true
-      if (codeOf(error) !== 'UNAUTHENTICATED') onFailedRef.current?.()
-    },
-    onSettled: () => {
-      saving.current -= 1
-      if (saving.current === 0 && refreshLater.current) {
-        refreshLater.current = false
-        const done = waiting.current.splice(0)
-        void client.invalidateQueries({ queryKey: key }).then(() => done.forEach((resolve) => resolve()))
-      }
-    },
+  const { mutate, failed, refresh } = useGraphSave<RoomLayout>(placeId, {
+    send: (layout) => saveRoomLayout(roomId, layout),
+    apply: withLayout,
+    previous: (before, layout) => ({
+      furniture: (before?.furniture ?? [])
+        .filter((f) => layout.furniture.some((p) => p.id === f.id))
+        .map(({ id, x_cm, y_cm }) => ({ id, x_cm, y_cm })),
+      items: (before?.items ?? [])
+        .filter((i) => layout.items.some((p) => p.id === i.id))
+        .map(({ id, plan_x_cm, plan_y_cm }) => ({ id, x_cm: plan_x_cm ?? 0, y_cm: plan_y_cm ?? 0 })),
+    }),
+    onFailed,
   })
 
   // 送ったら true。位置の変わるものが無ければ送らず、false（図は、箱を graph の位置に戻す）
   const onMove = (moves: PlanMove[]): boolean => {
-    const graph = client.getQueryData<Graph>(key)
+    const graph = client.getQueryData<Graph>(placeKeys.graph(placeId))
     if (!graph) return false
     const layout = layoutOf(graph, roomId, moves)
     if (layout.furniture.length === 0 && layout.items.length === 0) return false
-    save.mutate(layout)
+    mutate(layout)
     return true
   }
-  const failed = save.isError && codeOf(save.error) !== 'UNAUTHENTICATED'
   return { onMove, failed, refresh }
 }

@@ -2,20 +2,22 @@ import { useId, useRef, useState } from 'react'
 import { kindLabel } from '../../definitions/format'
 import type { End, Graph } from '../types'
 import { cableLabel, itemTitle, warningTexts } from './labels'
-import type { Box, Line, Selection } from './model'
+import type { Box, Line, Selection, Stub } from './model'
 import { unplacedText, type DiagramActions } from './useDiagramActions'
 
 type Props = {
   graph: Graph
   boxes: Box[]
   lines: Line[]
+  // 相手がこの図に無い線（「（この図に無い）相手の名前」と添えて、選べる）
+  stubs: Stub[]
   actions: DiagramActions
   onSelect: (selection: Selection) => void
 }
 
-// 図と同じ内容を、文で読める形にしたもの。図を使わなくても（キーボードだけでも）読めて、外せて、選べる。
-// 左のパネルの「一覧」のタブの中に出す
-export default function ConnectionList({ graph, boxes, lines, actions, onSelect }: Props) {
+// 図と同じ内容（開いている図に出ている実物と線、相手がこの図に無い線）を、文で読める形にしたもの。
+// 図を使わなくても（キーボードだけでも）読めて、外せて、選べる。左のパネルの「一覧」のタブの中に出す
+export default function ConnectionList({ graph, boxes, lines, stubs, actions, onSelect }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
   // 外した行は消えるので、フォーカスを「結線」の見出しへ移す
@@ -26,6 +28,8 @@ export default function ConnectionList({ graph, boxes, lines, actions, onSelect 
     const port = box?.ports.find((p) => p.portId === e.port_id)
     return `${box?.title ?? '？'} — ${port?.label ?? '？'}`
   }
+  // この図に出ている実物（箱と、線として描くケーブル）
+  const shown = new Set([...boxes.map((b) => b.itemId), ...lines.map((l) => l.cableItemId).filter((x) => x !== null)])
   const unplug = async (line: Line) => {
     const outcome = await actions.disconnect(line.connectionIds)
     if (outcome.ok || outcome.closed) {
@@ -46,7 +50,7 @@ export default function ConnectionList({ graph, boxes, lines, actions, onSelect 
         <h3 id={`${id}-lines`} ref={linesHeading} tabIndex={-1}>
           結線
         </h3>
-        {lines.length === 0 ? (
+        {lines.length === 0 && stubs.length === 0 ? (
           <p className="small">結線はありません</p>
         ) : (
           <ul className="list-rows">
@@ -76,6 +80,19 @@ export default function ConnectionList({ graph, boxes, lines, actions, onSelect 
                 </li>
               )
             })}
+            {stubs.map((stub) => (
+              <li key={stub.key}>
+                <span className="list-text" id={`${id}-${stub.key}`}>
+                  <span>{end({ item_id: stub.itemId, port_id: stub.portId })}</span>
+                  <span>{`相手: （この図に無い）${stub.other.title}`}</span>
+                </span>
+                <span className="list-actions">
+                  <button type="button" aria-describedby={`${id}-${stub.key}`} onClick={() => onSelect({ type: 'stub', key: stub.key })}>
+                    選ぶ
+                  </button>
+                </span>
+              </li>
+            ))}
           </ul>
         )}
       </section>
@@ -83,6 +100,7 @@ export default function ConnectionList({ graph, boxes, lines, actions, onSelect 
         <h3 id={`${id}-items`}>実物</h3>
         <ul className="list-rows">
           {graph.items.map((item) => {
+            if (!shown.has(item.id)) return null
             const d = definitions.get(item.definition_id)
             if (!d) return null
             // ケーブルは、同じ題名でも見分けられるよう、長さをつける

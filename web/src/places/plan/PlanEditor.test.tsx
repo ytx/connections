@@ -62,7 +62,7 @@ async function chooseRoom(r: { user: { click: (e: Element) => Promise<void> } },
   await r.user.click(link)
 }
 // 図の枠の知らせ（1 つの領域の中に、文が並ぶ）
-const planNotice = () => within(screen.getByRole('region', { name: '配置図の知らせ' }))
+const planNotice = () => within(screen.getByRole('group', { name: '配置図の知らせ' }))
 async function openTab(r: { user: { click: (e: Element) => Promise<void> } }, name: string) {
   await r.user.click(tab(name))
   expect(tab(name)).toHaveAttribute('aria-selected', 'true')

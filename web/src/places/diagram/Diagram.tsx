@@ -7,7 +7,8 @@ import ItemNode, { type ItemNodeType } from './ItemNode'
 import { lineText } from './labels'
 import type { End } from '../types'
 import { ariaLabelConfig } from './a11y'
-import { handleId, itemIdOfNode, nodeId, type Box, type Line, type Move, type Selection } from './model'
+import { handleId, itemIdOfNode, nodeId, type Box, type Line, type Move, type Selection, type Stub } from './model'
+import { StubContext } from './stubContext'
 import type { Rect } from './placement'
 import { useConnecting } from './useConnecting'
 import { useSelectChanges } from './useSelectChanges'
@@ -27,6 +28,8 @@ export type DiagramView = {
 export type DiagramProps = {
   boxes: Box[]
   lines: Line[]
+  // 相手がこの図に無い線の印（箱の端子の横に出す。押すと、印を選ぶ）
+  stubs: Stub[]
   // 箱を動かし終えたとき（指やマウスを離した、矢印キーで動かした）。位置は図の座標のまま（丸めない）。
   // 動いた箱だけが来る
   onMove: (moves: Move[]) => void
@@ -58,18 +61,23 @@ const edgeTypes = { line: CableEdge }
 // 矢印キーで動かしたときは、続けて押す間をまとめてから保存する（ミリ秒）
 const KEYBOARD_SAVE_DELAY = 500
 
+const NO_STUBS: Stub[] = []
+
 // 箱 → React Flow の node。前の node があれば、選んでいる状態や測った大きさを引き継ぐ。
 // つかんで動かしている最中の箱は、サーバの位置で上書きしない（指の下から飛ばないように）
-function toNode(box: Box, prev: ItemNodeType | undefined): ItemNodeType {
+function toNode(box: Box, stubs: Stub[], prev: ItemNodeType | undefined): ItemNodeType {
   const ariaLabel = `${kindLabel(box.kind)}: ${box.title}`
-  if (!prev) return { id: nodeId(box.itemId), type: 'item', position: { x: box.x, y: box.y }, data: { box }, ariaLabel }
+  const data = { box, stubs }
+  if (!prev) return { id: nodeId(box.itemId), type: 'item', position: { x: box.x, y: box.y }, data, ariaLabel }
   const position = prev.dragging ? prev.position : { x: box.x, y: box.y }
-  return { ...prev, position, data: { box }, ariaLabel }
+  return { ...prev, position, data, ariaLabel }
 }
 
-function syncNodes(current: ItemNodeType[], boxes: Box[]): ItemNodeType[] {
+function syncNodes(current: ItemNodeType[], boxes: Box[], stubs: Stub[]): ItemNodeType[] {
   const byId = new Map(current.map((n) => [n.id, n]))
-  return boxes.map((b) => toNode(b, byId.get(nodeId(b.itemId))))
+  const stubsOf = new Map<number, Stub[]>()
+  for (const s of stubs) stubsOf.set(s.itemId, [...(stubsOf.get(s.itemId) ?? []), s])
+  return boxes.map((b) => toNode(b, stubsOf.get(b.itemId) ?? NO_STUBS, byId.get(nodeId(b.itemId))))
 }
 
 // 選んでいるものの、React Flow の node / edge の id
@@ -77,13 +85,13 @@ const selectedNodeId = (s: Selection | null) => (s?.type === 'item' ? nodeId(s.i
 const selectedEdgeId = (s: Selection | null) => (s?.type === 'line' ? s.key : null)
 
 export default function Diagram(props: DiagramProps) {
-  const { boxes, lines, onMove, selection, onSelectionChange, onConnect, connectable, viewRef, reveal, onRevealed, onPick, show } = props
-  const [nodes, setNodes] = useState<ItemNodeType[]>(() => syncNodes([], boxes))
-  // 箱の内容（サーバの位置）が変わったら、node を合わせる（描く中で合わせる。effect を待つと、古い位置が一度描かれる）
-  const [shownBoxes, setShownBoxes] = useState(boxes)
-  if (shownBoxes !== boxes) {
-    setShownBoxes(boxes)
-    setNodes((current) => syncNodes(current, boxes))
+  const { boxes, lines, stubs, onMove, selection, onSelectionChange, onConnect, connectable, viewRef, reveal, onRevealed, onPick, show } = props
+  const [nodes, setNodes] = useState<ItemNodeType[]>(() => syncNodes([], boxes, stubs))
+  // 箱の内容（サーバの位置）や印が変わったら、node を合わせる（描く中で合わせる。effect を待つと、古い位置が一度描かれる）
+  const [shown, setShown] = useState({ boxes, stubs })
+  if (shown.boxes !== boxes || shown.stubs !== stubs) {
+    setShown({ boxes, stubs })
+    setNodes((current) => syncNodes(current, boxes, stubs))
   }
 
   const edges = useMemo<LineEdgeType[]>(
@@ -174,6 +182,18 @@ export default function Diagram(props: DiagramProps) {
 
   useRevealPlaced(view.reveal, nodes, reveal, onRevealed)
 
+  // 箱の中の印を押したとき：印を選ぶ（箱は選ばない。「選択」に相手の名前と、載せる操作が出る）
+  const stubContext = useMemo(
+    () => ({
+      pick: (key: string) => {
+        onSelectionChange({ type: 'stub', key })
+        onPick?.({ type: 'stub', key })
+      },
+      selected: selection?.type === 'stub' ? selection.key : null,
+    }),
+    [onSelectionChange, onPick, selection],
+  )
+
   return (
     <div
       ref={view.wrapper}
@@ -182,6 +202,7 @@ export default function Diagram(props: DiagramProps) {
       aria-label="結線図"
       data-fitted={view.fitted ? 'true' : undefined}
     >
+      <StubContext value={stubContext}>
       <ReactFlow<ItemNodeType, LineEdgeType>
         nodes={shownNodes}
         edges={edges}
@@ -196,6 +217,8 @@ export default function Diagram(props: DiagramProps) {
           pick(e, itemId === null ? null : { type: 'item', itemId })
         }}
         onEdgeClick={(e, edge) => pick(e, { type: 'line', key: edge.id })}
+        // 何も無い所を押したら、印の選択も外す（箱と線の選択は、React Flow が外す）
+        onPaneClick={() => onSelectionChange((current) => (current?.type === 'stub' ? null : current))}
         // 箱を引いて動かすだけでは、選ばない（選ぶと、狭い画面で、引いている途中に下のパネルが開くため）
         selectNodesOnDrag={false}
         onConnect={connect.onConnect}
@@ -222,6 +245,7 @@ export default function Diagram(props: DiagramProps) {
           <FitViewButton onClick={view.fit} />
         </Controls>
       </ReactFlow>
+      </StubContext>
     </div>
   )
 }

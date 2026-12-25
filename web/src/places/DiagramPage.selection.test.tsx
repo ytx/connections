@@ -26,6 +26,7 @@ const renderAt = () =>
   renderWithProviders(
     <Routes>
       <Route path="/places/:id" element={<DiagramPage />} />
+      <Route path="/places/:id/diagrams/:diagramId" element={<DiagramPage />} />
     </Routes>,
     { route: '/places/1', me: signedIn },
   )
@@ -33,7 +34,7 @@ const renderAt = () =>
 // 1 PC、2 モニター、4 と 6 は HDMI ケーブル（6 は「短いの」）
 const items = [
   itemOf(),
-  itemOf({ id: 2, definition_id: 2, x: 300 }),
+  itemOf({ id: 2, definition_id: 2 }),
   itemOf({ id: 4, definition_id: 3 }),
   itemOf({ id: 6, definition_id: 3, name: '短いの', cable_length_cm: 50 }),
 ]

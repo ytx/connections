@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
 import { describe, expect, test, vi } from 'vitest'
 import { failure, json, signedIn, stubApi, summaryOf } from '../test/definitions'
-import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, roomOf } from '../test/places'
+import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, onDiagram, roomOf } from '../test/places'
 import { renderWithProviders } from '../test/render'
 import DiagramPage from './DiagramPage'
 import type { DiagramProps } from './diagram/Diagram'
@@ -41,6 +41,7 @@ const renderAt = (route: string) =>
   renderWithProviders(
     <Routes>
       <Route path="/places/:id" element={<DiagramPage />} />
+      <Route path="/places/:id/diagrams/:diagramId" element={<DiagramPage />} />
     </Routes>,
     { route, me: signedIn },
   )
@@ -101,12 +102,12 @@ describe('DiagramPage', () => {
   test('箱を動かす → 整数に丸めた位置を保存し、図はその位置', async () => {
     const calls = stubApi({
       'GET /api/places/1/graph': () => json(graphOf()),
-      'PUT /api/places/1/layout': () => json({ ok: true }),
+      'PUT /api/diagrams/1/layout': () => json({ ok: true }),
     })
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('button', { name: '実物 1 を動かす' }))
-    await waitFor(() => expect(calls.map((c) => c.key)).toContain('PUT /api/places/1/layout'))
-    expect(calls.find((c) => c.key === 'PUT /api/places/1/layout')?.body).toEqual({ items: [{ id: 1, x: 11, y: -3 }] })
+    await waitFor(() => expect(calls.map((c) => c.key)).toContain('PUT /api/diagrams/1/layout'))
+    expect(calls.find((c) => c.key === 'PUT /api/diagrams/1/layout')?.body).toEqual({ items: [{ id: 1, x: 11, y: -3 }] })
     await waitFor(() => expect(boxTexts()[0]).toBe('メーカー PC-1 パソコン 11,-3'))
     expect(calls.filter((c) => c.key === 'GET /api/places/1/graph')).toHaveLength(1)
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -116,7 +117,7 @@ describe('DiagramPage', () => {
     let resolvePut: (r: Response) => void = () => {}
     const calls = stubApi({
       'GET /api/places/1/graph': () => json(graphOf()),
-      'PUT /api/places/1/layout': () => new Promise<Response>((res) => (resolvePut = res)),
+      'PUT /api/diagrams/1/layout': () => new Promise<Response>((res) => (resolvePut = res)),
     })
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('button', { name: '実物 1 を動かす' }))
@@ -127,7 +128,7 @@ describe('DiagramPage', () => {
     await waitFor(() => expect(calls.filter((c) => c.key === 'GET /api/places/1/graph')).toHaveLength(2))
     await waitFor(() => expect(boxTexts()[0]).toBe('メーカー PC-1 パソコン 0,0'))
     // 保存は送り直さない
-    expect(calls.filter((c) => c.key === 'PUT /api/places/1/layout')).toHaveLength(1)
+    expect(calls.filter((c) => c.key === 'PUT /api/diagrams/1/layout')).toHaveLength(1)
   })
 
   test('左のパネルの「一覧」のタブに、実物と結線', async () => {
@@ -159,10 +160,10 @@ describe('DiagramPage', () => {
   test('実物を置く：見えている範囲の中央の近くに、整数の位置で置き、取り直す', async () => {
     let n = 0
     const calls = stubApi({
-      'GET /api/places/1/graph': () => json(++n === 1 ? graphOf() : graphOf({ items: [...graphOf().items, itemOf({ id: 3, x: 1, y: 0 })] })),
+      'GET /api/places/1/graph': () => json(++n === 1 ? graphOf() : graphOf({ items: [...graphOf().items, itemOf({ id: 3 })] })),
       'GET /api/places': () => json({ places: [] }),
       'GET /api/definitions': () => json({ definitions: [summaryOf({ id: 1, maker: 'メーカー', model: 'PC-1', name: 'パソコン' })] }),
-      'POST /api/places/1/items': () => json({ item: itemOf({ id: 3, x: 1, y: 0 }), definition: graphDefinitionOf() }, 201),
+      'POST /api/places/1/items': () => json({ item: itemOf({ id: 3 }), definition: graphDefinitionOf() }, 201),
     })
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('tab', { name: '足す' }))
@@ -196,7 +197,7 @@ describe('DiagramPage', () => {
               connectionOf({ id: 8, a: { item_id: 1, port_id: 12 }, b: { item_id: 5, port_id: 31 } }),
               connectionOf({ id: 9, a: { item_id: 5, port_id: 32 }, b: { item_id: 2, port_id: 22 } }),
             ],
-            item: itemOf({ id: 5, definition_id: cable.id, x: 150, y: 0 }),
+            item: itemOf({ id: 5, definition_id: cable.id }),
             definition: cable,
           },
           201,
@@ -227,8 +228,10 @@ describe('DiagramPage', () => {
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
     await r.user.click(screen.getByRole('button', { name: '直接つなぐ' }))
-    const status = await waitFor(() => within(screen.getByRole('region', { name: '結線図の知らせ' })).getByRole('status'))
-    expect(status).toHaveTextContent('形が合っていません（LAN（RJ45） と USB-C）。つないだままにできます')
+    // 文が出るのを待つ（status は、文が出る前から空で置いてある）
+    const notices = within(screen.getByRole('group', { name: '結線図の知らせ' }))
+    expect(await notices.findByText('形が合っていません（LAN（RJ45） と USB-C）。つないだままにできます')).toBeInTheDocument()
+    const status = notices.getByRole('status')
     await r.user.click(within(status).getByRole('button', { name: '知らせを閉じる' }))
     expect(screen.queryByText(/形が合っていません/)).not.toBeInTheDocument()
   })
@@ -271,12 +274,12 @@ describe('DiagramPage', () => {
     let saved = false
     const graph = () =>
       graphOf({
-        items: [itemOf(saved ? { x: 11, y: -3 } : {}), itemOf({ id: 2, definition_id: 2, x: 300 })],
+        diagram_items: [onDiagram(1, saved ? 11 : 0, saved ? -3 : 0), onDiagram(2, 300, 0)],
         connections: [connectionOf({ id: 1 })],
       })
     const calls = stubApi({
       'GET /api/places/1/graph': () => json(graph()),
-      'PUT /api/places/1/layout': () =>
+      'PUT /api/diagrams/1/layout': () =>
         new Promise<Response>((res) => (resolvePut = (x) => {
           saved = true
           res(x)

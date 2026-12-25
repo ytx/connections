@@ -6,6 +6,7 @@ import { renderWithProviders } from '../../test/render'
 import type { DiagramProps } from './Diagram'
 import Editor from './Editor'
 import { toDiagram } from './model'
+import { usePanel } from '../workspace/usePanel'
 
 // 図はにせもの。箱を選ぶ、線を引く、を押しボタンで起こす
 vi.mock('./Diagram', () => ({
@@ -35,11 +36,25 @@ function renderEditor() {
   const calls = stubApi({
     'GET /api/definitions': () => json({ definitions: [summaryOf({ id: 1, maker: 'メーカー', model: 'PC-1', name: 'パソコン' })] }),
   })
-  const { boxes, lines } = toDiagram(graph)
-  const r = renderWithProviders(<Editor graph={graph} boxes={boxes} lines={lines} onMove={vi.fn()} refresh={vi.fn()} />, {
-    route: '/places/1',
-    me: signedIn,
-  })
+  const { boxes, lines, stubs } = toDiagram(graph, 1)
+  // 左のパネルの開閉とタブは、ページが持つ（図を切り替えても変えない）
+  function Page() {
+    const panel = usePanel()
+    return (
+      <Editor
+        graph={graph}
+        diagram={graph.diagrams[0]}
+        boxes={boxes}
+        lines={lines}
+        stubs={stubs}
+        onMove={vi.fn()}
+        refresh={vi.fn()}
+        recheck={vi.fn()}
+        panel={panel}
+      />
+    )
+  }
+  const r = renderWithProviders(<Page />, { route: '/places/1/diagrams/1', me: signedIn })
   return { ...r, calls }
 }
 

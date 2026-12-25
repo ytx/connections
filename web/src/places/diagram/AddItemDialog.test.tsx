@@ -11,7 +11,7 @@ const mine = [
   summaryOf({ id: 3, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル', port_count: 2 }),
 ]
 const added = {
-  item: itemOf({ id: 9, definition_id: 2, name: '書斎のモニター', x: 120, y: -40 }),
+  item: itemOf({ id: 9, definition_id: 2, name: '書斎のモニター' }),
   definition: graphDefinitionOf({ id: 2, model: 'MON-27', name: 'モニター', ports: [] }),
 }
 
@@ -46,6 +46,7 @@ describe('AddItemDialog', () => {
     await r.user.click(screen.getByRole('button', { name: '置く' }))
     expect(await within(screen.getByRole('region', { name: '実物を置く' })).findByRole('status')).toHaveTextContent('置きました：書斎のモニター')
     expect(r.calls.find((c) => c.key === 'POST /api/places/1/items')?.body).toEqual({
+      diagram_id: 1,
       definition_id: 2,
       name: '書斎のモニター',
       x: 120,
