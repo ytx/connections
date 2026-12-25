@@ -2,20 +2,24 @@ import { Handle, Position, useUpdateNodeInternals, type Node, type NodeProps } f
 import { memo, useEffect, useRef, type MouseEvent } from 'react'
 import { kindLabel } from '../../definitions/format'
 import { shapeLabel } from '../../definitions/portShapes'
-import { handleId, type Box } from './model'
+import { handleId, type Box, type Stub } from './model'
+import { StubMark } from './OnOtherDiagram'
 
 // 端子を押した（タップした）ときは、箱を選ばない。React Flow は、箱の中のどこを押しても箱を選ぶ（押した知らせが、
 // 端子から箱へ伝わる）ので、端子を包む要素で止める。端子そのものの「押してつなぐ」動きは、端子の中で先に済んでいる
 const stopAtHandle = (e: MouseEvent) => e.stopPropagation()
 
-export type ItemNodeData = { box: Box }
+// 箱と、その端子に出す相手の印（相手がこの図に無い線）
+export type ItemNodeData = { box: Box; stubs: Stub[] }
 export type ItemNodeType = Node<ItemNodeData, 'item'>
 
 // 実物の箱。題名と、ポートの一覧（表示名と形）。ポートごとに端子を 1 つ置く。
+// 線の相手がこの図に無い端子には、その横に、相手の印（短い線と名前。押すと選ぶ）。
+// 種類で絞っているとき、仲間の端子を持たない箱と、仲間でない端子は薄く描く（data-dim。押せる・動かせる・つなげるのは同じ）。
 // 入力と指定なしの端子は左、出力の端子は右。端子は、どれも source にして、図は ConnectionMode.Loose で使う
 // （ポートは、結線のどちらの端にもなるため）。端子は、引いてつなぐ（マウス）か、順にタップしてつなぐ（タッチ）
 function ItemNode({ id, data }: NodeProps<ItemNodeType>) {
-  const { box } = data
+  const { box, stubs } = data
   // ポートの並びや向きが変わると、端子の位置が変わる。箱の大きさが同じだと React Flow は測り直さないので、知らせる
   // （取り直しで、定義を直した内容が来たとき）。最初に描いたときは、React Flow が自分で測る
   const updateNodeInternals = useUpdateNodeInternals()
@@ -27,7 +31,7 @@ function ItemNode({ id, data }: NodeProps<ItemNodeType>) {
     updateNodeInternals(id)
   }, [id, handlesKey, updateNodeInternals])
   return (
-    <div className={`item-node item-node-${box.kind}`}>
+    <div className={`item-node item-node-${box.kind}`} data-dim={box.dim ? 'true' : undefined}>
       <div className="item-node-head">
         <span className="item-node-kind">{kindLabel(box.kind)}</span>
         <span className="item-node-title">{box.title}</span>
@@ -38,8 +42,9 @@ function ItemNode({ id, data }: NodeProps<ItemNodeType>) {
             const out = p.direction === 'out'
             // つながっているポートからは引けず、そこへもつなげない（1 つのポートに結線は 1 つ）
             const free = p.connectionId === null
+            const stub = stubs.find((st) => st.portId === p.portId)
             return (
-              <li key={p.portId} className={out ? 'item-node-port out' : 'item-node-port'}>
+              <li key={p.portId} className={out ? 'item-node-port out' : 'item-node-port'} data-dim={p.dim ? 'true' : undefined}>
                 {/* 包む span は、箱の並びに加わらない（CSS の display: contents。端子の位置は、li を基準のまま） */}
                 <span className="item-node-handle" onClick={stopAtHandle}>
                   <Handle
@@ -54,6 +59,7 @@ function ItemNode({ id, data }: NodeProps<ItemNodeType>) {
                 </span>
                 <span className="item-node-port-label">{p.label}</span>
                 <span className="item-node-port-shape">{shapeLabel(p.shape)}</span>
+                {stub && <StubMark stub={stub} side={out ? 'right' : 'left'} />}
               </li>
             )
           })}

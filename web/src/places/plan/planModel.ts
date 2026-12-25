@@ -2,7 +2,8 @@
 // 位置はどれも部屋の左上を原点とした cm（右が x、下が y）。家具は左上の角、実物は中心。
 // 図（React Flow）に渡すときだけ px に直す。cm と px の変換は、このファイルの中だけで行う
 import { itemTitle } from '../diagram/labels'
-import { toDiagram } from '../diagram/model'
+import { allLines } from '../diagram/model'
+import { dimmed, type Family } from '../families'
 import type { Furniture, Graph, GraphDefinition, Item, Room, Rotation } from '../types'
 import { distanceCm, isShort } from './lengths'
 
@@ -72,7 +73,8 @@ export function clampToRoom(x_cm: number, y_cm: number, room: Room): { x_cm: num
   return { x_cm: Math.min(room.width_cm, Math.max(0, x_cm)), y_cm: Math.min(room.depth_cm, Math.max(0, y_cm)) }
 }
 
-export type PlacedItem = { item: Item; title: string; footprint: Footprint; on: Furniture | null }
+// dim：種類で絞っているとき、その仲間の端子を持たず、見えている線の端でもない（薄く描く。消さない）
+export type PlacedItem = { item: Item; title: string; footprint: Footprint; on: Furniture | null; dim: boolean }
 // この部屋に置いていない機器とアダプタ。ほかの部屋にあれば、その部屋の名前
 export type PlanCandidate = { item: Item; title: string; roomName: string | null }
 // 両端がこの部屋にある線。ケーブルをはさまない線は label と length_cm が null、short は false
@@ -88,7 +90,9 @@ export type PlanLink = {
 // 片方だけがこの部屋にある線（itemId がこの部屋の側）。相手は機器かアダプタ（相手がケーブルの線は入れない）
 export type ElsewhereLink = { key: string; itemId: number; label: string | null; otherTitle: string; otherRoomName: string | null }
 
+// only：種類で絞っている仲間（null はすべて）。絞っているとき、家具は薄く描く
 export type Plan = {
+  only: Family | null
   room: Room
   furniture: Furniture[]
   placed: PlacedItem[]
@@ -101,8 +105,10 @@ function broken(message: string): never {
   throw new Error(`場所の内容が壊れています: ${message}`)
 }
 
-// graph のうち、1 つの部屋の分。線は、結線図と同じ 1 本の線（toDiagram。2 ポートのケーブルを 1 本にまとめる決まり）から作る
-export function toPlan(graph: Graph, roomId: number): Plan {
+// graph のうち、1 つの部屋の分。線は、結線図と同じ 1 本の線（allLines。2 ポートのケーブルを 1 本にまとめる決まり）から作る。
+// only（種類で絞る）を渡すと、線と「別の部屋へ」は、その仲間の線（Line.families）だけ。距離と「足りない」も、残った線の分だけ。
+// 実物は消さず、その仲間の端子を持たず、見えている線の端でもないものに dim
+export function toPlan(graph: Graph, roomId: number, only: Family | null = null): Plan {
   const room = graph.rooms.find((r) => r.id === roomId) ?? broken(`部屋 ${roomId} が無い`)
   const roomNames = new Map(graph.rooms.map((r) => [r.id, r.name]))
   const definitions = new Map(graph.definitions.map((d) => [d.id, d]))
@@ -117,7 +123,7 @@ export function toPlan(graph: Graph, roomId: number): Plan {
     if (def.kind === 'cable') continue
     const title = itemTitle(item, def)
     if (item.room_id === roomId && item.plan_x_cm !== null && item.plan_y_cm !== null) {
-      placed.push({ item, title, footprint: footprint(item, def), on: furnitureUnder(item.plan_x_cm, item.plan_y_cm, furniture) })
+      placed.push({ item, title, footprint: footprint(item, def), on: furnitureUnder(item.plan_x_cm, item.plan_y_cm, furniture), dim: false })
     } else {
       unplaced.push({ item, title, roomName: item.room_id === null ? null : (roomNames.get(item.room_id) ?? null) })
     }
@@ -126,7 +132,8 @@ export function toPlan(graph: Graph, roomId: number): Plan {
   const here = new Map(placed.map((p) => [p.item.id, p.item]))
   const links: PlanLink[] = []
   const elsewhere: ElsewhereLink[] = []
-  for (const line of toDiagram(graph).lines) {
+  for (const line of allLines(graph)) {
+    if (only !== null && !line.families.includes(only)) continue
     const a = here.get(line.from.item_id)
     const b = here.get(line.to.item_id)
     const cable = line.cableItemId === null ? null : (items.get(line.cableItemId) ?? broken('ケーブル'))
@@ -150,7 +157,12 @@ export function toPlan(graph: Graph, roomId: number): Plan {
       })
     }
   }
-  return { room, furniture, placed, unplaced, links, elsewhere }
+  // 薄く描くのは、その仲間の端子を持たず、見えている線（「別の部屋へ」を含む）の端でもない実物（結線図と同じ決まり。families.ts の dimmed）
+  if (only !== null) {
+    const ends = new Set([...links.flatMap((l) => [l.fromItemId, l.toItemId]), ...elsewhere.map((e) => e.itemId)])
+    for (const p of placed) p.dim = dimmed(only, defOf(p.item).ports.map((port) => port.shape), ends.has(p.item.id))
+  }
+  return { only, room, furniture, placed, unplaced, links, elsewhere }
 }
 
 // 新しく置く実物の中心：部屋の真ん中（cm の整数に丸める）
@@ -167,4 +179,35 @@ export function furnitureSpot(room: Room, width_cm: number, depth_cm: number): {
 // 90 度回した向き（270 の次は 0）
 export function turned(rotation: Rotation): Rotation {
   return ((rotation + 90) % 360) as Rotation
+}
+
+// 家具を回した結果（送る値）。家具は左上の角と大きさ、上の実物は中心と向き
+export type RotatedFurniture = {
+  furniture: { id: number; x_cm: number; y_cm: number; width_cm: number; depth_cm: number }
+  items: { id: number; x_cm: number; y_cm: number; rotation: Rotation }[]
+}
+
+// 家具を、中心のまわりに時計回りに 90 度回す（設計書 5.7）。riders は、その家具の上の実物（carried で集めたもの）。
+// 家具（左上 (fx, fy)、w × d）は、d × w になり、左上は (fx + trunc((w − d) / 2), fy + trunc((d − w) / 2))。
+// 上の実物（中心 (ix, iy)）は、u = ix − fx、v = iy − fy として、中心が (fx' + d − v, fy' + u)、向きが 90 度進む。
+// どれも整数のまま。4 回回すと、元の位置・大きさ・向きに戻る（幅と奥行きの差が奇数でも）
+export function rotateFurniture(furniture: Furniture, riders: Item[]): RotatedFurniture {
+  const { id, x_cm: fx, y_cm: fy, width_cm: w, depth_cm: d } = furniture
+  const x_cm = fx + Math.trunc((w - d) / 2)
+  const y_cm = fy + Math.trunc((d - w) / 2)
+  return {
+    furniture: { id, x_cm, y_cm, width_cm: d, depth_cm: w },
+    items: riders.map((i) => {
+      const u = (i.plan_x_cm ?? 0) - fx
+      const v = (i.plan_y_cm ?? 0) - fy
+      return { id: i.id, x_cm: x_cm + d - v, y_cm: y_cm + u, rotation: turned(i.rotation) }
+    }),
+  }
+}
+
+// 回した後の家具（長方形の全体）と、上の実物（中心）が、部屋に収まるか（サーバの検査と同じ決まり）
+export function rotationFits(rotated: RotatedFurniture, room: Room): boolean {
+  const f = rotated.furniture
+  const furnitureFits = f.x_cm >= 0 && f.y_cm >= 0 && f.x_cm + f.width_cm <= room.width_cm && f.y_cm + f.depth_cm <= room.depth_cm
+  return furnitureFits && rotated.items.every((i) => i.x_cm >= 0 && i.y_cm >= 0 && i.x_cm <= room.width_cm && i.y_cm <= room.depth_cm)
 }

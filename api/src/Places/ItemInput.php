@@ -18,6 +18,11 @@ final class ItemInput
 
     public const COORD_MESSAGE = '位置は -' . self::MAX_COORD . ' から ' . self::MAX_COORD . ' の整数で送ってください';
     public const DEFINITION_MESSAGE = '自分の定義を選んでください';
+    /** 載せる結線図の誤り。形の誤りも、ほかの人の図・別の場所の図・無い図も、同じ文（あるかどうかを教えない） */
+    public const DIAGRAM_MESSAGE = 'この場所の結線図を選んでください';
+
+    /** 実物を置く本文の、一番上の段のキー（name と cable_length_cm は省いてもよい） */
+    private const CREATE_KEYS = ['diagram_id', 'definition_id', 'name', 'x', 'y', 'cable_length_cm'];
 
     /**
      * 図の位置。JSON の整数だけを受ける（1.5、"10"、1e3 は誤り。1e3 は PHP では float になる）
@@ -28,6 +33,24 @@ final class ItemInput
     {
         if (!is_int($raw) || $raw < -self::MAX_COORD || $raw > self::MAX_COORD) {
             throw new \InvalidArgumentException(self::COORD_MESSAGE);
+        }
+        return $raw;
+    }
+
+    /**
+     * 開いている結線図の id（実物を作る本文、ケーブルをはさむ本文の diagram_id）。
+     * 無い・null なら null（必須かは呼ぶ側が決める）。JSON の 1 以上の整数だけ（"5"、5.0、0 は誤り）。
+     * その場所の図かは、呼ぶ側が、場所の行を押さえた後に確かめる（DiagramItems::addInLockedPlace など）
+     *
+     * @throws \InvalidArgumentException
+     */
+    public static function diagramId(mixed $raw): ?int
+    {
+        if ($raw === null) {
+            return null;
+        }
+        if (!is_int($raw) || $raw < 1) {
+            throw new \InvalidArgumentException(self::DIAGRAM_MESSAGE);
         }
         return $raw;
     }
@@ -53,11 +76,12 @@ final class ItemInput
     }
 
     /**
-     * 実物を置く本文のうち、DB を見ずに確かめられるもの。cable_length_cm は含めない（種類を見てから cableLength で）
+     * 実物を置く本文のうち、DB を見ずに確かめられるもの。cable_length_cm は含めない（種類を見てから cableLength で）。
+     * 載せる結線図（diagram_id）と、その図の上の位置（x、y）は必須。一番上の段の知らないキーは誤り（body の欄）
      *
      * @param array<string,mixed> $body
      * @param array<string,string> $extra 呼ぶ側が見つけた誤り（あれば一緒に投げる）
-     * @return array{definition_id:int, name:?string, x:int, y:int}
+     * @return array{definition_id:int, name:?string, x:int, y:int, diagram_id:int}
      * @throws HttpError 422
      */
     public static function create(array $body, array $extra = []): array
@@ -70,55 +94,19 @@ final class ItemInput
         $name = self::field($e, 'name', static fn (): ?string => self::name($body['name'] ?? null));
         $x = self::field($e, 'x', static fn (): int => self::coord($body['x'] ?? null));
         $y = self::field($e, 'y', static fn (): int => self::coord($body['y'] ?? null));
+        $diagramId = self::field(
+            $e,
+            'diagram_id',
+            static fn (): int => self::diagramId($body['diagram_id'] ?? null) ?? throw new \InvalidArgumentException(self::DIAGRAM_MESSAGE),
+        );
+        if (array_diff(array_map('strval', array_keys($body)), self::CREATE_KEYS) !== []) {
+            $e['body'] = ConnectionController::UNKNOWN_KEY_MESSAGE;
+        }
         $e += $extra;
-        if ($e !== [] || !is_int($definitionId) || !is_int($x) || !is_int($y)) {
+        if ($e !== [] || !is_int($definitionId) || !is_int($x) || !is_int($y) || !is_int($diagramId)) {
             throw self::invalid($e);
         }
-        return ['definition_id' => $definitionId, 'name' => $name, 'x' => $x, 'y' => $y];
-    }
-
-    /**
-     * 位置の保存の本文。1〜MAX_PER_PLACE 個、id は重ならない。この場所の実物かは、呼ぶ側が DB で確かめる
-     *
-     * @param array<string,mixed> $body
-     * @return list<array{id:int, x:int, y:int}>
-     * @throws HttpError 422
-     */
-    public static function layout(array $body): array
-    {
-        $items = $body['items'] ?? null;
-        if (!is_array($items) || !array_is_list($items) || $items === []) {
-            throw self::invalid(['items' => '動かす実物を送ってください']);
-        }
-        if (count($items) > Items::MAX_PER_PLACE) {
-            throw self::invalid(['items' => '一度に動かせるのは ' . Items::MAX_PER_PLACE . ' 個までです']);
-        }
-        $e = [];
-        $out = [];
-        $seen = [];
-        foreach ($items as $i => $it) {
-            if (!is_array($it) || (array_is_list($it) && $it !== [])) {
-                $e["items.$i"] = '実物の形が正しくありません';
-                continue;
-            }
-            $id = $it['id'] ?? null;
-            if (!is_int($id) || $id < 1) {
-                $e["items.$i.id"] = '実物の id が正しくありません';
-            } elseif (isset($seen[$id])) {
-                $e["items.$i.id"] = '同じ実物が 2 回あります';
-            } else {
-                $seen[$id] = true;
-            }
-            $x = self::field($e, "items.$i.x", static fn (): int => self::coord($it['x'] ?? null));
-            $y = self::field($e, "items.$i.y", static fn (): int => self::coord($it['y'] ?? null));
-            if (is_int($id) && is_int($x) && is_int($y)) {
-                $out[] = ['id' => $id, 'x' => $x, 'y' => $y];
-            }
-        }
-        if ($e !== []) {
-            throw self::invalid($e);
-        }
-        return $out;
+        return ['definition_id' => $definitionId, 'name' => $name, 'x' => $x, 'y' => $y, 'diagram_id' => $diagramId];
     }
 
     /** @param array<string,string> $fields */

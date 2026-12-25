@@ -1,69 +1,41 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useRef } from 'react'
-import { codeOf } from '../app/queryClient'
-import { placeKeys, saveLayout } from './api'
 import { layoutPositions, type Move } from './diagram/model'
+import { saveDiagramLayout } from './diagram/diagramApi'
 import type { Graph, Position } from './types'
+import { useGraphSave } from './useGraphSave'
 
-// graph の実物の位置を書き換える（ほかは、そのまま）
-function withPositions(graph: Graph, positions: Position[]): Graph {
+// 1 枚の結線図の、動かした実物の位置（送り先の図も持つ。図を切り替えた後に、前の図の位置が新しい図へ送られないように）
+type DiagramLayout = { diagramId: number; positions: Position[] }
+
+// graph の、その図の上の実物の位置を書き換える（ほかの図と、ほかは、そのまま）
+function withPositions(graph: Graph, { diagramId, positions }: DiagramLayout): Graph {
   const byId = new Map(positions.map((p) => [p.id, p]))
   return {
     ...graph,
-    items: graph.items.map((item) => {
-      const p = byId.get(item.id)
-      return p ? { ...item, x: p.x, y: p.y } : item
+    diagram_items: graph.diagram_items.map((row) => {
+      const p = row.diagram_id === diagramId ? byId.get(row.item_id) : undefined
+      return p ? { ...row, x: p.x, y: p.y } : row
     }),
   }
 }
 
-// 箱の位置の保存と、graph の取り直しの時期を決める。
-// 位置の保存：送る前に、図の位置を先に書き換えておく（保存を待つ間に、箱が元の位置へ戻らないように）。
-// 失敗したら、動かした箱を元の位置に戻し、graph を取り直す（図が、保存されていない位置のまま残らない）。
-// 送り直さない（queryClient の既定）。位置の保存に版番号は無く、後から保存したほうが残る。
-// refresh（結線図の操作の後の取り直し）：位置の保存の途中なら、保存が終わるまで待つ
-// （保存の前の位置で、図が古い内容に戻らないように）。位置の保存が、取り直しの途中に始まったときも、
-// その取り直しを止め（古い位置の応答を使わない）、保存の後に取り直す
-export function useLayoutSave(id: number) {
-  const client = useQueryClient()
-  const key = placeKeys.graph(id)
-  // 送っている位置の保存の数と、その後で取り直すか
-  const saving = useRef(0)
-  const refreshLater = useRef(false)
-
-  const refresh = useCallback(() => {
-    if (saving.current > 0) refreshLater.current = true
-    else void client.invalidateQueries({ queryKey: placeKeys.graph(id) })
-  }, [client, id])
-
-  const save = useMutation({
-    mutationFn: (positions: Position[]) => saveLayout(id, positions),
-    onMutate: async (positions) => {
-      saving.current += 1
-      if (client.isFetching({ queryKey: key }) > 0) refreshLater.current = true
-      // 取り直しの途中なら止める（古い位置の応答で、動かした箱が戻らないように）
-      await client.cancelQueries({ queryKey: key })
-      const before = client.getQueryData<Graph>(key)
-      const previous = (before?.items ?? [])
-        .filter((item) => positions.some((p) => p.id === item.id))
-        .map(({ id: itemId, x, y }) => ({ id: itemId, x, y }))
-      client.setQueryData<Graph>(key, (g) => (g ? withPositions(g, positions) : g))
-      return { previous }
-    },
-    onError: (_error, _positions, context) => {
-      if (context) client.setQueryData<Graph>(key, (g) => (g ? withPositions(g, context.previous) : g))
-      refreshLater.current = true
-    },
-    onSettled: () => {
-      saving.current -= 1
-      if (saving.current === 0 && refreshLater.current) {
-        refreshLater.current = false
-        void client.invalidateQueries({ queryKey: key })
-      }
-    },
+// 結線図の箱の位置の保存（PUT /diagrams/{id}/layout）と、graph の取り直しの時期（useGraphSave）。
+// onMove は、送り先の図を引数で受ける（呼ぶ側の図が、その時点の図の id を渡す）。
+// ログインの切れ以外の失敗では onFailed を呼ぶ（図が別の画面で消されていないかを確かめる）。
+export function useLayoutSave(placeId: number, onFailed?: () => void) {
+  const { mutate, failed, variables, refresh, dismiss } = useGraphSave<DiagramLayout>(placeId, {
+    send: ({ diagramId, positions }) => saveDiagramLayout(diagramId, positions),
+    apply: withPositions,
+    previous: (graph, { diagramId, positions }) => ({
+      diagramId,
+      positions: (graph?.diagram_items ?? [])
+        .filter((row) => row.diagram_id === diagramId && positions.some((p) => p.id === row.item_id))
+        .map(({ item_id, x, y }) => ({ id: item_id, x, y })),
+    }),
+    onFailed,
   })
-
-  const onMove = (moves: Move[]) => save.mutate(layoutPositions(moves))
-  const failed = save.isError && codeOf(save.error) !== 'UNAUTHENTICATED'
-  return { onMove, failed, refresh }
+  const onMove = (diagramId: number, moves: Move[]) => mutate({ diagramId, positions: layoutPositions(moves) })
+  // 保存できなかった図（ログインの切れは除く。無ければ null）。知らせは、その図を見ている間だけ出す。
+  // 図を切り替えたら、ページが dismiss で消す（戻ってきたときに、古い失敗の文を出し直さない）
+  const failedOn = failed && variables ? variables.diagramId : null
+  return { onMove, failedOn, refresh, dismissFailure: dismiss }
 }

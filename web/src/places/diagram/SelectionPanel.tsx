@@ -17,10 +17,13 @@ type Props = {
   actions: DiagramActions
   onClose: () => void
   panelRef?: Ref<HTMLElement>
+  // 選んだものの見出し（一覧から選んだときに、フォーカスを置く）
+  headingRef?: Ref<HTMLHeadingElement>
 }
 
-// 選んだもの（箱、ケーブルの線、直接の線）の操作。図の下に出す
-export default function SelectionPanel({ graph, boxes, lines, selection, actions, onClose, panelRef }: Props) {
+// 選んだもの（箱、ケーブルの線、直接の線）の操作。左のパネルの「選択」のタブの中に出す。
+// 箱は「この図から外す」（実物は残る）と「実物を消す」（すべての図から消える）を、別のボタンにする
+export default function SelectionPanel({ graph, boxes, lines, selection, actions, onClose, panelRef, headingRef }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
   const [swapping, setSwapping] = useState(false)
@@ -50,9 +53,22 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
           <Link to={`/definitions/${definition.id}`} className="button-link">
             定義を見る
           </Link>
+        </div>
+        {/* 説明は、ボタンの上（配置図の「部屋から外す」と同じ並べ方。狭い画面でも、ボタンと一緒に目に入る） */}
+        <div className="take-off">
+          <p id={`${id}-take-off`} className="field-hint">
+            図から外しても、実物と結線は消えません（ほかの図と配置図に残ります）
+          </p>
+          <div className="actions">
+            <button type="button" aria-disabled={actions.busy} aria-describedby={`${id}-take-off`} onClick={() => void actions.takeOff(item.id).then((o) => finish(o))}>
+              この図から外す
+            </button>
+          </div>
+        </div>
+        <div className="actions">
           <DeleteButton
             label="実物を消す"
-            confirmText={count > 0 ? `この実物の結線 ${count} 本も消えます` : 'この実物を消します'}
+            confirmText={count > 0 ? `この実物の結線 ${count} 本も消えます（すべての図から消えます）` : 'この実物を消します（すべての図から消えます）'}
             busy={actions.busy}
             onConfirm={() => void actions.deleteItem(item.id).then((o) => finish(o))}
           />
@@ -106,9 +122,11 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
   }
 
   return (
-    <section ref={panelRef} className="selection-panel" aria-label="選んだもの" tabIndex={-1}>
+    <section ref={panelRef} className="selection-panel" aria-label="選んだもの">
       <div className="selection-panel-head">
-        <h2 id={`${id}-title`}>{heading}</h2>
+        <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
+          {heading}
+        </h2>
         <button type="button" onClick={onClose}>
           選ぶのをやめる
         </button>

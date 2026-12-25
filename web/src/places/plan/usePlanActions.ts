@@ -1,17 +1,18 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router'
 import { ApiFailure } from '../../api/client'
 import { messageFor } from '../../api/session'
 import { codeOf } from '../../app/queryClient'
 import { useBusy } from '../../app/useBusy'
-import { placeKeys } from '../api'
 import { CLOSED, NOT_FOUND_TEXT, ROOM_GONE_TEXT, SKIPPED, type Outcome } from '../outcome'
 import type { FurnitureUpdate, Graph, Item, Room } from '../types'
+import { useRecheck } from '../workspace/useRecheck'
+import { placeKeys } from '../keys'
 import { createFurniture, deleteFurniture, placeItem, updateFurniture } from './editApi'
-import { planPath } from './paths'
+import { usePlacePaths } from '../placePaths'
 import type { PlanSelection } from './Plan'
 import { furnitureSpot, roomCenter, turned } from './planModel'
+import type { RotateResult, RotationCheck } from './usePlanSave'
 
 export type PlanActions = {
   // 送っている最中（ボタンを aria-disabled にする）
@@ -25,6 +26,8 @@ export type PlanActions = {
   addFurniture: (input: FurnitureUpdate) => Promise<Outcome>
   updateFurniture: (id: number, input: FurnitureUpdate) => Promise<Outcome>
   deleteFurniture: (id: number) => Promise<Outcome>
+  // 家具を時計回りに 90 度回す。上の実物も一緒に回る（位置の保存と同じ道。usePlanSave の rotate）
+  rotateFurniture: (id: number) => Promise<Outcome>
   // 実物をこの部屋の真ん中に置く（向き 0、高さなし）。ほかの部屋にあれば、この部屋へ移す
   placeItem: (itemId: number) => Promise<Outcome>
   // 置いてある実物を 90 度回す（位置と高さは、いまの値で送る。中心は動かない）
@@ -33,19 +36,34 @@ export type PlanActions = {
   setItemHeight: (item: Item, height_cm: number | null) => Promise<Outcome>
   // 部屋から外す（実物は消えない）
   unplaceItem: (itemId: number) => Promise<Outcome>
+  // 取り直して、部屋が無くなっていたら、理由の文を持って配置図の入口へ移る（部屋が別の画面で消されていたとき）。
+  // 配置図の操作は、どれもこの 1 つの道を通る（ここの操作、位置の保存、部屋を変える・消す）
+  recheck: () => void
 }
 
 // サーバの TOO_MANY は、この操作の中では家具の数（1 つの部屋に 100 個）だけ
 export const TOO_MANY_FURNITURE_TEXT = '家具は 100 個までです'
+// 回すと、家具か上の実物が部屋からはみ出す（画面で分かったときも、サーバの 422 のときも）
+export const ROTATE_OUTSIDE_TEXT = '回すと、部屋の外に出ます'
+const ROTATE_OUTSIDE: Outcome = { ok: false, fields: {}, top: ROTATE_OUTSIDE_TEXT, closed: false }
+// 回すのが 422 で断られたが、取り直した内容で回せば部屋に収まる（家具か上の実物が、ほかの画面で動かされた・外された・消された）
+export const CHANGED_ELSEWHERE_TEXT = 'ほかの画面で変更されていました。読み込み直しました'
 
 // 配置図の編集の操作（結線図の useDiagramActions と同じ作り）。どれも useBusy で 1 つずつ送り、送り直さない。
 // 成功したら refresh（graph の取り直し。位置の保存の途中なら、その後）を呼ぶ。
 // 404 は、ページの上に文を出して取り直す。取り直した内容に、いまの部屋が無ければ、配置図の入口へ移る
 // （部屋の誤りの 422（room_id の欄）も、部屋が消されたときに起きるので、同じく取り直して確かめる）
-export function usePlanActions(placeId: number, room: Room, refresh: () => Promise<void>): PlanActions {
-  const client = useQueryClient()
-  const navigate = useNavigate()
+// rotate は usePlanSave の rotate（家具を回すのは、位置の保存と同じ道を通す。二重の送信は、ほかの操作と同じ useBusy で防ぐ）。
+// checkRotation は usePlanSave の checkRotation（回すのが 422 のとき、取り直した内容で、はみ出しのせいかを見分ける）
+export function usePlanActions(
+  placeId: number,
+  room: Room,
+  refresh: () => Promise<void>,
+  rotate: (furnitureId: number) => Promise<RotateResult>,
+  checkRotation: (furnitureId: number) => RotationCheck,
+): PlanActions {
   const { busy, run } = useBusy()
+  const client = useQueryClient()
   // useMutation を通す（ログインの切れを、ほかの保存と同じく MutationCache で扱うため）
   const mutation = useMutation({ mutationFn: (job: () => Promise<unknown>) => job() })
   const mutateAsync = mutation.mutateAsync
@@ -53,15 +71,10 @@ export function usePlanActions(placeId: number, room: Room, refresh: () => Promi
   const [placed, setPlaced] = useState<PlanSelection | null>(null)
   const clearPlaced = useCallback(() => setPlaced(null), [])
   const roomId = room.id
+  const paths = usePlacePaths()
 
-  // 取り直して、部屋が無くなっていたら、配置図の入口へ（残った部屋か、作るフォーム）。
-  // 理由の文は、移った先（PlanPage）が出す（この部品は、移ると消えるため。履歴の state で渡す）
-  const recheck = useCallback(() => {
-    void refresh().then(() => {
-      const g = client.getQueryData<Graph>(placeKeys.graph(placeId))
-      if (g && !g.rooms.some((r) => r.id === roomId)) navigate(planPath(placeId), { replace: true, state: { notice: ROOM_GONE_TEXT } })
-    })
-  }, [refresh, client, placeId, roomId, navigate])
+  // 取り直して、部屋が無くなっていたら、配置図の入口へ（残った部屋か、作るフォーム）。理由の文は、移った先（PlanPage）が出す
+  const recheck = useRecheck(placeId, refresh, (g) => g.rooms.some((r) => r.id === roomId), paths.plan(placeId), ROOM_GONE_TEXT)
 
   const failed = useCallback(
     (e: unknown): Outcome => {
@@ -101,6 +114,53 @@ export function usePlanActions(placeId: number, room: Room, refresh: () => Promi
     [run, mutateAsync, refresh, failed],
   )
 
+  // 家具を回す。失敗したとき、位置・大きさ・向きは usePlanSave が元に戻し、取り直す（ログインの切れ以外は recheck も、
+  // usePlanSave の onFailed から呼ばれる）。ここでは、ボタンのそばに出す文を決める。
+  // 422 は、はみ出しのときも、家具か上の実物がほかの画面で外された・消されたときも、同じ欄（furniture、items）で来る。
+  // 応答の文で見分けず、取り直した内容で回し直して決める：収まらなければ「回すと、部屋の外に出ます」、
+  // 収まれば「ほかの画面で変更されていました…」（ボタンのそば）、家具が無くなっていれば同じ文を図の枠の知らせに（選択は消える）
+  const rotateFurniture = useCallback(
+    async (id: number): Promise<Outcome> => {
+      let outcome = SKIPPED
+      await run(async () => {
+        setMessage(null)
+        // 送る前の時刻（422 の後に、その後の取り直しが成功したかを見分ける）
+        const sentAt = Date.now()
+        try {
+          const result = await rotate(id)
+          outcome = result === 'outside' ? ROTATE_OUTSIDE : { ok: true }
+        } catch (e) {
+          const code = codeOf(e)
+          if (code === 'UNAUTHENTICATED') outcome = CLOSED
+          else if (code === 'NOT_FOUND') {
+            setMessage(NOT_FOUND_TEXT)
+            outcome = CLOSED
+          } else if (code === 'VALIDATION') {
+            // 失敗の後の取り直し（useGraphSave が始めたもの）を待つ。走っていれば、それに相乗りする（2 回目を送らない）
+            const key = placeKeys.graph(placeId)
+            await client.refetchQueries({ queryKey: key, exact: true }, { cancelRefetch: false })
+            // 取り直せたか（送った後に新しい内容が届き、最後の取り直しも成功した。失敗すると status は error になる）。refetchQueries は失敗しても投げないので、状態で見る。
+            // 取り直せていなければ、古い内容で計算し直さず、一般の文（ログインの切れは、MutationCache の扱いに任せて、文を出さない）
+            const state = client.getQueryState<Graph>(key)
+            const fresh = state !== undefined && state.status === 'success' && state.dataUpdatedAt >= sentAt
+            const again = fresh ? checkRotation(id) : null
+            if (again === null) {
+              const failure = state?.status === 'error' && state.errorUpdatedAt > sentAt ? codeOf(state.error) : 'UNKNOWN'
+              outcome = failure === 'UNAUTHENTICATED' ? CLOSED : { ok: false, fields: {}, top: messageFor(failure), closed: false }
+            } else if (again === 'outside') outcome = ROTATE_OUTSIDE
+            else if (again === 'fits') outcome = { ok: false, fields: {}, top: CHANGED_ELSEWHERE_TEXT, closed: false }
+            else {
+              setMessage(CHANGED_ELSEWHERE_TEXT)
+              outcome = CLOSED
+            }
+          } else outcome = { ok: false, fields: {}, top: messageFor(code), closed: false }
+        }
+      })
+      return outcome
+    },
+    [run, rotate, client, placeId, checkRotation],
+  )
+
   return useMemo((): PlanActions => {
     // 置いてある実物の、いまの位置・向き・高さに、変えるものを重ねて送る
     const replace = (item: Item, change: { rotation?: Item['rotation']; height_cm?: number | null }) =>
@@ -125,6 +185,7 @@ export function usePlanActions(placeId: number, room: Room, refresh: () => Promi
         ),
       updateFurniture: (id, input) => perform(() => updateFurniture(id, input)),
       deleteFurniture: (id) => perform(() => deleteFurniture(id)),
+      rotateFurniture,
       placeItem: (itemId) =>
         perform(
           () => placeItem(itemId, { room_id: roomId, ...roomCenter(room), rotation: 0, height_cm: null }),
@@ -133,6 +194,7 @@ export function usePlanActions(placeId: number, room: Room, refresh: () => Promi
       rotateItem: (item) => replace(item, { rotation: turned(item.rotation) }),
       setItemHeight: (item, height_cm) => replace(item, { height_cm }),
       unplaceItem: (itemId) => perform(() => placeItem(itemId, { room_id: null })),
+      recheck,
     }
-  }, [busy, message, placed, clearPlaced, perform, roomId, room])
+  }, [busy, message, placed, clearPlaced, perform, rotateFurniture, roomId, room, recheck])
 }

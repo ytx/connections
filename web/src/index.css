@@ -823,60 +823,6 @@ input[type='checkbox'] {
   margin-top: 0;
 }
 
-/* 場所のページの、結線図と配置図の切り替え。いまのほうは下線つきの太字 */
-.place-tabs {
-  display: flex;
-  gap: 0.25rem;
-  margin: -0.25rem 0 1rem;
-  border-bottom: 1px solid var(--line);
-}
-
-.place-tabs a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 0.9rem;
-  color: var(--fg);
-  text-decoration: none;
-  border-bottom: 3px solid transparent;
-  margin-bottom: -1px;
-}
-
-.place-tabs a[aria-current='page'] {
-  color: var(--accent);
-  font-weight: 600;
-  border-bottom-color: var(--accent);
-}
-
-/* 配置図：部屋の切り替え。狭いときは折り返す */
-.room-tabs ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 0 0 0.75rem;
-  padding: 0;
-  list-style: none;
-}
-
-.room-tabs a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 0.9rem;
-  color: var(--fg);
-  text-decoration: none;
-  overflow-wrap: anywhere;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-}
-
-.room-tabs a[aria-current='page'] {
-  color: var(--bg);
-  background: var(--accent);
-  border-color: var(--accent);
-  font-weight: 600;
-}
-
 /* いまの部屋の名前と大きさ、操作のボタン */
 .room-head {
   display: flex;
@@ -932,12 +878,10 @@ input[type='checkbox'] {
   margin: 0 0 0.5rem;
 }
 
-/* 配置図（React Flow）。1 cm を 2 px で描く。ライブラリの CSS は xyflow の層にあり、ここ（層の外）が優先する */
+/* 配置図（React Flow）。1 cm を 2 px で描く。ライブラリの CSS は xyflow の層にあり、ここ（層の外）が優先する。
+   図の画面の枠（.workspace-frame）いっぱいに広げる */
 .plan {
-  height: clamp(22rem, 65vh, 45rem);
-  margin-top: 1rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  height: 100%;
   overflow: hidden;
 }
 
@@ -1028,6 +972,22 @@ input[type='checkbox'] {
   border-radius: 50%;
 }
 
+/* 種類で絞っているときの、関係のない実物と家具（消さずに薄く。字は --muted で読める濃さを保つ） */
+.plan-item[data-dim='true'] {
+  /* --line では、暗い配色で丸がほとんど見えないので、字の色と背景の間の濃さにする（形は見え、薄いことも分かる） */
+  border-color: color-mix(in srgb, var(--fg) 45%, var(--bg));
+}
+
+.plan-item-name[data-dim='true'] {
+  color: var(--muted);
+}
+
+.plan-furniture[data-dim='true'] {
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 8%, var(--bg));
+  border-color: var(--line);
+}
+
 .plan-item-name {
   position: absolute;
   top: calc(100% + 2px);
@@ -1095,9 +1055,22 @@ input[type='checkbox'] {
   border: 1px dashed var(--danger);
 }
 
-/* 配置図の下の一覧 */
-.plan-list {
-  margin-top: 1rem;
+/* 配置図の文字の一覧（左のパネルの「一覧」のタブ）。置いてあるものの行は、文と「選ぶ」を並べる */
+.plan-list-section h3:first-child {
+  margin-top: 0;
+}
+
+.plan-list-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.plan-list-row > span {
+  flex: 1 1 12rem;
+  min-width: 0;
 }
 
 .plan-list-section h3 {
@@ -1118,69 +1091,8 @@ input[type='checkbox'] {
   color: var(--muted);
 }
 
-/* 配置図の編集。図の下に操作の列（足すフォーム、選んだもの、置けるもの）を置く（図を画面の外へ押し出さない）。
-   ページの幅（48rem）では、図の横に並べると図が狭くなるので、操作は図の下で、広ければ 2 列に並べる */
-.plan-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-top: 1rem;
-}
-
-.plan-editor {
-  display: grid;
-  gap: 1rem;
-  margin-top: 0.75rem;
-}
-
-.plan-box .plan {
-  margin-top: 0;
-}
-
-.plan-box:focus {
-  outline: none;
-}
-
-.plan-box:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 0.5rem;
-}
-
-.plan-side {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
-  gap: 0.75rem;
-  align-items: start;
-  min-width: 0;
-}
-
-.plan-side-section {
-  padding: 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-}
-
-.plan-side h2 {
-  margin: 0 0 0.5rem;
-  font-size: 1.05rem;
-  overflow-wrap: anywhere;
-}
-
-.plan-side h2:focus {
-  outline: none;
-}
-
-.plan-side .selection-panel {
-  margin-top: 0;
-}
-
-.plan-side .selection-panel-head h2 {
-  margin: 0;
-}
-
-.plan-side .selection-panel p {
-  margin: 0.5rem 0;
+.side-panel .unplaced-list {
+  margin-top: 1.5rem;
 }
 
 .plan-height-form .actions {
@@ -1334,6 +1246,89 @@ input[type='checkbox'] {
   color: var(--muted);
 }
 
+/* 種類で絞っているときの、関係のない箱と端子。消さずに薄く描く（枠を淡くし、字は --muted。--muted は、明・暗のどちらでも
+   背景との差が十分にあり、字は読める。不透明度は下げない（下げると字が読みにくくなる）） */
+.item-node[data-dim='true'] {
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+.item-node[data-dim='true'] .item-node-head {
+  border-bottom-color: color-mix(in srgb, var(--line) 60%, var(--bg));
+}
+
+.item-node-port[data-dim='true'] {
+  color: var(--muted);
+}
+
+.item-node-port[data-dim='true'] .react-flow__handle {
+  opacity: 0.45;
+}
+
+/* 線の相手がこの図に無い端子の印（OnOtherDiagram の StubMark）。端子の横、箱の外に、短い破線と相手の名前。
+   押すと、印を選ぶ（「選択」に相手の名前と「この図に載せる」）。名前は破線の枠で、ふつうの箱と見分ける */
+.item-stub {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  min-height: 1.5rem;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.item-stub-right {
+  left: calc(100% + 0.35rem);
+}
+
+.item-stub-left {
+  right: calc(100% + 0.35rem);
+  flex-direction: row-reverse;
+}
+
+.item-stub-line {
+  width: 1.25rem;
+  border-top: 2px dashed var(--muted);
+}
+
+.item-stub-name {
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 0.35rem;
+  background: var(--bg);
+  border: 1px dashed var(--muted);
+  border-radius: 0.25rem;
+}
+
+.item-stub:hover .item-stub-name,
+.item-stub.selected .item-stub-name {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.item-stub.selected .item-stub-line {
+  border-top-color: var(--accent);
+}
+
+.item-stub:focus {
+  outline: none;
+}
+
+.item-stub:focus-visible .item-stub-name {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .diagram .react-flow__handle {
   width: 0.6rem;
   height: 0.6rem;
@@ -1383,20 +1378,6 @@ input[type='checkbox'] {
 }
 
 /* 結線図の操作（置く、一覧へ移る） */
-.diagram-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  align-items: center;
-  margin-bottom: 0.75rem;
-}
-
-.diagram-toolbar a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-}
-
 .diagram-box:focus {
   outline: none;
 }
@@ -1407,19 +1388,12 @@ input[type='checkbox'] {
   border-radius: 0.5rem;
 }
 
-/* 図の上に開く欄（置く、つなぎ方を選ぶ）。画面の流れの中に開き、図を隠さない */
-.diagram-dialog {
-  margin-bottom: 0.75rem;
-  padding: 0.75rem;
-  border: 2px solid var(--accent);
-  border-radius: 0.5rem;
-}
-
-.diagram-dialog:focus {
+/* 左のパネルのタブの中の欄（実物を置く、つなぎ方を選ぶ） */
+.panel-section:focus {
   outline: none;
 }
 
-.diagram-dialog h3 {
+.panel-section h3 {
   margin: 0.75rem 0 0.25rem;
   font-size: 0.95rem;
 }
@@ -1429,7 +1403,7 @@ input[type='checkbox'] {
   gap: 0.75rem;
 }
 
-.diagram-dialog .field input,
+.panel-section .field input,
 .item-form .field input {
   box-sizing: border-box;
   width: 100%;
@@ -1650,4 +1624,586 @@ input[type='checkbox'] {
 .list-actions {
   display: flex;
   gap: 0.5rem;
+}
+
+/* ---- 図の画面の骨組み（設計書 5.12）。上の帯、左のパネル、残りの全部が図の枠。ページはスクロールしない ---- */
+
+/* 骨組みがあるときは、アプリ全体の見出しと版を出さない（帯の右の端のメニューにまとめてある）。枠の幅の制限も外す */
+.layout:has(.workspace) {
+  max-width: none;
+  padding: 0;
+}
+
+.layout:has(.workspace) > .app-header,
+.layout:has(.workspace) > footer {
+  display: none;
+}
+
+.layout:has(.workspace) > main {
+  margin: 0;
+}
+
+.workspace {
+  --bar-height: 3rem;
+  --panel-width: 360px;
+  --sheet-bar-height: 48px;
+  --sheet-open-height: 50dvh;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+/* 上の帯（1 行）。場所の名前は、入りきらなければ「…」で切る */
+.topbar {
+  display: flex;
+  flex: none;
+  gap: 0.25rem;
+  align-items: center;
+  height: var(--bar-height);
+  padding: 0 0.5rem;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.topbar-back {
+  display: inline-flex;
+  flex: none;
+  gap: 0.35rem;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.5rem;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.topbar-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 0.5rem 0 0;
+  overflow: hidden;
+  font-size: 1rem;
+  text-overflow: ellipsis;
+}
+
+.topbar-view {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.6rem;
+  color: var(--fg);
+  text-decoration: none;
+  border-bottom: 3px solid transparent;
+}
+
+/* いま見ているほう（結線図か配置図）は、下線つきの太字 */
+.topbar-view[aria-current='page'] {
+  color: var(--accent);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+
+/* いま見ているほうの中身を選ぶメニュー（配置図の部屋）。ボタンには、いまの名前。長い名前は「…」で切る */
+.pick-menu {
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 5.5rem;
+}
+
+.pick-menu > button {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  max-width: 12rem;
+  min-width: 0;
+  width: 100%;
+  padding: 0 0.6rem;
+  font-weight: 600;
+}
+
+.pick-menu-current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 開いた一覧。項目が多ければ、一覧の中で巻く */
+.pick-menu-popup {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  z-index: 20;
+  min-width: 12rem;
+  max-width: min(20rem, calc(100vw - 1rem));
+  max-height: min(60dvh, 24rem);
+  padding: 0.5rem;
+  overflow-y: auto;
+  white-space: normal;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.25);
+}
+
+.pick-menu-popup ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pick-menu-popup a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.5rem;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+  text-decoration: none;
+  border-radius: 0.5rem;
+}
+
+.pick-menu-popup a[aria-current='page'],
+.pick-menu-popup a[aria-current='true'] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* 種類で絞るメニュー。ボタンは「絞る」と、いまの絞り方。絞っているときは、色の付いた枠と背景で分かる */
+.pick-menu-prefix {
+  flex: none;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.pick-menu > button[data-active='true'] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg));
+  border-color: var(--accent);
+}
+
+.pick-menu > button[data-active='true'] .pick-menu-prefix {
+  color: inherit;
+}
+
+/* 絞っている仲間の短い名前（幅の狭い画面のボタンでだけ出す。広い画面では元の名前） */
+.family-short {
+  display: none;
+}
+
+/* 「一覧」のタブの上の、絞っていることの知らせ */
+.filter-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  border-left: 4px solid var(--accent);
+  border-radius: 0.25rem;
+}
+
+.filter-note a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+/* 全体のメニューの一番上の、場所の名前（幅の狭い画面でだけ出す。広い画面では帯にある） */
+.global-menu-place {
+  display: none;
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* 全体のメニュー（帯の右の端） */
+.global-menu {
+  position: relative;
+  flex: none;
+  margin-left: auto;
+}
+
+.global-menu > button {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.global-menu-popup {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  gap: 0.5rem;
+  min-width: 12rem;
+  padding: 0.75rem;
+  white-space: normal;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.25);
+}
+
+.global-menu-popup nav {
+  display: grid;
+}
+
+.global-menu-popup nav a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.5rem;
+  color: var(--fg);
+  text-decoration: none;
+  border-radius: 0.5rem;
+}
+
+.global-menu-popup nav a[aria-current='page'] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.global-menu-popup footer {
+  margin: 0;
+}
+
+/* 左のパネルと図の枠 */
+.workspace-body {
+  position: relative;
+  display: grid;
+  flex: 1;
+  grid-template-columns: var(--panel-width) minmax(0, 1fr);
+  min-height: 0;
+}
+
+.workspace-panel-closed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+  border-right: 1px solid var(--line);
+}
+
+.side-panel-tabs {
+  display: flex;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+}
+
+.side-panel-tabs [role='tab'] {
+  flex: 1;
+  min-height: 44px;
+  color: var(--fg);
+  background: transparent;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+}
+
+.side-panel-tabs [role='tab'][aria-selected='true'] {
+  color: var(--accent);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+
+.side-panel-content {
+  flex: 1;
+  min-height: 0;
+  padding: 0.75rem;
+  overflow-y: auto;
+}
+
+.side-panel-content[hidden] {
+  display: none;
+}
+
+.side-panel-toggle {
+  display: inline-flex;
+  flex: none;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: flex-start;
+  margin: 0.5rem;
+}
+
+/* 横に置く形でたたんだとき：開くボタンだけを、図の左下に重ねる */
+.side-panel-closed:not(.side-panel-sheet) {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  z-index: 10;
+  background: transparent;
+  border: 0;
+}
+
+.side-panel-closed:not(.side-panel-sheet) .side-panel-toggle {
+  background: var(--bg);
+}
+
+.panel-empty {
+  color: var(--muted);
+}
+
+.panel-empty:focus,
+.selection-panel h2:focus {
+  outline: none;
+}
+
+.panel-empty:focus-visible,
+.selection-panel h2:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.side-panel .selection-panel {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.side-panel .diagram-list {
+  margin: 0;
+}
+
+.side-panel h2 {
+  overflow-wrap: anywhere;
+}
+
+/* 図の枠。図は枠いっぱい。知らせは、枠の上の端に重ねる（図を押し下げない） */
+.workspace-frame {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.workspace-frame > .diagram-box,
+.workspace .diagram,
+.workspace .plan {
+  height: 100%;
+}
+
+.workspace .diagram {
+  border: 0;
+  border-radius: 0;
+}
+
+.workspace-frame > .diagram-box:focus-visible {
+  outline-offset: -3px;
+  border-radius: 0;
+}
+
+/* 拡大・縮小・全体の操作は右下。React Flow の名前の表示（右下）と重ならないよう、上へずらす */
+.workspace .diagram .react-flow__controls,
+.workspace .plan .react-flow__controls {
+  margin-bottom: 1.75rem;
+}
+
+.workspace-notice {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  left: 0.5rem;
+  z-index: 10;
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  pointer-events: none;
+}
+
+.workspace-notice > * {
+  max-width: 100%;
+  margin: 0;
+  pointer-events: auto;
+}
+
+.workspace-notice .error,
+.workspace-notice .notice {
+  background: var(--bg);
+}
+
+.workspace-empty {
+  margin: 2rem 1rem;
+}
+
+/* 幅 768 px 未満：パネルは、下から引き出す形。閉じているときは、タブの帯だけ（48 px）で、図はその上の全部。
+   開くと、画面の高さの 5 割。図に重ねず、図の枠は、上の帯とパネルの間の残りに縮む */
+@media (max-width: 767.98px) {
+  .workspace-body {
+    display: block;
+  }
+
+  .workspace-frame {
+    position: absolute;
+    inset: 0 0 var(--sheet-bar-height);
+  }
+
+  .workspace-body:not(.workspace-panel-closed) .workspace-frame {
+    bottom: var(--sheet-open-height);
+  }
+
+  .topbar-back-text,
+  .global-menu-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .topbar {
+    padding: 0 0.25rem;
+  }
+
+  .topbar-view {
+    padding: 0 0.4rem;
+  }
+
+  /* 帯を 1 行に収める：戻る矢印とメニューのボタンは、押せる大きさ（44 px）だけにする */
+  .topbar-back {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .global-menu > button {
+    justify-content: center;
+    min-width: 44px;
+    padding: 0 0.6rem;
+  }
+
+  .pick-menu {
+    min-width: 4rem;
+  }
+
+  .topbar {
+    gap: 0.125rem;
+  }
+
+  .family-long {
+    display: none;
+  }
+
+  .family-short {
+    display: inline;
+  }
+
+  .pick-menu > button {
+    max-width: 8rem;
+  }
+
+  /* 幅の狭い画面では、場所の名前を帯に見せない（見出しは読み上げに残す）。全体のメニューの一番上に出す */
+  .topbar-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .global-menu-place {
+    display: block;
+  }
+
+  /* 「絞る」のボタンは短く：絞っていなければ「絞る」だけ、絞っていれば仲間の名前だけ */
+  .filter-menu {
+    min-width: 0;
+    flex: none;
+  }
+
+  .filter-menu > button:not([data-active='true']) .pick-menu-current,
+  .filter-menu > button[data-active='true'] .pick-menu-prefix {
+    display: none;
+  }
+
+  /* 幅の狭い画面では、開いた一覧を、帯のすぐ下に、画面の幅いっぱいで出す（はみ出さない） */
+  .pick-menu-popup {
+    position: fixed;
+    top: calc(var(--bar-height) + 0.25rem);
+    right: 0.5rem;
+    left: 0.5rem;
+    max-width: none;
+  }
+}
+
+.side-panel-sheet {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 15;
+  display: grid;
+  grid-template-areas:
+    'tabs toggle'
+    'content content';
+  grid-template-rows: var(--sheet-bar-height) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
+  height: var(--sheet-bar-height);
+  border-top: 1px solid var(--line);
+  border-right: 0;
+  box-shadow: 0 -0.25rem 1rem rgb(0 0 0 / 0.2);
+}
+
+.side-panel-sheet.side-panel-open {
+  height: var(--sheet-open-height);
+}
+
+.side-panel-sheet .side-panel-tabs {
+  grid-area: tabs;
+  border-bottom: 0;
+}
+
+.side-panel-sheet .side-panel-content {
+  grid-area: content;
+  border-top: 1px solid var(--line);
+}
+
+.side-panel-sheet .side-panel-toggle {
+  grid-area: toggle;
+  min-width: 44px;
+  margin: 0 0.25rem;
+  padding: 0 0.75rem;
+  align-self: center;
+}
+
+.side-panel-sheet .side-panel-toggle-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 結線図の「選択」の「この図から外す」（実物は消えないことを、ボタンのそばに書く） */
+.take-off {
+  margin-top: 0.75rem;
+}
+
+.take-off .field-hint {
+  margin: 0 0 0.25rem;
+}
+
+/* 結線図の「足す」の、この図に無い実物と、部屋の実物をまとめて載せる */
+.off-diagram-rooms {
+  margin-top: 0.75rem;
+}
+
+.off-diagram-rooms .field select {
+  max-width: 100%;
+}
+
+.stub-diagrams {
+  margin: 0;
+  padding-left: 1.25rem;
 }

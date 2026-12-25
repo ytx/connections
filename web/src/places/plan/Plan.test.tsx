@@ -57,6 +57,27 @@ const nodesOf = (container: HTMLElement, type: string) => [...container.querySel
 const nodeOf = (container: HTMLElement, id: string) => container.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!
 
 describe('Plan', () => {
+  test('種類で絞っているとき：仲間の線だけを描く。仲間の端子を持たない実物と、家具に data-dim（消さない。選べる）', () => {
+    // USB：PC の LAN → NAS の USB-C の線だけ（両端で仲間が違う線）。PC は USB を持たないが、見えている線の端なので薄くしない。
+    // モニターと NAS は USB-C を持つ。ルーター（PC と同じ定義）は USB を持たず、線も無い
+    const { container } = render(
+      <div style={{ width: 800, height: 600 }}>
+        <Plan plan={toPlan(graph(), 1, 'usb')} onMove={vi.fn()} />
+      </div>,
+    )
+    expect([...container.querySelectorAll('.react-flow__edge')].map((e) => e.getAttribute('data-id'))).toEqual(['k6'])
+    const dimOf = (id: string) => nodeOf(container, id).querySelector('[data-dim]') !== null
+    expect(['item-1', 'item-2', 'item-3', 'item-4'].map(dimOf)).toEqual([false, false, true, false])
+    expect(['furniture-1', 'furniture-2'].map(dimOf)).toEqual([true, true])
+    expect(nodesOf(container, 'planItem')).toHaveLength(4)
+    expect(nodesOf(container, 'furniture')).toHaveLength(2)
+  })
+
+  test('絞っていなければ、どれにも data-dim を付けない', () => {
+    const { container } = renderPlan()
+    expect(container.querySelectorAll('[data-dim]')).toHaveLength(0)
+  })
+
   test('部屋の枠が 1 つ、家具が 2 つ、実物が 4 つ。名前が出る', () => {
     const { container } = renderPlan()
     expect(screen.getByRole('region', { name: '配置図' })).toBeInTheDocument()
@@ -209,19 +230,19 @@ describe('Plan', () => {
     expect(onSelectionChange).toHaveBeenLastCalledWith({ type: 'furniture', id: 2 })
   })
 
-  test('足したばかりのもの（reveal）は、図に現れてから onRevealed を呼ぶ', async () => {
-    const onRevealed = vi.fn()
-    const ui = (g: Graph) => (
+  test('箱を押すと（引かずに離す）、onPick で選んだものを伝える。部屋の枠を押しても伝えない', async () => {
+    const onPick = vi.fn()
+    const { container } = render(
       <div style={{ width: 800, height: 600 }}>
-        <Plan plan={toPlan(g, 1)} onMove={() => true} reveal={{ type: 'furniture', id: 9 }} onRevealed={onRevealed} />
-      </div>
+        <Plan plan={toPlan(graph(), 1)} onMove={() => true} onPick={onPick} />
+      </div>,
     )
-    const { rerender } = render(ui(graph()))
-    expect(onRevealed).not.toHaveBeenCalled()
-    const next = graph()
-    next.furniture = [...next.furniture, furnitureOf({ id: 9, name: 'ラック', x_cm: 10, y_cm: 200, width_cm: 40, depth_cm: 40 })]
-    rerender(ui(next))
-    await waitFor(() => expect(onRevealed).toHaveBeenCalledTimes(1))
+    fireEvent.click(nodeOf(container, 'item-3'))
+    expect(onPick).toHaveBeenLastCalledWith({ type: 'item', id: 3 })
+    fireEvent.click(nodeOf(container, 'furniture-2'))
+    expect(onPick).toHaveBeenLastCalledWith({ type: 'furniture', id: 2 })
+    fireEvent.click(nodeOf(container, 'room'))
+    expect(onPick).toHaveBeenCalledTimes(2)
   })
 
   test('実物を選んでも、その線は実物の箱より上に上がらない（箱の上を線が横切らない）', async () => {

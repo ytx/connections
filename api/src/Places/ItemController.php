@@ -11,7 +11,7 @@ use App\Http\Request;
 use App\Http\Response;
 
 /**
- * 実物の API（置く、名前と長さを変える、消す）と、場所の内容の取得、位置の保存。
+ * 実物の API（置く、名前と長さを変える、消す）と、場所の内容の取得。結線図での位置の保存は DiagramItemController。
  * ほかの人の場所と実物は、あることも教えない（無いものと同じ 404）。
  * 持ち主を確かめてから本文を読む（ほかの人のものに誤った本文を送っても 404）。
  *
@@ -63,7 +63,7 @@ final class ItemController
         }
 
         try {
-            $id = $this->items->create($place['id'], $viewerId, $definition['id'], $input['name'], $input['x'], $input['y'], $length);
+            $id = $this->items->create($place['id'], $viewerId, $definition['id'], $input['name'], $length, $input['diagram_id'], $input['x'], $input['y']);
         } catch (\OutOfBoundsException) {
             throw self::notFound();
         } catch (\DomainException) {
@@ -71,6 +71,9 @@ final class ItemController
             throw ItemInput::invalid(['definition_id' => ItemInput::DEFINITION_MESSAGE]);
         } catch (TooManyItems) {
             throw new HttpError(409, 'TOO_MANY', Items::TOO_MANY_MESSAGE);
+        } catch (InvalidPlacement $e) {
+            // 図が、この場所のものでない・無い（ほかの人の図も、同じ文）
+            throw ItemInput::invalid([$e->field => $e->getMessage()]);
         }
         $item = $this->items->find($id) ?? throw self::notFound();
         return Response::json(['item' => self::item($item), 'definition' => Graph::definition($definition)], 201);
@@ -125,21 +128,6 @@ final class ItemController
         return Response::json(['ok' => true]);
     }
 
-    public function layout(Request $request, string $placeId): Response
-    {
-        $viewerId = $this->viewer($request);
-        $place = $this->places->ownedBy(Ids::path($placeId), $viewerId) ?? throw self::notFound();
-        $positions = ItemInput::layout($request->json());
-        try {
-            $this->items->layout($place['id'], $viewerId, $positions);
-        } catch (\OutOfBoundsException) {
-            throw self::notFound();
-        } catch (\DomainException) {
-            throw ItemInput::invalid(['items' => 'この場所に無い実物があります。読み込み直してください']);
-        }
-        return Response::json(['ok' => true]);
-    }
-
     /**
      * その人の実物。実物 → 場所 → 持ち主、とたどる。ほかの人の実物、無い実物 → 404
      *
@@ -155,7 +143,7 @@ final class ItemController
     }
 
     /**
-     * 応答の Item（場所の id と種類を除く。場所の内容（graph）の Item と同じキーで、配置図の 5 つを含む）。
+     * 応答の Item（場所の id と種類を除く。場所の内容（graph）の Item と同じキーで、配置図の 5 つを含む。結線図での位置は持たない）。
      * 結線の API も、作ったケーブルの実物を返すのに使う
      *
      * @param Found $f
@@ -167,8 +155,6 @@ final class ItemController
             'id' => $f['id'],
             'definition_id' => $f['definition_id'],
             'name' => $f['name'],
-            'x' => $f['x'],
-            'y' => $f['y'],
             'cable_length_cm' => $f['cable_length_cm'],
             'room_id' => $f['room_id'],
             'plan_x_cm' => $f['plan_x_cm'],

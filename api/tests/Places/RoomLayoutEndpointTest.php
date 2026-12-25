@@ -221,6 +221,180 @@ final class RoomLayoutEndpointTest extends PlaceCase
         $this->assertSame($before, $this->snapshot());
     }
 
+    // ---- 家具を回す（家具の大きさと、実物の向きを、位置と一緒に送る）
+
+    public function testRotateSendsSizesAndRotations(): void
+    {
+        // 机 (50, 50) 120 × 60 を回すと (80, 20) 60 × 120。上の実物 0 (100, 100) 向き 0 → (120, 70) 向き 90
+        $f = $this->fixture();
+        $this->clock->advance(86400);
+        $res = $this->layout($f['room']['id'], [
+            'furniture' => [['id' => $f['desk']['id'], 'x_cm' => 80, 'y_cm' => 20, 'width_cm' => 60, 'depth_cm' => 120]],
+            'items' => [['id' => $f['items'][0]['id'], 'x_cm' => 120, 'y_cm' => 70, 'rotation' => 90]],
+        ]);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame(['ok' => true], $res->body);
+
+        $graph = $this->graph($this->a['cookies'], $f['place']['id']);
+        $desk = $graph['furniture'][0];
+        $this->assertSame([80, 20, 60, 120, '机'], [$desk['x_cm'], $desk['y_cm'], $desk['width_cm'], $desk['depth_cm'], $desk['name']]);
+        $items = array_column($graph['items'], null, 'id');
+        $this->assertSame([120, 70, 90], [$items[$f['items'][0]['id']]['plan_x_cm'], $items[$f['items'][0]['id']]['plan_y_cm'], $items[$f['items'][0]['id']]['rotation']]);
+        // 送らなかった実物は、そのまま
+        $this->assertSame([100, 100, 0], [$items[$f['items'][1]['id']]['plan_x_cm'], $items[$f['items'][1]['id']]['plan_y_cm'], $items[$f['items'][1]['id']]['rotation']]);
+        // 回すのも、位置の保存と同じく、更新の時刻を変えない
+        $this->assertSame(['2026-01-01 00:00:00'], array_values(array_unique(array_column($this->snapshot()[0], 'updated_at'))));
+        $this->assertSame(['2026-01-01 00:00:00'], array_values(array_unique(array_column($this->snapshot()[1], 'updated_at'))));
+    }
+
+    public function testSizeAndRotationAreOptionalPerRow(): void
+    {
+        // 大きさを付けた家具と、付けない家具、向きを付けた実物と、付けない実物を、1 回で送れる
+        $f = $this->fixture();
+        $shelf = $this->furniture($this->a['cookies'], $f['room']['id'], ['name' => '棚', 'x_cm' => 300, 'y_cm' => 200, 'width_cm' => 40, 'depth_cm' => 30]);
+        $res = $this->layout($f['room']['id'], [
+            'furniture' => [
+                ['id' => $f['desk']['id'], 'x_cm' => 80, 'y_cm' => 20, 'width_cm' => 60, 'depth_cm' => 120],
+                ['id' => $shelf['id'], 'x_cm' => 310, 'y_cm' => 210],
+            ],
+            'items' => [
+                ['id' => $f['items'][0]['id'], 'x_cm' => 120, 'y_cm' => 70, 'rotation' => 270],
+                ['id' => $f['items'][1]['id'], 'x_cm' => 5, 'y_cm' => 5],
+            ],
+        ]);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $graph = $this->graph($this->a['cookies'], $f['place']['id']);
+        $furniture = array_column($graph['furniture'], null, 'id');
+        $this->assertSame([310, 210, 40, 30], [$furniture[$shelf['id']]['x_cm'], $furniture[$shelf['id']]['y_cm'], $furniture[$shelf['id']]['width_cm'], $furniture[$shelf['id']]['depth_cm']]);
+        $this->assertSame([60, 120], [$furniture[$f['desk']['id']]['width_cm'], $furniture[$f['desk']['id']]['depth_cm']]);
+        $items = array_column($graph['items'], null, 'id');
+        $this->assertSame([270, 0], [$items[$f['items'][0]['id']]['rotation'], $items[$f['items'][1]['id']]['rotation']]);
+    }
+
+    /**
+     * 回す本文（机を回し、実物 0 を回す）の 1 か所を変えて送る。どれも 422 で、家具も実物も 1 つも変わらない
+     *
+     * @param \Closure(array<string,mixed> $f): array{furniture:list<array<string,mixed>>, items:list<array<string,mixed>>} $body
+     */
+    private function assertRotateRejected(\Closure $body, string $field): void
+    {
+        $f = $this->fixture();
+        $sent = $body($f);
+        $before = $this->snapshot();
+        $res = $this->layout($f['room']['id'], $sent);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertSame([$field], array_keys($res->body['error']['fields']), json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame($before, $this->snapshot());
+    }
+
+    /** @return array{furniture:list<array<string,mixed>>, items:list<array<string,mixed>>} */
+    private static function rotateBody(array $f, array $desk = [], array $item = []): array
+    {
+        return [
+            'furniture' => [array_replace(['id' => $f['desk']['id'], 'x_cm' => 80, 'y_cm' => 20, 'width_cm' => 60, 'depth_cm' => 120], $desk)],
+            'items' => [array_replace(['id' => $f['items'][0]['id'], 'x_cm' => 120, 'y_cm' => 70, 'rotation' => 90], $item)],
+        ];
+    }
+
+    public function testOnlyWidthIsRejected(): void
+    {
+        $this->assertRotateRejected(static function (array $f): array {
+            $body = self::rotateBody($f);
+            unset($body['furniture'][0]['depth_cm']);
+            return $body;
+        }, 'furniture');
+    }
+
+    public function testOnlyDepthIsRejected(): void
+    {
+        $this->assertRotateRejected(static function (array $f): array {
+            $body = self::rotateBody($f);
+            unset($body['furniture'][0]['width_cm']);
+            return $body;
+        }, 'furniture');
+    }
+
+    /** @return array<string, array{0:array<string,mixed>}> */
+    public static function badSizes(): array
+    {
+        return [
+            '下限より小さい' => [['width_cm' => 4]],
+            '上限より大きい' => [['depth_cm' => 5001]],
+            '小数' => [['width_cm' => 60.5]],
+            '文字' => [['depth_cm' => '120']],
+            'null' => [['width_cm' => null]],
+        ];
+    }
+
+    /** @param array<string,mixed> $desk */
+    #[\PHPUnit\Framework\Attributes\DataProvider('badSizes')]
+    public function testSizeOutOfRangeIsRejected(array $desk): void
+    {
+        $this->assertRotateRejected(static fn (array $f): array => self::rotateBody($f, $desk), 'furniture');
+    }
+
+    public function testRotatedFurniturePastWallIsRejected(): void
+    {
+        // 回した後の机 (80, 20) 60 × 300 は、下の端が 320（部屋の奥行き 300 を超える）
+        $this->assertRotateRejected(static fn (array $f): array => self::rotateBody($f, ['depth_cm' => 300]), 'furniture');
+    }
+
+    public function testFurnitureLargerThanRoomIsRejected(): void
+    {
+        // 部屋（400 × 300）より大きい（範囲の上限の中でも、部屋に収まらない）
+        $this->assertRotateRejected(static fn (array $f): array => self::rotateBody($f, ['x_cm' => 0, 'y_cm' => 0, 'width_cm' => 60, 'depth_cm' => 400]), 'furniture');
+    }
+
+    /** @return array<string, array{0:mixed}> */
+    public static function badRotations(): array
+    {
+        return ['45' => [45], '360' => [360], '-90' => [-90], '文字' => ['90'], 'null' => [null]];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('badRotations')]
+    public function testBadRotationIsRejected(mixed $rotation): void
+    {
+        $this->assertRotateRejected(static fn (array $f): array => self::rotateBody($f, [], ['rotation' => $rotation]), 'items');
+    }
+
+    public function testRotationOnFurnitureRowIsRejected(): void
+    {
+        $this->assertRotateRejected(static fn (array $f): array => self::rotateBody($f, ['rotation' => 90]), 'furniture');
+    }
+
+    public function testSizeOnItemRowIsRejected(): void
+    {
+        $this->assertRotateRejected(static fn (array $f): array => self::rotateBody($f, [], ['width_cm' => 10, 'depth_cm' => 10]), 'items');
+    }
+
+    public function testRotatedItemOutsideIsRejected(): void
+    {
+        $this->assertRotateRejected(static fn (array $f): array => self::rotateBody($f, [], ['x_cm' => 401]), 'items');
+    }
+
+    public function testRotateWithFurnitureOfAnotherPersonIsRejected(): void
+    {
+        $this->assertRotateRejected(function (array $f): array {
+            $place = $this->place($this->b['cookies']);
+            $room = $this->room($this->b['cookies'], $place['id']);
+            $shelf = $this->furniture($this->b['cookies'], $room['id'], ['name' => '棚']);
+            $body = self::rotateBody($f);
+            $body['furniture'][] = ['id' => $shelf['id'], 'x_cm' => 10, 'y_cm' => 10, 'width_cm' => 60, 'depth_cm' => 120];
+            return $body;
+        }, 'furniture');
+    }
+
+    public function testRotateWithItemOfAnotherRoomIsRejected(): void
+    {
+        $this->assertRotateRejected(function (array $f): array {
+            $other = $this->room($this->a['cookies'], $f['place']['id'], ['name' => '居間']);
+            $this->placeItem($this->a['cookies'], $f['loose']['id'], $other['id']);
+            $body = self::rotateBody($f);
+            $body['items'][] = ['id' => $f['loose']['id'], 'x_cm' => 10, 'y_cm' => 10, 'rotation' => 90];
+            return $body;
+        }, 'items');
+    }
+
     public function testMissingKeys(): void
     {
         $f = $this->fixture();

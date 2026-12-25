@@ -16,7 +16,7 @@ const DiagramPage = lazy(() => import('../places/DiagramPage'))
 const PlanPage = lazy(() => import('../places/plan/PlanPage'))
 
 // 場所の id と、結線図か配置図かごとに、受け止めの状態を分ける
-// （場所 1 で誤りになった後に、場所 2 へ、または配置図へ移ると、誤りの表示が消える。部屋を替えても分けない）
+// （場所 1 で誤りになった後に、場所 2 へ、または配置図へ移ると、誤りの表示が消える。部屋や結線図を替えても分けない）
 function LazyPlacePage({ page: Page, name }: { page: typeof DiagramPage; name: 'diagram' | 'plan' }) {
   const { id } = useParams()
   return (
@@ -48,6 +48,7 @@ export function AppRoutes() {
         <Route path="places">
           <Route index element={<PlacesPage />} />
           <Route path=":id" element={<LazyPlacePage page={DiagramPage} name="diagram" />} />
+          <Route path=":id/diagrams/:diagramId" element={<LazyPlacePage page={DiagramPage} name="diagram" />} />
           <Route path=":id/plan" element={<LazyPlacePage page={PlanPage} name="plan" />} />
           <Route path=":id/plan/:roomId" element={<LazyPlacePage page={PlanPage} name="plan" />} />
         </Route>

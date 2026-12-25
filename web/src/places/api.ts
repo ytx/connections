@@ -13,7 +13,6 @@ import {
   type ConnectInput,
   type ItemUpdate,
   type NewItem,
-  type Position,
   type RoomInput,
   type RoomLayout,
   type SwapWith,
@@ -54,8 +53,10 @@ export async function getGraph(id: number): Promise<Graph> {
 
 // ---- 実物
 
-export async function addItem(placeId: number, input: NewItem): Promise<AddedItem> {
+// 作った実物を、開いている結線図（diagramId）に、同じ位置で載せる
+export async function addItem(placeId: number, input: NewItem, diagramId: number): Promise<AddedItem> {
   const body = {
+    diagram_id: diagramId,
     definition_id: input.definition_id,
     name: input.name ?? null,
     x: input.x,
@@ -76,12 +77,6 @@ export async function deleteItem(itemId: number): Promise<void> {
   await apiFetch<unknown>(`/items/${itemId}`, { method: 'DELETE' })
 }
 
-// 動かした実物の位置を、まとめて保存する（1 回に 300 個まで）
-export async function saveLayout(placeId: number, positions: Position[]): Promise<void> {
-  const items = positions.map(({ id, x, y }) => ({ id, x, y }))
-  await apiFetch<unknown>(`/places/${placeId}/layout`, { method: 'PUT', body: { items } })
-}
-
 // ---- 結線
 
 // サーバはキーの組がちょうど合うものだけを受けるので、決まったキーだけを書き出す
@@ -91,9 +86,10 @@ function viaBody(via: Via) {
   return { definition_id: via.definition_id, x: via.x, y: via.y }
 }
 
-// 結線を作る。ケーブルをはさむと、結線は 2 つ（A → ケーブル、ケーブル → B）
-export async function connect(placeId: number, { a, b, via }: ConnectInput): Promise<ConnectResult> {
-  const body = { a: { item_id: a.item_id, port_id: a.port_id }, b: { item_id: b.item_id, port_id: b.port_id }, via: viaBody(via) }
+// 結線を作る。ケーブルをはさむと、結線は 2 つ（A → ケーブル、ケーブル → B）。
+// ケーブルの定義から新しく作るときは、作ったケーブルを、開いている結線図（diagramId）に載せる
+export async function connect(placeId: number, { a, b, via }: ConnectInput, diagramId: number): Promise<ConnectResult> {
+  const body = { diagram_id: diagramId, a: { item_id: a.item_id, port_id: a.port_id }, b: { item_id: b.item_id, port_id: b.port_id }, via: viaBody(via) }
   return parse(ConnectResult, await apiFetch<unknown>(`/places/${placeId}/connections`, { method: 'POST', body }))
 }
 
@@ -126,10 +122,15 @@ export async function deleteRoom(roomId: number): Promise<void> {
   await apiFetch<unknown>(`/rooms/${roomId}`, { method: 'DELETE' })
 }
 
-// 部屋の中の家具と実物の位置を、まとめて保存する（向きと高さは変えない）
+// 部屋の中の家具と実物の位置を、まとめて保存する（高さは変えない。向きと家具の大きさは、家具を回すときだけ）
 export async function saveRoomLayout(roomId: number, layout: RoomLayout): Promise<void> {
-  const pick = ({ id, x_cm, y_cm }: { id: number; x_cm: number; y_cm: number }) => ({ id, x_cm, y_cm })
-  const body = { furniture: layout.furniture.map(pick), items: layout.items.map(pick) }
+  // 家具の大きさ（両方あるときだけ）と、実物の向きは、付いている行だけに書く（家具を回すとき）
+  const body = {
+    furniture: layout.furniture.map(({ id, x_cm, y_cm, width_cm, depth_cm }) =>
+      width_cm === undefined || depth_cm === undefined ? { id, x_cm, y_cm } : { id, x_cm, y_cm, width_cm, depth_cm },
+    ),
+    items: layout.items.map(({ id, x_cm, y_cm, rotation }) => (rotation === undefined ? { id, x_cm, y_cm } : { id, x_cm, y_cm, rotation })),
+  }
   await apiFetch<unknown>(`/rooms/${roomId}/layout`, { method: 'PUT', body })
 }
 

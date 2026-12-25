@@ -65,7 +65,7 @@ export async function boxAt(b: Locator): Promise<{ x: number; y: number }> {
 
 // ---- 結線図の中を探す（役割と名前、アプリが付けた title で。React Flow の内部のクラス名には頼らない） ----
 
-export const diagram = (page: Page) => page.getByRole('region', { name: '結線図' })
+export const diagram = (page: Page) => page.getByRole('region', { name: '結線図', exact: true })
 // 箱（node）。名前は「機器: PC」の形
 export const box = (page: Page, name: string) => diagram(page).getByRole('group', { name, exact: true })
 // 線（edge）。名前は「A の P — B の Q（ケーブル: …）」の形。箱の名前には「 — 」が無い
@@ -74,3 +74,113 @@ export const line = (page: Page, name: string) => diagram(page).getByRole('group
 // 端子。title は「表示名（空き）」か「表示名（つながっています）」（ItemNode.tsx）
 export const freePort = (b: Locator, label: string) => b.getByTitle(`${label}（空き）`, { exact: true })
 export const takenPort = (b: Locator, label: string) => b.getByTitle(`${label}（つながっています）`, { exact: true })
+
+// ---- 図の画面の骨組み（上の帯、左のパネル。web/src/places/workspace/） ----
+
+// 上の帯
+export const bar = (page: Page) => page.getByRole('navigation', { name: '場所' })
+
+// 帯のメニューのボタン（label は「結線図を選ぶ」「部屋を選ぶ」「種類で絞る」）。ボタンの名前は「label：いまの値」
+// （いまの値が無ければ label だけ）なので、名前の前の部分で探す。ほかのボタンには当たらない
+export const barMenu = (page: Page, label: string) => bar(page).getByRole('button', { name: new RegExp(`^${label}(：|$)`) })
+
+// 帯のメニュー（label）を開いて、項目のリンク（name）を押す
+export async function pickFromBar(page: Page, label: string, name: string) {
+  await barMenu(page, label).click()
+  await bar(page).getByRole('list', { name: label }).getByRole('link', { name, exact: true }).click()
+}
+
+// 結線図の箱の全部（機器、ケーブル、アダプタ）
+export const boxes = (page: Page) => diagram(page).getByRole('group', { name: /^(機器|ケーブル|アダプタ): / })
+
+// ページが縦にも横にもスクロールしない（図の画面は、帯とパネルと図の枠で、画面にちょうど収まる）
+export const noPageScroll = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight && document.documentElement.scrollWidth <= window.innerWidth)
+
+// キーボードの Tab だけで、target にフォーカスが来るまで進む（back なら Shift+Tab で戻る。max 回まで。来なければ落とす）
+export async function tabUntil(page: Page, target: Locator, o: { back?: boolean; max?: number } = {}) {
+  for (let i = 0; i < (o.max ?? 30); i++) {
+    if (await target.evaluate((el) => el === document.activeElement)) return
+    await page.keyboard.press(o.back ? 'Shift+Tab' : 'Tab')
+  }
+  await expect(target).toBeFocused()
+}
+
+export const sidePanel = (page: Page) => page.getByRole('complementary', { name: 'パネル' })
+
+// 左のパネルのタブを開く（name は「選択」「一覧」「足す」）。たたんであれば、開いてから選ぶ。
+// 幅 768 px 未満（下から引き出す形）では、タブを押すと、パネルが開く
+export async function openTab(page: Page, name: string) {
+  const panel = sidePanel(page)
+  const opener = panel.getByRole('button', { name: 'パネルを開く' })
+  const tab = panel.getByRole('tab', { name, exact: true })
+  if ((await opener.isVisible()) && !(await tab.isVisible())) await opener.click()
+  await tab.click()
+  await expect(tab).toHaveAttribute('aria-selected', 'true')
+  await expect(panel.getByRole('tabpanel', { name, exact: true })).toBeVisible()
+}
+
+// 下から引き出したパネルを閉じる（幅 768 px 未満で、パネルが図の下半分を覆っているとき。図の中を押す前に使う）。
+// 横に置く形（広い画面）では、何もしない
+export async function closeSheet(page: Page) {
+  const viewport = page.viewportSize()
+  if (!viewport || viewport.width >= 768) return
+  const closer = sidePanel(page).getByRole('button', { name: 'パネルをたたむ' })
+  if (await closer.isVisible()) await closer.click()
+  await expect(sidePanel(page).getByRole('button', { name: 'パネルを開く' })).toBeVisible()
+}
+
+// 箱の中心が、図の枠（いまの大きさ）の中に見えていて、押せるか（その点の要素が、箱か、箱の中の要素）。
+// 幅 390 で、パネルを引き出した後に、選んだ箱や置いた箱が、パネルや枠の外に隠れていないことを確かめる
+export async function pressable(frame: Locator, b: Locator): Promise<boolean> {
+  const f = await frame.boundingBox()
+  if (!f) return false
+  return b.evaluate((el, f) => {
+    const r = el.getBoundingClientRect()
+    const x = r.left + r.width / 2
+    const y = r.top + r.height / 2
+    if (x < f.x || x > f.x + f.width || y < f.y || y > f.y + f.height) return false
+    const hit = document.elementFromPoint(x, y)
+    return hit !== null && el.contains(hit)
+  }, f)
+}
+
+// 箱を引いて動かすだけでは、パネルを開かない（幅 768 px 未満）・タブを切り替えない（広い画面。「一覧」のまま）。
+// 「選択」のタブには、選んでいない文（empty）が出たまま。その後、同じ箱（grip）を押すと、「選択」に切り替わって開き、
+// 見出し（heading）が出る。moved は、箱が動いたことを確かめる。結線図（diagram.spec.ts）と配置図（plan.spec.ts）で使う
+export async function expectDragKeepsPanel(
+  page: Page,
+  frame: Locator,
+  grip: Locator,
+  o: { moved: () => Promise<void>; empty: string; heading: string },
+) {
+  const panel = sidePanel(page)
+  const opener = panel.getByRole('button', { name: 'パネルを開く' })
+  const listTab = panel.getByRole('tab', { name: '一覧', exact: true })
+  const selectionTab = panel.getByRole('tab', { name: '選択', exact: true })
+  const chosen = page.getByRole('region', { name: '選んだもの' })
+  const narrow = (page.viewportSize()?.width ?? 0) < 768
+  // 閉じたパネル（幅 390）か、「一覧」のタブ（広い画面）から始める
+  const settle = async () => {
+    if (narrow) await closeSheet(page)
+    else await openTab(page, '一覧')
+  }
+
+  await settle()
+  await dragIn(page, frame, grip, { dx: 60, dy: 80 })
+  await o.moved()
+  if (narrow) await expect(opener).toBeVisible()
+  else await expect(listTab).toHaveAttribute('aria-selected', 'true')
+  await expect(chosen).toHaveCount(0)
+  // 「選択」のタブを開いて見ると、選んでいない文
+  await openTab(page, '選択')
+  await expect(panel.getByText(o.empty, { exact: true })).toBeVisible()
+  await expect(chosen).toHaveCount(0)
+
+  // 元の形に戻して、同じ箱を押す → 選ばれて、「選択」に切り替わる（幅 390 では開く）
+  await settle()
+  await grip.click()
+  await expect(selectionTab).toHaveAttribute('aria-selected', 'true')
+  await expect(chosen.getByRole('heading', { name: o.heading })).toBeVisible()
+  if (narrow) await expect(panel.getByRole('button', { name: 'パネルをたたむ' })).toBeVisible()
+}

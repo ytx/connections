@@ -88,10 +88,12 @@ final class Placement
 
     /**
      * 部屋の中の位置（家具の左上、実物の中心）をまとめて保存する。1 つでも誤りがあれば、何も書き換えない。
-     * 家具はその部屋の家具、実物はその部屋に置かれた実物だけ。id は、それぞれの並びの中で重ならないこと（PlacementInput::layout が確かめる）
+     * 家具はその部屋の家具、実物はその部屋に置かれた実物だけ。id は、それぞれの並びの中で重ならないこと（PlacementInput::layout が確かめる）。
+     * 家具を回すときは、家具の行の width_cm・depth_cm（大きさも変える。はみ出しは新しい大きさで確かめる）と、
+     * 実物の行の rotation（向きも変える）が付く。付いていない行は、大きさ・向きを変えない
      *
-     * @param list<array{id:int, x_cm:int, y_cm:int}> $furniture
-     * @param list<array{id:int, x_cm:int, y_cm:int}> $items
+     * @param list<array{id:int, x_cm:int, y_cm:int, width_cm?:int, depth_cm?:int}> $furniture
+     * @param list<array{id:int, x_cm:int, y_cm:int, rotation?:int}> $items
      * @return bool その人の部屋があったか
      * @throws InvalidPlacement その部屋の家具・その部屋に置かれた実物でない id がある（furniture、items の欄）
      * @throws OutOfRoom 家具の長方形・実物の中心が部屋の外に出る（furniture、items の欄）
@@ -122,7 +124,7 @@ final class Placement
                     throw new InvalidPlacement('furniture', self::FURNITURE_NOT_IN_ROOM_MESSAGE);
                 }
                 foreach ($furniture as $f) {
-                    [$w, $d] = $sizes[$f['id']];
+                    [$w, $d] = isset($f['width_cm'], $f['depth_cm']) ? [$f['width_cm'], $f['depth_cm']] : $sizes[$f['id']];
                     if (!Furniture::fits($f['x_cm'], $f['y_cm'], $w, $d, $room['width_cm'], $room['depth_cm'])) {
                         throw new OutOfRoom('furniture', Furniture::OUTSIDE_MESSAGE);
                     }
@@ -142,12 +144,12 @@ final class Placement
                 }
             }
             if ($furniture !== []) {
-                [$sets, $params, $ids] = self::cases($furniture, ['x_cm' => 'x_cm', 'y_cm' => 'y_cm']);
+                [$sets, $params, $ids] = self::cases($furniture, ['x_cm' => 'x_cm', 'y_cm' => 'y_cm', 'width_cm' => 'width_cm', 'depth_cm' => 'depth_cm']);
                 $this->pdo->prepare("UPDATE furniture SET $sets WHERE room_id = ? AND id IN (" . self::marks($ids) . ')')
                     ->execute([...$params, $roomId, ...$ids]);
             }
             if ($items !== []) {
-                [$sets, $params, $ids] = self::cases($items, ['plan_x_cm' => 'x_cm', 'plan_y_cm' => 'y_cm']);
+                [$sets, $params, $ids] = self::cases($items, ['plan_x_cm' => 'x_cm', 'plan_y_cm' => 'y_cm', 'rotation' => 'rotation']);
                 $this->pdo->prepare("UPDATE items SET $sets WHERE place_id = ? AND room_id = ? AND id IN (" . self::marks($ids) . ')')
                     ->execute([...$params, $placeId, $roomId, ...$ids]);
             }
@@ -156,20 +158,24 @@ final class Placement
     }
 
     /**
-     * 1 回の UPDATE で、行ごとに違う値を入れるための SET 句（列 = CASE id WHEN ? THEN ? … END）と、その値
+     * 1 回の UPDATE で、行ごとに違う値を入れるための SET 句（列 = CASE id WHEN ? THEN ? … ELSE 列 END）と、その値。
+     * 行にキーが無ければ、その行の列は変えない（ELSE で元の値）。どの行にもキーが無い列は、SET 句に入れない
      *
-     * @param list<array{id:int, x_cm:int, y_cm:int}> $rows
-     * @param array<string,'x_cm'|'y_cm'> $columns 列の名前 → 行のキー
+     * @param list<array<string,int>> $rows
+     * @param array<string,string> $columns 列の名前 → 行のキー
      * @return array{0:string, 1:list<int>, 2:list<int>} SET 句、SET 句の値、id の並び
      */
     private static function cases(array $rows, array $columns): array
     {
-        $when = implode(' ', array_fill(0, count($rows), 'WHEN ? THEN ?'));
         $sets = [];
         $params = [];
         foreach ($columns as $column => $key) {
-            $sets[] = "$column = CASE id $when END";
-            foreach ($rows as $r) {
+            $with = array_values(array_filter($rows, static fn (array $r): bool => array_key_exists($key, $r)));
+            if ($with === []) {
+                continue;
+            }
+            $sets[] = "$column = CASE id " . implode(' ', array_fill(0, count($with), 'WHEN ? THEN ?')) . " ELSE $column END";
+            foreach ($with as $r) {
                 $params[] = $r['id'];
                 $params[] = $r[$key];
             }

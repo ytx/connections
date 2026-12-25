@@ -137,6 +137,21 @@ final class PlacementInputTest extends TestCase
         $this->assertSame(['furniture' => [], 'items' => []], PlacementInput::layout(['furniture' => [], 'items' => []]));
     }
 
+    public function testLayoutWithSizesAndRotations(): void
+    {
+        // 家具を回すときの、任意のキー。付けた行だけに入る
+        $this->assertSame(
+            [
+                'furniture' => [['id' => 1, 'x_cm' => 0, 'y_cm' => 5, 'width_cm' => 5, 'depth_cm' => 5000], ['id' => 2, 'x_cm' => 1, 'y_cm' => 1]],
+                'items' => [['id' => 1, 'x_cm' => 7, 'y_cm' => 8, 'rotation' => 270], ['id' => 2, 'x_cm' => 0, 'y_cm' => 0]],
+            ],
+            PlacementInput::layout([
+                'furniture' => [['id' => 1, 'x_cm' => 0, 'y_cm' => 5, 'width_cm' => 5, 'depth_cm' => 5000], ['id' => 2, 'x_cm' => 1, 'y_cm' => 1]],
+                'items' => [['id' => 1, 'x_cm' => 7, 'y_cm' => 8, 'rotation' => 270], ['id' => 2, 'x_cm' => 0, 'y_cm' => 0]],
+            ]),
+        );
+    }
+
     /** @return array<string, array{0:array<string,mixed>, 1:list<string>}> */
     public static function badLayouts(): array
     {
@@ -154,6 +169,16 @@ final class PlacementInputTest extends TestCase
             '行に余計なキー' => [['furniture' => [$f + ['w' => 1]], 'items' => []], ['furniture']],
             '行が並び' => [['furniture' => [[1, 0, 0]], 'items' => []], ['furniture']],
             '一番上に余計なキー' => [['furniture' => [], 'items' => [], 'rooms' => []], ['body']],
+            '家具の幅だけ' => [['furniture' => [$f + ['width_cm' => 60]], 'items' => []], ['furniture']],
+            '家具の奥行きだけ' => [['furniture' => [$f + ['depth_cm' => 60]], 'items' => []], ['furniture']],
+            '家具の幅が下限より小さい' => [['furniture' => [$f + ['width_cm' => 4, 'depth_cm' => 60]], 'items' => []], ['furniture']],
+            '家具の奥行きが上限より大きい' => [['furniture' => [$f + ['width_cm' => 60, 'depth_cm' => 5001]], 'items' => []], ['furniture']],
+            '家具の幅が小数' => [['furniture' => [$f + ['width_cm' => 60.0, 'depth_cm' => 60]], 'items' => []], ['furniture']],
+            '家具の行に向き' => [['furniture' => [$f + ['rotation' => 90]], 'items' => []], ['furniture']],
+            '実物の向きが 45' => [['furniture' => [], 'items' => [$f + ['rotation' => 45]]], ['items']],
+            '実物の向きが小数' => [['furniture' => [], 'items' => [$f + ['rotation' => 90.0]]], ['items']],
+            '実物の向きが文字' => [['furniture' => [], 'items' => [$f + ['rotation' => '90']]], ['items']],
+            '実物の行に大きさ' => [['furniture' => [], 'items' => [$f + ['width_cm' => 60, 'depth_cm' => 60]]], ['items']],
         ];
     }
 

@@ -27,6 +27,24 @@ export function placeNear(center: Point, taken: Rect[], size = NEW_BOX): Point {
   return { x: coord(start.x), y: coord(start.y) }
 }
 
+// n 個の箱を、center のまわりに、ほかの箱とも互いにも重ならないように置く位置（並びの順）。
+// 箱の数の平方根くらいの列の格子を、center を中心に置き、それぞれの升目の中心から placeNear で空いている所を探す
+export function placeMany(center: Point, taken: Rect[], n: number, size = NEW_BOX): Point[] {
+  const columns = Math.max(1, Math.ceil(Math.sqrt(n)))
+  const rows = Math.ceil(n / columns)
+  const stepX = size.width + GAP
+  const stepY = size.height + GAP
+  const placed: Point[] = []
+  for (let i = 0; i < n; i++) {
+    const cell = {
+      x: center.x + ((i % columns) - (columns - 1) / 2) * stepX,
+      y: center.y + (Math.floor(i / columns) - (rows - 1) / 2) * stepY,
+    }
+    placed.push(placeNear(cell, [...taken, ...placed.map((p) => ({ ...p, ...size }))], size))
+  }
+  return placed
+}
+
 // ケーブルの定義から新しく作る実物の位置。両端の箱の中ほど（線になるので見えないが、片方を外すと箱として現れる）
 export function cableMidpoint(a: Point, b: Point): Point {
   return { x: coord((a.x + b.x) / 2), y: coord((a.y + b.y) / 2) }
@@ -47,4 +65,14 @@ export function insideRect(outer: Rect, inner: Rect): boolean {
     inner.x + inner.width <= outer.x + outer.width &&
     inner.y + inner.height <= outer.y + outer.height
   )
+}
+
+// 箱の全部を囲む長方形（箱が無ければ null）
+export function union(rects: Rect[]): Rect | null {
+  if (rects.length === 0) return null
+  const x0 = Math.min(...rects.map((r) => r.x))
+  const y0 = Math.min(...rects.map((r) => r.y))
+  const x1 = Math.max(...rects.map((r) => r.x + r.width))
+  const y1 = Math.max(...rects.map((r) => r.y + r.height))
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
 }

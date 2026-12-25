@@ -16,16 +16,35 @@ neighbor_text="other-site-original-content"
 trial_db="connections_trial"
 [ ! -e .env.trial ] || { echo ".env.trial が既にあります。消してから実行してください" >&2; exit 1; }
 
+# 外から止められた（TERM、INT、HUP）ときの、シグナルの名前。EXIT の後片付けが、成功と出さないために使う
+stopped_by=""
+on_signal() {
+  stopped_by="$1"
+  exit "$2"
+}
+trap 'on_signal TERM 143' TERM
+trap 'on_signal INT 130' INT
+trap 'on_signal HUP 129' HUP
+
 cleanup() {
   local status=$?
   set +e
+  # 後片付けの途中では、もう止まらない
+  trap '' TERM INT HUP
+  if [ -n "$stopped_by" ] && [ "$status" -eq 0 ]; then status=1; fi
   echo "== 後片付け =="
-  rm -f .env.trial
+  rm -f .env.trial .rehearse-run*.log
   "${dc[@]}" rm -sf trial-web trial-ftp > /dev/null 2>&1
   docker volume rm -f connections_trial-ftp-data > /dev/null 2>&1
   # 稽古の DB を消す
   "${dc[@]}" exec -T -e MYSQL_PWD=root db mysql -uroot -e "DROP DATABASE IF EXISTS $trial_db;" > /dev/null 2>&1
-  [ "$status" -eq 0 ] && echo "稽古: 成功" || echo "稽古: 失敗（終了コード $status）"
+  if [ -n "$stopped_by" ]; then
+    echo "稽古: 失敗（外から止められました。$stopped_by。終了コード $status）"
+  elif [ "$status" -eq 0 ]; then
+    echo "稽古: 成功"
+  else
+    echo "稽古: 失敗（終了コード $status）"
+  fi
   exit "$status"
 }
 trap cleanup EXIT

@@ -1,0 +1,1 @@
+INSERT INTO diagram_items (diagram_id, item_id, x, y) SELECT d.id, i.id, i.diagram_x, i.diagram_y FROM items i JOIN diagrams d ON d.id = (SELECT MIN(f.id) FROM diagrams f WHERE f.place_id = i.place_id) WHERE NOT EXISTS (SELECT 1 FROM diagram_items x WHERE x.item_id = i.id)

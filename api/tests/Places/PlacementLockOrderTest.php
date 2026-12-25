@@ -104,6 +104,14 @@ final class PlacementLockOrderTest extends PlaceCase
         });
     }
 
+    public function testRotateLayoutLocksPlaceFirst(): void
+    {
+        // 家具を回す（大きさと向きを付けた位置の保存）も、同じ順
+        $this->assertWaitsForPlaceFirst(static function (Placement $repo, int $roomId, int $furnitureId, int $itemId, int $ownerId): void {
+            $repo->layout($roomId, $ownerId, [['id' => $furnitureId, 'x_cm' => 80, 'y_cm' => 20, 'width_cm' => 60, 'depth_cm' => 120]], [['id' => $itemId, 'x_cm' => 120, 'y_cm' => 70, 'rotation' => 90]]);
+        });
+    }
+
     public function testPlaceOfItemRemovedBeforeLockIsNotFound(): void
     {
         [$ownerId, , $roomId, , $itemId] = $this->fixture();

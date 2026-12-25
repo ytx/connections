@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect, addItem, createDefinition, createPlace } from './fixtures'
+import { barMenu } from './flow'
 
 const EMPTY = '場所を作ると、機器を置いて、つなげます'
 
@@ -16,8 +17,9 @@ test('場所を作り、結線図へ進み、一覧に戻る', async ({ page, si
   await page.getByRole('textbox', { name: '場所の名前' }).fill('居間')
   await page.getByRole('button', { name: '場所を作る' }).click()
 
-  // 作ると、その場所の結線図へ進む
-  await expect(page).toHaveURL(/\/places\/\d+$/)
+  // 作ると、その場所の結線図へ進む（最初の図「全体」へ移る）
+  await expect(page).toHaveURL(/\/places\/\d+\/diagrams\/\d+$/)
+  await expect(barMenu(page, '結線図を選ぶ')).toHaveText(/全体/)
   await expect(page.getByRole('heading', { name: '居間', level: 1 })).toBeVisible()
   await expect(page.getByText('実物を置いてください')).toBeVisible()
 

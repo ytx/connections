@@ -43,12 +43,12 @@ function serverWith(pc: Partial<Item> = {}) {
   return { calls, change, bodies: (key: string) => calls.filter((c) => c.key === key).map((c) => c.body) }
 }
 
-function renderPanel(selection: PlanSelection, onClose = vi.fn()) {
+function renderPanel(selection: PlanSelection, onClose = vi.fn(), route = '/places/1/plan/4') {
   const r = renderWithProviders(
     <PlanHarness roomId={4}>
       {({ graph, plan, actions }) => <PlanPanel graph={graph} plan={plan} selection={selection} actions={actions} onClose={onClose} />}
     </PlanHarness>,
-    { route: '/places/1/plan/4', me: signedIn },
+    { route, me: signedIn },
   )
   return { ...r, onClose }
 }
@@ -65,6 +65,13 @@ describe('PlanPanel（実物）', () => {
     expect(within(panel).queryByText('大きさの登録がありません')).not.toBeInTheDocument()
     expect(within(panel).getByText('向き：0 度')).toBeInTheDocument()
     expect(within(panel).getByRole('link', { name: '結線図で見る' })).toHaveAttribute('href', '/places/1')
+  })
+
+  test('種類で絞っているとき、「結線図で見る」は ?only= を引き継ぐ', async () => {
+    serverWith()
+    renderPanel({ type: 'item', id: 1 }, vi.fn(), '/places/1/plan/4?only=power')
+    const panel = await screen.findByRole('region', { name: '選んだもの' })
+    expect(within(panel).getByRole('link', { name: '結線図で見る' })).toHaveAttribute('href', '/places/1?only=power')
   })
 
   test('大きさの無い定義には「大きさの登録がありません」と、定義を直す画面へのリンク', async () => {

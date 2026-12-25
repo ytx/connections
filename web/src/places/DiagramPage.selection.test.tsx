@@ -22,18 +22,19 @@ vi.mock('./diagram/Diagram', () => ({
   },
 }))
 
-const renderAt = () =>
+const renderAt = (route = '/places/1') =>
   renderWithProviders(
     <Routes>
       <Route path="/places/:id" element={<DiagramPage />} />
+      <Route path="/places/:id/diagrams/:diagramId" element={<DiagramPage />} />
     </Routes>,
-    { route: '/places/1', me: signedIn },
+    { route, me: signedIn },
   )
 
 // 1 PC、2 モニター、4 と 6 は HDMI ケーブル（6 は「短いの」）
 const items = [
   itemOf(),
-  itemOf({ id: 2, definition_id: 2, x: 300 }),
+  itemOf({ id: 2, definition_id: 2 }),
   itemOf({ id: 4, definition_id: 3 }),
   itemOf({ id: 6, definition_id: 3, name: '短いの', cable_length_cm: 50 }),
 ]
@@ -44,8 +45,9 @@ const via = (cable: number, ids: [number, number] = [1, 2]) => [
 const graphWith = (connections: Graph['connections']) =>
   graphOf({ definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()], items, connections })
 
-// 一覧の「結線」の 1 行目の「選ぶ」
+// 左のパネルの「一覧」のタブを開き、「結線」の 1 行目の「選ぶ」（「選択」のタブに切り替わる）
 async function selectFirstLine(user: ReturnType<typeof renderAt>['user']) {
+  await user.click(await screen.findByRole('tab', { name: '一覧' }))
   const row = within(await screen.findByRole('region', { name: '結線' })).getAllByRole('listitem')[0]
   await user.click(within(row).getByRole('button', { name: '選ぶ' }))
   return screen.getByRole('region', { name: '選んだもの' })
@@ -86,7 +88,7 @@ describe('結線図の選択と、途中までの失敗', () => {
     await waitFor(() => expect(screen.getByText('線 k6')).toBeInTheDocument())
     expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
     expect(screen.getByText('選択 なし')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '実物と結線' })).toHaveFocus()
+    expect(screen.getByText('図の中の箱か線を選んでください')).toHaveFocus()
     // ケーブル 4 を、また別の結線にはさむ（ほかの画面で）→ k4 が戻る
     graph = graphWith(via(4, [7, 8]))
     await r.client.invalidateQueries({ queryKey: placeKeys.graph(1) })
@@ -95,21 +97,48 @@ describe('結線図の選択と、途中までの失敗', () => {
     expect(screen.getByText('選択 なし')).toBeInTheDocument()
   })
 
-  test('選んでいた線が、取り直しで無くなる → 選択を消し、フォーカスを一覧の見出しへ', async () => {
+  test('選んでいた線が、取り直しで無くなる → 選択を消し、フォーカスを「選択」のタブの案内の文へ', async () => {
     let graph = graphWith(via(4))
     stubApi({ 'GET /api/places/1/graph': () => json(graph) })
     const r = renderAt()
     const panel = await selectFirstLine(r.user)
-    expect(panel).toHaveFocus()
+    expect(within(panel).getByRole('heading', { name: /^ケーブル: HDMI ケーブル/ })).toHaveFocus()
     graph = graphWith([])
     await r.client.invalidateQueries({ queryKey: placeKeys.graph(1) })
     await waitFor(() => expect(screen.getByText('選択 なし')).toBeInTheDocument())
     expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '実物と結線' })).toHaveFocus()
+    expect(screen.getByText('図の中の箱か線を選んでください')).toHaveFocus()
     // 同じ線が戻っても、開かない
     graph = graphWith(via(4))
     await r.client.invalidateQueries({ queryKey: placeKeys.graph(1) })
     await waitFor(() => expect(screen.getByText('線 k4')).toBeInTheDocument())
     expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
+  })
+
+  test('線を選んだまま絞り方を変え、その線が消える → 「選択」は、何も選んでいないときの文に戻る', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(graphWith(via(4))) })
+    const r = renderAt()
+    const panel = await selectFirstLine(r.user)
+    expect(within(panel).getByRole('heading', { name: /^ケーブル: HDMI ケーブル/ })).toBeInTheDocument()
+    await r.user.click(screen.getByRole('button', { name: /^種類で絞る/ }))
+    await r.user.click(within(screen.getByRole('list', { name: '種類で絞る' })).getByRole('link', { name: '電源' }))
+    await waitFor(() => expect(screen.getByText('選択 なし')).toBeInTheDocument())
+    expect(screen.queryByText('線 k4')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
+    expect(screen.getByText('図の中の箱か線を選んでください')).toBeVisible()
+  })
+
+  test('薄く描く箱も選べる（「選択」に、その箱の内容が出る）', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(graphWith(via(4))) })
+    // 電源に絞ると、線は無く、PC もモニターも薄い
+    const r = renderAt('/places/1/diagrams/1?only=power')
+    await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+    const rows = within(await screen.findByRole('region', { name: '実物' })).getAllByRole('listitem')
+    const monitorRow = rows.find((li) => li.textContent?.includes('モニター'))
+    if (!monitorRow) throw new Error('モニターの行がありません')
+    await r.user.click(within(monitorRow).getByRole('button', { name: '選ぶ' }))
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    expect(within(panel).getByRole('heading', { name: '機器: メーカー MON-27 モニター' })).toBeInTheDocument()
+    expect(screen.getByText('選択 {"type":"item","itemId":2}')).toBeInTheDocument()
   })
 })

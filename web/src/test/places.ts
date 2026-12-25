@@ -1,11 +1,13 @@
-import type { Connection, Furniture, Graph, GraphDefinition, GraphPort, Item, Place, Room } from '../places/types'
+import type { Connection, DiagramItem, Furniture, Graph, GraphDefinition, GraphPort, Item, Place, Room } from '../places/types'
 
 // 場所の画面のテストで使う、応答の例。初めの値だけで、スキーマを通る、つじつまの合った内容になる。
 // graphOf() の既定は「自宅」に、機器 2 台（PC と モニター）と、その定義。結線は無い。
 // connectionOf() の既定は、その 2 台の HDMI どうし（PC の 11 → モニターの 21）。
 // warning はサーバが計算するもので、既定は null（ポートの形とオス・メスからは計算しない）
 // 部屋と家具は、既定では無い（rooms、furniture は空）。実物は、既定では置いていない（room_id が null）。
-// roomOf() の既定は「書斎」400 × 300、furnitureOf() の既定は、その部屋の「机」（50, 50）120 × 60
+// roomOf() の既定は「書斎」400 × 300、furnitureOf() の既定は、その部屋の「机」（50, 50）120 × 60。
+// 結線図は、既定では「全体」（id 1）の 1 枚。diagram_items を渡さなければ、すべての実物が「全体」に載り、
+// 位置は、並びの順に (0, 0)、(300, 0)、(600, 0)…（onDiagram() で、位置や図を決めて渡せる）
 
 export function placeOf(over: Partial<Place> = {}): Place {
   return { id: 1, name: '自宅', item_count: 0, updated_at: '2026-01-01T12:00:00Z', ...over }
@@ -69,8 +71,6 @@ export function itemOf(over: Partial<Item> = {}): Item {
     id: 1,
     definition_id: 1,
     name: null,
-    x: 0,
-    y: 0,
     cable_length_cm: null,
     room_id: null,
     plan_x_cm: null,
@@ -95,14 +95,22 @@ export function connectionOf(over: Partial<Connection> = {}): Connection {
   return { id: 1, a: { item_id: 1, port_id: 11 }, b: { item_id: 2, port_id: 21 }, warning: null, ...over }
 }
 
+// 結線図に載せる行（既定は「全体」（id 1）の (0, 0)）
+export function onDiagram(itemId: number, x = 0, y = 0, diagramId = 1): DiagramItem {
+  return { diagram_id: diagramId, item_id: itemId, x, y }
+}
+
 export function graphOf(over: Partial<Graph> = {}): Graph {
+  const items = over.items ?? [itemOf(), itemOf({ id: 2, definition_id: 2 })]
   return {
     place: { id: 1, name: '自宅' },
     definitions: [graphDefinitionOf(), monitorDefinition()],
-    items: [itemOf(), itemOf({ id: 2, definition_id: 2, x: 300, y: 0 })],
     connections: [],
     rooms: [],
     furniture: [],
+    diagrams: [{ id: 1, name: '全体' }],
     ...over,
+    items,
+    diagram_items: over.diagram_items ?? items.map((item, i) => onDiagram(item.id, 300 * i, 0)),
   }
 }

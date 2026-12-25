@@ -66,7 +66,7 @@ final class PlaceTablesTest extends TestCase
     private function addItem(int $place, int $definition): int
     {
         return $this->insert('items', [
-            'place_id' => $place, 'definition_id' => $definition, 'name' => null, 'diagram_x' => 0, 'diagram_y' => 0,
+            'place_id' => $place, 'definition_id' => $definition, 'name' => null,
             'cable_length_cm' => null, 'created_at' => self::T, 'updated_at' => self::T,
         ]);
     }
@@ -200,8 +200,9 @@ final class PlaceTablesTest extends TestCase
         }
         $this->assertSame('varchar(60)', $cols['places.name']);
         $this->assertSame('varchar(100) null', $cols['items.name']);
-        $this->assertSame('int', $cols['items.diagram_x']);
-        $this->assertSame('int', $cols['items.diagram_y']);
+        // 結線図での位置は diagram_items にある（区切り 7 の 0017 で、items の列を消した）
+        $this->assertArrayNotHasKey('items.diagram_x', $cols);
+        $this->assertArrayNotHasKey('items.diagram_y', $cols);
         $this->assertSame('decimal(5,1) null', $cols['items.cable_length_cm']);
         $this->assertSame('bigint unsigned', $cols['connections.a_port_id']);
         $this->assertArrayNotHasKey('items.owner_id', $cols); // 持ち主は、場所の持ち主で決まる

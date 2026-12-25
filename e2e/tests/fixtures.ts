@@ -166,8 +166,6 @@ export type Graph = {
     id: number
     definition_id: number
     name: string | null
-    x: number
-    y: number
     cable_length_cm: number | null
     room_id: number | null
     plan_x_cm: number | null
@@ -178,6 +176,9 @@ export type Graph = {
   connections: { id: number; a: End; b: End; warning: null | 'shape' | 'gender' }[]
   rooms: Room[]
   furniture: Furniture[]
+  diagrams: { id: number; name: string }[]
+  // 結線図に載っている実物と、その図の上の位置
+  diagram_items: { diagram_id: number; item_id: number; x: number; y: number }[]
 }
 export type Room = { id: number; name: string; width_cm: number; depth_cm: number }
 export type Furniture = { id: number; room_id: number; name: string; x_cm: number; y_cm: number; width_cm: number; depth_cm: number }
@@ -185,28 +186,60 @@ export type End = { item_id: number; port_id: number }
 export type AddedItem = { item: Graph['items'][number]; definition: Graph['definitions'][number] }
 export type Via = null | { item_id: number } | { definition_id: number; x: number; y: number }
 
-// API で場所を作り、id を返す
+// API で場所を作り、id を返す（場所には「全体」という結線図が 1 枚できる）
 export async function createPlace(page: Page, name: string): Promise<number> {
   const res = await page.request.post('/api/places', { headers: HEADERS, data: { name } })
   expect(res.status()).toBe(201)
   return (await res.json()).place.id as number
 }
 
-// API で実物を置く
+// 場所の最初の結線図（id の小さい順。場所を作るとできる「全体」）の id
+export async function firstDiagram(page: Page, placeId: number): Promise<number> {
+  const graph = await getGraph(page, placeId)
+  const first = graph.diagrams[0]
+  if (!first) throw new Error('結線図がありません')
+  return first.id
+}
+
+// API で結線図を作り、id を返す
+export async function createDiagram(page: Page, placeId: number, name: string): Promise<number> {
+  const res = await page.request.post(`/api/places/${placeId}/diagrams`, { headers: HEADERS, data: { name } })
+  expect(res.status()).toBe(201)
+  return (await res.json()).diagram.id as number
+}
+
+// API で、場所の実物を結線図に載せる（位置は省くと (0, 0)）
+export async function addToDiagram(page: Page, diagramId: number, items: { id: number; x?: number; y?: number }[]) {
+  const data = { items: items.map(({ id, x = 0, y = 0 }) => ({ id, x, y })) }
+  const res = await page.request.post(`/api/diagrams/${diagramId}/items`, { headers: HEADERS, data })
+  expect(res.status()).toBe(200)
+}
+
+// 実物の、結線図の上の位置（図を省くと、最初の図。載っていなければ undefined）
+export function positionOn(graph: Graph, itemId: number, diagramId = graph.diagrams[0]?.id) {
+  const row = graph.diagram_items.find((r) => r.diagram_id === diagramId && r.item_id === itemId)
+  return row ? { x: row.x, y: row.y } : undefined
+}
+
+// API で実物を置く。diagram_id（必須の欄）を省くと、場所の最初の結線図に載せる。
+// x、y は、その図の上の位置
 export async function addItem(
   page: Page,
   placeId: number,
-  item: { definition_id: number; name?: string | null; x?: number; y?: number; cable_length_cm?: number | null },
+  item: { definition_id: number; name?: string | null; x?: number; y?: number; cable_length_cm?: number | null; diagram_id?: number },
 ): Promise<AddedItem> {
-  const data = { name: null, x: 0, y: 0, cable_length_cm: null, ...item }
+  const diagram_id = item.diagram_id ?? (await firstDiagram(page, placeId))
+  const data = { name: null, x: 0, y: 0, cable_length_cm: null, ...item, diagram_id }
   const res = await page.request.post(`/api/places/${placeId}/items`, { headers: HEADERS, data })
   expect(res.status()).toBe(201)
   return (await res.json()) as AddedItem
 }
 
-// API でつなぐ。状態コードと本文を返す（409 を確かめるテストもあるので、ここでは決めつけない）
-export async function connect(page: Page, placeId: number, a: End, b: End, via: Via = null) {
-  const res = await page.request.post(`/api/places/${placeId}/connections`, { headers: HEADERS, data: { a, b, via } })
+// API でつなぐ。状態コードと本文を返す（409 を確かめるテストもあるので、ここでは決めつけない）。
+// ケーブルの定義から作るときは、作ったケーブルを diagramId の図（省くと、最初の図）に載せる
+export async function connect(page: Page, placeId: number, a: End, b: End, via: Via = null, diagramId?: number) {
+  const diagram_id = diagramId ?? (await firstDiagram(page, placeId))
+  const res = await page.request.post(`/api/places/${placeId}/connections`, { headers: HEADERS, data: { diagram_id, a, b, via } })
   return { status: res.status(), body: await res.json() }
 }
 

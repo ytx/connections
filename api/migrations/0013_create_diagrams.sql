@@ -1,0 +1,9 @@
+CREATE TABLE diagrams (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  place_id BIGINT UNSIGNED NOT NULL,
+  name VARCHAR(60) NOT NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  KEY ix_diagrams_place (place_id),
+  CONSTRAINT fk_diagrams_place FOREIGN KEY (place_id) REFERENCES places (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci

@@ -18,7 +18,8 @@ type Props = {
   returnFocus?: RefObject<HTMLElement | null>
 }
 
-// 端子から端子へ引いた後に、つなぎ方を選ぶ。直接、またはケーブルをはさむ
+// 端子から端子へ引いた後に、つなぎ方を選ぶ。直接、またはケーブルをはさむ。
+// 左のパネルの「選択」のタブの中に出す（図の上や下に差し込まない。図の位置と大きさは変わらない）
 export default function ConnectDialog({ graph, boxes, ends, actions, onDone, onCancel, returnFocus }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
@@ -41,20 +42,19 @@ export default function ConnectDialog({ graph, boxes, ends, actions, onDone, onC
     setError(unplacedText(outcome))
   }
 
-  // 定義から作るケーブルは、両端の箱の中ほどに置く
+  // 定義から作るケーブルは、この図の両端の箱の中ほどに置く
   const pickCable = (pick: SwapWith) => {
     if (pick.item_id !== undefined) return void send({ item_id: pick.item_id })
-    const at = (itemId: number) => graph.items.find((i) => i.id === itemId) ?? { x: 0, y: 0 }
+    const at = (itemId: number) => boxes.find((b) => b.itemId === itemId) ?? { x: 0, y: 0 }
     void send({ definition_id: pick.definition_id, ...cableMidpoint(at(ends.a.item_id), at(ends.b.item_id)) })
   }
 
   return (
     <section
       ref={container}
-      role="dialog"
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-ends`}
-      className="diagram-dialog"
+      className="panel-section connect-choice"
       tabIndex={-1}
       onKeyDown={onKeyDown}
     >

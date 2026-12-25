@@ -46,7 +46,7 @@ export const ROTATIONS = [0, 90, 180, 270] as const
 export const Rotation = z.literal(ROTATIONS)
 export type Rotation = z.infer<typeof Rotation>
 
-// 実物。名前は任意（null なら定義の名前を出す）。x、y は図の座標（整数）。
+// 実物。名前は任意（null なら定義の名前を出す）。結線図の上の位置は、図ごとに diagram_items が持つ。
 // cable_length_cm は、ケーブルの実物ごとの長さの上書き（ケーブルでなければ、いつも null）。
 // room_id は置いてある部屋（null は置いていない）。plan_x_cm、plan_y_cm は部屋の左上からの、実物の中心の位置（cm の整数）。
 // 置いていないときは、位置と高さが null、向きが 0
@@ -54,8 +54,6 @@ export const Item = z.object({
   id: z.int(),
   definition_id: z.int(),
   name: z.nullable(z.string()),
-  x: z.int(),
-  y: z.int(),
   cable_length_cm: z.nullable(z.number()),
   room_id: z.nullable(z.int()),
   plan_x_cm: z.nullable(z.int()),
@@ -104,7 +102,16 @@ export const Furniture = z.object({
 })
 export type Furniture = z.infer<typeof Furniture>
 
-// GET /places/{id}/graph の応答。部屋は id の順、家具はその場所の全部の部屋の分（id の順）
+// 結線図（1 つの場所に何枚でも。20 枚まで）。graph では作った順（id の順）
+export const GraphDiagram = z.object({ id: z.int(), name: z.string() })
+export type GraphDiagram = z.infer<typeof GraphDiagram>
+
+// 結線図に載っている実物と、その図の上の位置（図の座標。整数）。載っているかは、この行があるかで決める
+export const DiagramItem = z.object({ diagram_id: z.int(), item_id: z.int(), x: z.int(), y: z.int() })
+export type DiagramItem = z.infer<typeof DiagramItem>
+
+// GET /places/{id}/graph の応答。部屋は id の順、家具はその場所の全部の部屋の分（id の順）。
+// 結線図は id の順、diagram_items は diagram_id、item_id の順
 export const Graph = z.object({
   place: z.object({ id: z.int(), name: z.string() }),
   definitions: z.array(GraphDefinition),
@@ -112,6 +119,8 @@ export const Graph = z.object({
   connections: z.array(Connection),
   rooms: z.array(Room),
   furniture: z.array(Furniture),
+  diagrams: z.array(GraphDiagram),
+  diagram_items: z.array(DiagramItem),
 })
 export type Graph = z.infer<typeof Graph>
 
@@ -129,7 +138,7 @@ export type ConnectResult = z.infer<typeof ConnectResult>
 
 // ---- 送る本文の型。サーバはキーの組がちょうど合うものだけを受けるので、誤った組み合わせを型で書けないようにする
 
-// 実物を置く。名前と長さは省くと null
+// 実物を置く。名前と長さは省くと null。x、y は、開いている結線図の上の位置
 export type NewItem = {
   definition_id: number
   x: number
@@ -141,6 +150,7 @@ export type NewItem = {
 // 実物を変える。サーバは両方のキーを求める（変えない欄も、いまの値で送る）
 export type ItemUpdate = { name: string | null; cable_length_cm: number | null }
 
+// 結線図の上の位置（載せる、位置の保存）
 export type Position = { id: number; x: number; y: number }
 
 // 結線のはさみ方。直接（null）、置いてあるケーブル、ケーブルの定義から新しく作る（その位置に置く）
@@ -167,6 +177,9 @@ export type PlacementInput =
   | { room_id: null; x_cm?: never; y_cm?: never; rotation?: never; height_cm?: never }
   | { room_id: number; x_cm: number; y_cm: number; rotation: Rotation; height_cm: number | null }
 
-// 部屋の中の位置を、まとめて保存する。家具は左上の角、実物は中心
+// 部屋の中の位置を、まとめて保存する。家具は左上の角、実物は中心。
+// 家具を回すときだけ、家具の大きさ（幅と奥行きの両方）と、実物の向きを足す
 export type LayoutPosition = { id: number; x_cm: number; y_cm: number }
-export type RoomLayout = { furniture: LayoutPosition[]; items: LayoutPosition[] }
+export type FurnitureLayout = LayoutPosition & { width_cm?: number; depth_cm?: number }
+export type ItemLayout = LayoutPosition & { rotation?: Rotation }
+export type RoomLayout = { furniture: FurnitureLayout[]; items: ItemLayout[] }

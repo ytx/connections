@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { unplacedText } from '../outcome'
+import { usePlacePaths } from '../placePaths'
 import type { PlanCandidate } from './planModel'
 import type { PlanActions } from './usePlanActions'
 
@@ -10,6 +11,7 @@ type Props = { placeId: number; candidates: PlanCandidate[]; actions: PlanAction
 // どちらも、この部屋の真ん中に、向き 0、高さなしで置く（後から図で動かす）
 export default function UnplacedList({ placeId, candidates, actions }: Props) {
   const id = useId()
+  const paths = usePlacePaths()
   const heading = useRef<HTMLHeadingElement>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -22,7 +24,7 @@ export default function UnplacedList({ placeId, candidates, actions }: Props) {
   }
 
   return (
-    <section className="plan-side-section unplaced-list" aria-labelledby={`${id}-title`}>
+    <section className="panel-section unplaced-list" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>
         置けるもの
       </h2>
@@ -35,7 +37,7 @@ export default function UnplacedList({ placeId, candidates, actions }: Props) {
         <>
           <p className="plan-list-empty">置けるものは、ありません</p>
           <p>
-            <Link to={`/places/${placeId}`}>結線図で実物を足す</Link>
+            <Link to={paths.diagram(placeId)}>結線図で実物を足す</Link>
           </p>
         </>
       ) : (
