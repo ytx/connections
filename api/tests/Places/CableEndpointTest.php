@@ -9,6 +9,8 @@ use App\Places\Items;
 final class CableEndpointTest extends PlaceCase
 {
     private const VIA_MESSAGE = 'ポートが 2 個のケーブルを選んでください';
+    /** ケーブルを替えたとき、替わりのケーブルを、元の位置からずらす量（x、y とも） */
+    private const SWAP_OFFSET = 40;
 
     /** @var array{id:int, cookies:array<string,string>} */
     private array $a;
@@ -49,8 +51,10 @@ final class CableEndpointTest extends PlaceCase
         $this->assertSame(2, $this->rows('connections'));
 
         $item = $res->body['item'];
-        $this->assertSame(['definition_id' => $this->dpHdmi['id'], 'name' => null, 'x' => 150, 'y' => 40, 'cable_length_cm' => null,
+        $this->assertSame(['definition_id' => $this->dpHdmi['id'], 'name' => null, 'cable_length_cm' => null,
             'room_id' => null, 'plan_x_cm' => null, 'plan_y_cm' => null, 'rotation' => 0, 'height_cm' => null], array_diff_key($item, ['id' => 0]));
+        // 作ったケーブルは、送った図（「全体」）に、via の位置で載る
+        $this->assertSame([150, 40], $this->positionOn($this->whole(), $item['id']));
         $this->assertSame($this->dpHdmi['id'], $res->body['definition']['id']);
         $this->assertSame('cable', $res->body['definition']['kind']);
         $this->assertSame($this->dpHdmi['ports'], array_column($res->body['definition']['ports'], 'id'));
@@ -165,8 +169,8 @@ final class CableEndpointTest extends PlaceCase
     public function testTooManyItemsRollsBack(): void
     {
         $st = $this->pdo->prepare(
-            'INSERT INTO items (place_id, definition_id, name, diagram_x, diagram_y, cable_length_cm, created_at, updated_at)
-             VALUES (?, ?, NULL, 0, 0, NULL, ?, ?)'
+            'INSERT INTO items (place_id, definition_id, name, cable_length_cm, created_at, updated_at)
+             VALUES (?, ?, NULL, NULL, ?, ?)'
         );
         for ($i = $this->rows('items'); $i < Items::MAX_PER_PLACE; $i++) {
             $st->execute([$this->place['id'], $this->tv['id'], '2026-01-01 00:00:00', '2026-01-01 00:00:00']);
@@ -201,7 +205,11 @@ final class CableEndpointTest extends PlaceCase
         $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
         $new = $res->body['item'];
         $this->assertNotSame($old['id'], $new['id']);
-        $this->assertSame([$hdmi['id'], 150, 40], [$new['definition_id'], $new['x'], $new['y']]);
+        $this->assertSame($hdmi['id'], $new['definition_id']);
+        // 替わりのケーブルは、元のケーブルが載っていた図に、元の位置から決まった量ずらして載る（元のケーブルの箱と重ならないように）。
+        // 元のケーブルは、元の位置のまま残る
+        $this->assertSame([150 + self::SWAP_OFFSET, 40 + self::SWAP_OFFSET], $this->positionOn($this->whole(), $new['id']));
+        $this->assertSame([150, 40], $this->positionOn($this->whole(), $old['id']));
         $this->assertSame($hdmi['id'], $res->body['definition']['id']);
         $expected = [
             [$this->t['id'], $this->tv['ports'][0], $new['id'], $hdmi['ports'][1], null],
@@ -222,7 +230,8 @@ final class CableEndpointTest extends PlaceCase
     public function testSwapToPlacedCable(): void
     {
         $old = $this->connectTvMonitor(['definition_id' => $this->dpHdmi['id'], 'x' => 0, 'y' => 0])->body['item'];
-        $spare = $this->item($this->a['cookies'], $this->place['id'], $this->dpHdmi['id'], ['x' => 9, 'y' => 9]);
+        $spare = $this->bareItem($this->a['cookies'], $this->place['id'], $this->dpHdmi['id'], ['x' => 9, 'y' => 9]);
+        $rows = $this->diagramRows();
         $res = $this->call('POST', "/items/{$old['id']}/swap", ['item_id' => $spare['id']], $this->a['cookies']);
         $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
         $this->assertNull($res->body['item']);
@@ -231,6 +240,47 @@ final class CableEndpointTest extends PlaceCase
             [$this->t['id'], $this->tv['ports'][0], $spare['id'], $this->dpHdmi['ports'][1], null],
             [$spare['id'], $this->dpHdmi['ports'][0], $this->m['id'], $this->monitor['ports'][0], null],
         ], array_map(self::flat(...), $res->body['connections']));
+        $this->assertSame(4, $this->rows('items'));
+        // すでにある実物へ替えるときは、図の載せ方を変えない（替わりのケーブルを、どの図にも足さない）
+        $this->assertSame($rows, $this->diagramRows());
+    }
+
+    public function testSwapPutsNewCableOnEveryDiagramOfTheOriginal(): void
+    {
+        $c = $this->a['cookies'];
+        $whole = $this->whole();
+        $second = $this->diagram($this->place['id'], '2 枚目');
+        $third = $this->diagram($this->place['id'], '3 枚目');
+        $old = $this->connectTvMonitor(['definition_id' => $this->dpHdmi['id'], 'x' => 100000, 'y' => -100000])->body['item'];
+        $this->onDiagram($second, $old['id'], -7, 8);
+        $this->onDiagram($third, $this->t['id']);
+        $hdmi = $this->definitionWith($c, 'cable', [['hdmi', 'male'], ['hdmi', 'male']], 'HDMI ケーブル');
+        $res = $this->call('POST', "/items/{$old['id']}/swap", ['definition_id' => $hdmi['id']], $c);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $new = $res->body['item']['id'];
+        // 元のケーブルが載っていた 2 枚に載る。座標の上限は越えない。元のケーブルが無い図（3 枚目）には載せない
+        $this->assertSame([100000, -100000 + self::SWAP_OFFSET], $this->positionOn($whole, $new));
+        $this->assertSame([-7 + self::SWAP_OFFSET, 8 + self::SWAP_OFFSET], $this->positionOn($second, $new));
+        $this->assertNull($this->positionOn($third, $new));
+        $graph = $this->graph($c, $this->place['id']);
+        $this->assertSame(
+            [[$whole, $new], [$second, $new]],
+            array_values(array_map(
+                static fn (array $r): array => [$r['diagram_id'], $r['item_id']],
+                array_filter($graph['diagram_items'], static fn (array $r): bool => $r['item_id'] === $new),
+            )),
+        );
+    }
+
+    public function testSwapOfCableOnNoDiagram(): void
+    {
+        // 元のケーブルが、どの図にも載っていなければ、替わりも載せない
+        $old = $this->connectTvMonitor(['definition_id' => $this->dpHdmi['id'], 'x' => 0, 'y' => 0])->body['item'];
+        $this->pdo->prepare('DELETE FROM diagram_items WHERE item_id = ?')->execute([$old['id']]);
+        $rows = $this->diagramRows();
+        $res = $this->call('POST', "/items/{$old['id']}/swap", ['definition_id' => $this->dpHdmi['id']], $this->a['cookies']);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame($rows, $this->diagramRows());
         $this->assertSame(4, $this->rows('items'));
     }
 
@@ -243,7 +293,9 @@ final class CableEndpointTest extends PlaceCase
         $res = $this->call('POST', "/items/{$cable['id']}/swap", ['definition_id' => $hdmi['id']], $this->a['cookies']);
         $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
         $new = $res->body['item'];
-        $this->assertSame([5, 6], [$new['x'], $new['y']]);
+        // 片側だけつながったケーブルは箱で描かれるので、元のケーブルの箱（つながっていない実物）と重ならない位置に載る
+        $this->assertSame([5 + self::SWAP_OFFSET, 6 + self::SWAP_OFFSET], $this->positionOn($this->whole(), $new['id']));
+        $this->assertSame([5, 6], $this->positionOn($this->whole(), $cable['id']));
         // 2 個目のポートへ移る。HDMI メスとメスなので gender
         $this->assertSame([[$this->t['id'], $this->tv['ports'][0], $new['id'], $hdmi['ports'][1], 'gender']], array_map(self::flat(...), $res->body['connections']));
         $this->assertSame(1, $this->rows('connections'));
@@ -299,6 +351,26 @@ final class CableEndpointTest extends PlaceCase
         $this->assertSame($missing->body, $theirs->body);
         $this->assertSame(3, $this->rows('items'));
         $this->assertSame([$old['id']], array_map('intval', $this->pdo->query('SELECT DISTINCT b_item_id FROM connections WHERE a_item_id = ' . $this->t['id'])->fetchAll(\PDO::FETCH_COLUMN)));
+    }
+
+    private function whole(): int
+    {
+        return $this->wholeOf($this->place['id']);
+    }
+
+    /** 実物の、図の上の位置。載っていなければ null @return array{0:int,1:int}|null */
+    private function positionOn(int $diagramId, int $itemId): ?array
+    {
+        $st = $this->pdo->prepare('SELECT x, y FROM diagram_items WHERE diagram_id = ? AND item_id = ?');
+        $st->execute([$diagramId, $itemId]);
+        $r = $st->fetch(\PDO::FETCH_ASSOC);
+        return is_array($r) ? [(int) $r['x'], (int) $r['y']] : null;
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function diagramRows(): array
+    {
+        return $this->pdo->query('SELECT * FROM diagram_items ORDER BY diagram_id, item_id')->fetchAll(\PDO::FETCH_ASSOC);
     }
 
     /** @param array<string,mixed>|null $via */

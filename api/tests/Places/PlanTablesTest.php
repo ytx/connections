@@ -69,13 +69,13 @@ final class PlanTablesTest extends TestCase
             ]);
         }
         $placed = $this->insert('items', [
-            'place_id' => $place, 'definition_id' => $def, 'name' => null, 'diagram_x' => 0, 'diagram_y' => 0, 'cable_length_cm' => null,
+            'place_id' => $place, 'definition_id' => $def, 'name' => null, 'cable_length_cm' => null,
             'room_id' => $room, 'plan_x_cm' => 100, 'plan_y_cm' => 50, 'rotation' => 90, 'height_cm' => '72.5',
             'created_at' => self::T, 'updated_at' => self::T,
         ]);
         // 配置の列を省いた実物（区切り 5 の INSERT と同じ形）
         $loose = $this->insert('items', [
-            'place_id' => $place, 'definition_id' => $def, 'name' => null, 'diagram_x' => 0, 'diagram_y' => 0, 'cable_length_cm' => null,
+            'place_id' => $place, 'definition_id' => $def, 'name' => null, 'cable_length_cm' => null,
             'created_at' => self::T, 'updated_at' => self::T,
         ]);
         $this->insert('connections', [

@@ -5,7 +5,7 @@ namespace App\Places;
 
 /**
  * 結線図に実物を載せる・外す、図ごとの位置の保存（diagram_items の読み書き）。HTTP のことは知らない。
- * 図に載せても、外しても、位置を変えても、実物の行（updated_at、items.diagram_x と diagram_y）は変えない。
+ * 図に載せても、外しても、位置を変えても、実物の行（updated_at）と図の行（updated_at）は変えない。
  *
  * ロックの順は Placement::layout と同じ：トランザクションの前に Diagrams::placeIdOf で場所の id を読み、
  * トランザクションの最初の文で Places::ownedBy($placeId, $ownerId, true) で場所の行を押さえ、
@@ -16,6 +16,11 @@ final class DiagramItems
 {
     public const NOT_IN_PLACE_MESSAGE = 'この場所に無い実物があります。読み込み直してください';
     public const NOT_ON_MESSAGE = 'この図に載っていない実物があります。読み込み直してください';
+    /**
+     * ケーブルを定義から替えたとき、替わりのケーブルを、元のケーブルの位置から、x、y ともに、これだけずらして載せる。
+     * 元のケーブルは図に残る（結線が 0 の箱になる）ので、同じ位置だと、片側だけつながった替わりの箱が、元の箱の下に隠れる
+     */
+    public const SWAP_OFFSET = 40;
 
     /**
      * @param Places $places 場所の持ち主の確かめと、場所の行のロックに使う（同じ PDO のもの）
@@ -106,6 +111,15 @@ final class DiagramItems
     }
 
     /**
+     * 図が、その場所のものか（場所の行を押さえた後の読み直し。Diagrams::inLockedPlace と同じ）。
+     * 呼ぶ側が、トランザクションを開き、Places::ownedBy($placeId, $ownerId, true) で場所の行を押さえてから呼ぶ
+     */
+    public function diagramInLockedPlace(int $diagramId, int $placeId): bool
+    {
+        return $this->diagrams->inLockedPlace($diagramId, $placeId);
+    }
+
+    /**
      * 作ったばかりの実物を、図に載せる（実物を作る API、ケーブルをはさむ API が、同じトランザクションの中で使う）。
      * 呼ぶ側が、トランザクションを開き、Places::ownedBy($placeId, $ownerId, true) で場所の行を押さえてから呼ぶ
      *
@@ -119,6 +133,31 @@ final class DiagramItems
         $this->pdo->prepare(
             'INSERT INTO diagram_items (diagram_id, item_id, x, y) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE diagram_id = diagram_id'
         )->execute([$diagramId, $itemId, $x, $y]);
+    }
+
+    /**
+     * 実物 $fromItemId が載っている図の全部に、実物 $toItemId を、位置を SWAP_OFFSET だけずらして載せる
+     * （ケーブルを定義から替えたとき。座標は ItemInput::MAX_COORD を越えない）。$fromItemId がどの図にも載っていなければ、何もしない。
+     * 呼ぶ側が、トランザクションを開き、Places::ownedBy($placeId, $ownerId, true) で場所の行を押さえてから呼ぶ。
+     * 2 つの実物は、同じ場所のものであること（図に載っている行は、載せたときに同じ場所の実物だと確かめてある）。
+     * 元の行は、ロックなしで読む（場所の行のロックの後なので、最新の内容。ロックして読むと、すき間のロックが、ほかの場所の書き込みと絡む）
+     */
+    public function copyInLockedPlace(int $fromItemId, int $toItemId): void
+    {
+        $st = $this->pdo->prepare('SELECT diagram_id, x, y FROM diagram_items WHERE item_id = ? ORDER BY diagram_id');
+        $st->execute([$fromItemId]);
+        $rows = $st->fetchAll(\PDO::FETCH_ASSOC);
+        if ($rows === []) {
+            return;
+        }
+        $shift = static fn (mixed $v): int => min((int) $v + self::SWAP_OFFSET, ItemInput::MAX_COORD);
+        $params = [];
+        foreach ($rows as $r) {
+            array_push($params, (int) $r['diagram_id'], $toItemId, $shift($r['x']), $shift($r['y']));
+        }
+        $this->pdo->prepare(
+            'INSERT INTO diagram_items (diagram_id, item_id, x, y) VALUES ' . implode(', ', array_fill(0, count($rows), '(?, ?, ?, ?)'))
+        )->execute($params);
     }
 
     /**

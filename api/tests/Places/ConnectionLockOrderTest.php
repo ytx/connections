@@ -4,6 +4,9 @@ declare(strict_types=1);
 namespace Tests\Places;
 
 use App\Places\Connections;
+use App\Places\DiagramItems;
+use App\Places\Diagrams;
+use App\Places\InvalidConnection;
 use App\Places\Items;
 use App\Places\Places;
 
@@ -46,8 +49,7 @@ final class ConnectionLockOrderTest extends PlaceCase
         $before = $this->snapshot();
         $second = RecordingPdo::open();
         $second->exec('SET SESSION innodb_lock_wait_timeout = 1');
-        $places = new Places($second, $this->clock->closure());
-        $connections = new Connections($second, $this->clock->closure(), $places, new Items($second, $this->clock->closure(), $places));
+        $connections = $this->connections($second);
 
         $this->pdo->beginTransaction();
         $this->pdo->prepare('SELECT id FROM places WHERE id = ? FOR UPDATE')->execute([$this->f['place']]);
@@ -75,6 +77,47 @@ final class ConnectionLockOrderTest extends PlaceCase
         $this->assertLocksPlaceFirst(static function (Connections $c, array $f): void {
             $c->connect($f['place'], $f['owner'], ['item_id' => $f['tv'], 'port_id' => $f['tvPort']], ['item_id' => $f['stick'], 'port_id' => $f['stickPort']], null);
         });
+    }
+
+    public function testConnectWithDiagramLocksPlaceFirst(): void
+    {
+        // 新しいケーブルを作らないときも、送った図の確かめは、場所の行のロックの後
+        $this->assertLocksPlaceFirst(function (Connections $c, array $f): void {
+            $c->connect($f['place'], $f['owner'], ['item_id' => $f['tv'], 'port_id' => $f['tvPort']], ['item_id' => $f['stick'], 'port_id' => $f['stickPort']], null, $this->wholeOf($f['place']));
+        });
+    }
+
+    public function testDiagramRemovedBeforeLockIsRejected(): void
+    {
+        // トランザクションの直前に図が消されても、ロックの後に読み直すので、消えた図を受けない（何も書き換えない）
+        $second = RecordingPdo::open();
+        $whole = $this->wholeOf($this->f['place']);
+        $second->beforeBegin = function () use ($second, $whole): void {
+            $second->beforeBegin = null;
+            $this->pdo->prepare('DELETE FROM diagrams WHERE id = ?')->execute([$whole]);
+        };
+        $before = $this->snapshot();
+        try {
+            $this->connections($second)->connect(
+                $this->f['place'],
+                $this->f['owner'],
+                ['item_id' => $this->f['tv'], 'port_id' => $this->f['tvPort']],
+                ['item_id' => $this->f['stick'], 'port_id' => $this->f['stickPort']],
+                null,
+                $whole,
+            );
+            $this->fail('消えた図を受けた');
+        } catch (InvalidConnection $e) {
+            $this->assertSame(['diagram_id' => 'この場所の結線図を選んでください'], $e->fields);
+        }
+        $this->assertSame($before, $this->snapshot());
+    }
+
+    private function connections(\PDO $pdo): Connections
+    {
+        $places = new Places($pdo, $this->clock->closure());
+        $diagramItems = new DiagramItems($pdo, $places, new Diagrams($pdo, $this->clock->closure(), $places));
+        return new Connections($pdo, $this->clock->closure(), $places, new Items($pdo, $this->clock->closure(), $places, $diagramItems), $diagramItems);
     }
 
     public function testConnectViaNewCableLocksPlaceFirst(): void

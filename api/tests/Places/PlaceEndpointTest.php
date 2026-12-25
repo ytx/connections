@@ -57,8 +57,8 @@ final class PlaceEndpointTest extends PlaceCase
         $other = $this->place($this->a['cookies'], '実家');
         $def = $this->insertDefinition($this->a['id']);
         $st = $this->pdo->prepare(
-            'INSERT INTO items (place_id, definition_id, name, diagram_x, diagram_y, cable_length_cm, created_at, updated_at)
-             VALUES (?, ?, NULL, 0, 0, NULL, ?, ?)'
+            'INSERT INTO items (place_id, definition_id, name, cable_length_cm, created_at, updated_at)
+             VALUES (?, ?, NULL, NULL, ?, ?)'
         );
         foreach ([$place['id'], $place['id'], $other['id']] as $p) {
             $st->execute([$p, $def, '2026-01-01 00:00:00', '2026-01-01 00:00:00']);
@@ -103,8 +103,8 @@ final class PlaceEndpointTest extends PlaceCase
         $place = $this->place($this->a['cookies']);
         $def = $this->insertDefinition($this->a['id']);
         $this->pdo->prepare(
-            'INSERT INTO items (place_id, definition_id, name, diagram_x, diagram_y, cable_length_cm, created_at, updated_at)
-             VALUES (?, ?, NULL, 0, 0, NULL, ?, ?)'
+            'INSERT INTO items (place_id, definition_id, name, cable_length_cm, created_at, updated_at)
+             VALUES (?, ?, NULL, NULL, ?, ?)'
         )->execute([$place['id'], $def, '2026-01-01 00:00:00', '2026-01-01 00:00:00']);
         $this->assertSame(200, $this->call('DELETE', '/places/' . $place['id'], null, $this->a['cookies'])->status);
         $this->assertSame(0, $this->rows('items'));

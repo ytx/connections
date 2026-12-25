@@ -56,9 +56,13 @@ final class ConnectionController
         } catch (\InvalidArgumentException $ex) {
             $e['via'] = $ex->getMessage();
         }
+        // 開いている結線図。定義から新しいケーブルを作るときは必須（作ったケーブルを載せる）。そのほかは任意で、送られたら確かめる
         $diagramId = null;
         try {
             $diagramId = ItemInput::diagramId($body['diagram_id'] ?? null);
+            if ($diagramId === null && isset($via['definition_id'])) {
+                $e['diagram_id'] = ItemInput::DIAGRAM_MESSAGE;
+            }
         } catch (\InvalidArgumentException $ex) {
             $e['diagram_id'] = $ex->getMessage();
         }
@@ -124,7 +128,7 @@ final class ConnectionController
         } catch (TooManyItems) {
             throw new HttpError(409, 'TOO_MANY', Items::TOO_MANY_MESSAGE);
         } catch (InvalidPlacement $e) {
-            // はさんだケーブルを載せる図が、この場所のものでない・無い（ほかの人の図も、同じ文）
+            // はさんだケーブルを載せる図が、この場所のものでない・無い（ほかの人の図も、同じ文）。Connections が先に確かめるので、起きないはず
             throw ItemInput::invalid([$e->field => $e->getMessage()]);
         }
     }

@@ -25,14 +25,6 @@ final class DiagramItemEndpointTest extends PlaceCase
         $this->b = $this->login('b@example.com');
     }
 
-    /** 場所の「全体」（最初に作られた図）の id */
-    private function wholeOf(int $placeId): int
-    {
-        $st = $this->pdo->prepare('SELECT MIN(id) FROM diagrams WHERE place_id = ?');
-        $st->execute([$placeId]);
-        return (int) $st->fetchColumn();
-    }
-
     /** 図に載っている行（item_id の順） @return list<array{0:int,1:int,2:int}> 実物の id、x、y */
     private function on(int $diagramId): array
     {
@@ -60,8 +52,8 @@ final class DiagramItemEndpointTest extends PlaceCase
         $place = $this->place($this->a['cookies']);
         $diagram = $this->diagram($place['id'], 'テレビまわり');
         $def = $this->create($this->a['cookies']);
-        $i1 = $this->item($this->a['cookies'], $place['id'], $def['id'], ['x' => 1, 'y' => 2]);
-        $i2 = $this->item($this->a['cookies'], $place['id'], $def['id'], ['x' => 3, 'y' => 4]);
+        $i1 = $this->bareItem($this->a['cookies'], $place['id'], $def['id'], ['x' => 1, 'y' => 2]);
+        $i2 = $this->bareItem($this->a['cookies'], $place['id'], $def['id'], ['x' => 3, 'y' => 4]);
         return compact('place', 'diagram', 'i1', 'i2', 'def');
     }
 
@@ -85,11 +77,10 @@ final class DiagramItemEndpointTest extends PlaceCase
         $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
         $this->assertSame(['ok' => true], $res->body);
         $this->assertSame([[$f['i1']['id'], 10, -20]], $this->on($f['diagram']));
-        // ほかの図（全体）には載らない。実物の位置（古い列）は変わらない
+        // ほかの図（全体）には載らない
         $this->assertSame([], $this->on($this->wholeOf($f['place']['id'])));
         $graph = $this->graph($this->a['cookies'], $f['place']['id']);
         $this->assertSame([['diagram_id' => $f['diagram'], 'item_id' => $f['i1']['id'], 'x' => 10, 'y' => -20]], $graph['diagram_items']);
-        $this->assertSame([1, 2], [$graph['items'][0]['x'], $graph['items'][0]['y']]);
     }
 
     public function testAddMany(): void
@@ -107,6 +98,8 @@ final class DiagramItemEndpointTest extends PlaceCase
     {
         $f = $this->fixture();
         $this->onDiagram($f['diagram'], $f['i1']['id'], 5, 6);
+        $stamps = $this->stamps();
+        $this->clock->advance(3600);
         $res = $this->add($f['diagram'], ['items' => [
             ['id' => $f['i1']['id'], 'x' => 99, 'y' => 99],
             ['id' => $f['i2']['id'], 'x' => 7, 'y' => 8],
@@ -117,13 +110,24 @@ final class DiagramItemEndpointTest extends PlaceCase
         $again = $this->add($f['diagram'], ['items' => [['id' => $f['i1']['id'], 'x' => 1, 'y' => 1]]]);
         $this->assertSame(200, $again->status);
         $this->assertSame([[$f['i1']['id'], 5, 6], [$f['i2']['id'], 7, 8]], $this->on($f['diagram']));
+        // 載せても、実物と図の updated_at は変わらない（位置と並びは内容ではない）
+        $this->assertSame($stamps, $this->stamps());
+    }
+
+    /** 実物と図の updated_at（id の順） @return array{items:list<string>, diagrams:list<string>} */
+    private function stamps(): array
+    {
+        return [
+            'items' => $this->pdo->query('SELECT updated_at FROM items ORDER BY id')->fetchAll(\PDO::FETCH_COLUMN),
+            'diagrams' => $this->pdo->query('SELECT updated_at FROM diagrams ORDER BY id')->fetchAll(\PDO::FETCH_COLUMN),
+        ];
     }
 
     public function testAddCable(): void
     {
         $f = $this->fixture();
         $cable = $this->definitionWith($this->a['cookies'], 'cable', [['hdmi', 'male'], ['hdmi', 'male']], 'HDMI ケーブル');
-        $c = $this->item($this->a['cookies'], $f['place']['id'], $cable['id']);
+        $c = $this->bareItem($this->a['cookies'], $f['place']['id'], $cable['id']);
         $res = $this->add($f['diagram'], ['items' => [['id' => $c['id'], 'x' => 30, 'y' => 40]]]);
         $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
         $this->assertSame([[$c['id'], 30, 40]], $this->on($f['diagram']));
@@ -134,7 +138,7 @@ final class DiagramItemEndpointTest extends PlaceCase
         $place = $this->place($this->a['cookies']);
         $def = $this->create($this->a['cookies']);
         $t = '2026-01-01 00:00:00';
-        $st = $this->pdo->prepare('INSERT INTO items (place_id, definition_id, diagram_x, diagram_y, created_at, updated_at) VALUES (?, ?, 0, 0, ?, ?)');
+        $st = $this->pdo->prepare('INSERT INTO items (place_id, definition_id, created_at, updated_at) VALUES (?, ?, ?, ?)');
         $rows = [];
         for ($i = 0; $i < 300; $i++) {
             $st->execute([$place['id'], $def['id'], $t, $t]);
@@ -201,9 +205,9 @@ final class DiagramItemEndpointTest extends PlaceCase
     {
         $f = $this->fixture();
         $other = $this->place($this->a['cookies'], '実家');
-        $far = $this->item($this->a['cookies'], $other['id'], $f['def']['id']);
+        $far = $this->bareItem($this->a['cookies'], $other['id'], $f['def']['id']);
         $bPlace = $this->place($this->b['cookies']);
-        $theirs = $this->item($this->b['cookies'], $bPlace['id'], $this->create($this->b['cookies'])['id']);
+        $theirs = $this->bareItem($this->b['cookies'], $bPlace['id'], $this->create($this->b['cookies'])['id']);
         $this->onDiagram($f['diagram'], $f['i1']['id'], 5, 6);
         $before = $this->allRows();
 
@@ -252,8 +256,8 @@ final class DiagramItemEndpointTest extends PlaceCase
         $second = $this->diagram($place['id']);
         $tv = $this->definitionWith($c, 'device', [['hdmi', 'female']], 'テレビ');
         $stick = $this->definitionWith($c, 'device', [['hdmi', 'male']], 'スティック');
-        $t = $this->item($c, $place['id'], $tv['id']);
-        $s = $this->item($c, $place['id'], $stick['id']);
+        $t = $this->bareItem($c, $place['id'], $tv['id']);
+        $s = $this->bareItem($c, $place['id'], $stick['id']);
         $this->assertSame(201, $this->connect($c, $place['id'], [$t['id'], $tv['ports'][0]], [$s['id'], $stick['ports'][0]])->status);
         $room = $this->room($c, $place['id']);
         $this->placeItem($c, $t['id'], $room['id'], ['x_cm' => 120, 'y_cm' => 80, 'rotation' => 90]);
@@ -335,7 +339,7 @@ final class DiagramItemEndpointTest extends PlaceCase
         // i2 は全体にだけ載っている
         $this->onDiagram($whole, $f['i2']['id'], 7, 8);
         $other = $this->place($this->a['cookies'], '実家');
-        $far = $this->item($this->a['cookies'], $other['id'], $f['def']['id']);
+        $far = $this->bareItem($this->a['cookies'], $other['id'], $f['def']['id']);
         $this->onDiagram($this->wholeOf($other['id']), $far['id']);
         $before = $this->allRows();
 

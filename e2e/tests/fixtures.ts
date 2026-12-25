@@ -221,14 +221,14 @@ export function positionOn(graph: Graph, itemId: number, diagramId = graph.diagr
   return row ? { x: row.x, y: row.y } : undefined
 }
 
-// API で実物を置く。diagram_id を省くと、場所の最初の結線図に載せる（null なら、どの図にも載せない）。
+// API で実物を置く。diagram_id（必須の欄）を省くと、場所の最初の結線図に載せる。
 // x、y は、その図の上の位置
 export async function addItem(
   page: Page,
   placeId: number,
-  item: { definition_id: number; name?: string | null; x?: number; y?: number; cable_length_cm?: number | null; diagram_id?: number | null },
+  item: { definition_id: number; name?: string | null; x?: number; y?: number; cable_length_cm?: number | null; diagram_id?: number },
 ): Promise<AddedItem> {
-  const diagram_id = item.diagram_id === undefined ? await firstDiagram(page, placeId) : item.diagram_id
+  const diagram_id = item.diagram_id ?? (await firstDiagram(page, placeId))
   const data = { name: null, x: 0, y: 0, cable_length_cm: null, ...item, diagram_id }
   const res = await page.request.post(`/api/places/${placeId}/items`, { headers: HEADERS, data })
   expect(res.status()).toBe(201)

@@ -32,7 +32,7 @@ final class GraphEndpointTest extends PlaceCase
             [
                 'place' => ['id' => $place['id'], 'name' => '書斎'], 'definitions' => [], 'items' => [], 'connections' => [], 'rooms' => [], 'furniture' => [],
                 // 場所を作ると「全体」の図が 1 枚できる
-                'diagrams' => [['id' => $this->wholeDiagramId($place['id']), 'name' => '全体']], 'diagram_items' => [],
+                'diagrams' => [['id' => $this->wholeOf($place['id']), 'name' => '全体']], 'diagram_items' => [],
             ],
             $this->graph($this->a['cookies'], $place['id']),
         );
@@ -57,6 +57,11 @@ final class GraphEndpointTest extends PlaceCase
 
         $graph = $this->graph($this->a['cookies'], $place['id']);
         $this->assertSame([$i1, $i2, $i3], $graph['items']);
+        // 実物に、結線図での位置（x、y）は無い（図ごとの位置は diagram_items）
+        $this->assertSame(
+            ['id', 'definition_id', 'name', 'cable_length_cm', 'room_id', 'plan_x_cm', 'plan_y_cm', 'rotation', 'height_cm'],
+            array_keys($graph['items'][0]),
+        );
         $this->assertSame([], $graph['connections']);
         $this->assertCount(2, $graph['definitions']);
         // 定義は id の順
@@ -171,8 +176,8 @@ final class GraphEndpointTest extends PlaceCase
             }
         }
         $st = $this->pdo->prepare(
-            'INSERT INTO items (place_id, definition_id, name, diagram_x, diagram_y, cable_length_cm, created_at, updated_at)
-             VALUES (?, ?, NULL, 0, 0, NULL, ?, ?)'
+            'INSERT INTO items (place_id, definition_id, name, cable_length_cm, created_at, updated_at)
+             VALUES (?, ?, NULL, NULL, ?, ?)'
         );
         for ($i = 0; $i < Items::MAX_PER_PLACE; $i++) {
             $st->execute([$place['id'], $defs[$i % 30], '2026-01-01 00:00:00', '2026-01-01 00:00:00']);
@@ -194,7 +199,7 @@ final class GraphEndpointTest extends PlaceCase
         }
         // すべての実物を、「全体」ともう 1 枚の図に載せる（図に載っている行 600 個）
         $second = $this->diagram($place['id'], 'もう 1 枚');
-        foreach ([$this->wholeDiagramId($place['id']), $second] as $d) {
+        foreach ([$this->wholeOf($place['id']), $second] as $d) {
             $this->pdo->prepare('INSERT INTO diagram_items (diagram_id, item_id, x, y) SELECT ?, id, 0, 0 FROM items WHERE place_id = ?')->execute([$d, $place['id']]);
         }
         $places = new Places($this->pdo, $this->clock->closure());
@@ -222,14 +227,6 @@ final class GraphEndpointTest extends PlaceCase
         // 区切り 7 で、図と、図に載っている行の 2 回が増えた
         $this->assertLessThanOrEqual(11, $used, "問い合わせ $used 回");
         $this->assertNull($graph->load($place['id'], $this->b['id']));
-    }
-
-    /** 場所を作るとできる「全体」の図の id */
-    private function wholeDiagramId(int $placeId): int
-    {
-        $st = $this->pdo->prepare('SELECT MIN(id) FROM diagrams WHERE place_id = ?');
-        $st->execute([$placeId]);
-        return (int) $st->fetchColumn();
     }
 
     private function questions(): int

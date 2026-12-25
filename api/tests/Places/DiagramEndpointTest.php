@@ -33,19 +33,6 @@ final class DiagramEndpointTest extends PlaceCase
         return $this->pdo->query('SELECT * FROM diagram_items ORDER BY diagram_id, item_id')->fetchAll(\PDO::FETCH_ASSOC);
     }
 
-    private function putOn(int $diagramId, int $itemId, int $x = 0, int $y = 0): void
-    {
-        $this->pdo->prepare('INSERT INTO diagram_items (diagram_id, item_id, x, y) VALUES (?, ?, ?, ?)')->execute([$diagramId, $itemId, $x, $y]);
-    }
-
-    /** 場所の最初の図（場所を作ると、できる「全体」）の id */
-    private function wholeOf(int $placeId): int
-    {
-        $st = $this->pdo->prepare('SELECT MIN(id) FROM diagrams WHERE place_id = ?');
-        $st->execute([$placeId]);
-        return (int) $st->fetchColumn();
-    }
-
     public function testConstants(): void
     {
         $this->assertSame('全体', Diagrams::DEFAULT_NAME);
@@ -99,13 +86,13 @@ final class DiagramEndpointTest extends PlaceCase
         $whole = $this->wholeOf($place['id']);
         $second = $this->diagram($place['id'], 'テレビまわり');
         $def = $this->create($this->a['cookies']);
-        $i1 = $this->item($this->a['cookies'], $place['id'], $def['id']);
-        $i2 = $this->item($this->a['cookies'], $place['id'], $def['id']);
-        $far = $this->item($this->a['cookies'], $other['id'], $def['id']);
-        $this->putOn($second, $i1['id'], 5, 6);
-        $this->putOn($whole, $i2['id'], -10, 20);
-        $this->putOn($whole, $i1['id'], 1, 2);
-        $this->putOn($this->wholeOf($other['id']), $far['id'], 9, 9);
+        $i1 = $this->bareItem($this->a['cookies'], $place['id'], $def['id']);
+        $i2 = $this->bareItem($this->a['cookies'], $place['id'], $def['id']);
+        $far = $this->bareItem($this->a['cookies'], $other['id'], $def['id']);
+        $this->onDiagram($second, $i1['id'], 5, 6);
+        $this->onDiagram($whole, $i2['id'], -10, 20);
+        $this->onDiagram($whole, $i1['id'], 1, 2);
+        $this->onDiagram($this->wholeOf($other['id']), $far['id'], 9, 9);
 
         $graph = $this->graph($this->a['cookies'], $place['id']);
         // diagram_id、item_id の順。ほかの場所の行は出ない
@@ -114,9 +101,9 @@ final class DiagramEndpointTest extends PlaceCase
             ['diagram_id' => $whole, 'item_id' => $i2['id'], 'x' => -10, 'y' => 20],
             ['diagram_id' => $second, 'item_id' => $i1['id'], 'x' => 5, 'y' => 6],
         ], $graph['diagram_items']);
-        // 実物の x、y は、まだ残す
-        $this->assertArrayHasKey('x', $graph['items'][0]);
-        $this->assertArrayHasKey('y', $graph['items'][0]);
+        // 実物には、結線図での位置（x、y）を持たない
+        $this->assertArrayNotHasKey('x', $graph['items'][0]);
+        $this->assertArrayNotHasKey('y', $graph['items'][0]);
     }
 
     public function testUpdate(): void
@@ -143,12 +130,12 @@ final class DiagramEndpointTest extends PlaceCase
         $keep = $this->diagram($place['id'], '残す');
         $tv = $this->definitionWith($this->a['cookies'], 'device', [['hdmi', 'female']], 'テレビ');
         $stick = $this->definitionWith($this->a['cookies'], 'device', [['hdmi', 'male']], 'スティック');
-        $t = $this->item($this->a['cookies'], $place['id'], $tv['id']);
-        $s = $this->item($this->a['cookies'], $place['id'], $stick['id']);
+        $t = $this->bareItem($this->a['cookies'], $place['id'], $tv['id']);
+        $s = $this->bareItem($this->a['cookies'], $place['id'], $stick['id']);
         $this->assertSame(201, $this->connect($this->a['cookies'], $place['id'], [$t['id'], $tv['ports'][0]], [$s['id'], $stick['ports'][0]])->status);
         foreach ([$whole, $keep] as $d) {
-            $this->putOn($d, $t['id']);
-            $this->putOn($d, $s['id']);
+            $this->onDiagram($d, $t['id']);
+            $this->onDiagram($d, $s['id']);
         }
 
         $res = $this->call('DELETE', "/diagrams/$whole", null, $this->a['cookies']);
@@ -169,8 +156,8 @@ final class DiagramEndpointTest extends PlaceCase
     {
         $place = $this->place($this->a['cookies']);
         $def = $this->create($this->a['cookies']);
-        $item = $this->item($this->a['cookies'], $place['id'], $def['id']);
-        $this->putOn($this->wholeOf($place['id']), $item['id']);
+        $item = $this->bareItem($this->a['cookies'], $place['id'], $def['id']);
+        $this->onDiagram($this->wholeOf($place['id']), $item['id']);
         $res = $this->call('DELETE', '/diagrams/' . $this->wholeOf($place['id']), null, $this->a['cookies']);
         $this->assertSame(200, $res->status);
         $graph = $this->graph($this->a['cookies'], $place['id']);
@@ -260,8 +247,8 @@ final class DiagramEndpointTest extends PlaceCase
         $place = $this->place($this->a['cookies']);
         $id = $this->wholeOf($place['id']);
         $def = $this->create($this->a['cookies']);
-        $item = $this->item($this->a['cookies'], $place['id'], $def['id']);
-        $this->putOn($id, $item['id']);
+        $item = $this->bareItem($this->a['cookies'], $place['id'], $def['id']);
+        $this->onDiagram($id, $item['id']);
         $before = [$this->diagramRows(), $this->diagramItemRows()];
         $this->assertError($this->call('POST', "/places/{$place['id']}/diagrams", ['name' => '図'], $this->b['cookies']), 404, 'NOT_FOUND');
         $this->assertError($this->call('PUT', "/diagrams/$id", ['name' => '図'], $this->b['cookies']), 404, 'NOT_FOUND');
@@ -286,11 +273,11 @@ final class DiagramEndpointTest extends PlaceCase
         $place = $this->place($this->a['cookies']);
         $keep = $this->place($this->a['cookies'], '実家');
         $def = $this->create($this->a['cookies']);
-        $item = $this->item($this->a['cookies'], $place['id'], $def['id']);
-        $kept = $this->item($this->a['cookies'], $keep['id'], $def['id']);
-        $this->putOn($this->wholeOf($place['id']), $item['id']);
-        $this->putOn($this->diagram($place['id']), $item['id']);
-        $this->putOn($this->wholeOf($keep['id']), $kept['id']);
+        $item = $this->bareItem($this->a['cookies'], $place['id'], $def['id']);
+        $kept = $this->bareItem($this->a['cookies'], $keep['id'], $def['id']);
+        $this->onDiagram($this->wholeOf($place['id']), $item['id']);
+        $this->onDiagram($this->diagram($place['id']), $item['id']);
+        $this->onDiagram($this->wholeOf($keep['id']), $kept['id']);
         $this->assertSame(200, $this->call('DELETE', "/places/{$place['id']}", null, $this->a['cookies'])->status);
         $this->assertSame([$keep['id']], array_map('intval', array_column($this->diagramRows(), 'place_id')));
         $this->assertSame([$kept['id']], array_map('intval', array_column($this->diagramItemRows(), 'item_id')));
@@ -300,13 +287,13 @@ final class DiagramEndpointTest extends PlaceCase
     {
         $place = $this->place($this->a['cookies']);
         $def = $this->create($this->a['cookies']);
-        $item = $this->item($this->a['cookies'], $place['id'], $def['id']);
-        $this->putOn($this->wholeOf($place['id']), $item['id']);
-        $this->putOn($this->diagram($place['id']), $item['id']);
+        $item = $this->bareItem($this->a['cookies'], $place['id'], $def['id']);
+        $this->onDiagram($this->wholeOf($place['id']), $item['id']);
+        $this->onDiagram($this->diagram($place['id']), $item['id']);
         $other = $this->place($this->b['cookies']);
         $otherDef = $this->create($this->b['cookies']);
-        $otherItem = $this->item($this->b['cookies'], $other['id'], $otherDef['id']);
-        $this->putOn($this->wholeOf($other['id']), $otherItem['id']);
+        $otherItem = $this->bareItem($this->b['cookies'], $other['id'], $otherDef['id']);
+        $this->onDiagram($this->wholeOf($other['id']), $otherItem['id']);
 
         $this->assertSame(200, $this->call('DELETE', '/me', null, $this->a['cookies'])->status);
         // 連鎖で、図と、図に載せた行も消える。ほかの人のものは残る
@@ -318,11 +305,11 @@ final class DiagramEndpointTest extends PlaceCase
     {
         $place = $this->place($this->a['cookies']);
         $def = $this->create($this->a['cookies']);
-        $gone = $this->item($this->a['cookies'], $place['id'], $def['id']);
-        $kept = $this->item($this->a['cookies'], $place['id'], $def['id']);
+        $gone = $this->bareItem($this->a['cookies'], $place['id'], $def['id']);
+        $kept = $this->bareItem($this->a['cookies'], $place['id'], $def['id']);
         foreach ([$this->wholeOf($place['id']), $this->diagram($place['id'])] as $d) {
-            $this->putOn($d, $gone['id']);
-            $this->putOn($d, $kept['id']);
+            $this->onDiagram($d, $gone['id']);
+            $this->onDiagram($d, $kept['id']);
         }
         $this->assertSame(200, $this->call('DELETE', "/items/{$gone['id']}", null, $this->a['cookies'])->status);
         $this->assertSame([$kept['id'], $kept['id']], array_map('intval', array_column($this->diagramItemRows(), 'item_id')));
@@ -341,9 +328,9 @@ final class DiagramEndpointTest extends PlaceCase
     {
         $place = $this->place($this->a['cookies']);
         $def = $this->create($this->a['cookies']);
-        $item = $this->item($this->a['cookies'], $place['id'], $def['id']);
+        $item = $this->bareItem($this->a['cookies'], $place['id'], $def['id']);
         $id = $this->wholeOf($place['id']);
-        $this->putOn($id, $item['id']);
+        $this->onDiagram($id, $item['id']);
         return [$this->a['id'], $place['id'], $id];
     }
 

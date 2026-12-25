@@ -79,13 +79,6 @@ final class ItemLockOrderTest extends PlaceCase
         });
     }
 
-    public function testLayoutLocksPlaceFirst(): void
-    {
-        $this->assertWaitsForPlaceFirst(static function (Items $items, int $itemId, int $ownerId, int $placeId): void {
-            $items->layout($placeId, $ownerId, [['id' => $itemId, 'x' => 5, 'y' => 5]]);
-        });
-    }
-
     /**
      * 場所の id を読んだ後、トランザクションを始める直前に、1 本目の接続で $change を実行する。
      * 実物の変更・削除は、何も書き換えず、見つからない扱い（false）になること

@@ -43,14 +43,17 @@ final class ItemEndpointTest extends PlaceCase
         $place = $this->place($this->a['cookies']);
         $def = $this->create($this->a['cookies']);
         $this->clock->advance(60);
+        // 画面が送るキー（diagram_id、definition_id、name、x、y、cable_length_cm）が、そのまま通る
+        $whole = $this->wholeOf($place['id']);
         $res = $this->call('POST', "/places/{$place['id']}/items", [
-            'definition_id' => $def['id'], 'name' => ' 机のハブ ', 'x' => 120, 'y' => -40, 'cable_length_cm' => null,
+            'diagram_id' => $whole, 'definition_id' => $def['id'], 'name' => ' 机のハブ ', 'x' => 120, 'y' => -40, 'cable_length_cm' => null,
         ], $this->a['cookies']);
         $this->assertSame(201, $res->status);
         $item = $res->body['item'];
         $this->assertIsInt($item['id']);
+        // 実物の応答に、結線図での位置（x、y）は無い（位置は diagram_items の行）
         $this->assertSame(
-            ['id' => $item['id'], 'definition_id' => $def['id'], 'name' => '机のハブ', 'x' => 120, 'y' => -40, 'cable_length_cm' => null,
+            ['id' => $item['id'], 'definition_id' => $def['id'], 'name' => '机のハブ', 'cable_length_cm' => null,
                 'room_id' => null, 'plan_x_cm' => null, 'plan_y_cm' => null, 'rotation' => 0, 'height_cm' => null],
             $item,
         );
@@ -63,6 +66,7 @@ final class ItemEndpointTest extends PlaceCase
         $graph = $this->graph($this->a['cookies'], $place['id']);
         $this->assertSame([$item], $graph['items']);
         $this->assertSame([$definition], $graph['definitions']);
+        $this->assertSame([['diagram_id' => $whole, 'item_id' => $item['id'], 'x' => 120, 'y' => -40]], $graph['diagram_items']);
         $row = $this->itemRows()[0];
         $this->assertSame([(string) $place['id'], '2026-01-01 00:01:00', '2026-01-01 00:01:00'], [(string) $row['place_id'], $row['created_at'], $row['updated_at']]);
         $this->assertSame(1, $this->call('GET', '/places', null, $this->a['cookies'])->body['places'][0]['item_count']);
@@ -88,7 +92,7 @@ final class ItemEndpointTest extends PlaceCase
         $this->clock->advance(3600);
         $res = $this->call('PUT', "/items/{$item['id']}", ['name' => '裏の線', 'cable_length_cm' => 250.55], $this->a['cookies']);
         $this->assertSame(200, $res->status);
-        $expected = ['id' => $item['id'], 'definition_id' => $cable['id'], 'name' => '裏の線', 'x' => 5, 'y' => 6, 'cable_length_cm' => 250.6,
+        $expected = ['id' => $item['id'], 'definition_id' => $cable['id'], 'name' => '裏の線', 'cable_length_cm' => 250.6,
             'room_id' => null, 'plan_x_cm' => null, 'plan_y_cm' => null, 'rotation' => 0, 'height_cm' => null];
         $this->assertSame(['item' => $expected], $res->body);
         $this->assertSame([$expected], $this->graph($this->a['cookies'], $place['id'])['items']);
@@ -186,14 +190,15 @@ final class ItemEndpointTest extends PlaceCase
     {
         $place = $this->place($this->a['cookies']);
         $others = $this->create($this->b['cookies']);
+        $whole = $this->wholeOf($place['id']);
         foreach ([$others['id'], $others['id'] + 1000, '1', 0, -1, null, 1.0] as $definitionId) {
-            $res = $this->call('POST', "/places/{$place['id']}/items", ['definition_id' => $definitionId, 'name' => null, 'x' => 0, 'y' => 0], $this->a['cookies']);
+            $res = $this->call('POST', "/places/{$place['id']}/items", ['diagram_id' => $whole, 'definition_id' => $definitionId, 'name' => null, 'x' => 0, 'y' => 0], $this->a['cookies']);
             $this->assertError($res, 422, 'VALIDATION');
             $this->assertSame(['definition_id' => '自分の定義を選んでください'], $res->body['error']['fields']);
         }
         // 隠された、ほかの人の定義も同じ
         $hidden = $this->insertDefinition($this->b['id'], ['hidden_at' => '2026-01-01 00:00:00']);
-        $res = $this->call('POST', "/places/{$place['id']}/items", ['definition_id' => $hidden, 'name' => null, 'x' => 0, 'y' => 0], $this->a['cookies']);
+        $res = $this->call('POST', "/places/{$place['id']}/items", ['diagram_id' => $whole, 'definition_id' => $hidden, 'name' => null, 'x' => 0, 'y' => 0], $this->a['cookies']);
         $this->assertSame(['definition_id' => '自分の定義を選んでください'], $res->body['error']['fields']);
         $this->assertSame(0, $this->rows('items'));
     }
@@ -212,7 +217,7 @@ final class ItemEndpointTest extends PlaceCase
         $place = $this->place($this->a['cookies']);
         $cable = $this->cable($this->a['cookies']);
         $res = $this->call('POST', "/places/{$place['id']}/items", [
-            'definition_id' => $cable['id'], 'name' => "a\tb", 'x' => 1.5, 'y' => '10', 'cable_length_cm' => 10000,
+            'diagram_id' => $this->wholeOf($place['id']), 'definition_id' => $cable['id'], 'name' => "a\tb", 'x' => 1.5, 'y' => '10', 'cable_length_cm' => 10000,
         ], $this->a['cookies']);
         $this->assertError($res, 422, 'VALIDATION');
         $this->assertSame([
@@ -250,7 +255,6 @@ final class ItemEndpointTest extends PlaceCase
         $this->assertError($this->call('POST', "/places/{$place['id']}/items", ['definition_id' => $def['id'], 'x' => 0, 'y' => 0]), 401, 'UNAUTHENTICATED');
         $this->assertError($this->call('PUT', "/items/{$item['id']}", ['name' => 'x']), 401, 'UNAUTHENTICATED');
         $this->assertError($this->call('DELETE', "/items/{$item['id']}"), 401, 'UNAUTHENTICATED');
-        $this->assertError($this->call('PUT', "/places/{$place['id']}/layout", ['items' => [['id' => $item['id'], 'x' => 1, 'y' => 1]]]), 401, 'UNAUTHENTICATED');
         $this->assertSame(1, $this->rows('items'));
     }
 
@@ -260,14 +264,14 @@ final class ItemEndpointTest extends PlaceCase
         $place = $this->place($this->a['cookies']);
         $def = $this->create($this->a['cookies']);
         $st = $this->pdo->prepare(
-            'INSERT INTO items (place_id, definition_id, name, diagram_x, diagram_y, cable_length_cm, created_at, updated_at)
-             VALUES (?, ?, NULL, 0, 0, NULL, ?, ?)'
+            'INSERT INTO items (place_id, definition_id, name, cable_length_cm, created_at, updated_at)
+             VALUES (?, ?, NULL, NULL, ?, ?)'
         );
         for ($i = 1; $i < Items::MAX_PER_PLACE; $i++) {
             $st->execute([$place['id'], $def['id'], '2026-01-01 00:00:00', '2026-01-01 00:00:00']);
         }
         $this->item($this->a['cookies'], $place['id'], $def['id']);   // 300 個目は置ける
-        $res = $this->call('POST', "/places/{$place['id']}/items", ['definition_id' => $def['id'], 'name' => null, 'x' => 0, 'y' => 0], $this->a['cookies']);
+        $res = $this->call('POST', "/places/{$place['id']}/items", ['diagram_id' => $this->wholeOf($place['id']), 'definition_id' => $def['id'], 'name' => null, 'x' => 0, 'y' => 0], $this->a['cookies']);
         $this->assertError($res, 409, 'TOO_MANY');
         $this->assertSame('1 つの場所に置ける実物は 300 個までです', $res->body['error']['message']);
         $this->assertSame(300, $this->rows('items'));
@@ -277,102 +281,16 @@ final class ItemEndpointTest extends PlaceCase
         $this->assertCount(300, $this->graph($this->a['cookies'], $place['id'])['items']);
     }
 
-    // ---- 位置の保存 ----
-
-    public function testLayout(): void
+    public function testOldLayoutRouteIsGone(): void
     {
+        // 場所ごとの位置の保存（区切り 6 まで）は無くなった。位置の保存は PUT /diagrams/{id}/layout
         $place = $this->place($this->a['cookies']);
         $def = $this->create($this->a['cookies']);
-        $one = $this->item($this->a['cookies'], $place['id'], $def['id'], ['x' => 1, 'y' => 1]);
-        $two = $this->item($this->a['cookies'], $place['id'], $def['id'], ['x' => 2, 'y' => 2]);
-        $three = $this->item($this->a['cookies'], $place['id'], $def['id'], ['x' => 3, 'y' => 3]);
-        $this->clock->advance(60);
-        $res = $this->call('PUT', "/places/{$place['id']}/layout", ['items' => [
-            ['id' => $two['id'], 'x' => -100000, 'y' => 100000],
-            ['id' => $one['id'], 'x' => 40, 'y' => -50],
-        ]], $this->a['cookies']);
-        $this->assertSame(200, $res->status);
-        $this->assertSame(['ok' => true], $res->body);
-        $positions = array_map(static fn (array $i): array => [$i['id'], $i['x'], $i['y']], $this->graph($this->a['cookies'], $place['id'])['items']);
-        $this->assertSame([[$one['id'], 40, -50], [$two['id'], -100000, 100000], [$three['id'], 3, 3]], $positions);
-        // 位置だけの保存では、実物の updated_at は変えない
-        $this->assertSame(['2026-01-01 00:00:00'], array_values(array_unique(array_column($this->itemRows(), 'updated_at'))));
-    }
-
-    /** 送った本文で 422 になり、どの実物の位置も変わらないこと */
-    private function assertLayoutRejected(int $placeId, array $items, string $field): void
-    {
-        $before = $this->itemRows();
-        $res = $this->call('PUT', "/places/$placeId/layout", ['items' => $items], $this->a['cookies']);
-        $this->assertError($res, 422, 'VALIDATION');
-        $this->assertArrayHasKey($field, $res->body['error']['fields']);
-        $this->assertSame($before, $this->itemRows());
-    }
-
-    public function testLayoutRejectsItemsOfAnotherPlace(): void
-    {
-        $place = $this->place($this->a['cookies']);
-        $other = $this->place($this->a['cookies'], '実家');
-        $def = $this->create($this->a['cookies']);
-        $mine = $this->item($this->a['cookies'], $place['id'], $def['id']);
-        $elsewhere = $this->item($this->a['cookies'], $other['id'], $def['id']);
-        $this->assertLayoutRejected($place['id'], [
-            ['id' => $mine['id'], 'x' => 10, 'y' => 10],
-            ['id' => $elsewhere['id'], 'x' => 10, 'y' => 10],
-        ], 'items');
-        $this->assertLayoutRejected($place['id'], [
-            ['id' => $mine['id'], 'x' => 10, 'y' => 10],
-            ['id' => $elsewhere['id'] + 1000, 'x' => 10, 'y' => 10],
-        ], 'items');
-        $res = $this->call('PUT', "/places/{$place['id']}/layout", ['items' => [['id' => $elsewhere['id'], 'x' => 1, 'y' => 1]]], $this->a['cookies']);
-        $this->assertSame('この場所に無い実物があります。読み込み直してください', $res->body['error']['fields']['items']);
-    }
-
-    public function testLayoutRejectsBadInput(): void
-    {
-        $place = $this->place($this->a['cookies']);
-        $def = $this->create($this->a['cookies']);
-        $one = $this->item($this->a['cookies'], $place['id'], $def['id']);
-        $two = $this->item($this->a['cookies'], $place['id'], $def['id']);
-        $this->assertLayoutRejected($place['id'], [['id' => $two['id'], 'x' => 5, 'y' => 5], ['id' => $one['id'], 'x' => 5, 'y' => 5], ['id' => $one['id'], 'x' => 6, 'y' => 6]], 'items.2.id');
-        $this->assertLayoutRejected($place['id'], [['id' => $two['id'], 'x' => 5, 'y' => 5], ['id' => $one['id'], 'x' => 1.5, 'y' => 5]], 'items.1.x');
-        $this->assertLayoutRejected($place['id'], [['id' => $one['id'], 'x' => 100001, 'y' => 0]], 'items.0.x');
-        $this->assertLayoutRejected($place['id'], [], 'items');
-    }
-
-    public function testLayoutOfOthersPlaceIsNotFound(): void
-    {
-        $place = $this->place($this->a['cookies']);
-        $def = $this->create($this->a['cookies']);
-        $item = $this->item($this->a['cookies'], $place['id'], $def['id']);
-        $before = $this->itemRows();
-        $res = $this->call('PUT', "/places/{$place['id']}/layout", ['items' => [['id' => $item['id'], 'x' => 9, 'y' => 9]]], $this->b['cookies']);
+        $item = $this->item($this->a['cookies'], $place['id'], $def['id'], ['x' => 1, 'y' => 2]);
+        $before = $this->diagramItemRows();
+        $res = $this->call('PUT', "/places/{$place['id']}/layout", ['items' => [['id' => $item['id'], 'x' => 9, 'y' => 9]]], $this->a['cookies']);
         $this->assertError($res, 404, 'NOT_FOUND');
-        // 本文が誤っていても 404
-        $this->assertError($this->call('PUT', "/places/{$place['id']}/layout", ['items' => []], $this->b['cookies']), 404, 'NOT_FOUND');
-        // ほかの人の実物を、自分の場所の位置の保存に混ぜる → 422
-        $bPlace = $this->place($this->b['cookies']);
-        $res = $this->call('PUT', "/places/{$bPlace['id']}/layout", ['items' => [['id' => $item['id'], 'x' => 9, 'y' => 9]]], $this->b['cookies']);
-        $this->assertError($res, 422, 'VALIDATION');
-        $this->assertSame($before, $this->itemRows());
-    }
-
-    public function testLayoutOfManyItems(): void
-    {
-        $place = $this->place($this->a['cookies']);
-        $def = $this->create($this->a['cookies']);
-        $st = $this->pdo->prepare(
-            'INSERT INTO items (place_id, definition_id, name, diagram_x, diagram_y, cable_length_cm, created_at, updated_at)
-             VALUES (?, ?, NULL, 0, 0, NULL, ?, ?)'
-        );
-        for ($i = 0; $i < Items::MAX_PER_PLACE; $i++) {
-            $st->execute([$place['id'], $def['id'], '2026-01-01 00:00:00', '2026-01-01 00:00:00']);
-        }
-        $ids = array_map('intval', $this->pdo->query('SELECT id FROM items ORDER BY id')->fetchAll(\PDO::FETCH_COLUMN));
-        $items = array_map(static fn (int $id): array => ['id' => $id, 'x' => $id * 2, 'y' => -$id], $ids);
-        $this->assertSame(200, $this->call('PUT', "/places/{$place['id']}/layout", ['items' => $items], $this->a['cookies'])->status);
-        $got = array_map(static fn (array $i): array => ['id' => $i['id'], 'x' => $i['x'], 'y' => $i['y']], $this->graph($this->a['cookies'], $place['id'])['items']);
-        $this->assertSame($items, $got);
+        $this->assertSame($before, $this->diagramItemRows());
     }
 
     /** 図に載っている行（diagram_id、item_id の順） @return list<array{0:int,1:int,2:int,3:int}> 図の id、実物の id、x、y */
@@ -390,25 +308,57 @@ final class ItemEndpointTest extends PlaceCase
         $diagram = $this->diagram($place['id'], 'テレビまわり');
         $def = $this->create($this->a['cookies']);
         $item = $this->item($this->a['cookies'], $place['id'], $def['id'], ['x' => 120, 'y' => -40, 'diagram_id' => $diagram]);
-        // その図に、本文の位置で載る（ほかの図には載らない）。実物の位置（古い列）にも、同じ位置を書く
+        // その図に、本文の位置で載る（ほかの図、「全体」には載らない）。実物の行と応答には、結線図での位置を持たない
         $this->assertSame([[$diagram, $item['id'], 120, -40]], $this->diagramItemRows());
-        $this->assertSame([120, -40], [$item['x'], $item['y']]);
-        $row = $this->itemRows()[0];
-        $this->assertSame([120, -40], [(int) $row['diagram_x'], (int) $row['diagram_y']]);
+        $this->assertArrayNotHasKey('x', $item);
+        $this->assertArrayNotHasKey('y', $item);
+        $this->assertArrayNotHasKey('diagram_x', $this->itemRows()[0]);
         $this->assertSame(
             [['diagram_id' => $diagram, 'item_id' => $item['id'], 'x' => 120, 'y' => -40]],
             $this->graph($this->a['cookies'], $place['id'])['diagram_items'],
         );
     }
 
-    public function testCreateWithoutDiagramIsOnNoDiagram(): void
+    public function testCreateRequiresDiagram(): void
+    {
+        // 結線図での位置は、図の行にしか無いので、載せる図は必須（無い・null は 422。実物は作られない）
+        $place = $this->place($this->a['cookies']);
+        $def = $this->create($this->a['cookies']);
+        $body = ['definition_id' => $def['id'], 'name' => null, 'x' => 0, 'y' => 0, 'cable_length_cm' => null];
+        foreach (['無い' => $body, 'null' => $body + ['diagram_id' => null]] as $label => $sent) {
+            $res = $this->call('POST', "/places/{$place['id']}/items", $sent, $this->a['cookies']);
+            $this->assertError($res, 422, 'VALIDATION');
+            $this->assertSame(['diagram_id' => 'この場所の結線図を選んでください'], $res->body['error']['fields'], $label);
+        }
+        $this->assertSame(0, $this->rows('items'));
+        $this->assertSame([], $this->diagramItemRows());
+    }
+
+    public function testCreateRequiresPosition(): void
     {
         $place = $this->place($this->a['cookies']);
         $def = $this->create($this->a['cookies']);
-        $this->item($this->a['cookies'], $place['id'], $def['id'], ['x' => 5, 'y' => 6]);
-        $this->item($this->a['cookies'], $place['id'], $def['id'], ['diagram_id' => null]);
-        $this->assertSame(2, $this->rows('items'));
-        $this->assertSame([], $this->diagramItemRows());
+        $res = $this->call('POST', "/places/{$place['id']}/items", ['diagram_id' => $this->wholeOf($place['id']), 'definition_id' => $def['id']], $this->a['cookies']);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertSame(['x', 'y'], array_keys($res->body['error']['fields']));
+        $this->assertSame(0, $this->rows('items'));
+    }
+
+    public function testCreateRejectsUnknownKeys(): void
+    {
+        // 一番上の段の余計なキーは 422（ほかの入力と同じ決まり）。打ち間違い（"diagramId" など）を黙って捨てない
+        $place = $this->place($this->a['cookies']);
+        $def = $this->create($this->a['cookies']);
+        $body = ['diagram_id' => $this->wholeOf($place['id']), 'definition_id' => $def['id'], 'name' => null, 'x' => 0, 'y' => 0, 'cable_length_cm' => null];
+        foreach ([['room_id' => 1], ['diagramId' => 1], ['X' => 0]] as $extra) {
+            $res = $this->call('POST', "/places/{$place['id']}/items", $body + $extra, $this->a['cookies']);
+            $this->assertError($res, 422, 'VALIDATION');
+            $this->assertSame(['body' => '知らない項目があります'], $res->body['error']['fields']);
+        }
+        $this->assertSame(0, $this->rows('items'));
+        // name と cable_length_cm は、省いてもよい
+        $res = $this->call('POST', "/places/{$place['id']}/items", array_diff_key($body, ['name' => 1, 'cable_length_cm' => 1]), $this->a['cookies']);
+        $this->assertSame(201, $res->status);
     }
 
     public function testCreateRejectsDiagramOutsideThePlace(): void
@@ -417,16 +367,11 @@ final class ItemEndpointTest extends PlaceCase
         $other = $this->place($this->a['cookies'], '実家');
         $theirs = $this->place($this->b['cookies']);
         $def = $this->create($this->a['cookies']);
-        $wholeOf = function (int $placeId): int {
-            $st = $this->pdo->prepare('SELECT MIN(id) FROM diagrams WHERE place_id = ?');
-            $st->execute([$placeId]);
-            return (int) $st->fetchColumn();
-        };
         foreach ([
-            '別の場所の図' => $wholeOf($other['id']),
-            'ほかの人の図' => $wholeOf($theirs['id']),
+            '別の場所の図' => $this->wholeOf($other['id']),
+            'ほかの人の図' => $this->wholeOf($theirs['id']),
             '無い図' => 999999,
-            '文字' => (string) $wholeOf($place['id']),
+            '文字' => (string) $this->wholeOf($place['id']),
             'ゼロ' => 0,
             '小数' => 1.5,
         ] as $label => $diagramId) {

@@ -23,7 +23,7 @@ namespace App\Places;
  * @phpstan-type End array{item_id:int, port_id:int}
  * @phpstan-type Connection array{id:int, a:End, b:End, warning:?string}
  * @phpstan-type Port array{id:int, definition_id:int, shape:string, gender:string}
- * @phpstan-type PlacedItem array{id:int, definition_id:int, kind:string, x:int, y:int}
+ * @phpstan-type PlacedItem array{id:int, definition_id:int, kind:string}
  * @phpstan-type Written array{connections:list<int>, item_id:?int}
  */
 final class Connections
@@ -44,12 +44,15 @@ final class Connections
      * @param \Closure(): \DateTimeImmutable $clock
      * @param Places $places 場所の行のロックに使う（同じ PDO のもの）
      * @param Items $items ケーブルの実物を作るのに使う（同じ PDO のもの）
+     * @param DiagramItems|null $diagramItems 送られた図の確かめと、作ったケーブルを図に載せるのに使う（同じ PDO のもの）。
+     *   無いときに、図を送る・定義からケーブルを作ると LogicException（結線だけを見るテストのため、省ける）
      */
     public function __construct(
         private readonly \PDO $pdo,
         private readonly \Closure $clock,
         private readonly Places $places,
         private readonly Items $items,
+        private readonly ?DiagramItems $diagramItems = null,
     ) {
     }
 
@@ -105,14 +108,14 @@ final class Connections
      * @param End $a
      * @param End $b
      * @param array{item_id:int}|array{definition_id:int, x:int, y:int}|null $via
-     * @param int|null $diagramId ケーブルを作るとき（via に definition_id があるとき）、そのケーブルを、via の位置で載せる図。
-     *   持っているケーブル（via に item_id）や直接の結線では使わない（確かめもしない）
+     * @param int|null $diagramId 開いている結線図。ケーブルを作るとき（via に definition_id があるとき）は、そのケーブルを、via の位置で
+     *   この図に載せる（呼ぶ側が必須にする）。持っているケーブル（via に item_id）や直接の結線では、何も載せないが、
+     *   送られたときは、この場所の図かを確かめる（場所の行のロックの後に。誤りは diagram_id の欄）
      * @return Written 作った結線の id（作った順）と、作ったケーブルの実物の id
      * @throws \OutOfBoundsException その人の場所が無い
-     * @throws InvalidConnection 実物やポートが、この場所のものでない。ケーブルが条件に合わない
+     * @throws InvalidConnection 実物やポートが、この場所のものでない。ケーブルが条件に合わない。図がこの場所のものでない・無い
      * @throws PortTaken どちらかのポートに、すでに結線がある
      * @throws TooManyItems ケーブルを作ると、実物の数が上限を超える
-     * @throws InvalidPlacement ケーブルを載せる図が、この場所のものでない・無い（diagram_id の欄。実物も結線も作られない）
      */
     public function connect(int $placeId, int $ownerId, array $a, array $b, ?array $via, ?int $diagramId = null): array
     {
@@ -134,6 +137,9 @@ final class Connections
             }
             if ($portB === null) {
                 $e['b'] = self::END_MESSAGE;
+            }
+            if ($diagramId !== null && !$this->diagramItems()->diagramInLockedPlace($diagramId, $placeId)) {
+                $e['diagram_id'] = ItemInput::DIAGRAM_MESSAGE;
             }
             $cablePorts = null;
             if ($viaItemId !== null) {
@@ -162,7 +168,11 @@ final class Connections
             }
             $createdId = null;
             if ($viaDefinitionId !== null) {
-                $createdId = $this->createCable($placeId, $ownerId, $viaDefinitionId, (int) $via['x'], (int) $via['y'], $diagramId);
+                $createdId = $this->createCable($placeId, $ownerId, $viaDefinitionId);
+                if ($diagramId !== null) {
+                    // 図は、上でこの場所のものだと確かめてある
+                    $this->diagramItems()->addInLockedPlace($diagramId, $placeId, $createdId, (int) $via['x'], (int) $via['y']);
+                }
             }
             $cableId = $createdId ?? (int) $viaItemId;
             [$forA, $forB] = PortMatch::cableEnds($portA, $portB, $cablePorts);
@@ -203,7 +213,9 @@ final class Connections
     /**
      * ケーブルを替える。元のケーブル（ポートがちょうど 2 個で、1 つ以上つながっている）の結線を、
      * 替わりのケーブル（条件は connect の via と同じ）の、並びが同じ番目のポートへ移す。
-     * 新しく作る実物は、元の実物と同じ位置に置く。元のケーブルは、つながっていない実物として残る。
+     * 定義から新しく作るケーブルは、元のケーブルが載っている図の全部に、元の位置から DiagramItems::SWAP_OFFSET ずらして載せる
+     * （元のケーブルがどの図にも載っていなければ、載せない）。すでにある実物へ替えるときは、図の載せ方を変えない。
+     * 元のケーブルは、つながっていない実物として残る（図からも外さない）。
      * 実物の place_id はトランザクションの前に読む（ロックの前に読まないため。上の決まり）
      *
      * @param array{item_id:int}|array{definition_id:int} $with
@@ -256,7 +268,8 @@ final class Connections
 
             $createdId = null;
             if ($withDefinitionId !== null) {
-                $createdId = $this->createCable($placeId, $ownerId, $withDefinitionId, $original['x'], $original['y']);
+                $createdId = $this->createCable($placeId, $ownerId, $withDefinitionId);
+                $this->diagramItems()->copyInLockedPlace($original['id'], $createdId);
             }
             $newItemId = $createdId ?? (int) $withItemId;
             // 並びが同じ番目のポートへ
@@ -300,7 +313,7 @@ final class Connections
     {
         $in = implode(', ', array_fill(0, count($ids), '?'));
         $st = $this->pdo->prepare(
-            "SELECT i.id, i.definition_id, i.diagram_x, i.diagram_y, d.kind FROM items i JOIN definitions d ON d.id = i.definition_id
+            "SELECT i.id, i.definition_id, d.kind FROM items i JOIN definitions d ON d.id = i.definition_id
              WHERE i.place_id = ? AND i.id IN ($in)"
         );
         $st->execute([$placeId, ...$ids]);
@@ -310,8 +323,6 @@ final class Connections
                 'id' => (int) $r['id'],
                 'definition_id' => (int) $r['definition_id'],
                 'kind' => (string) $r['kind'],
-                'x' => (int) $r['diagram_x'],
-                'y' => (int) $r['diagram_y'],
             ];
         }
         return $out;
@@ -384,17 +395,23 @@ final class Connections
     }
 
     /**
+     * ケーブルの実物を作る（どの図にも載せない。載せるのは呼ぶ側）
+     *
      * @throws InvalidConnection 定義が無い（isOwnCable で押さえているので、起きないはず）
      * @throws TooManyItems
-     * @throws InvalidPlacement $diagramId の図が、この場所のものでない・無い
      */
-    private function createCable(int $placeId, int $ownerId, int $definitionId, int $x, int $y, ?int $diagramId = null): int
+    private function createCable(int $placeId, int $ownerId, int $definitionId): int
     {
         try {
-            return $this->items->insertInLockedPlace($placeId, $ownerId, $definitionId, null, $x, $y, null, $diagramId);
+            return $this->items->insertInLockedPlace($placeId, $ownerId, $definitionId, null, null);
         } catch (\DomainException) {
             throw new InvalidConnection(['via' => self::VIA_MESSAGE]);
         }
+    }
+
+    private function diagramItems(): DiagramItems
+    {
+        return $this->diagramItems ?? throw new \LogicException('DiagramItems が渡されていません');
     }
 
     /**

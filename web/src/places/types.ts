@@ -46,8 +46,7 @@ export const ROTATIONS = [0, 90, 180, 270] as const
 export const Rotation = z.literal(ROTATIONS)
 export type Rotation = z.infer<typeof Rotation>
 
-// 実物。名前は任意（null なら定義の名前を出す）。結線図の上の位置は、図ごとに diagram_items が持つ
-// （サーバは、まだ古い列の x、y も返すが、画面は読まない。スキーマに書かないキーは捨てる）。
+// 実物。名前は任意（null なら定義の名前を出す）。結線図の上の位置は、図ごとに diagram_items が持つ。
 // cable_length_cm は、ケーブルの実物ごとの長さの上書き（ケーブルでなければ、いつも null）。
 // room_id は置いてある部屋（null は置いていない）。plan_x_cm、plan_y_cm は部屋の左上からの、実物の中心の位置（cm の整数）。
 // 置いていないときは、位置と高さが null、向きが 0

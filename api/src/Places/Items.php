@@ -17,22 +17,24 @@ namespace App\Places;
  * なっていれば、見つからない扱い）。JOIN で場所と実物を一度に書き換えると、
  * 実物 → 場所の順にロックを取り、逆の順の書き込み（位置の保存、実物の追加）とデッドロックになる。
  *
- * @phpstan-type Item array{id:int, definition_id:int, name:?string, x:int, y:int, cable_length_cm:?float, room_id:?int, plan_x_cm:?int, plan_y_cm:?int, rotation:int, height_cm:?float}
- * @phpstan-type Found array{id:int, definition_id:int, name:?string, x:int, y:int, cable_length_cm:?float, room_id:?int, plan_x_cm:?int, plan_y_cm:?int, rotation:int, height_cm:?float, place_id:int, kind:string}
+ * 結線図での位置は、実物の行には持たない（図ごとに diagram_items が持つ。区切り 7 の 0017 で items の列を消した）。
+ *
+ * @phpstan-type Item array{id:int, definition_id:int, name:?string, cable_length_cm:?float, room_id:?int, plan_x_cm:?int, plan_y_cm:?int, rotation:int, height_cm:?float}
+ * @phpstan-type Found array{id:int, definition_id:int, name:?string, cable_length_cm:?float, room_id:?int, plan_x_cm:?int, plan_y_cm:?int, rotation:int, height_cm:?float, place_id:int, kind:string}
  */
 final class Items
 {
     public const MAX_PER_PLACE = 300;
     public const TOO_MANY_MESSAGE = '1 つの場所に置ける実物は ' . self::MAX_PER_PLACE . ' 個までです';
 
-    private const COLUMNS = 'i.id, i.definition_id, i.name, i.diagram_x, i.diagram_y, i.cable_length_cm,
+    private const COLUMNS = 'i.id, i.definition_id, i.name, i.cable_length_cm,
         i.room_id, i.plan_x_cm, i.plan_y_cm, i.rotation, i.height_cm';
 
     /**
      * @param \Closure(): \DateTimeImmutable $clock
      * @param Places $places 場所の持ち主の確かめと、場所の行のロックに使う（同じ PDO のもの）
      * @param DiagramItems|null $diagramItems 作った実物を結線図に載せるのに使う（同じ PDO のもの）。
-     *   無いときに、図を指定して実物を作ると LogicException（図を使わないテストのため、省ける）
+     *   無いときに create を呼ぶと LogicException（実物を作らないテストのため、省ける）
      */
     public function __construct(
         private readonly \PDO $pdo,
@@ -70,9 +72,10 @@ final class Items
     }
 
     /**
-     * 実物を置く。場所の行をロックしてから数える（同じ場所への同時の追加は、ここで順に並ぶ）。
+     * 実物を置き、同じトランザクションで、結線図 $diagramId に、位置 ($x, $y) で載せる。
+     * 場所の行をロックしてから数える（同じ場所への同時の追加は、ここで順に並ぶ）。
      * 定義は、ロックの中で、まだ持ち主のものかを確かめ直す（確かめた後に消された定義を指さない）。
-     * $diagramId があれば、同じトランザクションで、その図に同じ位置で載せる（insertInLockedPlace を見る）。
+     * 図がその場所のものかは、実物の INSERT の後に DiagramItems::addInLockedPlace が確かめる（誤りなら、実物ごと取り消す）。
      *
      * @return int 新しい実物の id
      * @throws \OutOfBoundsException その人の場所が無い
@@ -80,29 +83,30 @@ final class Items
      * @throws TooManyItems 場所の実物が、すでに上限の数ある
      * @throws InvalidPlacement 図がその場所のものでない・無い（diagram_id の欄。実物は作られない）
      */
-    public function create(int $placeId, int $ownerId, int $definitionId, ?string $name, int $x, int $y, ?float $cableLengthCm, ?int $diagramId = null): int
+    public function create(int $placeId, int $ownerId, int $definitionId, ?string $name, ?float $cableLengthCm, int $diagramId, int $x, int $y): int
     {
-        return $this->transaction(function () use ($placeId, $ownerId, $definitionId, $name, $x, $y, $cableLengthCm, $diagramId): int {
+        $diagramItems = $this->diagramItems ?? throw new \LogicException('DiagramItems が渡されていません');
+        return $this->transaction(function () use ($placeId, $ownerId, $definitionId, $name, $cableLengthCm, $diagramId, $x, $y, $diagramItems): int {
             if ($this->places->ownedBy($placeId, $ownerId, true) === null) {
                 throw new \OutOfBoundsException('場所がありません');
             }
-            return $this->insertInLockedPlace($placeId, $ownerId, $definitionId, $name, $x, $y, $cableLengthCm, $diagramId);
+            $id = $this->insertInLockedPlace($placeId, $ownerId, $definitionId, $name, $cableLengthCm);
+            $diagramItems->addInLockedPlace($diagramId, $placeId, $id, $x, $y);
+            return $id;
         });
     }
 
     /**
-     * 実物を置く処理のうち、場所の行を押さえた後の部分（定義の確かめ直し、上限の数の確かめ、INSERT）。
-     * 呼ぶ側が、トランザクションを開き、Places::ownedBy($placeId, $ownerId, true) で場所の行を押さえてから呼ぶ
+     * 実物を置く処理のうち、場所の行を押さえた後の部分（定義の確かめ直し、上限の数の確かめ、INSERT）。どの図にも載せない。
+     * 呼ぶ側が、トランザクションを開き、Places::ownedBy($placeId, $ownerId, true) で場所の行を押さえてから呼び、
+     * 要るなら、同じトランザクションで DiagramItems で図に載せる
      * （結線の API が、ケーブルの実物を作って結線と同じトランザクションに入れるために使う）。
-     * 位置は、古い列（items.diagram_x、diagram_y）に書く。$diagramId があれば、同じ位置で、その図にも載せる
-     * （図がその場所のものかは DiagramItems::addInLockedPlace が確かめる。誤りなら投げるので、呼ぶ側のトランザクションごと取り消す）。
      *
      * @return int 新しい実物の id
      * @throws \DomainException その人の定義が無い
      * @throws TooManyItems 場所の実物が、すでに上限の数ある
-     * @throws InvalidPlacement 図がその場所のものでない・無い（diagram_id の欄）
      */
-    public function insertInLockedPlace(int $placeId, int $ownerId, int $definitionId, ?string $name, int $x, int $y, ?float $cableLengthCm, ?int $diagramId = null): int
+    public function insertInLockedPlace(int $placeId, int $ownerId, int $definitionId, ?string $name, ?float $cableLengthCm): int
     {
         $st = $this->pdo->prepare('SELECT 1 FROM definitions WHERE id = ? AND owner_id = ? FOR SHARE');
         $st->execute([$definitionId, $ownerId]);
@@ -116,15 +120,9 @@ final class Items
         }
         $now = $this->now();
         $this->pdo->prepare(
-            'INSERT INTO items (place_id, definition_id, name, diagram_x, diagram_y, cable_length_cm, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-        )->execute([$placeId, $definitionId, $name, $x, $y, self::decimal($cableLengthCm), $now, $now]);
-        $id = (int) $this->pdo->lastInsertId();
-        if ($diagramId !== null) {
-            $diagramItems = $this->diagramItems ?? throw new \LogicException('DiagramItems が渡されていません');
-            $diagramItems->addInLockedPlace($diagramId, $placeId, $id, $x, $y);
-        }
-        return $id;
+            'INSERT INTO items (place_id, definition_id, name, cable_length_cm, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
+        )->execute([$placeId, $definitionId, $name, self::decimal($cableLengthCm), $now, $now]);
+        return (int) $this->pdo->lastInsertId();
     }
 
     /**
@@ -201,42 +199,6 @@ final class Items
     }
 
     /**
-     * 図の位置をまとめて保存する。場所の行をロックし、1 つのトランザクションで、1 回の UPDATE で書く。
-     * 1 つでも、この場所の実物でない id があれば、何も書き換えない。
-     * 位置は内容ではないので、updated_at は変えない。
-     *
-     * @param list<array{id:int, x:int, y:int}> $positions id は重ならないこと（ItemInput::layout が確かめる）
-     * @throws \OutOfBoundsException その人の場所が無い
-     * @throws \DomainException この場所の実物でない id がある
-     */
-    public function layout(int $placeId, int $ownerId, array $positions): void
-    {
-        $this->transaction(function () use ($placeId, $ownerId, $positions): void {
-            if ($this->places->ownedBy($placeId, $ownerId, true) === null) {
-                throw new \OutOfBoundsException('場所がありません');
-            }
-            $ids = array_column($positions, 'id');
-            $in = implode(', ', array_fill(0, count($ids), '?'));
-            $st = $this->pdo->prepare("SELECT id FROM items WHERE place_id = ? AND id IN ($in) FOR UPDATE");
-            $st->execute([$placeId, ...$ids]);
-            if (count($st->fetchAll(\PDO::FETCH_COLUMN)) !== count($ids)) {
-                throw new \DomainException('この場所の実物でないものがあります');
-            }
-            $cases = implode(' ', array_fill(0, count($ids), 'WHEN ? THEN ?'));
-            $params = [];
-            foreach (['x', 'y'] as $axis) {
-                foreach ($positions as $p) {
-                    $params[] = $p['id'];
-                    $params[] = $p[$axis];
-                }
-            }
-            $this->pdo->prepare(
-                "UPDATE items SET diagram_x = CASE id $cases END, diagram_y = CASE id $cases END WHERE place_id = ? AND id IN ($in)"
-            )->execute([...$params, $placeId, ...$ids]);
-        });
-    }
-
-    /**
      * 行を Item にする。graph と実物の API の応答は、どちらもここを通る。
      * 部屋に置いていない（room_id が NULL）実物は、位置と高さを null、向きを 0 にする
      * （部屋を消すと、外部キーで room_id だけが NULL になる。古い位置や高さを外へ出さない）
@@ -251,8 +213,6 @@ final class Items
             'id' => (int) $r['id'],
             'definition_id' => (int) $r['definition_id'],
             'name' => $r['name'] === null ? null : (string) $r['name'],
-            'x' => (int) $r['diagram_x'],
-            'y' => (int) $r['diagram_y'],
             'cable_length_cm' => $r['cable_length_cm'] === null ? null : (float) $r['cable_length_cm'],   // DECIMAL は文字列で返る
             // 配置図の位置。置いていない実物は room_id、plan_x_cm、plan_y_cm が null
             'room_id' => $placed ? (int) $r['room_id'] : null,

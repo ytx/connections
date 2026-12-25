@@ -337,8 +337,9 @@ final class ConnectionEndpointTest extends PlaceCase
         $tv = $this->definitionWith($c, 'device', [['hdmi', 'female']], 'テレビ');
         $stick = $this->definitionWith($c, 'device', [['hdmi', 'female']], 'スティック');
         $cable = $this->definitionWith($c, 'cable', [['hdmi', 'male'], ['hdmi', 'male']], 'HDMI ケーブル');
-        $t = $this->item($c, $place['id'], $tv['id']);
-        $s = $this->item($c, $place['id'], $stick['id']);
+        // 両端の実物は、どの図にも載せない（はさんだケーブルの行だけを見るため）
+        $t = $this->bareItem($c, $place['id'], $tv['id']);
+        $s = $this->bareItem($c, $place['id'], $stick['id']);
         return compact('place', 'diagram', 'tv', 'stick', 'cable', 't', 's');
     }
 
@@ -351,8 +352,8 @@ final class ConnectionEndpointTest extends PlaceCase
         );
     }
 
-    /** @param array<string,mixed> $f @param array<string,mixed> $extra 本文の一番上の段に足すもの */
-    private function connectThrough(array $f, array $via, array $extra): \App\Http\Response
+    /** @param array<string,mixed> $f @param array<string,mixed>|null $via @param array<string,mixed> $extra 本文の一番上の段に足すもの */
+    private function connectThrough(array $f, ?array $via, array $extra): \App\Http\Response
     {
         return $this->call('POST', "/places/{$f['place']['id']}/connections", [
             'a' => ['item_id' => $f['t']['id'], 'port_id' => $f['tv']['ports'][0]],
@@ -369,22 +370,54 @@ final class ConnectionEndpointTest extends PlaceCase
         $cableId = $res->body['item']['id'];
         // はさんだ新しいケーブルだけが、本文の位置で載る（両端の実物は載せない）
         $this->assertSame([[$f['diagram'], $cableId, 150, -40]], $this->diagramItemRows());
-        $this->assertSame([150, -40], [$res->body['item']['x'], $res->body['item']['y']]);
+        // 応答の実物に、結線図での位置は無い
+        $this->assertArrayNotHasKey('x', $res->body['item']);
         $this->assertCount(2, $res->body['connections']);
     }
 
-    public function testNewCableWithoutDiagramIsOnNoDiagram(): void
+    public function testNewCableRequiresDiagram(): void
     {
+        // 定義から新しいケーブルを作るときは、載せる図が必須（無い・null は 422。ケーブルも結線も作られない）
         $f = $this->cableFixture();
-        $res = $this->connectThrough($f, ['definition_id' => $f['cable']['id'], 'x' => 0, 'y' => 0], []);
-        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        foreach (['無い' => [], 'null' => ['diagram_id' => null]] as $label => $extra) {
+            $res = $this->connectThrough($f, ['definition_id' => $f['cable']['id'], 'x' => 0, 'y' => 0], $extra);
+            $this->assertError($res, 422, 'VALIDATION');
+            $this->assertSame(['diagram_id' => 'この場所の結線図を選んでください'], $res->body['error']['fields'], $label);
+        }
+        $this->assertSame(2, $this->rows('items'));
+        $this->assertSame(0, $this->rows('connections'));
+        $this->assertSame([], $this->diagramItemRows());
+    }
+
+    public function testDiagramIsCheckedWithoutNewCable(): void
+    {
+        // ケーブルを作らないとき（直接、持っているケーブル）は、diagram_id は任意。送ったときは、この場所の図かを確かめる
+        $f = $this->cableFixture();
+        $other = $this->place($this->a['cookies'], '実家');
+        $theirs = $this->place($this->b['cookies']);
+        $placed = $this->bareItem($this->a['cookies'], $f['place']['id'], $f['cable']['id']);
+        foreach ([null, ['item_id' => $placed['id']]] as $via) {
+            foreach ([
+                '別の場所の図' => $this->wholeOf($other['id']),
+                'ほかの人の図' => $this->wholeOf($theirs['id']),
+                '無い図' => 999999,
+                '文字' => (string) $f['diagram'],
+            ] as $label => $diagramId) {
+                $res = $this->connectThrough($f, $via, ['diagram_id' => $diagramId]);
+                $this->assertError($res, 422, 'VALIDATION');
+                $this->assertSame(['diagram_id' => 'この場所の結線図を選んでください'], $res->body['error']['fields'], $label);
+            }
+        }
+        $this->assertSame(0, $this->rows('connections'));
+        // この場所の図なら通る（載せるものは無いので、図の行は増えない）
+        $this->assertSame(201, $this->connectThrough($f, ['item_id' => $placed['id']], ['diagram_id' => $f['diagram']])->status);
         $this->assertSame([], $this->diagramItemRows());
     }
 
     public function testPlacedCableIsNotAddedToTheDiagram(): void
     {
         $f = $this->cableFixture();
-        $placed = $this->item($this->a['cookies'], $f['place']['id'], $f['cable']['id'], ['x' => 7, 'y' => 8]);
+        $placed = $this->bareItem($this->a['cookies'], $f['place']['id'], $f['cable']['id'], ['x' => 7, 'y' => 8]);
         $res = $this->connectThrough($f, ['item_id' => $placed['id']], ['diagram_id' => $f['diagram']]);
         $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
         $this->assertSame([], $this->diagramItemRows());
@@ -395,14 +428,9 @@ final class ConnectionEndpointTest extends PlaceCase
         $f = $this->cableFixture();
         $other = $this->place($this->a['cookies'], '実家');
         $theirs = $this->place($this->b['cookies']);
-        $wholeOf = function (int $placeId): int {
-            $st = $this->pdo->prepare('SELECT MIN(id) FROM diagrams WHERE place_id = ?');
-            $st->execute([$placeId]);
-            return (int) $st->fetchColumn();
-        };
         foreach ([
-            '別の場所の図' => $wholeOf($other['id']),
-            'ほかの人の図' => $wholeOf($theirs['id']),
+            '別の場所の図' => $this->wholeOf($other['id']),
+            'ほかの人の図' => $this->wholeOf($theirs['id']),
             '無い図' => 999999,
             '文字' => (string) $f['diagram'],
             'ゼロ' => 0,

@@ -82,7 +82,7 @@ final class Kernel
         $itemRepo = self::lazy(fn (): Items => new Items(($this->sharedPdo)(), $clock, $placeRepo(), $diagramItemRepo()));
         $roomRepo = self::lazy(fn (): Rooms => new Rooms(($this->sharedPdo)(), $clock, $placeRepo()));
         $furnitureRepo = self::lazy(fn (): Furniture => new Furniture(($this->sharedPdo)(), $clock, $placeRepo(), $roomRepo()));
-        $connectionRepo = self::lazy(fn (): Connections => new Connections(($this->sharedPdo)(), $clock, $placeRepo(), $itemRepo()));
+        $connectionRepo = self::lazy(fn (): Connections => new Connections(($this->sharedPdo)(), $clock, $placeRepo(), $itemRepo(), $diagramItemRepo()));
         $repo = self::lazy(fn (): Definitions => new Definitions(($this->sharedPdo)(), $clock, $connectionRepo(), $itemRepo()));
         $definitions = self::lazy(fn (): DefinitionController => new DefinitionController($repo(), $auth));
         $imports = self::lazy(fn (): ImportController => new ImportController($repo(), $auth, $definitions(), $connectionRepo()));
@@ -122,7 +122,6 @@ final class Kernel
         $this->router->add('DELETE', '/places/{id}', $this->authed($places, fn (PlaceController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
         $this->router->add('GET', '/places/{id}/graph', $this->authed($items, fn (ItemController $c, Request $r, array $p): Response => $c->graph($r, $p['id'])));
         $this->router->add('POST', '/places/{id}/items', $this->authed($items, fn (ItemController $c, Request $r, array $p): Response => $c->create($r, $p['id'])));
-        $this->router->add('PUT', '/places/{id}/layout', $this->authed($items, fn (ItemController $c, Request $r, array $p): Response => $c->layout($r, $p['id'])));
         $this->router->add('PUT', '/items/{id}', $this->authed($items, fn (ItemController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
         $this->router->add('DELETE', '/items/{id}', $this->authed($items, fn (ItemController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
         $this->router->add('POST', '/places/{id}/connections', $this->authed($connections, fn (ConnectionController $c, Request $r, array $p): Response => $c->create($r, $p['id'])));

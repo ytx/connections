@@ -8,7 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Tests\TestDb;
 
 /**
- * 結線図のテーブルを作り、区切り 6 までの場所を移す SQL（0013〜0016）。
+ * 結線図のテーブルを作り、区切り 6 までの場所を移す SQL（0013〜0016）と、items の古い列を消す SQL（0017）。
  * 0012 までを適用した DB に、行を直接入れてから、0013〜0016 を適用する。
  * 本物の migrations のフォルダから、番号を選んで一時のフォルダに写し、そこを Migrator に渡す
  * （後の区切りの SQL が増えても、このテストが見るのは 0016 まで）
@@ -185,6 +185,43 @@ final class DiagramMigrationTest extends TestCase
         $this->assertSame([], $this->migrator()->run());
         $this->assertSame($diagrams, $this->all('SELECT * FROM diagrams ORDER BY id'));
         $this->assertSame($items, $this->all('SELECT * FROM diagram_items ORDER BY diagram_id, item_id'));
+    }
+
+    public function testDropsOldPositionColumnsAfterSeeding(): void
+    {
+        // 0016 までの DB に区切り 6 の行を入れ、0016 までで移した後、0017 で items の古い列を消す
+        $this->copy(1, 12);
+        $this->migrator()->run();
+        $this->fixture();
+        $this->copy(13, 16);
+        $this->migrator()->run();
+        $moved = $this->all('SELECT * FROM diagram_items ORDER BY diagram_id, item_id');
+        $this->assertCount(5, $moved);
+        $this->assertContains('diagram_x', $this->itemColumns());
+
+        $this->assertSame(['0017_drop_diagram_position_from_items.sql'], $this->copy(17, 17));
+        $this->assertSame(['0017_drop_diagram_position_from_items.sql'], $this->migrator()->run());
+        $columns = $this->itemColumns();
+        $this->assertNotContains('diagram_x', $columns);
+        $this->assertNotContains('diagram_y', $columns);
+        // 配置図の列と、ほかの列は残る
+        $this->assertSame(
+            ['id', 'place_id', 'definition_id', 'name', 'cable_length_cm', 'created_at', 'updated_at', 'room_id', 'plan_x_cm', 'plan_y_cm', 'rotation', 'height_cm'],
+            $columns,
+        );
+        // 図の位置は、1 つもずれない。実物も消えない
+        $this->assertSame($moved, $this->all('SELECT * FROM diagram_items ORDER BY diagram_id, item_id'));
+        $this->assertSame(5, (int) $this->pdo->query('SELECT COUNT(*) FROM items')->fetchColumn());
+        // もう一度 migrate しても、何も適用されない
+        $this->assertSame([], $this->migrator()->run());
+    }
+
+    /** items の列の名前（並びの順） @return list<string> */
+    private function itemColumns(): array
+    {
+        return array_map('strval', $this->pdo->query(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'items' ORDER BY ordinal_position"
+        )->fetchAll(\PDO::FETCH_COLUMN));
     }
 
     public function testTablesAndKeys(): void

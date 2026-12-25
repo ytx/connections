@@ -11,7 +11,6 @@ import { putOnDiagram, takeOffDiagram } from './diagramApi'
 import type { Line } from './model'
 import { CLOSED, NOT_FOUND_TEXT, SKIPPED, type Outcome } from '../outcome'
 import { connectNotices } from './notices'
-import { cableMidpoint } from './placement'
 
 // 結果の形と、文のまとめ方は、配置図と共通（../outcome）。これまでどおり、ここからも使える
 export { unplacedText, type Outcome } from '../outcome'
@@ -44,9 +43,6 @@ export type DiagramActions = {
 
 // サーバの TOO_MANY は、場所の数（20 個）と実物の数（300 個）で同じコード。ここは実物
 export const TOO_MANY_ITEMS_TEXT = 'この場所の実物は 300 個までです'
-
-// ケーブルを定義から替えたが、替わりのケーブルを開いている図に載せられなかった（替えたことは成功として扱う）
-export const SWAPPED_BUT_OFF_TEXT = 'ケーブルは替えましたが、この図に載せられませんでした。「足す」のタブから載せられます'
 
 export const PARTLY_UNPLUGGED_TEXT = '片方は外しましたが、もう片方を外せませんでした。もう一度、外してください'
 
@@ -132,19 +128,6 @@ export function useDiagramActions(
     [run, mutateAsync, refresh, client, failed],
   )
 
-  // ケーブルを定義から替えたとき、替わりのケーブルを載せる位置：元のケーブルがこの図に行を持てば、その位置。
-  // 無ければ、この図の両端の箱の中ほど（線になるので見えないが、片方を外すと、箱としてこの図に現れる）
-  const spotOf = useCallback(
-    (line: Line) => {
-      const rows = graphRef.current.diagram_items.filter((r) => r.diagram_id === diagramId)
-      const at = (itemId: number | null) => rows.find((r) => r.item_id === itemId)
-      const own = at(line.cableItemId)
-      if (own) return { x: own.x, y: own.y }
-      return cableMidpoint(at(line.from.item_id) ?? { x: 0, y: 0 }, at(line.to.item_id) ?? { x: 0, y: 0 })
-    },
-    [diagramId],
-  )
-
   const showNotices = useCallback((result: ConnectResult, ends: Pick<ConnectInput, 'a' | 'b'>) => {
     setNotice(connectNotices(result, ends, graphRef.current))
   }, [])
@@ -180,35 +163,15 @@ export function useDiagramActions(
             }
           }
         }),
-      // 定義から作った替わりのケーブルは、開いている図に載せる（サーバは、まだ、どの図にも載せないため。Task 6 でサーバの 1 回にまとめる）。
-      // 替えるのが成功したら、載せるのが失敗しても、成功として扱う（取り直し、知らせ）。載せる失敗は、ページに別の文で出す。
-      // 図が消されていた（404）なら確かめ直す。ログインの切れは、ほかの失敗と同じ扱い（投げ直して、MutationCache に任せる）
+      // 定義から作った替わりのケーブルは、サーバが、元のケーブルが載っている図の全部に載せる（同じ要求の中で。画面は送らない）
       swapCable: (line, withCable) =>
         line.cableItemId === null
           ? Promise.resolve(SKIPPED)
           : perform(
-              async () => {
-                const spot = spotOf(line)
-                const result = await swapCable(line.cableItemId ?? 0, withCable)
-                let off: 'gone' | 'failed' | null = null
-                if (result.item) {
-                  try {
-                    await putOnDiagram(diagramId, [{ id: result.item.id, ...spot }])
-                  } catch (e) {
-                    const code = codeOf(e)
-                    if (code === 'UNAUTHENTICATED') throw e
-                    off = code === 'NOT_FOUND' ? 'gone' : 'failed'
-                  }
-                }
-                return { result, off }
-              },
-              ({ result, off }) => {
-                showNotices(result, { a: line.from, b: line.to })
-                if (off === 'failed') setMessage(SWAPPED_BUT_OFF_TEXT)
-                if (off === 'gone') recheck()
-              },
+              () => swapCable(line.cableItemId ?? 0, withCable),
+              (result) => showNotices(result, { a: line.from, b: line.to }),
             ),
     }),
-    [busy, notice, message, placed, clearPlaced, perform, placeId, diagramId, showNotices, spotOf, recheck],
+    [busy, notice, message, placed, clearPlaced, perform, placeId, diagramId, showNotices],
   )
 }
