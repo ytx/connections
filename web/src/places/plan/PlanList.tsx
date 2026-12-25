@@ -1,9 +1,11 @@
 import { useId, type ReactNode } from 'react'
 import { distanceText } from '../diagram/labels'
 import { SHORT_TEXT } from './lengths'
+import type { PlanSelection } from './Plan'
 import type { ElsewhereLink, Plan, PlanLink, PlacedItem } from './planModel'
 
-// 配置図の下の、同じ内容の文字の一覧（図を見られない人、キーボードの人のため）。
+// 配置図と同じ内容の文字の一覧（図を見られない人、キーボードの人のため。左のパネルの「一覧」のタブ）。
+// onSelect を渡すと、置いてあるものの行に「選ぶ」を出す（図でも選ばれ、「選択」のタブに切り替わる）。
 // 位置は「左から 120 cm、奥から 80 cm」（部屋の左上が原点。上の辺を「奥」と呼ぶ）
 
 function placedText(p: PlacedItem): string {
@@ -29,7 +31,8 @@ function Section({ title, empty, children }: { title: string; empty: boolean; ch
   )
 }
 
-export default function PlanList({ plan }: { plan: Plan }) {
+export default function PlanList({ plan, onSelect }: { plan: Plan; onSelect?: (selection: PlanSelection) => void }) {
+  const id = useId()
   if (plan.placed.length === 0) {
     return (
       <div className="plan-list">
@@ -45,9 +48,18 @@ export default function PlanList({ plan }: { plan: Plan }) {
   return (
     <div className="plan-list">
       <Section title="置いてあるもの" empty={false}>
-        {plan.placed.map((p) => (
-          <li key={p.item.id}>{placedText(p)}</li>
-        ))}
+        {plan.placed.map((p) =>
+          onSelect ? (
+            <li key={p.item.id} className="plan-list-row">
+              <span id={`${id}-${p.item.id}`}>{placedText(p)}</span>
+              <button type="button" aria-describedby={`${id}-${p.item.id}`} onClick={() => onSelect({ type: 'item', id: p.item.id })}>
+                選ぶ
+              </button>
+            </li>
+          ) : (
+            <li key={p.item.id}>{placedText(p)}</li>
+          ),
+        )}
       </Section>
       <Section title="ケーブル" empty={plan.links.length === 0}>
         {plan.links.map((l) => (

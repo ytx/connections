@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { unplacedText, type Outcome } from '../outcome'
 import type { Furniture, Room } from '../types'
 import { parseCm, sizeMessage } from './cm'
@@ -35,17 +35,13 @@ type Props = {
   // 変えるときは、その家具（欄の初めの値）。足すときは無し（部屋の真ん中に足す）
   furniture?: Furniture
   actions: PlanActions
-  // 足し終えたとき
+  // 足し終えた・変え終えたとき
   onDone?: () => void
-  // 渡すと「やめる」のボタンを出し、Esc でもやめる（送っている最中は、やめない）
-  onCancel?: () => void
-  // 開いたときに、名前の欄へフォーカスを移す
-  focusOnOpen?: boolean
 }
 
 // 家具の名前と大きさ（幅、奥行き。cm の整数、5 cm〜部屋の大きさ）。足すときと変えるときに使う。
 // 部屋に入らない大きさは、送らずに欄に文を出す
-export default function FurnitureForm({ room, furniture, actions, onDone, onCancel, focusOnOpen = false }: Props) {
+export default function FurnitureForm({ room, furniture, actions, onDone }: Props) {
   const id = useId()
   // 変えるときは、取り直したサーバの値を出す（書き換えた欄は、そのまま）
   const nameField = useDraft(furniture?.name ?? '')
@@ -54,11 +50,6 @@ export default function FurnitureForm({ room, furniture, actions, onDone, onCanc
   const [name, width, depth] = [nameField.value, widthField.value, depthField.value]
   const [errors, setErrors] = useState<Errors>(NO_ERRORS)
   const [saved, setSaved] = useState(false)
-  const nameInput = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    if (focusOnOpen) nameInput.current?.focus()
-  }, [focusOnOpen])
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -101,17 +92,7 @@ export default function FurnitureForm({ room, furniture, actions, onDone, onCanc
     ) : null
 
   return (
-    <form
-      className="room-form furniture-form"
-      onSubmit={(e) => void submit(e)}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && onCancel && !actions.busy) {
-          e.stopPropagation()
-          onCancel()
-        }
-      }}
-      noValidate
-    >
+    <form className="room-form furniture-form" onSubmit={(e) => void submit(e)} noValidate>
       {errors.top && (
         <p role="alert" className="error">
           {errors.top}
@@ -120,7 +101,7 @@ export default function FurnitureForm({ room, furniture, actions, onDone, onCanc
       <div className="room-form-fields">
         <div className="field room-form-name">
           <label htmlFor={`${id}-name`}>家具の名前</label>
-          <input ref={nameInput} id={`${id}-name`} value={name} maxLength={NAME_MAX} onChange={(e) => nameField.set(e.target.value)} {...fieldProps('name')} />
+          <input id={`${id}-name`} value={name} maxLength={NAME_MAX} onChange={(e) => nameField.set(e.target.value)} {...fieldProps('name')} />
           {fieldError('name')}
         </div>
         <div className="field room-form-size">
@@ -141,11 +122,6 @@ export default function FurnitureForm({ room, furniture, actions, onDone, onCanc
         <button type="submit" className="primary" aria-disabled={actions.busy}>
           {furniture ? '保存する' : '家具を足す'}
         </button>
-        {onCancel && (
-          <button type="button" onClick={() => !actions.busy && onCancel()} aria-disabled={actions.busy}>
-            やめる
-          </button>
-        )}
         {saved && (
           <span role="status" className="small">
             保存しました

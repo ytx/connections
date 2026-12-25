@@ -12,6 +12,7 @@ describe('Workspace', () => {
         placeId={3}
         placeName="自宅"
         current="diagram"
+        rooms={[]}
         tabs={[{ id: 'list', label: '一覧', content: <p>一覧の中身</p> }]}
         tab="list"
         onTab={onTab}

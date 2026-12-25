@@ -7,7 +7,7 @@ import { getGraph, placeKeys } from './api'
 import Editor from './diagram/Editor'
 import { toDiagram } from './diagram/model'
 import { GraphLoadFailed, PlaceNotFound } from './PlaceStatus'
-import PlaceTabs from './PlaceTabs'
+import { planPath } from './plan/paths'
 import { useLayoutSave } from './useLayoutSave'
 
 // 場所の結線図（/places/:id）。箱を動かすと、その位置を保存する。置く、つなぐ、外す、消すは Editor。
@@ -40,8 +40,8 @@ export default function DiagramPage() {
         <div className="page-head">
           <h1>{graph.data.place.name}</h1>
           <Link to="/places">場所の一覧へ</Link>
+          <Link to={planPath(id)}>配置図へ</Link>
         </div>
-        <PlaceTabs placeId={id} current="diagram" />
         <div role="alert" className="error">
           <p>場所の内容を読めませんでした。読み込み直してください</p>
           <button type="button" onClick={() => graph.refetch()} disabled={graph.isFetching}>

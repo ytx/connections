@@ -22,7 +22,7 @@ export default function UnplacedList({ placeId, candidates, actions }: Props) {
   }
 
   return (
-    <section className="plan-side-section unplaced-list" aria-labelledby={`${id}-title`}>
+    <section className="panel-section unplaced-list" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>
         置けるもの
       </h2>

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
 import { describe, expect, test, vi } from 'vitest'
 import { failure, json, signedIn, stubApi, summaryOf } from '../test/definitions'
-import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition } from '../test/places'
+import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, roomOf } from '../test/places'
 import { renderWithProviders } from '../test/render'
 import DiagramPage from './DiagramPage'
 import type { DiagramProps } from './diagram/Diagram'
@@ -58,12 +58,13 @@ describe('DiagramPage', () => {
     expect(screen.getByRole('link', { name: '場所の一覧へ' })).toHaveAttribute('href', '/places')
   })
 
-  test('結線図と配置図の切り替えが出て、「結線図」に aria-current', async () => {
-    stubApi({ 'GET /api/places/1/graph': () => json(graphOf()) })
+  test('帯に「結線図」（aria-current）と「配置図」の選び（部屋の名前）が出る', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(graphOf({ rooms: [roomOf({ id: 4 })] })) })
     renderAt('/places/1')
     expect(await screen.findByRole('link', { name: '結線図' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('link', { name: '配置図' })).toHaveAttribute('href', '/places/1/plan')
-    expect(screen.getByRole('link', { name: '配置図' })).not.toHaveAttribute('aria-current')
+    const select = screen.getByRole('combobox', { name: '配置図' })
+    expect(select).not.toHaveAttribute('aria-current')
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['書斎'])
   })
 
   test('無い場所（404）は「場所が見つかりません」と、一覧へのリンク', async () => {

@@ -209,19 +209,19 @@ describe('Plan', () => {
     expect(onSelectionChange).toHaveBeenLastCalledWith({ type: 'furniture', id: 2 })
   })
 
-  test('足したばかりのもの（reveal）は、図に現れてから onRevealed を呼ぶ', async () => {
-    const onRevealed = vi.fn()
-    const ui = (g: Graph) => (
+  test('箱を押すと（引かずに離す）、onPick で選んだものを伝える。部屋の枠を押しても伝えない', async () => {
+    const onPick = vi.fn()
+    const { container } = render(
       <div style={{ width: 800, height: 600 }}>
-        <Plan plan={toPlan(g, 1)} onMove={() => true} reveal={{ type: 'furniture', id: 9 }} onRevealed={onRevealed} />
-      </div>
+        <Plan plan={toPlan(graph(), 1)} onMove={() => true} onPick={onPick} />
+      </div>,
     )
-    const { rerender } = render(ui(graph()))
-    expect(onRevealed).not.toHaveBeenCalled()
-    const next = graph()
-    next.furniture = [...next.furniture, furnitureOf({ id: 9, name: 'ラック', x_cm: 10, y_cm: 200, width_cm: 40, depth_cm: 40 })]
-    rerender(ui(next))
-    await waitFor(() => expect(onRevealed).toHaveBeenCalledTimes(1))
+    fireEvent.click(nodeOf(container, 'item-3'))
+    expect(onPick).toHaveBeenLastCalledWith({ type: 'item', id: 3 })
+    fireEvent.click(nodeOf(container, 'furniture-2'))
+    expect(onPick).toHaveBeenLastCalledWith({ type: 'furniture', id: 2 })
+    fireEvent.click(nodeOf(container, 'room'))
+    expect(onPick).toHaveBeenCalledTimes(2)
   })
 
   test('実物を選んでも、その線は実物の箱より上に上がらない（箱の上を線が横切らない）', async () => {

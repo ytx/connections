@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
-import { describe, expect, test } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, test, vi } from 'vitest'
 import { cableDefinition, connectionOf, furnitureOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, roomOf } from '../../test/places'
 import PlanList from './PlanList'
 import { toPlan } from './planModel'
@@ -74,5 +75,18 @@ describe('PlanList', () => {
     render(<PlanList plan={toPlan(graphOf({ rooms: [roomOf()] }), 1)} />)
     expect(screen.getByText('まだ何も置いていません')).toBeInTheDocument()
     expect(screen.queryByRole('list')).not.toBeInTheDocument()
+  })
+
+  test('onSelect を渡すと、置いてあるものの行に「選ぶ」（説明は行の文）。押すと、その実物を伝える', async () => {
+    const graph = graphOf({
+      rooms: [roomOf({ id: 1 })],
+      items: [itemOf({ id: 1, name: 'PC', room_id: 1, plan_x_cm: 120, plan_y_cm: 80 })],
+    })
+    const onSelect = vi.fn()
+    render(<PlanList plan={toPlan(graph, 1)} onSelect={onSelect} />)
+    const button = within(screen.getByRole('list', { name: '置いてあるもの' })).getByRole('button', { name: '選ぶ' })
+    expect(button).toHaveAccessibleDescription('PC：左から 120 cm、奥から 80 cm、0 度、高さの指定なし、床')
+    await userEvent.click(button)
+    expect(onSelect).toHaveBeenCalledWith({ type: 'item', id: 1 })
   })
 })

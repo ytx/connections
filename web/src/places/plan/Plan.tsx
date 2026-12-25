@@ -13,7 +13,7 @@ import '@xyflow/react/dist/style.css'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ariaLabelConfig } from '../diagram/a11y'
 import FitViewButton from '../diagram/FitViewButton'
-import { insideRect, visibleRect } from '../diagram/placement'
+import { useShowNodes, type ShowRequest } from '../workspace/useShowNodes'
 import FurnitureNode, { type FurnitureNodeType } from './FurnitureNode'
 import PlanEdge, { type PlanEdgeType } from './PlanEdge'
 import PlanItemNode, { CENTER_HANDLE, type PlanItemNodeType } from './PlanItemNode'
@@ -46,9 +46,10 @@ export type PlanProps = {
   onSelectionChange?: (selection: PlanSelection | null) => void
   // 渡すと、箱の選ばれた状態を、これに合わせる（図の外で選ぶのをやめたとき、選んだものが消えたとき）
   selection?: PlanSelection | null
-  // 足した・置いたばかりのもの。図に現れたら、見えている範囲に無ければ全体を収め直し、onRevealed を呼ぶ
-  reveal?: PlanSelection | null
-  onRevealed?: () => void
+  // 箱を押した・タップしたとき（引かずに離した）。引いて動かしただけでは、選ばれず、来ない
+  onPick?: (selection: PlanSelection) => void
+  // 見せたい箱（見えていなければ、倍率を変えずに、見える位置へ動かす。workspace/useShowNodes）
+  show?: ShowRequest<PlanSelection> | null
 }
 
 const nodeTypes = { room: RoomNode, furniture: FurnitureNode, planItem: PlanItemNode }
@@ -164,7 +165,7 @@ function itemAt(n: PlanItemNodeType): PlacedItem['item'] {
 // （「乗っている」は、動かし始めた時点の位置で決める。React Flow の親子（parentId）は使わない。乗っているかは
 // 位置で決まり、動かすたびに変わるうえ、親子にすると実物の動ける範囲が家具の中に限られるため）。
 // 線は、つなげない・選べない・Tab で止まらない
-export default function Plan({ plan, onMove, onSelectionChange, selection, reveal = null, onRevealed }: PlanProps) {
+export default function Plan({ plan, onMove, onSelectionChange, selection, onPick, show = null }: PlanProps) {
   const [nodes, setNodes] = useState<PlanNode[]>(() => toNodes(plan))
   const [shownPlan, setShownPlan] = useState(plan)
   if (shownPlan !== plan) {
@@ -315,23 +316,21 @@ export default function Plan({ plan, onMove, onSelectionChange, selection, revea
   }, [])
   const fit = useCallback(() => void instance.current?.fitView(fitViewOptions), [])
 
-  // 足した・置いたばかりのものが現れたら、その箱が見えている範囲に無いときだけ、全体を収め直す
-  const wrapper = useRef<HTMLDivElement>(null)
+  // 部屋の大きさが変わったら（名前と大きさを変えて保存した）、全体を収め直す。
+  // 図の中の箱の一覧（React Flow の store）が新しい内容になってから収める
+  const roomSize = `${plan.room.width_cm}x${plan.room.depth_cm}`
+  const shownSize = useRef(roomSize)
   useEffect(() => {
-    if (reveal === null) return
-    const node = nodes.find((n) => n.id === nodeIdOf(reveal))
-    if (!node) return
-    const i = instance.current
-    const root = wrapper.current
-    if (i && root) {
-      const box = { ...node.position, width: node.width ?? 0, height: node.height ?? 0 }
-      if (!insideRect(visibleRect(i.getViewport(), root.clientWidth, root.clientHeight), box)) {
-        // 図の中の箱の一覧（React Flow の store）が新しい内容になってから収める
-        requestAnimationFrame(fit)
-      }
-    }
-    onRevealed?.()
-  }, [reveal, nodes, fit, onRevealed])
+    if (shownSize.current === roomSize) return
+    shownSize.current = roomSize
+    const frame = requestAnimationFrame(fit)
+    return () => cancelAnimationFrame(frame)
+  }, [roomSize, fit])
+
+  // 選んだ箱を、図の枠の中に見せる（結線図と同じ。workspace/useShowNodes）
+  const wrapper = useRef<HTMLDivElement>(null)
+  const nodeRequest = useMemo(() => (show ? { ids: show.ids.map(nodeIdOf), seq: show.seq } : null), [show])
+  const view = useShowNodes(wrapper, instance, nodeRequest)
 
   return (
     <div ref={wrapper} className="plan" role="region" aria-label="配置図" data-fitted={fitted ? 'true' : undefined}>
@@ -342,6 +341,13 @@ export default function Plan({ plan, onMove, onSelectionChange, selection, revea
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onInit={onInit}
+        onMoveStart={view.onMoveStart}
+        onNodeClick={(_e, n) => {
+          const s = selectionOf(n.id)
+          if (s) onPick?.(s)
+        }}
+        // 箱を引いて動かすだけでは、選ばない（選ぶと、狭い画面で、引いている途中に下のパネルが開くため）
+        selectNodesOnDrag={false}
         // つかむ前に、まだ渡していない動き（矢印キー）を渡す。指やマウスを離したら、待たずに渡す
         onNodeDragStart={flush}
         onNodeDragStop={flush}
@@ -363,7 +369,7 @@ export default function Plan({ plan, onMove, onSelectionChange, selection, revea
         maxZoom={PLAN_MAX_ZOOM}
       >
         <Background gap={GRID_PX} />
-        <Controls showInteractive={false} showFitView={false}>
+        <Controls position="bottom-right" showInteractive={false} showFitView={false}>
           <FitViewButton onClick={fit} />
         </Controls>
       </ReactFlow>

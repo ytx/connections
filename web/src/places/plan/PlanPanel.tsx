@@ -18,6 +18,8 @@ type Props = {
   actions: PlanActions
   onClose: () => void
   panelRef?: Ref<HTMLElement>
+  // 見出し（一覧から選んだとき、足した・置いたときに、フォーカスを移す先）
+  headingRef?: Ref<HTMLHeadingElement>
 }
 
 // 定義の大きさ（幅 × 奥行き × 高さ）。幅と奥行きが無ければ null（図では丸で描く）
@@ -123,8 +125,8 @@ function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; 
   )
 }
 
-// 選んだもの（家具か、置いた実物）の操作。図の横（狭い画面では、図の下）に出す
-export default function PlanPanel({ graph, plan, selection, actions, onClose, panelRef }: Props) {
+// 選んだもの（家具か、置いた実物）の操作。左のパネルの「選択」のタブに出す
+export default function PlanPanel({ graph, plan, selection, actions, onClose, panelRef, headingRef }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
 
@@ -162,9 +164,11 @@ export default function PlanPanel({ graph, plan, selection, actions, onClose, pa
   }
 
   return (
-    <section ref={panelRef} className="selection-panel plan-panel" aria-label="選んだもの" tabIndex={-1}>
+    <section ref={panelRef} className="selection-panel plan-panel" aria-label="選んだもの">
       <div className="selection-panel-head">
-        <h2 id={`${id}-title`}>{heading}</h2>
+        <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
+          {heading}
+        </h2>
         <button type="button" onClick={onClose}>
           選ぶのをやめる
         </button>

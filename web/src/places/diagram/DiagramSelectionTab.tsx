@@ -1,5 +1,6 @@
 import { Activity, type RefObject } from 'react'
 import type { End, Graph } from '../types'
+import PaneFocus from '../workspace/PaneFocus'
 import ConnectDialog from './ConnectDialog'
 import type { Box, Line, Selection } from './model'
 import SelectionPanel from './SelectionPanel'
@@ -50,13 +51,7 @@ export default function DiagramSelectionTab(props: Props) {
       )}
       {selection && (
         <Activity mode={connecting ? 'hidden' : 'visible'}>
-          <div
-            onFocus={() => (paneFocusedRef.current = true)}
-            onBlur={(e) => {
-              // 外へ移ったときだけ。欄が消えて外れたとき（移る先が無い）は、覚えたままにする
-              if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) paneFocusedRef.current = false
-            }}
-          >
+          <PaneFocus focusedRef={paneFocusedRef}>
             <SelectionPanel
               key={selection.type === 'item' ? `i${selection.itemId}` : selection.key}
               graph={graph}
@@ -68,7 +63,7 @@ export default function DiagramSelectionTab(props: Props) {
               panelRef={paneRef}
               headingRef={headingRef}
             />
-          </div>
+          </PaneFocus>
         </Activity>
       )}
       {!connecting && !selection && (

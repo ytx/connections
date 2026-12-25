@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import { messageFor } from '../../api/session'
 import { codeOf } from '../../app/queryClient'
 import { useBusy } from '../../app/useBusy'
@@ -33,11 +33,17 @@ export function CreateRoomForm({ placeId, onCancel, focusOnOpen }: { placeId: nu
 
 type Mode = 'view' | 'edit' | 'confirm' | 'create'
 
-type Props = { placeId: number; rooms: Room[]; current: Room }
+type Props = {
+  placeId: number
+  rooms: Room[]
+  current: Room
+  // 変える・消すが 404 のとき（部屋が別の画面で消されていた）。取り直して、部屋が無ければ入口へ移る（usePlanActions の recheck）
+  onGone: () => void
+}
 
-// 部屋の切り替えと、いまの部屋の名前と大きさ、変える・消す・足す。
-// いまの部屋が替わると、開いていた欄は閉じる（PlanPage が key に部屋の id を渡す）
-export default function RoomList({ placeId, rooms, current }: Props) {
+// いまの部屋の名前と大きさ、変える・消す・足す（配置図の「管理」のタブ）。部屋の切り替えは、上の帯の「配置図」の選び。
+// いまの部屋が替わると、開いていた欄は閉じる（配置図の編集が、部屋ごとに作り直される）
+export default function RoomList({ placeId, rooms, current, onGone }: Props) {
   const client = useQueryClient()
   const navigate = useNavigate()
   const [mode, setMode] = useState<Mode>('view')
@@ -48,7 +54,9 @@ export default function RoomList({ placeId, rooms, current }: Props) {
   // 欄や確かめから戻ったとき、フォーカスを、開いたボタンに戻す
   const returnTo = useRef<Mode | null>(null)
 
-  const onNotFound = (e: unknown) => refetchIfNotFound(client, placeId, e)
+  const onNotFound = (e: unknown) => {
+    if (codeOf(e) === 'NOT_FOUND') onGone()
+  }
   const remove = useMutation({
     mutationFn: () => deleteRoom(current.id),
     onSuccess: () => {
@@ -92,17 +100,6 @@ export default function RoomList({ placeId, rooms, current }: Props) {
 
   return (
     <div className="room-list">
-      <nav className="room-tabs" aria-label="部屋">
-        <ul>
-          {rooms.map((r) => (
-            <li key={r.id}>
-              <Link to={planPath(placeId, r.id)} aria-current={r.id === current.id ? 'page' : undefined}>
-                {r.name}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
       <div className="room-head">
         <h2>{roomTitle(current)}</h2>
         {mode === 'view' && (

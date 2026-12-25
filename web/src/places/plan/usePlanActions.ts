@@ -33,6 +33,9 @@ export type PlanActions = {
   setItemHeight: (item: Item, height_cm: number | null) => Promise<Outcome>
   // 部屋から外す（実物は消えない）
   unplaceItem: (itemId: number) => Promise<Outcome>
+  // 取り直して、部屋が無くなっていたら、理由の文を持って配置図の入口へ移る（部屋が別の画面で消されていたとき）。
+  // 配置図の操作は、どれもこの 1 つの道を通る（ここの操作、位置の保存、部屋を変える・消す）
+  recheck: () => void
 }
 
 // サーバの TOO_MANY は、この操作の中では家具の数（1 つの部屋に 100 個）だけ
@@ -133,6 +136,7 @@ export function usePlanActions(placeId: number, room: Room, refresh: () => Promi
       rotateItem: (item) => replace(item, { rotation: turned(item.rotation) }),
       setItemHeight: (item, height_cm) => replace(item, { height_cm }),
       unplaceItem: (itemId) => perform(() => placeItem(itemId, { room_id: null })),
+      recheck,
     }
-  }, [busy, message, placed, clearPlaced, perform, roomId, room])
+  }, [busy, message, placed, clearPlaced, perform, roomId, room, recheck])
 }
