@@ -222,7 +222,8 @@ test('結線図でつないだケーブルの長さと直線距離。遠いと�
   await page.goto(`/places/${placeId}`)
   await expect(diagram(page).getByRole('group', { name: /^機器: / })).toHaveCount(2)
   await dragIn(page, diagram(page), freePort(box(page, '機器: PC'), 'HDMI 出力'), freePort(box(page, '機器: モニター'), 'HDMI 入力'))
-  const dialog = page.getByRole('dialog', { name: 'つなぎ方を選ぶ' })
+  // つなぎ方を選ぶ欄は、左のパネルの「選択」のタブに出る（結線図の画面の構成。区切り 7）
+  const dialog = page.getByRole('region', { name: 'つなぎ方を選ぶ' })
   await dialog
     .getByRole('group', { name: '自分のケーブルの定義から、新しく置く' })
     .getByRole('button', { name: 'HDMI ケーブル', exact: true })

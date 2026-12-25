@@ -17,10 +17,12 @@ type Props = {
   actions: DiagramActions
   onClose: () => void
   panelRef?: Ref<HTMLElement>
+  // 選んだものの見出し（一覧から選んだときに、フォーカスを置く）
+  headingRef?: Ref<HTMLHeadingElement>
 }
 
-// 選んだもの（箱、ケーブルの線、直接の線）の操作。図の下に出す
-export default function SelectionPanel({ graph, boxes, lines, selection, actions, onClose, panelRef }: Props) {
+// 選んだもの（箱、ケーブルの線、直接の線）の操作。左のパネルの「選択」のタブの中に出す
+export default function SelectionPanel({ graph, boxes, lines, selection, actions, onClose, panelRef, headingRef }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
   const [swapping, setSwapping] = useState(false)
@@ -106,9 +108,11 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
   }
 
   return (
-    <section ref={panelRef} className="selection-panel" aria-label="選んだもの" tabIndex={-1}>
+    <section ref={panelRef} className="selection-panel" aria-label="選んだもの">
       <div className="selection-panel-head">
-        <h2 id={`${id}-title`}>{heading}</h2>
+        <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
+          {heading}
+        </h2>
         <button type="button" onClick={onClose}>
           選ぶのをやめる
         </button>

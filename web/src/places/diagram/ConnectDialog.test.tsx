@@ -34,8 +34,8 @@ function renderDialog(
 describe('ConnectDialog', () => {
   test('両端を示し、「直接つなぐ」にフォーカス。直接つなぐ → via は null', async () => {
     const r = renderDialog({ 'POST /api/places/1/connections': () => json(direct, 201) })
-    const dialog = screen.getByRole('dialog', { name: 'つなぎ方を選ぶ' })
-    expect(dialog).toHaveTextContent('メーカー PC-1 パソコン の HDMI 出力 と メーカー MON-27 モニター の HDMI 入力')
+    const dialog = screen.getByRole('region', { name: 'つなぎ方を選ぶ' })
+    expect(dialog).toHaveAccessibleDescription('メーカー PC-1 パソコン の HDMI 出力 と メーカー MON-27 モニター の HDMI 入力')
     expect(within(dialog).getByRole('button', { name: '直接つなぐ' })).toHaveFocus()
     await r.user.click(within(dialog).getByRole('button', { name: '直接つなぐ' }))
     await waitFor(() => expect(r.onDone).toHaveBeenCalledTimes(1))
@@ -87,12 +87,12 @@ describe('ConnectDialog', () => {
     expect(r.calls.filter((c) => c.key === 'POST /api/places/1/connections')).toHaveLength(1)
   })
 
-  test('422 の via の文は、ダイアログの中', async () => {
+  test('422 の via の文は、つなぎ方を選ぶ欄の中', async () => {
     const r = renderDialog({
       'POST /api/places/1/connections': () => failure(422, 'VALIDATION', { via: 'つながっていないケーブルを選んでください' }),
     })
     await r.user.click(screen.getByRole('button', { name: 'HDMI ケーブル（2 m）' }))
-    expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('つながっていないケーブルを選んでください')
+    expect(await within(screen.getByRole('region', { name: 'つなぎ方を選ぶ' })).findByRole('alert')).toHaveTextContent('つながっていないケーブルを選んでください')
     expect(r.onDone).not.toHaveBeenCalled()
   })
 

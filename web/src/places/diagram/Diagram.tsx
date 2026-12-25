@@ -196,7 +196,8 @@ export default function Diagram(props: DiagramProps) {
         fitViewOptions={fitViewOptions}
       >
         <Background />
-        <Controls showInteractive={false} showFitView={false}>
+        {/* 右下に置く（左下は、左のパネルと、たたむボタンに近いため。設計書 5.12 の絵） */}
+        <Controls position="bottom-right" showInteractive={false} showFitView={false}>
           <FitViewButton onClick={view.fit} />
         </Controls>
       </ReactFlow>

@@ -74,3 +74,29 @@ export const line = (page: Page, name: string) => diagram(page).getByRole('group
 // 端子。title は「表示名（空き）」か「表示名（つながっています）」（ItemNode.tsx）
 export const freePort = (b: Locator, label: string) => b.getByTitle(`${label}（空き）`, { exact: true })
 export const takenPort = (b: Locator, label: string) => b.getByTitle(`${label}（つながっています）`, { exact: true })
+
+// ---- 図の画面の骨組み（上の帯、左のパネル。web/src/places/workspace/） ----
+
+export const sidePanel = (page: Page) => page.getByRole('complementary', { name: 'パネル' })
+
+// 左のパネルのタブを開く（name は「選択」「一覧」「足す」）。たたんであれば、開いてから選ぶ。
+// 幅 768 px 未満（下から引き出す形）では、タブを押すと、パネルが開く
+export async function openTab(page: Page, name: string) {
+  const panel = sidePanel(page)
+  const opener = panel.getByRole('button', { name: 'パネルを開く' })
+  const tab = panel.getByRole('tab', { name, exact: true })
+  if ((await opener.isVisible()) && !(await tab.isVisible())) await opener.click()
+  await tab.click()
+  await expect(tab).toHaveAttribute('aria-selected', 'true')
+  await expect(panel.getByRole('tabpanel', { name, exact: true })).toBeVisible()
+}
+
+// 下から引き出したパネルを閉じる（幅 768 px 未満で、パネルが図の下半分を覆っているとき。図の中を押す前に使う）。
+// 横に置く形（広い画面）では、何もしない
+export async function closeSheet(page: Page) {
+  const viewport = page.viewportSize()
+  if (!viewport || viewport.width >= 768) return
+  const closer = sidePanel(page).getByRole('button', { name: 'パネルをたたむ' })
+  if (await closer.isVisible()) await closer.click()
+  await expect(sidePanel(page).getByRole('button', { name: 'パネルを開く' })).toBeVisible()
+}

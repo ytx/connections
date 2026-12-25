@@ -11,6 +11,7 @@ import PlaceTabs from './PlaceTabs'
 import { useLayoutSave } from './useLayoutSave'
 
 // 場所の結線図（/places/:id）。箱を動かすと、その位置を保存する。置く、つなぐ、外す、消すは Editor。
+// 読み込み中、見つからない、読めない、のときは、図の画面の骨組みを使わない（アプリ全体の見出しが出たまま）。
 // このページは、図（React Flow）と一緒に、経路の側（routes.tsx）で後から読み込む
 export default function DiagramPage() {
   const id = idFromParam(useParams().id)
@@ -33,28 +34,39 @@ export default function DiagramPage() {
   }
   if (!graph.data || diagram === null) return <p>読み込み中…</p>
 
-  return (
-    <article className="diagram-page">
-      <div className="page-head">
-        <h1>{graph.data.place.name}</h1>
-        <Link to="/places">場所の一覧へ</Link>
-      </div>
-      <PlaceTabs placeId={id} current="diagram" />
-      {layout.failed && (
-        <p role="alert" className="error">
-          位置を保存できませんでした
-        </p>
-      )}
-      {diagram === 'broken' ? (
+  if (diagram === 'broken') {
+    return (
+      <article className="diagram-page">
+        <div className="page-head">
+          <h1>{graph.data.place.name}</h1>
+          <Link to="/places">場所の一覧へ</Link>
+        </div>
+        <PlaceTabs placeId={id} current="diagram" />
         <div role="alert" className="error">
           <p>場所の内容を読めませんでした。読み込み直してください</p>
           <button type="button" onClick={() => graph.refetch()} disabled={graph.isFetching}>
             やり直す
           </button>
         </div>
-      ) : (
-        <Editor graph={graph.data} boxes={diagram.boxes} lines={diagram.lines} onMove={layout.onMove} refresh={layout.refresh} />
-      )}
-    </article>
+      </article>
+    )
+  }
+
+  // 図は画面いっぱい。一覧と操作は、左のパネルのタブ（Editor が、図の画面の骨組みに載せる）
+  return (
+    <Editor
+      graph={graph.data}
+      boxes={diagram.boxes}
+      lines={diagram.lines}
+      onMove={layout.onMove}
+      refresh={layout.refresh}
+      notice={
+        layout.failed && (
+          <p role="alert" className="error">
+            位置を保存できませんでした
+          </p>
+        )
+      }
+    />
   )
 }

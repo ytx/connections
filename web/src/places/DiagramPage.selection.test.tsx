@@ -44,8 +44,9 @@ const via = (cable: number, ids: [number, number] = [1, 2]) => [
 const graphWith = (connections: Graph['connections']) =>
   graphOf({ definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()], items, connections })
 
-// 一覧の「結線」の 1 行目の「選ぶ」
+// 左のパネルの「一覧」のタブを開き、「結線」の 1 行目の「選ぶ」（「選択」のタブに切り替わる）
 async function selectFirstLine(user: ReturnType<typeof renderAt>['user']) {
+  await user.click(await screen.findByRole('tab', { name: '一覧' }))
   const row = within(await screen.findByRole('region', { name: '結線' })).getAllByRole('listitem')[0]
   await user.click(within(row).getByRole('button', { name: '選ぶ' }))
   return screen.getByRole('region', { name: '選んだもの' })
@@ -86,7 +87,7 @@ describe('結線図の選択と、途中までの失敗', () => {
     await waitFor(() => expect(screen.getByText('線 k6')).toBeInTheDocument())
     expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
     expect(screen.getByText('選択 なし')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '実物と結線' })).toHaveFocus()
+    expect(screen.getByText('図の中の箱か線を選んでください')).toHaveFocus()
     // ケーブル 4 を、また別の結線にはさむ（ほかの画面で）→ k4 が戻る
     graph = graphWith(via(4, [7, 8]))
     await r.client.invalidateQueries({ queryKey: placeKeys.graph(1) })
@@ -95,17 +96,17 @@ describe('結線図の選択と、途中までの失敗', () => {
     expect(screen.getByText('選択 なし')).toBeInTheDocument()
   })
 
-  test('選んでいた線が、取り直しで無くなる → 選択を消し、フォーカスを一覧の見出しへ', async () => {
+  test('選んでいた線が、取り直しで無くなる → 選択を消し、フォーカスを「選択」のタブの案内の文へ', async () => {
     let graph = graphWith(via(4))
     stubApi({ 'GET /api/places/1/graph': () => json(graph) })
     const r = renderAt()
     const panel = await selectFirstLine(r.user)
-    expect(panel).toHaveFocus()
+    expect(within(panel).getByRole('heading', { name: /^ケーブル: HDMI ケーブル/ })).toHaveFocus()
     graph = graphWith([])
     await r.client.invalidateQueries({ queryKey: placeKeys.graph(1) })
     await waitFor(() => expect(screen.getByText('選択 なし')).toBeInTheDocument())
     expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '実物と結線' })).toHaveFocus()
+    expect(screen.getByText('図の中の箱か線を選んでください')).toHaveFocus()
     // 同じ線が戻っても、開かない
     graph = graphWith(via(4))
     await r.client.invalidateQueries({ queryKey: placeKeys.graph(1) })

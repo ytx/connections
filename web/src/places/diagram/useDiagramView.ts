@@ -81,18 +81,18 @@ export function useDiagramView<N extends Node, E extends Edge>(viewRef: RefObjec
   )
 
   // 最初に、箱を測り終えたら一度だけ収め直す（線とラベルは、箱を測った後に描かれるので、次の描画を待つ）。
-  // 収めたら fitted を true にする（図の枠の data-fitted。e2e が、収める前の位置を測らないように待つ印）
-  const started = useRef(false)
+  // 収めたら fitted を true にする（図の枠の data-fitted。e2e が、収める前の位置を測らないように待つ印）。
+  // 一度だけの印は、収めた後に立てる（effect の中で立てると、開発時の StrictMode の、試しの外しで待ちが取り消された後に、
+  // 2 回目の effect が何もしない）
   const [fitted, setFitted] = useState(false)
   useEffect(() => {
-    if (!measured || started.current) return
-    started.current = true
+    if (!measured || fitted) return
     const frame = requestAnimationFrame(() => {
       fit()
       setFitted(true)
     })
     return () => cancelAnimationFrame(frame)
-  }, [measured, fit])
+  }, [measured, fitted, fit])
 
   useImperativeHandle(
     viewRef,

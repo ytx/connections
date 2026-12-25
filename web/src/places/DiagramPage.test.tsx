@@ -130,7 +130,7 @@ describe('DiagramPage', () => {
     expect(calls.filter((c) => c.key === 'PUT /api/places/1/layout')).toHaveLength(1)
   })
 
-  test('結線の一覧（図より前の「一覧へ移る」から移れる）に、実物と結線', async () => {
+  test('左のパネルの「一覧」のタブに、実物と結線', async () => {
     const graph = graphOf({
       definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()],
       items: [itemOf(), itemOf({ id: 2, definition_id: 2 }), itemOf({ id: 3, name: '予備の PC' }), itemOf({ id: 4, definition_id: 3 })],
@@ -142,8 +142,8 @@ describe('DiagramPage', () => {
     })
     stubApi({ 'GET /api/places/1/graph': () => json(graph) })
     const r = renderAt('/places/1')
-    await r.user.click(await screen.findByRole('link', { name: '一覧へ移る' }))
-    expect(screen.getByRole('heading', { name: '実物と結線' })).toHaveFocus()
+    await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+    expect(screen.getByRole('heading', { name: '実物と結線' })).toBeVisible()
     expect(within(screen.getByRole('region', { name: '実物' })).getAllByRole('listitem')).toHaveLength(4)
     expect(within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')).toHaveLength(2)
     // 同じ内容の一覧を 2 つ置かない
@@ -165,18 +165,18 @@ describe('DiagramPage', () => {
       'POST /api/places/1/items': () => json({ item: itemOf({ id: 3, x: 1, y: 0 }), definition: graphDefinitionOf() }, 201),
     })
     const r = renderAt('/places/1')
-    await r.user.click(await screen.findByRole('button', { name: '実物を置く' }))
+    await r.user.click(await screen.findByRole('tab', { name: '足す' }))
     await r.user.click(await screen.findByRole('radio', { name: '機器 メーカー PC-1 パソコン' }))
     await r.user.click(screen.getByRole('button', { name: '置く' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(await screen.findByText('置きました：メーカー PC-1 パソコン')).toBeInTheDocument()
     const body = calls.find((c) => c.key === 'POST /api/places/1/items')?.body as { x: number; y: number }
     expect(Number.isInteger(body.x) && Number.isInteger(body.y)).toBe(true)
     // 箱の中心が、見えている範囲の中央（100.6, 50.2）の近く
     expect(Math.abs(body.x - 100)).toBeLessThan(200)
     expect(Math.abs(body.y - 50)).toBeLessThan(200)
     await waitFor(() => expect(boxTexts()).toHaveLength(3))
-    // 閉じたら、フォーカスは「実物を置く」へ
-    expect(screen.getByRole('button', { name: '実物を置く' })).toHaveFocus()
+    // 「足す」のタブは開いたまま（続けて置ける）
+    expect(screen.getByRole('tab', { name: '足す' })).toHaveAttribute('aria-selected', 'true')
     // 置いた実物を、図に「見せる」ように頼む（見えている範囲の外なら、図が全体を収め直す）。図が終えたら消える
     expect(screen.getByText('見せる 3')).toBeInTheDocument()
     await r.user.click(screen.getByRole('button', { name: '見せ終わる' }))
@@ -205,7 +205,7 @@ describe('DiagramPage', () => {
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
     await r.user.click(await screen.findByRole('button', { name: 'HDMI ケーブル' }))
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'つなぎ方を選ぶ' })).not.toBeInTheDocument())
     expect(screen.getByText('見せる なし')).toBeInTheDocument()
   })
 
@@ -233,7 +233,7 @@ describe('DiagramPage', () => {
     expect(screen.queryByText(/形が合っていません/)).not.toBeInTheDocument()
   })
 
-  test('409 PORT_TAKEN → 文を出し、graph を取り直す。ダイアログは閉じる', async () => {
+  test('409 PORT_TAKEN → 文を出し、graph を取り直す。つなぎ方を選ぶ欄は閉じる', async () => {
     const calls = stubApi({
       'GET /api/places/1/graph': () => json(graphOf()),
       'GET /api/definitions': () => json({ definitions: [] }),
@@ -243,7 +243,7 @@ describe('DiagramPage', () => {
     await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
     await r.user.click(screen.getByRole('button', { name: '直接つなぐ' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('そのポートは、すでにつながっています')
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'つなぎ方を選ぶ' })).not.toBeInTheDocument()
     await waitFor(() => expect(calls.filter((c) => c.key === 'GET /api/places/1/graph')).toHaveLength(2))
   })
 
@@ -254,9 +254,10 @@ describe('DiagramPage', () => {
       'DELETE /api/items/1': () => failure(404, 'NOT_FOUND'),
     })
     const r = renderAt('/places/1')
+    await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
     const item = within(await screen.findByRole('region', { name: '実物' })).getAllByRole('listitem')[0]
     await r.user.click(within(item).getByRole('button', { name: '選ぶ' }))
-    expect(screen.getByRole('region', { name: '選んだもの' })).toHaveFocus()
+    expect(screen.getByRole('heading', { name: '機器: メーカー PC-1 パソコン' })).toHaveFocus()
     await r.user.click(screen.getByRole('button', { name: '実物を消す' }))
     await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('見つかりません。ほかの画面で消された可能性があります')
@@ -285,6 +286,7 @@ describe('DiagramPage', () => {
     })
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('button', { name: '実物 1 を動かす' }))
+    await r.user.click(screen.getByRole('tab', { name: '一覧' }))
     const row = within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')[0]
     await r.user.click(within(row).getByRole('button', { name: '外す' }))
     await waitFor(() => expect(calls.map((c) => c.key)).toContain('DELETE /api/connections/1'))

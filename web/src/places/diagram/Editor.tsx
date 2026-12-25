@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { End, Graph } from '../types'
-import AddItemDialog from './AddItemDialog'
-import ConnectDialog from './ConnectDialog'
-import ConnectionList from './ConnectionList'
+import type { PanelTab } from '../workspace/usePanel'
+import { usePanel } from '../workspace/usePanel'
+import Workspace from '../workspace/Workspace'
 import Diagram, { type DiagramView } from './Diagram'
+import DiagramAddTab from './DiagramAddTab'
+import DiagramListTab from './DiagramListTab'
+import DiagramSelectionTab from './DiagramSelectionTab'
 import type { Box, Line, Move, Selection } from './model'
 import { placeNear } from './placement'
-import SelectionPanel from './SelectionPanel'
 import { useDiagramActions } from './useDiagramActions'
 
 type Props = {
@@ -16,9 +18,9 @@ type Props = {
   onMove: (moves: Move[]) => void
   // graph の取り直し（位置の保存と重ならない時期に、ページが行う）
   refresh: () => void
+  // ページが出す知らせ（位置を保存できなかった、など）。図の枠の上の端に重ねる
+  notice?: ReactNode
 }
-
-type Dialog = null | { type: 'add' } | { type: 'connect'; ends: { a: End; b: End } }
 
 // 選んでいるものが、いまの図にあるか（消した・外した後に、無くなったものを指したまま残らないように）
 function exists(selection: Selection, boxes: Box[], lines: Line[]): boolean {
@@ -27,98 +29,149 @@ function exists(selection: Selection, boxes: Box[], lines: Line[]): boolean {
     : lines.some((l) => l.key === selection.key)
 }
 
-// 結線図を編集する。置く、つなぐ（ダイアログ）、選んだものの操作（図の下のパネル）、結線の一覧。
-// 並び（Tab の順）：操作のボタンと「一覧へ移る」→ ダイアログ・知らせ → 図 → 選んだものの操作 → 一覧
-export default function Editor({ graph, boxes, lines, onMove, refresh }: Props) {
-  const actions = useDiagramActions(graph.place.id, graph, refresh)
-  const [selection, setSelection] = useState<Selection | null>(null)
-  const [dialog, setDialog] = useState<Dialog>(null)
-  const viewRef = useRef<DiagramView | null>(null)
-  const listHeading = useRef<HTMLHeadingElement>(null)
-  const panel = useRef<HTMLElement>(null)
-  const diagramBox = useRef<HTMLDivElement>(null)
-  // 一覧の「選ぶ」から選んだときは、操作のパネルへフォーカスを移す
-  const focusPanel = useRef(false)
+const keyOf = (s: Selection) => (s.type === 'item' ? `i${s.itemId}` : s.key)
 
-  // パネルの中にフォーカスがあるか（パネルが消えたときに、フォーカスを移すため）
-  const panelFocused = useRef(false)
+// 結線図を編集する。図の画面の骨組み（Workspace）に載せる。図は画面いっぱい、操作は左のパネルのタブ：
+// 「選択」（選んだものの操作、つなぎ方を選ぶ）、「一覧」（文字の一覧）、「足す」（定義から実物を作る）。
+// 選んでいるもの、つなぎ方を選んでいる途中の両端は、ここで持つ（タブを替えても残る）。
+// フォームの書きかけは、タブの中身を隠したまま残す形で持つ（SidePanel の Activity）
+export default function Editor({ graph, boxes, lines, onMove, refresh, notice }: Props) {
+  const actions = useDiagramActions(graph.place.id, graph, refresh)
+  const panel = usePanel()
+  const { reveal } = panel
+  const [selection, setSelection] = useState<Selection | null>(null)
+  const [connecting, setConnecting] = useState<{ a: End; b: End } | null>(null)
+  const viewRef = useRef<DiagramView | null>(null)
+  const diagramBox = useRef<HTMLDivElement>(null)
+  // 「選択」のタブの中の、フォーカスを移す先
+  const selectionHeading = useRef<HTMLHeadingElement>(null)
+  const selectionPane = useRef<HTMLElement>(null)
+  const emptyText = useRef<HTMLParagraphElement>(null)
+  // 一覧の「選ぶ」から選んだときは、選んだものの見出しへフォーカスを移す
+  const focusHeading = useRef(false)
+  // 選んだものの欄が消えた後に、何も選んでいないときの文へフォーカスを移す
+  const focusEmpty = useRef(false)
+  // 選んだものの欄の中にフォーカスがあるか（欄が消えたときに、フォーカスを移すため）
+  const paneFocused = useRef(false)
 
   const current = selection && exists(selection, boxes, lines) ? selection : null
+  // 図で何かを選んだら、「選択」のタブへ（たたんであれば開く）。選択を外しても、タブは変えない
+  const selectedKey = current ? keyOf(current) : null
   useEffect(() => {
-    if (current && focusPanel.current) panel.current?.focus()
-    focusPanel.current = false
+    if (selectedKey !== null) reveal('selection')
+  }, [selectedKey, reveal])
+  useEffect(() => {
+    if (current && focusHeading.current) selectionHeading.current?.focus()
+    focusHeading.current = false
+    if (!current && focusEmpty.current) emptyText.current?.focus()
+    focusEmpty.current = false
   }, [current])
+
   // 選んでいたものが無くなったら（替えた、ほかの画面で消された、一覧で外した）、選択の状態も消す
-  // （後で同じ key の線ができても、パネルが勝手に開かないように）。描く中で消し、フォーカスは effect で移す
+  // （後で同じ key の線ができても、欄が勝手に開かないように）。描く中で消し、フォーカスは effect で移す
   const [dropped, setDropped] = useState(0)
   if (selection !== null && current === null) {
     setSelection(null)
     setDropped((n) => n + 1)
   }
-  // パネルの中にあったフォーカスは、一覧の見出しへ（パネルを閉じたときと同じ先）
+  // 欄の中にあったフォーカスは、何も選んでいないときの文へ（「選ぶのをやめる」と同じ先）
   useEffect(() => {
     if (dropped === 0) return
     const lost = document.activeElement === null || document.activeElement === document.body
-    if (panelFocused.current && lost) listHeading.current?.focus()
-    panelFocused.current = false
+    if (paneFocused.current && lost) emptyText.current?.focus()
+    paneFocused.current = false
   }, [dropped])
 
   const position = () => {
     const view = viewRef.current
     return placeNear(view?.center() ?? { x: 0, y: 0 }, view?.rects() ?? [])
   }
-  const skipToList = (e: MouseEvent) => {
-    e.preventDefault()
-    listHeading.current?.focus()
-  }
-  const closeDialog = () => setDialog(null)
+  const endConnecting = () => setConnecting(null)
 
-  return (
-    <>
-      <div className="diagram-toolbar">
-        {/* 開いている間も無効にしない（無効にすると、フォーカスが外れ、閉じた後に戻す先が無くなる） */}
-        <button type="button" aria-expanded={dialog?.type === 'add'} onClick={() => setDialog({ type: 'add' })}>
-          実物を置く
-        </button>
-        <a href="#connection-list" onClick={skipToList}>
-          一覧へ移る
-        </a>
-      </div>
-      {dialog?.type === 'add' && (
-        <AddItemDialog actions={actions} position={position} onDone={closeDialog} onCancel={closeDialog} />
-      )}
-      {dialog?.type === 'connect' && (
-        <ConnectDialog
+  const tabs: PanelTab[] = [
+    {
+      id: 'selection',
+      label: '選択',
+      content: (
+        <DiagramSelectionTab
           graph={graph}
           boxes={boxes}
-          ends={dialog.ends}
+          lines={lines}
+          selection={current}
+          connecting={connecting}
           actions={actions}
-          onDone={closeDialog}
-          onCancel={closeDialog}
+          onClose={() => {
+            // 欄の中にフォーカスがあれば、何も選んでいないときの文へ（欄が消えて、フォーカスが行き場を失わないように）
+            if (selectionPane.current?.contains(document.activeElement)) focusEmpty.current = true
+            setSelection(null)
+          }}
+          onConnectDone={endConnecting}
+          onConnectCancel={endConnecting}
           returnFocus={diagramBox}
+          headingRef={selectionHeading}
+          paneRef={selectionPane}
+          emptyRef={emptyText}
+          paneFocusedRef={paneFocused}
         />
-      )}
-      {actions.message && (
-        <p role="alert" className="error">
-          {actions.message}
-        </p>
-      )}
-      <div role="status" className={actions.notice.length > 0 ? 'notice diagram-notice' : 'diagram-notice-empty'}>
-        {actions.notice.length > 0 && (
-          <>
-            <ul>
-              {actions.notice.map((text) => (
-                <li key={text}>{text}</li>
-              ))}
-            </ul>
-            <button type="button" onClick={actions.dismissNotice}>
-              知らせを閉じる
-            </button>
-          </>
-        )}
-      </div>
+      ),
+    },
+    {
+      id: 'list',
+      label: '一覧',
+      content: (
+        <DiagramListTab
+          graph={graph}
+          boxes={boxes}
+          lines={lines}
+          actions={actions}
+          onSelect={(s) => {
+            focusHeading.current = true
+            setSelection(s)
+            reveal('selection')
+          }}
+        />
+      ),
+    },
+    { id: 'add', label: '足す', content: <DiagramAddTab actions={actions} position={position} /> },
+  ]
+
+  return (
+    <Workspace
+      placeId={graph.place.id}
+      placeName={graph.place.name}
+      current="diagram"
+      tabs={tabs}
+      tab={panel.tab}
+      onTab={panel.setTab}
+      open={panel.open}
+      onOpenChange={panel.setOpen}
+      notice={
+        <>
+          {notice}
+          {actions.message && (
+            <p role="alert" className="error">
+              {actions.message}
+            </p>
+          )}
+          <div role="status" className={actions.notice.length > 0 ? 'notice diagram-notice' : 'diagram-notice-empty'}>
+            {actions.notice.length > 0 && (
+              <>
+                <ul>
+                  {actions.notice.map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
+                </ul>
+                <button type="button" onClick={actions.dismissNotice}>
+                  知らせを閉じる
+                </button>
+              </>
+            )}
+          </div>
+        </>
+      }
+    >
       {graph.items.length === 0 ? (
-        <p className="empty">実物を置いてください</p>
+        <p className="empty workspace-empty">実物を置いてください</p>
       ) : (
         <div ref={diagramBox} className="diagram-box" tabIndex={-1}>
           <Diagram
@@ -128,50 +181,17 @@ export default function Editor({ graph, boxes, lines, onMove, refresh }: Props) 
             selection={current}
             onSelectionChange={setSelection}
             onConnect={(a, b) => {
-              if (!actions.busy) setDialog({ type: 'connect', ends: { a, b } })
+              if (actions.busy) return
+              setConnecting({ a, b })
+              reveal('selection')
             }}
-            connectable={dialog === null && !actions.busy}
+            connectable={connecting === null && !actions.busy}
             viewRef={viewRef}
             reveal={actions.placed}
             onRevealed={actions.clearPlaced}
           />
         </div>
       )}
-      {current && (
-        <div
-          onFocus={() => (panelFocused.current = true)}
-          onBlur={(e) => {
-            // 外へ移ったときだけ。パネルが消えて外れたとき（移る先が無い）は、覚えたままにする
-            if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) panelFocused.current = false
-          }}
-        >
-          <SelectionPanel
-            key={current.type === 'item' ? `i${current.itemId}` : current.key}
-            graph={graph}
-            boxes={boxes}
-            lines={lines}
-            selection={current}
-            actions={actions}
-            onClose={() => {
-              // パネルの中にフォーカスがあれば、一覧の見出しへ（パネルが消えて、フォーカスが行き場を失わないように）
-              if (panel.current?.contains(document.activeElement)) listHeading.current?.focus()
-              setSelection(null)
-            }}
-            panelRef={panel}
-          />
-        </div>
-      )}
-      <ConnectionList
-        graph={graph}
-        boxes={boxes}
-        lines={lines}
-        actions={actions}
-        headingRef={listHeading}
-        onSelect={(s) => {
-          focusPanel.current = true
-          setSelection(s)
-        }}
-      />
-    </>
+    </Workspace>
   )
 }

@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type Ref } from 'react'
+import { useId, useRef, useState } from 'react'
 import { kindLabel } from '../../definitions/format'
 import type { End, Graph } from '../types'
 import { cableLabel, itemTitle, warningTexts } from './labels'
@@ -11,12 +11,11 @@ type Props = {
   lines: Line[]
   actions: DiagramActions
   onSelect: (selection: Selection) => void
-  // 「一覧へ移る」で、フォーカスを置く見出し
-  headingRef?: Ref<HTMLHeadingElement>
 }
 
-// 図と同じ内容を、文で読める形にしたもの。図を使わなくても（キーボードだけでも）読めて、外せて、選べる
-export default function ConnectionList({ graph, boxes, lines, actions, onSelect, headingRef }: Props) {
+// 図と同じ内容を、文で読める形にしたもの。図を使わなくても（キーボードだけでも）読めて、外せて、選べる。
+// 左のパネルの「一覧」のタブの中に出す
+export default function ConnectionList({ graph, boxes, lines, actions, onSelect }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
   // 外した行は消えるので、フォーカスを「結線」の見出しへ移す
@@ -36,10 +35,8 @@ export default function ConnectionList({ graph, boxes, lines, actions, onSelect,
   }
 
   return (
-    <div className="diagram-list" id="connection-list">
-      <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
-        実物と結線
-      </h2>
+    <div className="diagram-list">
+      <h2 id={`${id}-title`}>実物と結線</h2>
       {error && (
         <p role="alert" className="error">
           {error}

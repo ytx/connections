@@ -18,7 +18,8 @@ type Props = {
   returnFocus?: RefObject<HTMLElement | null>
 }
 
-// 端子から端子へ引いた後に、つなぎ方を選ぶ。直接、またはケーブルをはさむ
+// 端子から端子へ引いた後に、つなぎ方を選ぶ。直接、またはケーブルをはさむ。
+// 左のパネルの「選択」のタブの中に出す（図の上や下に差し込まない。図の位置と大きさは変わらない）
 export default function ConnectDialog({ graph, boxes, ends, actions, onDone, onCancel, returnFocus }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
@@ -51,10 +52,9 @@ export default function ConnectDialog({ graph, boxes, ends, actions, onDone, onC
   return (
     <section
       ref={container}
-      role="dialog"
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-ends`}
-      className="diagram-dialog"
+      className="panel-section connect-choice"
       tabIndex={-1}
       onKeyDown={onKeyDown}
     >
