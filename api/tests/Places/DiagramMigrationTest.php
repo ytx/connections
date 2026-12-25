@@ -216,6 +216,83 @@ final class DiagramMigrationTest extends TestCase
         $this->assertSame([], $this->migrator()->run());
     }
 
+    public function testSeedingAgainAfterUnrecordedApplyAddsNothing(): void
+    {
+        // 0015 を適用した後、記録だけが失敗した（APPLIED BUT NOT RECORDED）ときを、記録の行を消して作る
+        $this->copy(1, 12);
+        $this->migrator()->run();
+        $this->fixture();
+        $this->assertSame(['0013_create_diagrams.sql', '0014_create_diagram_items.sql', '0015_seed_diagrams.sql'], $this->copy(13, 15));
+        $this->migrator()->run();
+        $diagrams = $this->all('SELECT * FROM diagrams ORDER BY id');
+        $this->assertCount(4, $diagrams);
+        $this->pdo->exec('DELETE FROM migrations WHERE version = 15');
+
+        // 次の回に 0015 がもう一度流れても、場所ごとの図は 1 枚のまま。0016 は、その 1 枚にだけ載せる
+        $this->copy(16, 16);
+        $this->assertSame(['0015_seed_diagrams.sql', '0016_seed_diagram_items.sql'], $this->migrator()->run());
+        $this->assertSame($diagrams, $this->all('SELECT * FROM diagrams ORDER BY id'));
+        $items = $this->all('SELECT * FROM diagram_items ORDER BY diagram_id, item_id');
+        $this->assertCount(5, $items);
+        $this->assertSame(5, (int) $this->pdo->query('SELECT COUNT(DISTINCT item_id) FROM diagram_items')->fetchColumn());
+
+        // 0015 と 0016 の両方が、もう一度流れても、図も diagram_items も増えない（0017 の前）
+        $this->pdo->exec('DELETE FROM migrations WHERE version IN (15, 16)');
+        $this->assertSame(['0015_seed_diagrams.sql', '0016_seed_diagram_items.sql'], $this->migrator()->run());
+        $this->assertSame($diagrams, $this->all('SELECT * FROM diagrams ORDER BY id'));
+        $this->assertSame($items, $this->all('SELECT * FROM diagram_items ORDER BY diagram_id, item_id'));
+    }
+
+    public function testSeedingLeavesPlacesAndDiagramsMadeByNewCode(): void
+    {
+        // 新しいコードを送った後、0015 の前に（0014 まで適用済み）、新しいコードで場所や図が作られたとき
+        $this->copy(1, 14);
+        $this->migrator()->run();
+        $f = $this->fixture();
+        $t = '2026-06-01 00:00:00';
+        $owner = (int) $this->pdo->query('SELECT id FROM users')->fetchColumn();
+        // 新しいコードで作った場所。「全体」が 1 枚ある
+        $fresh = $this->insert('places', ['owner_id' => $owner, 'name' => '新', 'created_at' => $t, 'updated_at' => $t]);
+        $freshDiagram = $this->insert('diagrams', ['place_id' => $fresh, 'name' => '全体', 'created_at' => $t, 'updated_at' => $t]);
+        // 区切り 6 の場所に、新しいコードで図を 2 枚作り、2 枚目に実物を 1 個載せた
+        $desk = $this->insert('diagrams', ['place_id' => $f['wired'], 'name' => '机', 'created_at' => $t, 'updated_at' => $t]);
+        $shelf = $this->insert('diagrams', ['place_id' => $f['wired'], 'name' => '棚', 'created_at' => $t, 'updated_at' => $t]);
+        [$tv, $box, $hdmi] = array_map('intval', $this->pdo->query(
+            'SELECT id FROM items WHERE place_id = ' . $f['wired'] . ' ORDER BY id'
+        )->fetchAll(\PDO::FETCH_COLUMN));
+        $this->insert('diagram_items', ['diagram_id' => $shelf, 'item_id' => $tv, 'x' => 1, 'y' => 2]);
+
+        $this->copy(15, 16);
+        $this->assertSame(['0015_seed_diagrams.sql', '0016_seed_diagram_items.sql'], $this->migrator()->run());
+
+        // 図がすでにある場所には、2 枚目の「全体」ができない
+        $count = $this->pdo->prepare('SELECT COUNT(*) FROM diagrams WHERE place_id = ?');
+        $count->execute([$fresh]);
+        $this->assertSame(1, (int) $count->fetchColumn());
+        $count->execute([$f['wired']]);
+        $this->assertSame(2, (int) $count->fetchColumn());
+        // 図の無かった場所には、「全体」が 1 枚ずつできる
+        foreach (['empty', 'single', 'cableOnly'] as $k) {
+            $count->execute([$f[$k]]);
+            $this->assertSame(1, (int) $count->fetchColumn(), $k);
+        }
+        // 実物は、場所の最初の図（いちばん古い 1 枚）にだけ載る。すでにどこかの図に載っている実物は、載せ直さない
+        $wired = $this->pdo->prepare('SELECT diagram_id, item_id, x, y FROM diagram_items WHERE diagram_id IN (?, ?) ORDER BY item_id');
+        $wired->execute([$desk, $shelf]);
+        $this->assertSame([
+            [$shelf, $tv, 1, 2],
+            [$desk, $box, -300, 7],
+            [$desk, $hdmi, 0, 0],
+        ], array_map(
+            static fn (array $r): array => array_map('intval', array_values($r)),
+            $wired->fetchAll(\PDO::FETCH_ASSOC),
+        ));
+        $empty = $this->pdo->prepare('SELECT COUNT(*) FROM diagram_items WHERE diagram_id = ?');
+        $empty->execute([$freshDiagram]);
+        $this->assertSame(0, (int) $empty->fetchColumn());
+        $this->assertSame(5, (int) $this->pdo->query('SELECT COUNT(*) FROM diagram_items')->fetchColumn());
+    }
+
     /** items の列の名前（並びの順） @return list<string> */
     private function itemColumns(): array
     {
