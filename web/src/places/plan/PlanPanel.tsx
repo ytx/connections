@@ -1,0 +1,180 @@
+import { useId, useState, type FormEvent, type Ref } from 'react'
+import { Link } from 'react-router'
+import { kindLabel } from '../../definitions/format'
+import DeleteButton from '../diagram/DeleteButton'
+import { unplacedText, type Outcome } from '../outcome'
+import type { Graph, GraphDefinition, Item } from '../types'
+import type { PlanSelection } from './Plan'
+import FurnitureForm from './FurnitureForm'
+import { HEIGHT_MESSAGE, MAX_HEIGHT, parseHeight } from './height'
+import { useDraft } from './useDraft'
+import { MARK_CM, type Plan, type PlacedItem } from './planModel'
+import type { PlanActions } from './usePlanActions'
+
+type Props = {
+  graph: Graph
+  plan: Plan
+  selection: PlanSelection
+  actions: PlanActions
+  onClose: () => void
+  panelRef?: Ref<HTMLElement>
+}
+
+// 定義の大きさ（幅 × 奥行き × 高さ）。幅と奥行きが無ければ null（図では丸で描く）
+function sizeText(def: GraphDefinition): string | null {
+  if (def.width_cm === null || def.depth_cm === null) return null
+  return def.height_cm === null ? `${def.width_cm} × ${def.depth_cm} cm（高さの登録なし）` : `${def.width_cm} × ${def.depth_cm} × ${def.height_cm} cm`
+}
+
+// 床からの高さのフォーム。位置と向きは、いまの値のまま送る
+function HeightForm({ item, actions }: { item: Item; actions: PlanActions }) {
+  const id = useId()
+  const height = useDraft(item.height_cm === null ? '' : String(item.height_cm))
+  const raw = height.value
+  const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (actions.busy) return
+    setSaved(false)
+    const parsed = parseHeight(raw)
+    if (parsed === undefined) {
+      setError(HEIGHT_MESSAGE)
+      return
+    }
+    setError(null)
+    const outcome = await actions.setItemHeight(item, parsed)
+    if (outcome.ok) {
+      height.saved(raw)
+      setSaved(true)
+    }
+    else if (!outcome.closed) setError(unplacedText(outcome))
+  }
+
+  const described = [error ? `${id}-error` : '', `${id}-hint`].filter((s) => s !== '').join(' ')
+  return (
+    <form className="plan-height-form" onSubmit={(e) => void submit(e)} noValidate>
+      <div className="field">
+        <label htmlFor={`${id}-height`}>床からの高さ（cm）</label>
+        <input
+          id={`${id}-height`}
+          inputMode="decimal"
+          value={raw}
+          onChange={(e) => height.set(e.target.value)}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={described}
+        />
+        <span id={`${id}-hint`} className="field-hint">
+          0〜{MAX_HEIGHT}。小数は 1 桁まで。空は指定なし
+        </span>
+        {error && (
+          <span id={`${id}-error`} className="field-error">
+            {error}
+          </span>
+        )}
+      </div>
+      <div className="actions">
+        <button type="submit" aria-disabled={actions.busy}>
+          高さを保存する
+        </button>
+        {saved && (
+          <span role="status" className="small">
+            保存しました
+          </span>
+        )}
+      </div>
+    </form>
+  )
+}
+
+function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; placed: PlacedItem; def: GraphDefinition; actions: PlanActions; finish: (o: Outcome, close: boolean) => void }) {
+  const { item } = placed
+  const size = sizeText(def)
+  return (
+    <>
+      {size === null ? (
+        <>
+          <p>大きさの登録がありません</p>
+          <p className="field-hint">
+            図では、直径 {MARK_CM} cm の丸で描きます。<Link to={`/definitions/${def.id}/edit`}>定義に大きさを入れる</Link>
+          </p>
+        </>
+      ) : (
+        <p>大きさ：{size}</p>
+      )}
+      <div className="actions">
+        <span>向き：{item.rotation} 度</span>
+        <button type="button" aria-disabled={actions.busy} onClick={() => void actions.rotateItem(item).then((o) => finish(o, false))}>
+          90 度回す
+        </button>
+      </div>
+      <HeightForm key={item.id} item={item} actions={actions} />
+      <p className="field-hint">外しても、実物は消えません。結線図と結線は、そのまま残ります</p>
+      <div className="actions">
+        <button type="button" aria-disabled={actions.busy} onClick={() => void actions.unplaceItem(item.id).then((o) => finish(o, true))}>
+          部屋から外す
+        </button>
+        <Link to={`/places/${placeId}`} className="button-link">
+          結線図で見る
+        </Link>
+      </div>
+    </>
+  )
+}
+
+// 選んだもの（家具か、置いた実物）の操作。図の横（狭い画面では、図の下）に出す
+export default function PlanPanel({ graph, plan, selection, actions, onClose, panelRef }: Props) {
+  const id = useId()
+  const [error, setError] = useState<string | null>(null)
+
+  // 外した・消したものは図から無くなるので、閉じる。ページの側で扱った誤り（404 など）でも閉じる。ほかの失敗は、パネルの上に出す
+  const finish = (outcome: Outcome, close: boolean) => {
+    if ((outcome.ok && close) || (!outcome.ok && outcome.closed)) onClose()
+    else setError(outcome.ok ? null : unplacedText(outcome))
+  }
+
+  let heading: string
+  let body
+  if (selection.type === 'item') {
+    const placed = plan.placed.find((p) => p.item.id === selection.id)
+    const def = placed && graph.definitions.find((d) => d.id === placed.item.definition_id)
+    if (!placed || !def) return null
+    heading = `${kindLabel(def.kind)}: ${placed.title}`
+    body = <ItemBody placeId={graph.place.id} placed={placed} def={def} actions={actions} finish={finish} />
+  } else {
+    const furniture = plan.furniture.find((f) => f.id === selection.id)
+    if (!furniture) return null
+    heading = `家具: ${furniture.name}`
+    body = (
+      <>
+        <FurnitureForm key={furniture.id} room={plan.room} furniture={furniture} actions={actions} />
+        <div className="actions">
+          <DeleteButton
+            label="家具を消す"
+            confirmText="この家具を消します。上の実物は、その場所に残ります"
+            busy={actions.busy}
+            onConfirm={() => void actions.deleteFurniture(furniture.id).then((o) => finish(o, true))}
+          />
+        </div>
+      </>
+    )
+  }
+
+  return (
+    <section ref={panelRef} className="selection-panel plan-panel" aria-label="選んだもの" tabIndex={-1}>
+      <div className="selection-panel-head">
+        <h2 id={`${id}-title`}>{heading}</h2>
+        <button type="button" onClick={onClose}>
+          選ぶのをやめる
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      {body}
+    </section>
+  )
+}

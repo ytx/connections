@@ -33,12 +33,23 @@ export const GraphDefinition = z.object({
   model: z.string(),
   name: z.string(),
   cable_length_cm: z.nullable(z.number()),
+  // 定義の大きさ（cm、小数 1 桁まで）。配置図で、実物を長方形で描くときに使う
+  width_cm: z.nullable(z.number()),
+  depth_cm: z.nullable(z.number()),
+  height_cm: z.nullable(z.number()),
   ports: z.array(GraphPort),
 })
 export type GraphDefinition = z.infer<typeof GraphDefinition>
 
+// 実物の向き（度）。90 と 270 では、幅と奥行きを入れ替えて描く
+export const ROTATIONS = [0, 90, 180, 270] as const
+export const Rotation = z.literal(ROTATIONS)
+export type Rotation = z.infer<typeof Rotation>
+
 // 実物。名前は任意（null なら定義の名前を出す）。x、y は図の座標（整数）。
-// cable_length_cm は、ケーブルの実物ごとの長さの上書き（ケーブルでなければ、いつも null）
+// cable_length_cm は、ケーブルの実物ごとの長さの上書き（ケーブルでなければ、いつも null）。
+// room_id は置いてある部屋（null は置いていない）。plan_x_cm、plan_y_cm は部屋の左上からの、実物の中心の位置（cm の整数）。
+// 置いていないときは、位置と高さが null、向きが 0
 export const Item = z.object({
   id: z.int(),
   definition_id: z.int(),
@@ -46,6 +57,12 @@ export const Item = z.object({
   x: z.int(),
   y: z.int(),
   cable_length_cm: z.nullable(z.number()),
+  room_id: z.nullable(z.int()),
+  plan_x_cm: z.nullable(z.int()),
+  plan_y_cm: z.nullable(z.int()),
+  rotation: Rotation,
+  // 床からの高さ（cm、小数 1 桁まで）
+  height_cm: z.nullable(z.number()),
 })
 export type Item = z.infer<typeof Item>
 
@@ -66,12 +83,35 @@ export const Connection = z.object({
 })
 export type Connection = z.infer<typeof Connection>
 
-// GET /places/{id}/graph の応答
+// 部屋。大きさは cm の整数（50〜5000）
+export const Room = z.object({
+  id: z.int(),
+  name: z.string(),
+  width_cm: z.int(),
+  depth_cm: z.int(),
+})
+export type Room = z.infer<typeof Room>
+
+// 家具。位置は部屋の左上からの、家具の左上の角（cm の整数）
+export const Furniture = z.object({
+  id: z.int(),
+  room_id: z.int(),
+  name: z.string(),
+  x_cm: z.int(),
+  y_cm: z.int(),
+  width_cm: z.int(),
+  depth_cm: z.int(),
+})
+export type Furniture = z.infer<typeof Furniture>
+
+// GET /places/{id}/graph の応答。部屋は id の順、家具はその場所の全部の部屋の分（id の順）
 export const Graph = z.object({
   place: z.object({ id: z.int(), name: z.string() }),
   definitions: z.array(GraphDefinition),
   items: z.array(Item),
   connections: z.array(Connection),
+  rooms: z.array(Room),
+  furniture: z.array(Furniture),
 })
 export type Graph = z.infer<typeof Graph>
 
@@ -112,3 +152,21 @@ export type ConnectInput = { a: End; b: End; via: Via }
 
 // ケーブルを替える相手。置いてあるケーブルか、ケーブルの定義から新しく作る
 export type SwapWith = { item_id: number; definition_id?: never } | { definition_id: number; item_id?: never }
+
+// 部屋を作る・変える。3 つとも送る
+export type RoomInput = { name: string; width_cm: number; depth_cm: number }
+
+// 家具を置く（位置つき）
+export type NewFurniture = { name: string; x_cm: number; y_cm: number; width_cm: number; depth_cm: number }
+
+// 家具を変える（位置は送らない。動かすのは saveRoomLayout）
+export type FurnitureUpdate = { name: string; width_cm: number; depth_cm: number; x_cm?: never; y_cm?: never }
+
+// 実物を部屋に置く（5 つとも送る）か、外す（room_id: null だけ）
+export type PlacementInput =
+  | { room_id: null; x_cm?: never; y_cm?: never; rotation?: never; height_cm?: never }
+  | { room_id: number; x_cm: number; y_cm: number; rotation: Rotation; height_cm: number | null }
+
+// 部屋の中の位置を、まとめて保存する。家具は左上の角、実物は中心
+export type LayoutPosition = { id: number; x_cm: number; y_cm: number }
+export type RoomLayout = { furniture: LayoutPosition[]; items: LayoutPosition[] }

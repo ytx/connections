@@ -11,6 +11,7 @@ import {
   portOf,
   type DefinitionOver,
 } from './fixtures'
+import { box, boxAt, centerIn, diagram, dragIn, expectBoxAt, freePort, line, lines, showFrame, takenPort, waitFitted } from './flow'
 
 // ---- 準備に使う定義（API で登録する） ----
 
@@ -55,66 +56,21 @@ const DIRECTION_NOTICE = '出力と出力（または、入力と入力）がつ
 const SHAPE_WARNING = '端子の形が合いません'
 const PORT_TAKEN = 'そのポートは、すでにつながっています'
 
-// ---- 図の中を探す（役割と名前、アプリが付けた title で。React Flow の内部のクラス名には頼らない） ----
-
-const diagram = (page: Page) => page.getByRole('region', { name: '結線図' })
-// 箱（node）。名前は「機器: PC」の形
-const box = (page: Page, name: string) => diagram(page).getByRole('group', { name, exact: true })
-// 線（edge）。名前は「A の P — B の Q（ケーブル: …）」の形。箱の名前には「 — 」が無い
-const lines = (page: Page) => diagram(page).getByRole('group', { name: / — / })
-const line = (page: Page, name: string) => diagram(page).getByRole('group', { name, exact: true })
-// 端子。title は「表示名（空き）」か「表示名（つながっています）」（ItemNode.tsx）
-const freePort = (b: Locator, label: string) => b.getByTitle(`${label}（空き）`, { exact: true })
-const takenPort = (b: Locator, label: string) => b.getByTitle(`${label}（つながっています）`, { exact: true })
+// 図の中を探す補助（diagram、box、lines、line、freePort、takenPort）と、測る・動かす補助は flow.ts
 // 結線の一覧の行
 const listRows = (page: Page) => page.getByRole('region', { name: '結線', exact: true }).getByRole('listitem')
 const panel = (page: Page) => page.getByRole('region', { name: '選んだもの' })
 
-// 要素の中心（画面の座標）。図の枠の中に見えていること（枠の外や、ページの見えていない所を押さないように）
-async function center(l: Locator) {
-  // 図は、線が増えた後などに、次のフレームで全体を収め直す。動き終わるまで待つ
-  // （測った直後に図が動くと、古い位置を押してしまう。続けて 2 回、同じ位置なら止まったと見る）
-  let prev = ''
-  await expect
-    .poll(async () => {
-      const now = JSON.stringify(await l.boundingBox())
-      const same = now === prev
-      prev = now
-      return same
-    }, '端子の位置が止まる')
-    .toBe(true)
-  const r = await l.boundingBox()
-  const frame = await l.page().getByRole('region', { name: '結線図' }).boundingBox()
-  const viewport = l.page().viewportSize()
-  if (!r || !frame || !viewport) throw new Error('要素が描かれていません')
-  const p = { x: r.x + r.width / 2, y: r.y + r.height / 2 }
-  const inside = (q: typeof p, b: { x: number; y: number; width: number; height: number }) =>
-    q.x >= b.x && q.x <= b.x + b.width && q.y >= b.y && q.y <= b.y + b.height
-  expect(inside(p, frame) && inside(p, { x: 0, y: 0, ...viewport }), '図の枠の中に見えている').toBe(true)
-  return p
-}
+const center = (l: Locator) => centerIn(diagram(l.page()), l)
+const showDiagram = (page: Page) => showFrame(diagram(page))
+const dragTo = (page: Page, from: Locator, to: Locator | { dx: number; dy: number }) => dragIn(page, diagram(page), from, to)
 
-// 図の枠をページの真ん中へ（図の高さは画面より低い。上にダイアログが開くと、図が画面の下へ押し出されるため）
-async function showDiagram(page: Page) {
-  await diagram(page).evaluate((el) => el.scrollIntoView({ block: 'center' }))
-}
-
-// マウスで押して、数段に分けて動かし、離す（固定の待ち時間を使わない）
-async function dragTo(page: Page, from: Locator, to: Locator | { dx: number; dy: number }) {
-  await showDiagram(page)
-  const a = await center(from)
-  const b = 'dx' in to ? { x: a.x + to.dx, y: a.y + to.dy } : await center(to)
-  await page.mouse.move(a.x, a.y)
-  await page.mouse.down()
-  await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 5 })
-  await page.mouse.move(b.x, b.y, { steps: 5 })
-  await page.mouse.up()
-}
-
-// 図が開き、箱が count 個描かれるまで待つ
+// 図が開き、箱が count 個描かれ、最初の収めが済むまで待つ
 async function openDiagram(page: Page, placeId: number, count: number) {
   await page.goto(`/places/${placeId}`)
-  await expect(diagram(page).getByRole('group', { name: /^(機器|ケーブル|アダプタ): / })).toHaveCount(count)
+  const boxes = diagram(page).getByRole('group', { name: /^(機器|ケーブル|アダプタ): / })
+  await expect(boxes).toHaveCount(count)
+  if (count > 0) await waitFitted(diagram(page))
 }
 
 // 線を選ぶ（線は Tab で止まれる。Enter で選ぶ）
@@ -122,18 +78,6 @@ async function selectLine(page: Page, name: string) {
   await line(page, name).focus()
   await page.keyboard.press('Enter')
   await expect(panel(page)).toBeVisible()
-}
-
-// 箱の位置（図の座標）。React Flow は箱を transform で置くので、その値を読む
-async function expectBoxAt(b: Locator, x: number, y: number) {
-  await expect(b).toHaveCSS('transform', `matrix(1, 0, 0, 1, ${x}, ${y})`)
-}
-// いま描かれている箱の位置（図の座標）。transform の matrix(1, 0, 0, 1, x, y) から読む
-async function boxAt(b: Locator): Promise<{ x: number; y: number }> {
-  const m = await b.evaluate((el) => getComputedStyle(el).transform)
-  const v = /^matrix\(1, 0, 0, 1, (-?[\d.]+), (-?[\d.]+)\)$/.exec(m)
-  if (!v) throw new Error(`箱の位置を読めません: ${m}`)
-  return { x: Number(v[1]), y: Number(v[2]) }
 }
 
 // 箱の全体が、図の枠の中に描かれているか（画面の座標で比べる）
@@ -523,9 +467,12 @@ test('幅 390 のタッチで、端子を順にタップしてつなぐ', async 
   await noSideScroll()
   await freePort(box(page, '機器: PC'), 'HDMI 出力').tap()
   await expect(diagram(page)).toHaveClass(/connecting/)
+  // 端子をタップしても、箱は選ばれない（「選んだもの」のパネルが出ない）
+  await expect(panel(page)).toHaveCount(0)
   await freePort(box(page, '機器: モニター'), 'HDMI 入力').tap()
   const dialog = page.getByRole('dialog', { name: 'つなぎ方を選ぶ' })
   await expect(dialog).toHaveAccessibleDescription('PC の HDMI 出力 と モニター の HDMI 入力')
+  await expect(panel(page)).toHaveCount(0)
   await noSideScroll()
   await dialog.getByRole('button', { name: '直接つなぐ' }).tap()
   await expect(dialog).toHaveCount(0)
@@ -534,6 +481,32 @@ test('幅 390 のタッチで、端子を順にタップしてつなぐ', async 
   await expect(listRows(page)).toHaveCount(1)
   await noSideScroll()
   expect((await getGraph(page, placeId)).connections).toHaveLength(1)
+})
+
+test('横に 3 台：左の出力と右の入力の線は、真ん中の箱の上か下を回る', async ({ page, signIn }) => {
+  await signIn(page)
+  const [pcDef, monitorDef] = await Promise.all([PC, MONITOR].map((d) => createDefinition(page, d)))
+  const placeId = await createPlace(page, '書斎')
+  const leftPc = await addItem(page, placeId, { definition_id: pcDef.id, name: '左の PC', x: 0, y: 0 })
+  await addItem(page, placeId, { definition_id: pcDef.id, name: '真ん中の PC', x: 400, y: 0 })
+  const monitorItem = await addItem(page, placeId, { definition_id: monitorDef.id, x: 800, y: 0 })
+  expect((await connect(page, placeId, portOf(leftPc, 'HDMI 出力'), portOf(monitorItem, 'HDMI 入力'))).status).toBe(201)
+  await openDiagram(page, placeId, 3)
+  await expect(lines(page)).toHaveCount(1)
+  await showDiagram(page)
+
+  // 線の path の外接の長方形が、真ん中の箱の上端より上か、下端より下まで伸びている（画面の座標で比べる）
+  const middle = box(page, '機器: 真ん中の PC')
+  const path = lines(page).locator('path').first()
+  await center(middle)
+  await expect
+    .poll(async () => {
+      const p = await path.boundingBox()
+      const m = await middle.boundingBox()
+      if (!p || !m) return false
+      return p.y < m.y || p.y + p.height > m.y + m.height
+    }, '線が、真ん中の箱を回る')
+    .toBe(true)
 })
 
 test('最初の読み込みに、図のライブラリが入らない', async ({ page, signIn }, testInfo) => {

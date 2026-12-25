@@ -1,0 +1,76 @@
+import { expect, type Locator, type Page } from '@playwright/test'
+
+// 図（React Flow）の中を測る・動かす補助。結線図（diagram.spec.ts）と配置図（plan.spec.ts）で使う。
+// frame は図の枠（role="region"。「結線図」か「配置図」）
+
+// 要素の中心（画面の座標）。図の枠の中に見えていること（枠の外や、ページの見えていない所を押さないように）
+export async function centerIn(frame: Locator, l: Locator) {
+  // 図は、線が増えた後などに、次のフレームで全体を収め直す。動き終わるまで待つ
+  // （測った直後に図が動くと、古い位置を押してしまう。続けて 2 回、同じ位置なら止まったと見る）
+  let prev = ''
+  await expect
+    .poll(async () => {
+      const now = JSON.stringify(await l.boundingBox())
+      const same = now === prev
+      prev = now
+      return same
+    }, '要素の位置が止まる')
+    .toBe(true)
+  const r = await l.boundingBox()
+  const f = await frame.boundingBox()
+  const viewport = l.page().viewportSize()
+  if (!r || !f || !viewport) throw new Error('要素が描かれていません')
+  const p = { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+  const inside = (q: typeof p, b: { x: number; y: number; width: number; height: number }) =>
+    q.x >= b.x && q.x <= b.x + b.width && q.y >= b.y && q.y <= b.y + b.height
+  expect(inside(p, f) && inside(p, { x: 0, y: 0, ...viewport }), '図の枠の中に見えている').toBe(true)
+  return p
+}
+
+// 図を開いた直後の、最初の収め（全体を収める）が済むまで待つ。図は、収め終えると、枠に data-fitted="true" を付ける
+// （Plan.tsx、useDiagramView.ts）。箱が DOM に出た後、収める前の位置を測って押さないように（固定の待ち時間を使わない）
+export async function waitFitted(frame: Locator) {
+  await expect(frame).toHaveAttribute('data-fitted', 'true')
+}
+
+// 図の枠をページの真ん中へ（図の高さは画面より低い。上に何かが開くと、図が画面の下へ押し出されるため）
+export async function showFrame(frame: Locator) {
+  await frame.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+}
+
+// マウスで押して、数段に分けて動かし、離す（固定の待ち時間を使わない）
+export async function dragIn(page: Page, frame: Locator, from: Locator, to: Locator | { dx: number; dy: number }) {
+  await showFrame(frame)
+  const a = await centerIn(frame, from)
+  const b = 'dx' in to ? { x: a.x + to.dx, y: a.y + to.dy } : await centerIn(frame, to)
+  await page.mouse.move(a.x, a.y)
+  await page.mouse.down()
+  await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 5 })
+  await page.mouse.move(b.x, b.y, { steps: 5 })
+  await page.mouse.up()
+}
+
+// 箱の位置（図の座標）。React Flow は箱を transform で置くので、その値を読む
+export async function expectBoxAt(b: Locator, x: number, y: number) {
+  await expect(b).toHaveCSS('transform', `matrix(1, 0, 0, 1, ${x}, ${y})`)
+}
+
+// いま描かれている箱の位置（図の座標）。transform の matrix(1, 0, 0, 1, x, y) から読む
+export async function boxAt(b: Locator): Promise<{ x: number; y: number }> {
+  const m = await b.evaluate((el) => getComputedStyle(el).transform)
+  const v = /^matrix\(1, 0, 0, 1, (-?[\d.]+), (-?[\d.]+)\)$/.exec(m)
+  if (!v) throw new Error(`箱の位置を読めません: ${m}`)
+  return { x: Number(v[1]), y: Number(v[2]) }
+}
+
+// ---- 結線図の中を探す（役割と名前、アプリが付けた title で。React Flow の内部のクラス名には頼らない） ----
+
+export const diagram = (page: Page) => page.getByRole('region', { name: '結線図' })
+// 箱（node）。名前は「機器: PC」の形
+export const box = (page: Page, name: string) => diagram(page).getByRole('group', { name, exact: true })
+// 線（edge）。名前は「A の P — B の Q（ケーブル: …）」の形。箱の名前には「 — 」が無い
+export const lines = (page: Page) => diagram(page).getByRole('group', { name: / — / })
+export const line = (page: Page, name: string) => diagram(page).getByRole('group', { name, exact: true })
+// 端子。title は「表示名（空き）」か「表示名（つながっています）」（ItemNode.tsx）
+export const freePort = (b: Locator, label: string) => b.getByTitle(`${label}（空き）`, { exact: true })
+export const takenPort = (b: Locator, label: string) => b.getByTitle(`${label}（つながっています）`, { exact: true })

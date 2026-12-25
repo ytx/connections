@@ -13,6 +13,7 @@ trial_port="${TRIAL_PORT:-26408}"
 dc=(docker compose --env-file .env.dev --profile ftp-test)
 neighbor="other-site.example.com/index.html"
 neighbor_text="other-site-original-content"
+trial_db="connections_trial"
 [ ! -e .env.trial ] || { echo ".env.trial が既にあります。消してから実行してください" >&2; exit 1; }
 
 cleanup() {
@@ -22,9 +23,8 @@ cleanup() {
   rm -f .env.trial
   "${dc[@]}" rm -sf trial-web trial-ftp > /dev/null 2>&1
   docker volume rm -f connections_trial-ftp-data > /dev/null 2>&1
-  # connections_test の中身だけを消す（DB は作り直す）
-  "${dc[@]}" exec -T -e MYSQL_PWD=root db mysql -uroot \
-    -e 'DROP DATABASE IF EXISTS connections_test; CREATE DATABASE connections_test CHARACTER SET utf8mb4;' > /dev/null 2>&1
+  # 稽古の DB を消す
+  "${dc[@]}" exec -T -e MYSQL_PWD=root db mysql -uroot -e "DROP DATABASE IF EXISTS $trial_db;" > /dev/null 2>&1
   [ "$status" -eq 0 ] && echo "稽古: 成功" || echo "稽古: 失敗（終了コード $status）"
   exit "$status"
 }
@@ -32,6 +32,12 @@ trap cleanup EXIT
 
 echo "== 稽古の準備 =="
 "${dc[@]}" up -d --wait db trial-ftp
+# 稽古の DB は、PHPUnit の DB（connections_test）とは別に、空から作る。deploy.sh の手順 4 のテストが
+# connections_test にテーブルを残すので、同じ DB では 1 回目の migrate が「適用なし」になり、migration を確かめられない
+"${dc[@]}" exec -T -e MYSQL_PWD=root db mysql -uroot -e "
+  DROP DATABASE IF EXISTS $trial_db;
+  CREATE DATABASE $trial_db CHARACTER SET utf8mb4;
+  GRANT ALL PRIVILEGES ON $trial_db.* TO 'connections'@'%';"
 # 送り先（目印つき）と、隣のサイトに見立てたフォルダを作る。送り先は Apache が読めるようにする
 "${dc[@]}" exec -T trial-ftp sh -c "
   set -e
@@ -56,7 +62,7 @@ echo "== 稽古の準備 =="
     echo "DEPLOY_TOKEN=$(openssl rand -hex 32)"
     echo "DB_HOST=db"
     echo "DB_PORT=3306"
-    echo "DB_NAME=connections_test"
+    echo "DB_NAME=$trial_db"
     echo "DB_USER=connections"
     echo "DB_PASSWORD=connections"
     echo "GOOGLE_CLIENT_ID=000000000000-trial.apps.googleusercontent.com"
@@ -71,6 +77,17 @@ for run in 1 2; do
 done
 if ! grep -Eq '^送る [01] 件、消す 0 件' .rehearse-run2.log; then
   echo "2 回目の件数が想定と違います（送る 0 件か 1 件、消す 0 件のはず）" >&2; rm -f .rehearse-run*.log; exit 1
+fi
+# 空の DB への 1 回目は、すべての migration を適用し、2 回目は何も適用しない
+# 結果をいったん変数に受ける（pipefail の下で grep -q をパイプの後ろに置くと、前の grep が SIGPIPE で止まり、失敗と判断されうる）
+migrate_lines="$(grep -E '^migrate: ' .rehearse-run1.log || true)"
+for f in api/migrations/*.sql; do
+  if [[ "$migrate_lines" != *"\"$(basename "$f")\""* ]]; then
+    echo "1 回目の migrate で $(basename "$f") が適用されていません" >&2; rm -f .rehearse-run*.log; exit 1
+  fi
+done
+if ! grep -Eq '^migrate: "applied":\[\]$' .rehearse-run2.log; then
+  echo "2 回目の migrate が、何かを適用しました（何も適用しないはず）" >&2; rm -f .rehearse-run*.log; exit 1
 fi
 rm -f .rehearse-run*.log
 

@@ -162,7 +162,13 @@ export default function Diagram(props: DiagramProps) {
   useRevealPlaced(view.reveal, nodes, reveal, onRevealed)
 
   return (
-    <div ref={view.wrapper} className={connect.connecting ? 'diagram connecting' : 'diagram'} role="region" aria-label="結線図">
+    <div
+      ref={view.wrapper}
+      className={connect.connecting ? 'diagram connecting' : 'diagram'}
+      role="region"
+      aria-label="結線図"
+      data-fitted={view.fitted ? 'true' : undefined}
+    >
       <ReactFlow<ItemNodeType, LineEdgeType>
         nodes={shownNodes}
         edges={edges}

@@ -2,30 +2,31 @@ import type { QueryClient } from '@tanstack/react-query'
 import { z } from 'zod/mini'
 import { apiFetch } from '../api/client'
 import { parse } from '../definitions/api'
+import { placeKeys } from './keys'
 import {
   AddedItem,
   ConnectResult,
   Graph,
   Item,
   Place,
+  Room,
   type ConnectInput,
   type ItemUpdate,
   type NewItem,
   type Position,
+  type RoomInput,
+  type RoomLayout,
   type SwapWith,
   type Via,
 } from './types'
 
-// 問い合わせのキー。どれも ['places'] で始まる（まとめて古い扱いにできる）
-export const placeKeys = {
-  all: ['places'] as const,
-  list: () => ['places', 'list'] as const,
-  graph: (id: number) => ['places', id, 'graph'] as const,
-}
+// 問い合わせのキーは keys.ts（定義の API も使うので、別のファイルに置く）。これまでどおり、ここからも使える
+export { placeKeys }
 
 const ListBody = z.object({ places: z.array(Place) })
 const PlaceBody = z.object({ place: Place })
 const ItemBody = z.object({ item: Item })
+const RoomBody = z.object({ room: Room })
 
 // ---- 場所
 
@@ -106,6 +107,32 @@ export async function swapCable(itemId: number, withCable: SwapWith): Promise<Co
   return parse(ConnectResult, await apiFetch<unknown>(`/items/${itemId}/swap`, { method: 'POST', body }))
 }
 
+// ---- 部屋（配置図）。サーバはキーの組がちょうど合うものだけを受けるので、決まったキーだけを書き出す。
+// 家具を足す・変える・消す、実物を置くは plan/editApi.ts（配置図の編集と一緒に、後から読み込む）
+
+export async function createRoom(placeId: number, input: RoomInput): Promise<Room> {
+  const body = { name: input.name, width_cm: input.width_cm, depth_cm: input.depth_cm }
+  return parse(RoomBody, await apiFetch<unknown>(`/places/${placeId}/rooms`, { method: 'POST', body })).room
+}
+
+// 小さくして中のものがはみ出すときは 422（fields.width_cm か depth_cm に「中のものが、はみ出します」）
+export async function updateRoom(roomId: number, input: RoomInput): Promise<Room> {
+  const body = { name: input.name, width_cm: input.width_cm, depth_cm: input.depth_cm }
+  return parse(RoomBody, await apiFetch<unknown>(`/rooms/${roomId}`, { method: 'PUT', body })).room
+}
+
+// 家具も消える。置いてあった実物は「置いていない」に戻る（実物と結線は残る）
+export async function deleteRoom(roomId: number): Promise<void> {
+  await apiFetch<unknown>(`/rooms/${roomId}`, { method: 'DELETE' })
+}
+
+// 部屋の中の家具と実物の位置を、まとめて保存する（向きと高さは変えない）
+export async function saveRoomLayout(roomId: number, layout: RoomLayout): Promise<void> {
+  const pick = ({ id, x_cm, y_cm }: { id: number; x_cm: number; y_cm: number }) => ({ id, x_cm, y_cm })
+  const body = { furniture: layout.furniture.map(pick), items: layout.items.map(pick) }
+  await apiFetch<unknown>(`/rooms/${roomId}/layout`, { method: 'PUT', body })
+}
+
 // ---- 問い合わせの後始末
 
 // 場所を作った・名前を変えた後。一覧を古い扱いにする。名前を変えたときは、その場所の graph も（名前を持つため）
@@ -119,4 +146,30 @@ export function afterPlaceSaved(client: QueryClient, id?: number): Promise<void>
 export function afterPlaceDeleted(client: QueryClient, id: number): Promise<void> {
   client.removeQueries({ queryKey: placeKeys.graph(id), exact: true })
   return client.invalidateQueries({ queryKey: placeKeys.list() })
+}
+
+// 部屋を作った・変えた後。graph の部屋を足す・差し替えてから（移った先ですぐ描けるように）、graph を古い扱いにする
+export function afterRoomSaved(client: QueryClient, placeId: number, room: Room): Promise<void> {
+  client.setQueryData<Graph>(placeKeys.graph(placeId), (g) => {
+    if (!g) return g
+    const exists = g.rooms.some((r) => r.id === room.id)
+    return { ...g, rooms: exists ? g.rooms.map((r) => (r.id === room.id ? room : r)) : [...g.rooms, room] }
+  })
+  return client.invalidateQueries({ queryKey: placeKeys.graph(placeId), exact: true })
+}
+
+// 部屋を消した後。サーバと同じく、その部屋と家具を除き、置いてあった実物を「置いていない」に戻してから、graph を古い扱いにする
+export function afterRoomDeleted(client: QueryClient, placeId: number, roomId: number): Promise<void> {
+  client.setQueryData<Graph>(placeKeys.graph(placeId), (g) => {
+    if (!g) return g
+    return {
+      ...g,
+      rooms: g.rooms.filter((r) => r.id !== roomId),
+      furniture: g.furniture.filter((f) => f.room_id !== roomId),
+      items: g.items.map((i) =>
+        i.room_id === roomId ? { ...i, room_id: null, plan_x_cm: null, plan_y_cm: null, rotation: 0 as const, height_cm: null } : i,
+      ),
+    }
+  })
+  return client.invalidateQueries({ queryKey: placeKeys.graph(placeId), exact: true })
 }

@@ -1,24 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { Link, useParams } from 'react-router'
-import { messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
 import { idFromParam } from '../definitions/api'
 import { getGraph, placeKeys } from './api'
 import Editor from './diagram/Editor'
 import { toDiagram } from './diagram/model'
+import { GraphLoadFailed, PlaceNotFound } from './PlaceStatus'
+import PlaceTabs from './PlaceTabs'
 import { useLayoutSave } from './useLayoutSave'
-
-function PlaceNotFound() {
-  return (
-    <section>
-      <h1>場所が見つかりません</h1>
-      <p>
-        <Link to="/places">場所の一覧へ</Link>
-      </p>
-    </section>
-  )
-}
 
 // 場所の結線図（/places/:id）。箱を動かすと、その位置を保存する。置く、つなぐ、外す、消すは Editor。
 // このページは、図（React Flow）と一緒に、経路の側（routes.tsx）で後から読み込む
@@ -39,14 +29,7 @@ export default function DiagramPage() {
   if (id === null || (graph.isError && codeOf(graph.error) === 'NOT_FOUND')) return <PlaceNotFound />
   if (graph.isError && !graph.data) {
     if (codeOf(graph.error) === 'UNAUTHENTICATED') return null
-    return (
-      <div role="alert" className="error">
-        <p>{messageFor(codeOf(graph.error))}</p>
-        <button type="button" onClick={() => graph.refetch()} disabled={graph.isFetching}>
-          やり直す
-        </button>
-      </div>
-    )
+    return <GraphLoadFailed code={codeOf(graph.error)} onRetry={() => void graph.refetch()} retrying={graph.isFetching} />
   }
   if (!graph.data || diagram === null) return <p>読み込み中…</p>
 
@@ -56,6 +39,7 @@ export default function DiagramPage() {
         <h1>{graph.data.place.name}</h1>
         <Link to="/places">場所の一覧へ</Link>
       </div>
+      <PlaceTabs placeId={id} current="diagram" />
       {layout.failed && (
         <p role="alert" className="error">
           位置を保存できませんでした

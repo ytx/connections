@@ -50,11 +50,12 @@ final class ItemEndpointTest extends PlaceCase
         $item = $res->body['item'];
         $this->assertIsInt($item['id']);
         $this->assertSame(
-            ['id' => $item['id'], 'definition_id' => $def['id'], 'name' => '机のハブ', 'x' => 120, 'y' => -40, 'cable_length_cm' => null],
+            ['id' => $item['id'], 'definition_id' => $def['id'], 'name' => '机のハブ', 'x' => 120, 'y' => -40, 'cable_length_cm' => null,
+                'room_id' => null, 'plan_x_cm' => null, 'plan_y_cm' => null, 'rotation' => 0, 'height_cm' => null],
             $item,
         );
         $definition = $res->body['definition'];
-        $this->assertSame(['id', 'kind', 'maker', 'model', 'name', 'cable_length_cm', 'ports'], array_keys($definition));
+        $this->assertSame(['id', 'kind', 'maker', 'model', 'name', 'cable_length_cm', 'width_cm', 'depth_cm', 'height_cm', 'ports'], array_keys($definition));
         $this->assertSame([$def['id'], 'device', 'Anker', 'A8381', 'USB ハブ', null], array_slice(array_values($definition), 0, 6));
         $this->assertSame(['入力', '出力 1'], array_column($definition['ports'], 'label'));
         $this->assertSame(['id', 'port_key', 'label', 'shape', 'gender', 'standard', 'direction'], array_keys($definition['ports'][0]));
@@ -87,7 +88,8 @@ final class ItemEndpointTest extends PlaceCase
         $this->clock->advance(3600);
         $res = $this->call('PUT', "/items/{$item['id']}", ['name' => '裏の線', 'cable_length_cm' => 250.55], $this->a['cookies']);
         $this->assertSame(200, $res->status);
-        $expected = ['id' => $item['id'], 'definition_id' => $cable['id'], 'name' => '裏の線', 'x' => 5, 'y' => 6, 'cable_length_cm' => 250.6];
+        $expected = ['id' => $item['id'], 'definition_id' => $cable['id'], 'name' => '裏の線', 'x' => 5, 'y' => 6, 'cable_length_cm' => 250.6,
+            'room_id' => null, 'plan_x_cm' => null, 'plan_y_cm' => null, 'rotation' => 0, 'height_cm' => null];
         $this->assertSame(['item' => $expected], $res->body);
         $this->assertSame([$expected], $this->graph($this->a['cookies'], $place['id'])['items']);
         $this->assertSame('2026-01-01 01:00:00', $this->itemRows()[0]['updated_at']);

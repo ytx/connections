@@ -4,9 +4,11 @@ declare(strict_types=1);
 namespace Tests\Places;
 
 use App\Places\Connections;
+use App\Places\Furniture;
 use App\Places\Graph;
 use App\Places\Items;
 use App\Places\Places;
+use App\Places\Rooms;
 
 final class GraphEndpointTest extends PlaceCase
 {
@@ -26,7 +28,7 @@ final class GraphEndpointTest extends PlaceCase
     {
         $place = $this->place($this->a['cookies'], '書斎');
         $this->assertSame(
-            ['place' => ['id' => $place['id'], 'name' => '書斎'], 'definitions' => [], 'items' => [], 'connections' => []],
+            ['place' => ['id' => $place['id'], 'name' => '書斎'], 'definitions' => [], 'items' => [], 'connections' => [], 'rooms' => [], 'furniture' => []],
             $this->graph($this->a['cookies'], $place['id']),
         );
     }
@@ -64,6 +66,7 @@ final class GraphEndpointTest extends PlaceCase
         $c = $byId[$cable['id']];
         $this->assertSame([
             'id' => $cable['id'], 'kind' => 'cable', 'maker' => 'Acme', 'model' => 'C-1', 'name' => 'USB ケーブル', 'cable_length_cm' => 100.0,
+            'width_cm' => 12.5, 'depth_cm' => 4.0, 'height_cm' => null,
             'ports' => [
                 ['id' => $rowIds[$cable['ports'][0]['port_key']], 'port_key' => $cable['ports'][0]['port_key'], 'label' => 'B 端', 'shape' => 'usb-c', 'gender' => 'male', 'standard' => '', 'direction' => 'none'],
                 ['id' => $rowIds[$cable['ports'][1]['port_key']], 'port_key' => $cable['ports'][1]['port_key'], 'label' => 'A 端', 'shape' => 'usb-a', 'gender' => 'male', 'standard' => 'USB 2.0', 'direction' => 'none'],
@@ -186,7 +189,15 @@ final class GraphEndpointTest extends PlaceCase
         }
         $places = new Places($this->pdo, $this->clock->closure());
         $items = new Items($this->pdo, $this->clock->closure(), $places);
-        $graph = new Graph($this->pdo, $places, $items, new Connections($this->pdo, $this->clock->closure(), $places, $items));
+        $rooms = new Rooms($this->pdo, $this->clock->closure(), $places);
+        $graph = new Graph(
+            $this->pdo,
+            $places,
+            $items,
+            new Connections($this->pdo, $this->clock->closure(), $places, $items),
+            $rooms,
+            new Furniture($this->pdo, $this->clock->closure(), $places, $rooms),
+        );
         $before = $this->questions();
         $result = $graph->load($place['id'], $this->a['id']);
         $used = $this->questions() - $before - 1;   // questions() 自身の 1 回を除く

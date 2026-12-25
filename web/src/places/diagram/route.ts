@@ -1,4 +1,5 @@
-// 両端が同じ側の端子（右と右、左と左）の線の通り道。React Flow に頼らない、純粋な関数。
+// 線の通り道。React Flow に頼らない、純粋な関数。
+// sameSideRoute は、両端が同じ側の端子（右と右、左と左）の線。oppositeSideRoute は、両端が反対側の端子の線（ファイルの後半）。
 // ベジェ曲線で描くと、相手の箱の下をくぐって回り込み、反対の側の端子につないだように見える。
 // そこで、両方の箱の外側に縦の通り道を取り、横の線分が相手の箱（や、両端以外の箱）を通るときは、その箱の上か下を回る。
 // 線は箱の下に描かれるので、横の線分が 3 つ目の箱の端子の行の高さを通ると、その箱の端子につながって見える。
@@ -7,15 +8,18 @@
 export type Point = { x: number; y: number }
 export type Rect = { x: number; y: number; width: number; height: number }
 export type Side = 'left' | 'right'
+// ラベルを、点のどちら側に置くか。left / right は点の左か右（縦の中ほどを点に合わせる）、
+// above / below は点の上か下（横の中ほどを点に合わせる）
+export type LabelSide = Side | 'above' | 'below'
 
 export type Route = {
   points: Point[]
   // SVG の path（M x y L x y …）
   path: string
-  // ラベルを置く点（縦の通り道の中ほど）。ラベルは、この点から外側（labelSide の向き）に置く
+  // ラベルを置く点。ラベルは、この点から labelSide の向きに置く
   labelX: number
   labelY: number
-  labelSide: Side
+  labelSide: LabelSide
 }
 
 // 箱からの離れ
@@ -121,5 +125,355 @@ export function sameSideRoute(s: Point, t: Point, side: Side, a: Rect, b: Rect, 
     labelX: flip ? -r.channel : r.channel,
     labelY: (r.y0 + r.y1) / 2,
     labelSide: side,
+  }
+}
+
+// ---- 両端が反対側の端子の線（出力 → 入力、入力 → 出力）
+// ふだんは React Flow のベジェ曲線で描く。ただ、線は箱の下に描かれるので、曲線が間の箱を通ると、線がその箱を貫き、
+// その箱の端子につながって見える（ラベルも箱の下に隠れる）。右の箱の出力から左の箱の入力へ戻る向きでは、
+// 曲線が両端の箱そのものをくぐる。そのときだけ、箱の外を回る折れ線にする。
+// 折れ線は、端子から外へ少し出て、箱（12 px の余白つき）を通らない縦と横の線分でつなぐ。
+// 縦と横の線を引ける位置は、箱の縁から 12 px、24 px（間の箱の左右は 48 px も）の所。その上で、長さと曲がる回数が少なく、
+// 間の箱のすぐ近くを通らない道を選ぶ（たいていは、間の箱の上か下の空いているほうを回る形になる）
+
+// 箱からの余白（線は、この内側を通らない）
+const MARGIN = 12
+// 曲がるごとに足す長さ（曲がる回数の少ない道を選ぶため）
+const BEND = 60
+// ラベルの大きさの見込み（CSS の .line-label の max-width 12rem。高さは、2〜3 行の分）。描く前は測れないので、
+// この大きさで、箱と重ならない場所を探す
+export const LABEL_SIZE = { width: 192, height: 48 }
+// ラベルと線のすき間
+const LABEL_GAP = 4
+
+const grow = (r: Rect, m: number): Rect => ({ x: r.x - m, y: r.y - m, width: r.width + 2 * m, height: r.height + 2 * m })
+const sameRect = (p: Rect, q: Rect) => p.x === q.x && p.y === q.y && p.width === q.width && p.height === q.height
+const overlaps = (p: Rect, q: Rect) => p.x < right(q) && right(p) > q.x && p.y < bottom(q) && bottom(p) > q.y
+const inside = (p: Point, r: Rect) => p.x > r.x && p.x < right(r) && p.y > r.y && p.y < bottom(r)
+
+// 縦か横の線分が、箱の内側を通るか（縁をなぞるのは通らないとする）
+function hits(p: Point, q: Point, r: Rect): boolean {
+  return Math.min(p.x, q.x) < right(r) && Math.max(p.x, q.x) > r.x && Math.min(p.y, q.y) < bottom(r) && Math.max(p.y, q.y) > r.y
+}
+
+// React Flow の getBezierPath と同じ曲線（curvature 0.25）の、2 つの制御点
+function bezierControls(s: Point, sDir: number, t: Point, tDir: number): [Point, Point] {
+  const offset = (d: number) => (d >= 0 ? 0.5 * d : 0.25 * 25 * Math.sqrt(-d))
+  return [
+    { x: s.x + sDir * offset(sDir * (t.x - s.x)), y: s.y },
+    { x: t.x + tDir * offset(tDir * (s.x - t.x)), y: t.y },
+  ]
+}
+
+// その曲線の上の点
+function bezierPoints(s: Point, sDir: number, t: Point, tDir: number): Point[] {
+  const [c1, c2] = bezierControls(s, sDir, t, tDir)
+  const out: Point[] = []
+  const N = 64
+  for (let i = 1; i < N; i++) {
+    const u = i / N
+    const v = 1 - u
+    out.push({
+      x: v * v * v * s.x + 3 * v * v * u * c1.x + 3 * v * u * u * c2.x + u * u * u * t.x,
+      y: v * v * v * s.y + 3 * v * v * u * c1.y + 3 * v * u * u * c2.y + u * u * u * t.y,
+    })
+  }
+  return out
+}
+
+// ベジェ曲線が、両端の箱か、ほかの箱（余白つき）を通るか
+function bezierBlocked(s: Point, sDir: number, t: Point, tDir: number, a: Rect, b: Rect, walls: Rect[]): boolean {
+  const ends = [grow(a, -1), grow(b, -1)]
+  return bezierPoints(s, sDir, t, tDir).some((p) => ends.some((r) => inside(p, r)) || walls.some((r) => inside(p, r)))
+}
+
+// 小さな二分ヒープ（費用の小さい順に取り出す）
+class Heap {
+  private items: { cost: number; state: number }[] = []
+  get size() {
+    return this.items.length
+  }
+  push(cost: number, state: number) {
+    const a = this.items
+    a.push({ cost, state })
+    let i = a.length - 1
+    while (i > 0) {
+      const up = (i - 1) >> 1
+      if (a[up].cost <= a[i].cost) break
+      ;[a[up], a[i]] = [a[i], a[up]]
+      i = up
+    }
+  }
+  pop(): { cost: number; state: number } {
+    const a = this.items
+    const top = a[0]
+    const last = a.pop()!
+    if (a.length > 0) {
+      a[0] = last
+      let i = 0
+      for (;;) {
+        const l = 2 * i + 1
+        const r = l + 1
+        let m = i
+        if (l < a.length && a[l].cost < a[m].cost) m = l
+        if (r < a.length && a[r].cost < a[m].cost) m = r
+        if (m === i) break
+        ;[a[m], a[i]] = [a[i], a[m]]
+        i = m
+      }
+    }
+    return top
+  }
+}
+
+// 向き（0 右、1 左、2 下、3 上）
+const DX = [1, -1, 0, 0]
+const DY = [0, 0, 1, -1]
+const reverse = (d: number) => d ^ 1
+
+// 間の箱のまわりの、避けたい所（通れるが、長さを NEAR 倍に数える）。端子のある左右は 48 px、上下は 24 px まで。
+// 線が、間の箱の端子のすぐ横や、縁のすぐ近くを通ると、その箱の端子につながって見えやすいため
+const NEAR = 3
+const nearZone = (r: Rect): Rect => ({ x: r.x - 2 * GAP, y: r.y - GAP, width: r.width + 4 * GAP, height: r.height + 2 * GAP })
+
+// S から T まで、箱（walls）を通らない縦と横の線分の道（S と T を含む点の並び）。S からは startDir の向きに出て、
+// T には endDir の向きで入る（どちらも、逆向きには折り返さない）。道が無ければ null。
+// 費用は、長さ（間の箱のまわりの避けたい所では NEAR 倍）と、曲がるごとの BEND。
+// 線を引ける位置は、箱の縁から 12 px と 24 px（間の箱は、左右の 48 px も）と、S と T を通る線
+// 線を引ける位置は、bounds の中（縁を含む）だけ。道は bounds の外へ出ない。
+// 調べた格子の点の数を stats.points に入れる
+function gridPath(
+  S: Point,
+  T: Point,
+  startDir: number,
+  endDir: number,
+  walls: Rect[],
+  endBoxes: Rect[],
+  others: Rect[],
+  bounds: Rect,
+  stats?: RouteStats,
+): Point[] | null {
+  const uniq = (v: number[], lo: number, hi: number) => [...new Set(v)].filter((p) => p >= lo && p <= hi).sort((p, q) => p - q)
+  const boxes = [...endBoxes, ...others]
+  const xs = uniq(
+    [
+      S.x,
+      T.x,
+      ...boxes.flatMap((r) => [r.x - GAP, r.x - MARGIN, right(r) + MARGIN, right(r) + GAP]),
+      ...others.flatMap((r) => [r.x - 2 * GAP, right(r) + 2 * GAP]),
+    ],
+    bounds.x,
+    right(bounds),
+  )
+  const ys = uniq([S.y, T.y, ...boxes.flatMap((r) => [r.y - GAP, r.y - MARGIN, bottom(r) + MARGIN, bottom(r) + GAP])], bounds.y, bottom(bounds))
+  const zones = others.map(nearZone)
+  const W = xs.length
+  const H = ys.length
+  if (stats) stats.points = W * H
+  const at = (i: number, j: number): Point => ({ x: xs[i], y: ys[j] })
+  // 状態の番号：(j * W + i) * 4 + 向き
+  const si = xs.indexOf(S.x)
+  const sj = ys.indexOf(S.y)
+  const ti = xs.indexOf(T.x)
+  const tj = ys.indexOf(T.y)
+  // 着いた状態（T に、向き d で着いた後、t へ向かう向きに曲がり終えた）の番号。格子の状態の後に置く
+  const DONE = W * H * 4
+  // 状態ごとの、いまの最小の費用と、来た状態（-1 は無し）。数が多いので、Map ではなく型つきの配列で持つ
+  const best = new Float64Array(DONE + 4).fill(Infinity)
+  const from = new Int32Array(DONE + 4).fill(-1)
+  const heap = new Heap()
+  // A*：残りの長さ（曲がりを数えない）を足した順に調べる
+  const guess = (i: number, j: number) => Math.abs(xs[i] - T.x) + Math.abs(ys[j] - T.y)
+  const start = (sj * W + si) * 4 + startDir
+  best[start] = 0
+  heap.push(guess(si, sj), start)
+  // 0 は、まだ調べていない
+  const weights = new Float64Array(DONE)
+  // 隣の点への線分（点の番号と向きで覚える）の、長さに掛ける数。箱を通るなら Infinity、避けたい所なら NEAR
+  const weightOf = (i: number, j: number, d: number) => {
+    const key = (j * W + i) * 4 + d
+    let v = weights[key]
+    if (v === 0) {
+      const p = at(i, j)
+      const q = at(i + DX[d], j + DY[d])
+      v = walls.some((r) => hits(p, q, r)) ? Infinity : zones.some((r) => hits(p, q, r)) ? NEAR : 1
+      weights[key] = v
+      weights[((j + DY[d]) * W + i + DX[d]) * 4 + reverse(d)] = v
+    }
+    return v
+  }
+  const pointOf = (k: number) => at((k >> 2) % W, Math.floor((k >> 2) / W))
+  while (heap.size > 0) {
+    const { cost, state } = heap.pop()
+    if (state >= DONE) {
+      if (cost > best[state]) continue
+      const points: Point[] = []
+      for (let k = from[state]; k !== -1; k = from[k]) points.push(pointOf(k))
+      return points.reverse()
+    }
+    const g = best[state]
+    const d = state & 3
+    const node = state >> 2
+    const i = node % W
+    const j = (node - i) / W
+    if (cost > g + guess(i, j)) continue
+    // T に着いた：t へ向かう向き（endDir）でなければ、曲がりの分を足す。逆向き（折り返し）では入らない
+    if (i === ti && j === tj && d !== reverse(endDir)) {
+      const done = DONE + d
+      const g2 = g + (d === endDir ? 0 : BEND)
+      if (g2 < best[done]) {
+        best[done] = g2
+        from[done] = state
+        heap.push(g2, done)
+      }
+    }
+    for (let d2 = 0; d2 < 4; d2++) {
+      if (d2 === reverse(d)) continue
+      const i2 = i + DX[d2]
+      const j2 = j + DY[d2]
+      if (i2 < 0 || i2 >= W || j2 < 0 || j2 >= H) continue
+      const w = weightOf(i, j, d2)
+      if (w === Infinity) continue
+      const g2 = g + (Math.abs(xs[i2] - xs[i]) + Math.abs(ys[j2] - ys[j])) * w + (d2 === d ? 0 : BEND)
+      const next = (j2 * W + i2) * 4 + d2
+      if (g2 >= best[next]) continue
+      best[next] = g2
+      from[next] = state
+      heap.push(g2 + guess(i2, j2), next)
+    }
+  }
+  return null
+}
+
+// 同じ向きに続く点を除く（曲がる点だけを残す）
+function corners(points: Point[]): Point[] {
+  const out: Point[] = []
+  for (const p of points) {
+    if (out.length > 0 && out[out.length - 1].x === p.x && out[out.length - 1].y === p.y) continue
+    if (out.length >= 2) {
+      const [o, q] = [out[out.length - 2], out[out.length - 1]]
+      if ((o.x === q.x && q.x === p.x) || (o.y === q.y && q.y === p.y)) out.pop()
+    }
+    out.push(p)
+  }
+  return out
+}
+
+// ラベル（見込みの大きさ）の長方形。点と labelSide から求める
+export function labelRect(r: Route, size: { width: number; height: number } = LABEL_SIZE): Rect {
+  const { labelX: x, labelY: y, labelSide } = r
+  switch (labelSide) {
+    case 'above':
+      return { x: x - size.width / 2, y: y - size.height, ...size }
+    case 'below':
+      return { x: x - size.width / 2, y, ...size }
+    case 'left':
+      return { x: x - size.width, y: y - size.height / 2, ...size }
+    case 'right':
+      return { x, y: y - size.height / 2, ...size }
+  }
+}
+
+// ラベルの場所。端子から出る短い線分を除いた横の線分の、長い順に、中ほどの上か下に置いてみて、
+// どの箱とも重ならない最初の場所。どこも重なるなら、いちばん長い線分の中ほど
+function placeLabel(points: Point[], boxes: Rect[], preferAbove: boolean): Pick<Route, 'labelX' | 'labelY' | 'labelSide'> {
+  const segments: { x: number; y: number; length: number; horizontal: boolean }[] = []
+  for (let i = 2; i < points.length - 1; i++) {
+    const [p, q] = [points[i - 1], points[i]]
+    segments.push({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, length: Math.abs(p.x - q.x) + Math.abs(p.y - q.y), horizontal: p.y === q.y })
+  }
+  segments.sort((p, q) => Number(q.horizontal) - Number(p.horizontal) || q.length - p.length)
+  const sides: LabelSide[] = preferAbove ? ['above', 'below'] : ['below', 'above']
+  const at = (seg: (typeof segments)[number], side: LabelSide) => {
+    if (seg.horizontal) return { labelX: seg.x, labelY: side === 'above' ? seg.y - LABEL_GAP : seg.y + LABEL_GAP, labelSide: side }
+    const s: LabelSide = side === 'above' ? 'right' : 'left'
+    return { labelX: s === 'right' ? seg.x + LABEL_GAP : seg.x - LABEL_GAP, labelY: seg.y, labelSide: s }
+  }
+  for (const seg of segments) {
+    for (const side of sides) {
+      const place = at(seg, side)
+      const rect = labelRect({ points, path: '', ...place })
+      if (!boxes.some((b) => overlaps(rect, b))) return place
+    }
+  }
+  // 端子から出る短い線分しかない（ほとんど無い）ときは、道の真ん中の点
+  const mid = segments[0] ?? { x: (points[0].x + points.at(-1)!.x) / 2, y: points[0].y, length: 0, horizontal: true }
+  return at(mid, sides[0])
+}
+
+// ---- 見る範囲。箱を 1 つ動かすたびに、反対側の線は道を計算し直す。格子は箱の数の 2 乗で増えるので、
+// 両端の近くの箱だけを見る。道を引ける範囲（routeBounds）は、両端の箱とベジェ曲線を包む長方形を、上下左右に ROUTE_PAD 広げたもの。
+// 道はこの外へ出ないので、この範囲と重なる箱だけを避ければ、どの箱も通らない。
+// 見る範囲（routeArea）は、それをさらにラベルの届く分だけ広げたもの（ラベルが、範囲の外の箱と重ならないように）。
+// 範囲の中で道が作れないとき（間の箱が、範囲の外まで続いている、など）は null で、ベジェ曲線を使う
+
+// 両端の箱とベジェ曲線を包む長方形から、道を引ける範囲までの広さ。縦は、間の箱の上か下を回る分（箱 1 つと、そのまわりのすき間）。
+// 横は、線を引ける位置（箱の縁から 48 px まで）と、少しのゆとり
+const ROUTE_PAD = { x: 72, y: 240 }
+// ラベルが、置いた点から届く広さ。横は、縦の線分の左右に置いたとき（ラベルの幅とすき間）、縦は、横の線分の上下に置いたとき
+const LABEL_REACH = { x: LABEL_SIZE.width + LABEL_GAP, y: LABEL_SIZE.height + LABEL_GAP }
+
+// 調べた量（テストで、重さの歯止めに使う）。obstacles は道に使った両端以外の箱の数、points は格子の点の数（道を探さなければ 0）
+export type RouteStats = { obstacles: number; points: number }
+
+function routeBounds(s: Point, t: Point, a: Rect, b: Rect): Rect {
+  const sDir = s.x >= a.x + a.width / 2 ? 1 : -1
+  const tDir = t.x >= b.x + b.width / 2 ? 1 : -1
+  const [c1, c2] = bezierControls(s, sDir, t, tDir)
+  const xs = [s.x, t.x, c1.x, c2.x]
+  const ys = [s.y, t.y]
+  const curve = { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) }
+  const r = union(union(a, b), curve)
+  return { x: r.x - ROUTE_PAD.x, y: r.y - ROUTE_PAD.y, width: r.width + 2 * ROUTE_PAD.x, height: r.height + 2 * ROUTE_PAD.y }
+}
+
+// 反対側の線が見る範囲。この範囲と重ならない箱は、道にもラベルの場所にも関わらない（CableEdge.tsx は、この範囲の箱だけを渡す）
+export function routeArea(s: Point, t: Point, a: Rect, b: Rect): Rect {
+  const r = routeBounds(s, t, a, b)
+  return { x: r.x - LABEL_REACH.x, y: r.y - LABEL_REACH.y, width: r.width + 2 * LABEL_REACH.x, height: r.height + 2 * LABEL_REACH.y }
+}
+
+// 両端が反対側の端子の線。a は s の箱、b は t の箱、obstacles は両端以外の箱（見る範囲の外の箱は、ここで除く）。
+// ベジェ曲線が、どの箱も通らなければ null（これまでのベジェ曲線を使う）。
+// 通るなら、どの箱（余白つき）とも交わらない折れ線と、箱と重ならないラベルの場所（LABEL_SIZE の見込みで）を返す。
+// 道が作れない（端子のすぐ外に別の箱がある、範囲の中では回れない、など）ときも null
+export function oppositeSideRoute(s: Point, t: Point, a: Rect, b: Rect, allObstacles: Rect[], stats?: RouteStats): Route | null {
+  // 端子が箱の右の縁にあれば右へ出る（1）、左の縁なら左へ出る（-1）
+  const sDir = s.x >= a.x + a.width / 2 ? 1 : -1
+  const tDir = t.x >= b.x + b.width / 2 ? 1 : -1
+  const area = routeArea(s, t, a, b)
+  const bounds = routeBounds(s, t, a, b)
+  // ラベルの場所に関わる箱（見る範囲と重なるもの）と、道に関わる箱（避けたい所が、道を引ける範囲と重なるもの）
+  const nearby = allObstacles.filter((r) => overlaps(r, area))
+  const obstacles = nearby.filter((r) => overlaps(nearZone(r), bounds))
+  if (stats) {
+    stats.obstacles = obstacles.length
+    stats.points = 0
+  }
+  const walls = obstacles.map((r) => grow(r, MARGIN))
+  if (!bezierBlocked(s, sDir, t, tDir, a, b, walls)) return null
+
+  // 端子から外へ出た点（両端の箱の余白の外）
+  const S = { x: sDir > 0 ? Math.max(s.x + MARGIN, right(a) + MARGIN) : Math.min(s.x - MARGIN, a.x - MARGIN), y: s.y }
+  const T = { x: tDir > 0 ? Math.max(t.x + MARGIN, right(b) + MARGIN) : Math.min(t.x - MARGIN, b.x - MARGIN), y: t.y }
+  const one = sameRect(a, b)
+  const wa = grow(a, MARGIN)
+  const wb = grow(b, MARGIN)
+  // 端子から出る短い線分は、自分の箱の余白には入る。それ以外の箱は通らない
+  const stubWallsS = one ? walls : [...walls, wb]
+  const stubWallsT = one ? walls : [...walls, wa]
+  if (stubWallsS.some((r) => hits(s, S, r)) || stubWallsT.some((r) => hits(T, t, r))) return null
+  const all = one ? [wa, ...walls] : [wa, wb, ...walls]
+  // 出る向き：右へ出るなら 0（右）、左へなら 1。T へは、t へ向かう向き（右の縁の端子なら左向き）で入る
+  const path = gridPath(S, T, sDir > 0 ? 0 : 1, tDir > 0 ? 1 : 0, all, one ? [a] : [a, b], obstacles, bounds, stats)
+  if (path === null) return null
+  const points = corners([s, ...path, t])
+  const ys = points.map((p) => p.y)
+  // 上を回ったなら、ラベルも上に（回った先は、箱から離れている）
+  const preferAbove = Math.min(...ys) < Math.min(s.y, t.y) || Math.max(...ys) <= Math.max(s.y, t.y)
+  return {
+    points,
+    path: points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' '),
+    ...placeLabel(points, one ? [a, ...nearby] : [a, b, ...nearby], preferAbove),
   }
 }

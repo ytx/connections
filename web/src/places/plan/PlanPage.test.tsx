@@ -1,0 +1,262 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import { Route, Routes } from 'react-router'
+import { beforeAll, describe, expect, test } from 'vitest'
+import { failure, json, signedIn, stubApi } from '../../test/definitions'
+import { furnitureOf, graphOf, itemOf, roomOf } from '../../test/places'
+import { renderWithProviders } from '../../test/render'
+import type { Graph } from '../types'
+import PlanPage from './PlanPage'
+
+beforeAll(() => {
+  // jsdom には ResizeObserver が無い（配置図の React Flow が、箱の大きさを測るのに使う）
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver
+})
+
+const renderAt = (route: string) =>
+  renderWithProviders(
+    <Routes>
+      <Route path="/places/:id" element={<h1>結線図のページ</h1>} />
+      <Route path="/places/:id/plan" element={<PlanPage />} />
+      <Route path="/places/:id/plan/:roomId" element={<PlanPage />} />
+    </Routes>,
+    { route, me: signedIn },
+  )
+
+const twoRooms = () => graphOf({ rooms: [roomOf({ id: 4 }), roomOf({ id: 5, name: '居間', width_cm: 500, depth_cm: 350 })] })
+
+const roomNav = () => screen.getByRole('navigation', { name: '部屋' })
+
+describe('PlanPage', () => {
+  test('部屋が 0 → 作るフォームだけ。切り替えは「配置図」が aria-current', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(graphOf()) })
+    const r = renderAt('/places/1/plan')
+    expect(await screen.findByRole('heading', { name: '自宅' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '部屋を作る' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: '部屋' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '配置図' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '配置図' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: '結線図' })).not.toHaveAttribute('aria-current')
+    expect(screen.getByRole('link', { name: '結線図' })).toHaveAttribute('href', '/places/1')
+    expect(r.path()).toBe('/places/1/plan')
+  })
+
+  test('部屋を作る → 送って、その部屋へ移る', async () => {
+    let n = 0
+    const calls = stubApi({
+      'GET /api/places/1/graph': () => json(++n === 1 ? graphOf() : graphOf({ rooms: [roomOf({ id: 4 })] })),
+      'POST /api/places/1/rooms': () => json({ room: roomOf({ id: 4 }) }, 201),
+    })
+    const r = renderAt('/places/1/plan')
+    await r.user.type(await screen.findByLabelText('部屋の名前'), '書斎')
+    await r.user.type(screen.getByLabelText('幅（cm）'), '400')
+    await r.user.type(screen.getByLabelText('奥行き（cm）'), '300')
+    await r.user.click(screen.getByRole('button', { name: '部屋を作る' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/plan/4'))
+    expect(calls.find((c) => c.key === 'POST /api/places/1/rooms')?.body).toEqual({ name: '書斎', width_cm: 400, depth_cm: 300 })
+    expect(await screen.findByRole('heading', { name: '書斎　400 × 300 cm' })).toBeInTheDocument()
+  })
+
+  test(':roomId が無ければ、最初の部屋へ移る', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(twoRooms()) })
+    const r = renderAt('/places/1/plan')
+    await waitFor(() => expect(r.path()).toBe('/places/1/plan/4'))
+    expect(await screen.findByRole('heading', { name: '書斎　400 × 300 cm' })).toBeInTheDocument()
+  })
+
+  test('部屋が 2 つ → 切り替えのリンクが 2 つで、いまの部屋に aria-current。その下に配置図と一覧', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(twoRooms()) })
+    const r = renderAt('/places/1/plan/5')
+    expect(await screen.findByRole('heading', { name: '居間　500 × 350 cm' })).toBeInTheDocument()
+    const links = within(roomNav()).getAllByRole('link')
+    expect(links.map((l) => [l.textContent, l.getAttribute('href'), l.getAttribute('aria-current')])).toEqual([
+      ['書斎', '/places/1/plan/4', null],
+      ['居間', '/places/1/plan/5', 'page'],
+    ])
+    expect(screen.getByRole('region', { name: '配置図' })).toBeInTheDocument()
+    expect(screen.getByText('まだ何も置いていません')).toBeInTheDocument()
+    await r.user.click(links[0])
+    expect(r.path()).toBe('/places/1/plan/4')
+    expect(await screen.findByRole('heading', { name: '書斎　400 × 300 cm' })).toBeInTheDocument()
+    expect(within(roomNav()).getByRole('link', { name: '書斎' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  test('名前と大きさを変える → 送って、見出しが変わる。フォーカスは「名前と大きさを変える」へ戻る', async () => {
+    const saved = roomOf({ id: 4, name: '仕事部屋', width_cm: 450, depth_cm: 300 })
+    let done = false
+    const calls = stubApi({
+      'GET /api/places/1/graph': () => json(done ? graphOf({ rooms: [saved, twoRooms().rooms[1]] }) : twoRooms()),
+      'PUT /api/rooms/4': () => {
+        done = true
+        return json({ room: saved })
+      },
+    })
+    const r = renderAt('/places/1/plan/4')
+    await r.user.click(await screen.findByRole('button', { name: '名前と大きさを変える' }))
+    expect(screen.getByLabelText('部屋の名前')).toHaveFocus()
+    await r.user.clear(screen.getByLabelText('部屋の名前'))
+    await r.user.type(screen.getByLabelText('部屋の名前'), '仕事部屋')
+    await r.user.clear(screen.getByLabelText('幅（cm）'))
+    await r.user.type(screen.getByLabelText('幅（cm）'), '450')
+    await r.user.click(screen.getByRole('button', { name: '保存する' }))
+    expect(await screen.findByRole('heading', { name: '仕事部屋　450 × 300 cm' })).toBeInTheDocument()
+    expect(calls.find((c) => c.key === 'PUT /api/rooms/4')?.body).toEqual({ name: '仕事部屋', width_cm: 450, depth_cm: 300 })
+    expect(within(roomNav()).getByRole('link', { name: '仕事部屋' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '名前と大きさを変える' })).toHaveFocus()
+  })
+
+  test('部屋を縮めて、中のものがはみ出す（422）→ 欄に文。フォームは開いたまま', async () => {
+    stubApi({
+      'GET /api/places/1/graph': () => json(twoRooms()),
+      'PUT /api/rooms/4': () => failure(422, 'VALIDATION', { depth_cm: '中のものが、はみ出します' }),
+    })
+    const r = renderAt('/places/1/plan/4')
+    await r.user.click(await screen.findByRole('button', { name: '名前と大きさを変える' }))
+    await r.user.clear(screen.getByLabelText('奥行き（cm）'))
+    await r.user.type(screen.getByLabelText('奥行き（cm）'), '60')
+    await r.user.click(screen.getByRole('button', { name: '保存する' }))
+    expect(await screen.findByText('中のものが、はみ出します')).toBeInTheDocument()
+    expect(screen.getByLabelText('奥行き（cm）')).toHaveAccessibleDescription('中のものが、はみ出します')
+  })
+
+  test('部屋を足す → 2 つ目を作って、その部屋へ移る', async () => {
+    const created = roomOf({ id: 6, name: '寝室', width_cm: 300, depth_cm: 300 })
+    let done = false
+    stubApi({
+      'GET /api/places/1/graph': () => json(graphOf({ rooms: done ? [roomOf({ id: 4 }), created] : [roomOf({ id: 4 })] })),
+      'POST /api/places/1/rooms': () => {
+        done = true
+        return json({ room: created }, 201)
+      },
+    })
+    const r = renderAt('/places/1/plan/4')
+    await r.user.click(await screen.findByRole('button', { name: '部屋を足す' }))
+    expect(screen.getByLabelText('部屋の名前')).toHaveFocus()
+    await r.user.type(screen.getByLabelText('部屋の名前'), '寝室')
+    await r.user.type(screen.getByLabelText('幅（cm）'), '300')
+    await r.user.type(screen.getByLabelText('奥行き（cm）'), '300')
+    await r.user.click(screen.getByRole('button', { name: '部屋を作る' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/plan/6'))
+    expect(await screen.findByRole('heading', { name: '寝室　300 × 300 cm' })).toBeInTheDocument()
+    expect(within(roomNav()).getAllByRole('link')).toHaveLength(2)
+  })
+
+  test('消す（確かめの文つき）→ 残った部屋へ移る。家具は消え、置いてあった実物は「置いていない」に戻る', async () => {
+    const graph: Graph = graphOf({
+      rooms: [roomOf({ id: 4 }), roomOf({ id: 5, name: '居間' })],
+      furniture: [furnitureOf({ id: 8, room_id: 4 }), furnitureOf({ id: 9, room_id: 5 })],
+      items: [itemOf({ room_id: 4, plan_x_cm: 100, plan_y_cm: 100 }), itemOf({ id: 2, definition_id: 2, room_id: 5, plan_x_cm: 50, plan_y_cm: 50 })],
+    })
+    let deleted = false
+    const calls = stubApi({
+      // 消した後の取り直しは、サーバと同じく、部屋 4 と家具 8 が無く、実物 1 は置いていない
+      'GET /api/places/1/graph': () => json(deleted ? { ...graph, rooms: [graph.rooms[1]], furniture: [graph.furniture[1]], items: [itemOf(), graph.items[1]] } : graph),
+      'DELETE /api/rooms/4': () => {
+        deleted = true
+        return json({ ok: true })
+      },
+    })
+    const r = renderAt('/places/1/plan/4')
+    await r.user.click(await screen.findByRole('button', { name: '部屋を消す' }))
+    expect(screen.getByText('部屋を消すと、家具も消えます。置いてある実物は、置いていない状態に戻ります（実物と結線は残ります）')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'やめる' })).toHaveFocus()
+    await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'))
+    expect(calls.map((c) => c.key)).toContain('DELETE /api/rooms/4')
+    expect(await screen.findByRole('heading', { name: '居間　400 × 300 cm' })).toBeInTheDocument()
+    const cached = r.client.getQueryData<Graph>(['places', 1, 'graph'])
+    expect(cached?.rooms.map((x) => x.id)).toEqual([5])
+    expect(cached?.furniture.map((x) => x.id)).toEqual([9])
+    expect(cached?.items.find((i) => i.id === 1)).toMatchObject({ room_id: null, plan_x_cm: null, plan_y_cm: null, rotation: 0, height_cm: null })
+  })
+
+  test('消すのをやめる → フォーカスは「部屋を消す」へ戻り、何も送らない', async () => {
+    const calls = stubApi({ 'GET /api/places/1/graph': () => json(twoRooms()) })
+    const r = renderAt('/places/1/plan/4')
+    await r.user.click(await screen.findByRole('button', { name: '部屋を消す' }))
+    await r.user.click(screen.getByRole('button', { name: 'やめる' }))
+    expect(screen.getByRole('button', { name: '部屋を消す' })).toHaveFocus()
+    expect(calls.map((c) => c.key)).toEqual(['GET /api/places/1/graph'])
+  })
+
+  test('最後の 1 つを消す → 配置図の入口へ（作るフォーム）', async () => {
+    let deleted = false
+    stubApi({
+      'GET /api/places/1/graph': () => json(deleted ? graphOf() : graphOf({ rooms: [roomOf({ id: 4 })] })),
+      'DELETE /api/rooms/4': () => {
+        deleted = true
+        return json({ ok: true })
+      },
+    })
+    const r = renderAt('/places/1/plan/4')
+    await r.user.click(await screen.findByRole('button', { name: '部屋を消す' }))
+    await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/plan'))
+    expect(await screen.findByRole('button', { name: '部屋を作る' })).toBeInTheDocument()
+  })
+
+  test('別の画面で消されていた部屋を消す・変える（404）→ 取り直して「部屋が見つかりません」', async () => {
+    let gone = false
+    stubApi({
+      'GET /api/places/1/graph': () => json(gone ? graphOf({ rooms: [roomOf({ id: 5, name: '居間' })] }) : twoRooms()),
+      'PUT /api/rooms/4': () => {
+        gone = true
+        return failure(404, 'NOT_FOUND')
+      },
+    })
+    const r = renderAt('/places/1/plan/4')
+    await r.user.click(await screen.findByRole('button', { name: '名前と大きさを変える' }))
+    await r.user.click(screen.getByRole('button', { name: '保存する' }))
+    expect(await screen.findByRole('heading', { name: '部屋が見つかりません' })).toBeInTheDocument()
+  })
+
+  test('部屋を作る途中で、場所が別の画面で消されていた（404）→ 取り直して「場所が見つかりません」', async () => {
+    let gone = false
+    stubApi({
+      'GET /api/places/1/graph': () => (gone ? failure(404, 'NOT_FOUND') : json(graphOf())),
+      'POST /api/places/1/rooms': () => {
+        gone = true
+        return failure(404, 'NOT_FOUND')
+      },
+    })
+    const r = renderAt('/places/1/plan')
+    await r.user.type(await screen.findByLabelText('部屋の名前'), '書斎')
+    await r.user.type(screen.getByLabelText('幅（cm）'), '400')
+    await r.user.type(screen.getByLabelText('奥行き（cm）'), '300')
+    await r.user.click(screen.getByRole('button', { name: '部屋を作る' }))
+    expect(await screen.findByRole('heading', { name: '場所が見つかりません' })).toBeInTheDocument()
+  })
+
+  test('無い部屋の id → 「部屋が見つかりません」と、配置図の入口へのリンク', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(twoRooms()) })
+    const r = renderAt('/places/1/plan/99')
+    expect(await screen.findByRole('heading', { name: '部屋が見つかりません' })).toBeInTheDocument()
+    await r.user.click(screen.getByRole('link', { name: '配置図の入口へ' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/plan/4'))
+  })
+
+  test('数でない部屋の id も「部屋が見つかりません」', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(twoRooms()) })
+    renderAt('/places/1/plan/abc')
+    expect(await screen.findByRole('heading', { name: '部屋が見つかりません' })).toBeInTheDocument()
+  })
+
+  test('場所が 404 → 「場所が見つかりません」', async () => {
+    stubApi({ 'GET /api/places/9/graph': () => failure(404, 'NOT_FOUND') })
+    renderAt('/places/9/plan')
+    expect(await screen.findByRole('heading', { name: '場所が見つかりません' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '場所の一覧へ' })).toHaveAttribute('href', '/places')
+  })
+
+  test('通信の失敗は、やり直せる', async () => {
+    let n = 0
+    stubApi({ 'GET /api/places/1/graph': () => (++n === 1 ? failure(500, 'SERVER_ERROR') : json(twoRooms())) })
+    const r = renderAt('/places/1/plan/4')
+    const alert = await screen.findByRole('alert')
+    await r.user.click(within(alert).getByRole('button', { name: 'やり直す' }))
+    expect(await screen.findByRole('heading', { name: '書斎　400 × 300 cm' })).toBeInTheDocument()
+  })
+})

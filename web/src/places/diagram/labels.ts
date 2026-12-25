@@ -13,6 +13,16 @@ export function lengthLabel(cm: number): string {
   return cm % 100 === 0 ? `${cm / 100} m` : `${cm} cm`
 }
 
+// 配置図の、両端の中心を結ぶ直線の距離（表し方は lengthLabel と同じ）
+export function distanceText(cm: number): string {
+  return `直線 ${lengthLabel(cm)}`
+}
+
+// 配置図の線のラベル。「HDMI ケーブル（2 m）／直線 141.4 cm」
+export function planLinkLabel(label: string, distanceCm: number): string {
+  return `${label}／${distanceText(distanceCm)}`
+}
+
 // ケーブルの線のラベル。題名と、長さがあれば長さ。実物の長さ（上書き）が、定義の長さより優先
 export function cableLabel(item: Pick<Item, 'name' | 'cable_length_cm'>, definition: GraphDefinition): string {
   const title = itemTitle(item, definition)

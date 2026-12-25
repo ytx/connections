@@ -168,6 +168,7 @@ final class PlaceTablesTest extends TestCase
         $this->assertSame([
             'fk_items_definition' => 'definition_id > definitions.id CASCADE',
             'fk_items_place' => 'place_id > places.id CASCADE',
+            'fk_items_room' => 'room_id > rooms.id SET NULL',   // 区切り 6（PlanTablesTest）
         ], $this->foreignKeys('items'));
     }
 

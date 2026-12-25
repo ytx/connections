@@ -1,7 +1,8 @@
 import { basename } from 'node:path'
 import { test as base, expect, type Page, type TestInfo } from '@playwright/test'
 
-const HEADERS = { 'X-Connections-Request': '1' }
+// API に送る要求に付けるヘッダ（CSRF の印）
+export const HEADERS = { 'X-Connections-Request': '1' }
 
 export type Account = { email: string; name: string }
 
@@ -161,9 +162,25 @@ export type GraphPort = { id: number; port_key: string; label: string; shape: st
 export type Graph = {
   place: { id: number; name: string }
   definitions: { id: number; kind: string; name: string; cable_length_cm: number | null; ports: GraphPort[] }[]
-  items: { id: number; definition_id: number; name: string | null; x: number; y: number; cable_length_cm: number | null }[]
+  items: {
+    id: number
+    definition_id: number
+    name: string | null
+    x: number
+    y: number
+    cable_length_cm: number | null
+    room_id: number | null
+    plan_x_cm: number | null
+    plan_y_cm: number | null
+    rotation: number
+    height_cm: number | null
+  }[]
   connections: { id: number; a: End; b: End; warning: null | 'shape' | 'gender' }[]
+  rooms: Room[]
+  furniture: Furniture[]
 }
+export type Room = { id: number; name: string; width_cm: number; depth_cm: number }
+export type Furniture = { id: number; room_id: number; name: string; x_cm: number; y_cm: number; width_cm: number; depth_cm: number }
 export type End = { item_id: number; port_id: number }
 export type AddedItem = { item: Graph['items'][number]; definition: Graph['definitions'][number] }
 export type Via = null | { item_id: number } | { definition_id: number; x: number; y: number }
@@ -205,4 +222,43 @@ export function portOf(added: AddedItem, label: string): End {
   const port = added.definition.ports.find((p) => p.label === label)
   if (!port) throw new Error(`ポート「${label}」がありません`)
   return { item_id: added.item.id, port_id: port.id }
+}
+
+// ---- 部屋と配置図の準備（API で。画面の確かめには使わない） ----
+
+// API で部屋を作り、id を返す
+export async function createRoom(page: Page, placeId: number, name: string, width_cm: number, depth_cm: number): Promise<number> {
+  const res = await page.request.post(`/api/places/${placeId}/rooms`, { headers: HEADERS, data: { name, width_cm, depth_cm } })
+  expect(res.status()).toBe(201)
+  return (await res.json()).room.id as number
+}
+
+// API で家具を足し、id を返す（位置は家具の左上の角。cm）
+export async function createFurniture(
+  page: Page,
+  roomId: number,
+  furniture: { name: string; x_cm: number; y_cm: number; width_cm: number; depth_cm: number },
+): Promise<number> {
+  const res = await page.request.post(`/api/rooms/${roomId}/furniture`, { headers: HEADERS, data: furniture })
+  expect(res.status()).toBe(201)
+  return (await res.json()).furniture.id as number
+}
+
+// API で実物を部屋に置く（位置は実物の中心。cm）。置き直し（位置、向き、高さを変える）にも使う
+export async function placeItem(
+  page: Page,
+  itemId: number,
+  at: { room_id: number; x_cm: number; y_cm: number; rotation?: number; height_cm?: number | null },
+) {
+  const res = await page.request.put(`/api/items/${itemId}/placement`, {
+    headers: HEADERS,
+    data: { rotation: 0, height_cm: null, ...at },
+  })
+  expect(res.status()).toBe(200)
+}
+
+// API で部屋を消す
+export async function deleteRoom(page: Page, roomId: number) {
+  const res = await page.request.delete(`/api/rooms/${roomId}`, { headers: HEADERS })
+  expect(res.status()).toBe(200)
 }

@@ -32,6 +32,51 @@ abstract class PlaceCase extends ApiCase
     }
 
     /**
+     * 部屋を作る（201 を確かめる）。既定は 名前「書斎」、400 × 300
+     *
+     * @param array<string,string> $cookies
+     * @param array<string,mixed> $over 本文の値
+     * @return array<string,mixed> 作った部屋（Room）
+     */
+    protected function room(array $cookies, int $placeId, array $over = []): array
+    {
+        $body = array_replace(['name' => '書斎', 'width_cm' => 400, 'depth_cm' => 300], $over);
+        $res = $this->call('POST', "/places/$placeId/rooms", $body, $cookies);
+        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        return $res->body['room'];
+    }
+
+    /**
+     * 家具を置く（201 を確かめる）。既定は 名前「机」、位置 (50, 50)、120 × 60
+     *
+     * @param array<string,string> $cookies
+     * @param array<string,mixed> $over 本文の値
+     * @return array<string,mixed> 置いた家具（Furniture）
+     */
+    protected function furniture(array $cookies, int $roomId, array $over = []): array
+    {
+        $body = array_replace(['name' => '机', 'x_cm' => 50, 'y_cm' => 50, 'width_cm' => 120, 'depth_cm' => 60], $over);
+        $res = $this->call('POST', "/rooms/$roomId/furniture", $body, $cookies);
+        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        return $res->body['furniture'];
+    }
+
+    /**
+     * 実物を部屋に置く（200 を確かめる）。既定は 位置 (100, 100)、向き 0、高さ null
+     *
+     * @param array<string,string> $cookies
+     * @param array<string,mixed> $over 本文の値
+     * @return array<string,mixed> 置いた実物（Item）
+     */
+    protected function placeItem(array $cookies, int $itemId, int $roomId, array $over = []): array
+    {
+        $body = array_replace(['room_id' => $roomId, 'x_cm' => 100, 'y_cm' => 100, 'rotation' => 0, 'height_cm' => null], $over);
+        $res = $this->call('PUT', "/items/$itemId/placement", $body, $cookies);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        return $res->body['item'];
+    }
+
+    /**
      * 定義を登録し、その id と、ポートの行の id（並びの順）を返す
      *
      * @param array<string,string> $cookies

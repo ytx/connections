@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import { failure, json, stubApi, summaryOf } from '../../test/definitions'
 import { renderWithActions } from '../../test/diagram'
-import { graphOf } from '../../test/places'
+import { graphDefinitionOf, graphOf, itemOf } from '../../test/places'
 import AddItemDialog from './AddItemDialog'
 
 const mine = [
@@ -11,8 +11,8 @@ const mine = [
   summaryOf({ id: 3, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル', port_count: 2 }),
 ]
 const added = {
-  item: { id: 9, definition_id: 2, name: '書斎のモニター', x: 120, y: -40, cable_length_cm: null },
-  definition: { id: 2, kind: 'device', maker: 'メーカー', model: 'MON-27', name: 'モニター', cable_length_cm: null, ports: [] },
+  item: itemOf({ id: 9, definition_id: 2, name: '書斎のモニター', x: 120, y: -40 }),
+  definition: graphDefinitionOf({ id: 2, model: 'MON-27', name: 'モニター', ports: [] }),
 }
 
 function renderDialog(handlers: Record<string, (body: unknown) => Response | Promise<Response>>) {

@@ -1,8 +1,12 @@
 import { Handle, Position, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react'
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useRef, type MouseEvent } from 'react'
 import { kindLabel } from '../../definitions/format'
 import { shapeLabel } from '../../definitions/portShapes'
 import { handleId, type Box } from './model'
+
+// 端子を押した（タップした）ときは、箱を選ばない。React Flow は、箱の中のどこを押しても箱を選ぶ（押した知らせが、
+// 端子から箱へ伝わる）ので、端子を包む要素で止める。端子そのものの「押してつなぐ」動きは、端子の中で先に済んでいる
+const stopAtHandle = (e: MouseEvent) => e.stopPropagation()
 
 export type ItemNodeData = { box: Box }
 export type ItemNodeType = Node<ItemNodeData, 'item'>
@@ -36,15 +40,18 @@ function ItemNode({ id, data }: NodeProps<ItemNodeType>) {
             const free = p.connectionId === null
             return (
               <li key={p.portId} className={out ? 'item-node-port out' : 'item-node-port'}>
-                <Handle
-                  type="source"
-                  id={handleId(p.portId)}
-                  position={out ? Position.Right : Position.Left}
-                  isConnectableStart={free}
-                  isConnectableEnd={free}
-                  className={free ? 'port-free' : 'port-taken'}
-                  title={free ? `${p.label}（空き）` : `${p.label}（つながっています）`}
-                />
+                {/* 包む span は、箱の並びに加わらない（CSS の display: contents。端子の位置は、li を基準のまま） */}
+                <span className="item-node-handle" onClick={stopAtHandle}>
+                  <Handle
+                    type="source"
+                    id={handleId(p.portId)}
+                    position={out ? Position.Right : Position.Left}
+                    isConnectableStart={free}
+                    isConnectableEnd={free}
+                    className={free ? 'port-free' : 'port-taken'}
+                    title={free ? `${p.label}（空き）` : `${p.label}（つながっています）`}
+                  />
+                </span>
                 <span className="item-node-port-label">{p.label}</span>
                 <span className="item-node-port-shape">{shapeLabel(p.shape)}</span>
               </li>

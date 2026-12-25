@@ -9,16 +9,16 @@ import {
   type EdgeProps,
   type NodesStore,
 } from '@xyflow/react'
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import { warningTexts } from './labels'
 import type { Line } from './model'
-import { corridor, sameSideRoute, type Rect, type Side } from './route'
+import { corridor, oppositeSideRoute, routeArea, sameSideRoute, type LabelSide, type Point, type Rect, type Route, type Side } from './route'
 
 export type LineEdgeData = { line: Line }
 export type LineEdgeType = Edge<LineEdgeData, 'line'>
 
-// 箱の位置と大きさ（測る前は null）。[x, y, 幅, 高さ] の数の並びで返し、useShallow で比べる
-// （数が変わったときだけ描き直す。どれかの箱が動くたびに、すべての線を描き直さないように）
+// 箱の位置と大きさ（測る前は空の並び）。[x, y, 幅, 高さ] の数の並びで返す。
+// 線ごとに、関わる箱だけの数の並びを作って useShallow で比べるので、関わらない箱が動いても、その線は描き直さない
 function rectOf(store: NodesStore, id: string): number[] {
   const n = store.nodeLookup.get(id)
   const w = n?.measured.width
@@ -47,31 +47,79 @@ function sameSideRects(store: NodesStore, side: Side, source: string, target: st
   return ends
 }
 
+// 反対側の線の、両端の箱と、見る範囲（route.ts の routeArea。両端の箱とベジェ曲線のまわり）に重なる、ほかの箱の数の並び
+// （先頭の 8 個が両端の箱、その後に 4 個ずつ）。範囲の外の箱は道にもラベルにも関わらないので入れない。遠くの箱が動いても描き直さない
+function oppositeRects(store: NodesStore, s: Point, t: Point, source: string, target: string): number[] {
+  const out = [...rectOf(store, source), ...rectOf(store, target)]
+  const a = toRect(out.slice(0, 4))
+  const b = toRect(out.slice(4, 8))
+  if (!a || !b) return out
+  const area = routeArea(s, t, a, b)
+  for (const n of store.nodeLookup.values()) {
+    if (n.id === source || n.id === target) continue
+    const w = n.measured.width
+    const h = n.measured.height
+    if (w === undefined || h === undefined) continue
+    const { x, y } = n.internals.positionAbsolute
+    if (x < area.x + area.width && x + w > area.x && y < area.y + area.height && y + h > area.y) out.push(x, y, w, h)
+  }
+  return out
+}
+
+// ラベルを、点のどちら側に置くか（route.ts の labelRect と同じ置き方）
+const LABEL_TRANSFORM: Record<LabelSide, string> = {
+  right: 'translate(0, -50%)',
+  left: 'translate(-100%, -50%)',
+  above: 'translate(-50%, -100%)',
+  below: 'translate(-50%, 0)',
+}
+
 // 図の線（直接の結線と、2 ポートのケーブルの線）。ケーブルの線には、ラベル（題名と長さ）。
 // 警告のある線は、色に加えて、線の形（破線。CSS の .line-edge-warning）と、「⚠」と文で示す。
 // 両端が同じ側の端子（右と右、左と左）の線は、箱の外側を回る通り道で描き（route.ts）、ラベルは通り道の外側に置く。
-// 通り道の横の線分は、両端以外の箱の内側の高さも通らない（その箱の端子につながって見えないように）
+// 通り道の横の線分は、両端以外の箱の内側の高さも通らない（その箱の端子につながって見えないように）。
+// 両端が反対側の線は、ベジェ曲線が箱を通るときだけ、箱の外を回る折れ線で描き、ラベルは箱と重ならない所に置く（route.ts）
 function CableEdge(props: EdgeProps<LineEdgeType>) {
   const { id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data } = props
   const sameSide = sourcePosition === targetPosition
   const side: Side = sourcePosition === Position.Left ? 'left' : 'right'
-  // 右と左のふつうの線は、空の並び（どの箱が動いても描き直さない）
-  const rects = useNodesStore(useShallow((s: NodesStore) => (sameSide ? sameSideRects(s, side, source, target) : [])))
-  const a = toRect(rects.slice(0, 4))
-  const b = toRect(rects.slice(4, 8))
+  const rects = useNodesStore(
+    useShallow((store: NodesStore) =>
+      sameSide
+        ? sameSideRects(store, side, source, target)
+        : oppositeRects(store, { x: sourceX, y: sourceY }, { x: targetX, y: targetY }, source, target),
+    ),
+  )
+  // 通り道は、両端の位置と、関わる箱（rects。useShallow で、数が同じなら同じ並び）が変わらないかぎり、求め直さない
+  const routed = useMemo(() => {
+    const a = toRect(rects.slice(0, 4))
+    const b = toRect(rects.slice(4, 8))
+    if (!a || !b) return null
+    const obstacles: Rect[] = []
+    for (let i = 8; i + 4 <= rects.length; i += 4) obstacles.push(toRect(rects.slice(i, i + 4))!)
+    const s = { x: sourceX, y: sourceY }
+    const t = { x: targetX, y: targetY }
+    return sameSide
+      ? { same: sameSideRoute(s, t, side, a, b, obstacles), around: null }
+      : { same: null, around: oppositeSideRoute(s, t, a, b, obstacles) }
+  }, [rects, sameSide, side, sourceX, sourceY, targetX, targetY])
+  const around: Route | null = routed?.around ?? null
 
   let path: string
   let labelX: number
   let labelY: number
   let labelTransform = 'translate(-50%, -50%)'
-  if (sameSide && a && b) {
-    const obstacles: Rect[] = []
-    for (let i = 8; i + 4 <= rects.length; i += 4) obstacles.push(toRect(rects.slice(i, i + 4))!)
-    const route = sameSideRoute({ x: sourceX, y: sourceY }, { x: targetX, y: targetY }, side, a, b, obstacles)
+  if (routed?.same) {
+    const route = routed.same
     path = route.path
     labelX = route.labelX + (side === 'right' ? 6 : -6)
     labelY = route.labelY
-    labelTransform = side === 'right' ? 'translate(0, -50%)' : 'translate(-100%, -50%)'
+    labelTransform = LABEL_TRANSFORM[side]
+  } else if (around) {
+    path = around.path
+    labelX = around.labelX
+    labelY = around.labelY
+    labelTransform = LABEL_TRANSFORM[around.labelSide]
   } else {
     ;[path, labelX, labelY] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition })
   }

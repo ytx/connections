@@ -16,6 +16,7 @@ use App\Http\Response;
  * 持ち主を確かめてから本文を読む（ほかの人のものに誤った本文を送っても 404）。
  *
  * @phpstan-import-type Found from Items
+ * @phpstan-import-type Item from Items
  */
 final class ItemController
 {
@@ -154,10 +155,11 @@ final class ItemController
     }
 
     /**
-     * 応答の Item（場所の id と種類を除く）。結線の API も、作ったケーブルの実物を返すのに使う
+     * 応答の Item（場所の id と種類を除く。場所の内容（graph）の Item と同じキーで、配置図の 5 つを含む）。
+     * 結線の API も、作ったケーブルの実物を返すのに使う
      *
      * @param Found $f
-     * @return array{id:int, definition_id:int, name:?string, x:int, y:int, cable_length_cm:?float}
+     * @return Item
      */
     public static function item(array $f): array
     {
@@ -168,6 +170,11 @@ final class ItemController
             'x' => $f['x'],
             'y' => $f['y'],
             'cable_length_cm' => $f['cable_length_cm'],
+            'room_id' => $f['room_id'],
+            'plan_x_cm' => $f['plan_x_cm'],
+            'plan_y_cm' => $f['plan_y_cm'],
+            'rotation' => $f['rotation'],
+            'height_cm' => $f['height_cm'],
         ];
     }
 
