@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
 import { beforeAll, describe, expect, test } from 'vitest'
 import { failure, json, signedIn, stubApi } from '../../test/definitions'
-import { furnitureOf, graphOf, itemOf, roomOf } from '../../test/places'
+import { cableDefinition, connectionOf, furnitureOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, roomOf } from '../../test/places'
 import { renderWithProviders } from '../../test/render'
 import type { Graph } from '../types'
 import PlanPage from './PlanPage'
@@ -278,5 +278,55 @@ describe('PlanPage', () => {
     const alert = await screen.findByRole('alert')
     await r.user.click(within(alert).getByRole('button', { name: 'やり直す' }))
     expect(await screen.findByRole('heading', { name: '書斎　400 × 300 cm' })).toBeInTheDocument()
+  })
+
+  describe('種類で絞る（?only=）', () => {
+    // PC（0, 0）とモニター（300, 400）を HDMI ケーブル 150 cm（足りない）で、PC と PC 3（600, 0）を LAN で直接
+    const filtered = () =>
+      graphOf({
+        rooms: [roomOf({ id: 4, width_cm: 1000, depth_cm: 1000 })],
+        definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()],
+        items: [
+          itemOf({ id: 1, name: 'PC', room_id: 4, plan_x_cm: 0, plan_y_cm: 0 }),
+          itemOf({ id: 2, definition_id: 2, name: 'モニター', room_id: 4, plan_x_cm: 300, plan_y_cm: 400 }),
+          itemOf({ id: 3, name: 'PC 3', room_id: 4, plan_x_cm: 600, plan_y_cm: 0 }),
+          itemOf({ id: 5, definition_id: 3 }),
+        ],
+        connections: [
+          connectionOf({ id: 1, a: { item_id: 1, port_id: 11 }, b: { item_id: 5, port_id: 31 } }),
+          connectionOf({ id: 2, a: { item_id: 5, port_id: 32 }, b: { item_id: 2, port_id: 21 } }),
+          connectionOf({ id: 3, a: { item_id: 1, port_id: 12 }, b: { item_id: 3, port_id: 12 } }),
+        ],
+      })
+
+    test('入口（/plan?only=network）から最初の部屋へ移っても絞ったまま。「一覧」は、出ている線と距離だけ。「足りない」も出ない', async () => {
+      stubApi({ 'GET /api/places/1/graph': () => json(filtered()) })
+      const r = renderAt('/places/1/plan?only=network')
+      await screen.findByRole('region', { name: '配置図' })
+      expect(r.path()).toBe('/places/1/plan/4?only=network')
+      expect(screen.getByRole('button', { name: '種類で絞る' })).toHaveTextContent('ネットワーク')
+      expect(screen.getByRole('link', { name: '結線図' })).toHaveAttribute('href', '/places/1?only=network')
+      await openTab(r, '一覧')
+      expect(within(shownTab()).getByText('ネットワークだけを表示しています')).toBeVisible()
+      const cables = within(shownTab()).getByRole('heading', { name: 'ケーブル' }).parentElement!
+      expect(within(cables).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['PC — PC 3：ケーブルをはさまない、直線 6 m'])
+      expect(within(shownTab()).queryByText('足りないかもしれません')).not.toBeInTheDocument()
+      // 置いてあるものは、どれも残る
+      expect(within(within(shownTab()).getByRole('heading', { name: '置いてあるもの' }).parentElement!).getAllByRole('listitem')).toHaveLength(3)
+    })
+
+    test('映像に絞ると、ケーブルの線と「足りない」。「すべて表示する」で、すべての線に戻る', async () => {
+      stubApi({ 'GET /api/places/1/graph': () => json(filtered()) })
+      const r = renderAt('/places/1/plan/4?only=video')
+      await screen.findByRole('region', { name: '配置図' })
+      await openTab(r, '一覧')
+      const cables = () => within(within(shownTab()).getByRole('heading', { name: 'ケーブル' }).parentElement!).getAllByRole('listitem')
+      expect(cables()).toHaveLength(1)
+      expect(within(shownTab()).getByText('足りないかもしれません')).toBeInTheDocument()
+      await r.user.click(within(shownTab()).getByRole('link', { name: 'すべて表示する' }))
+      expect(r.path()).toBe('/places/1/plan/4')
+      expect(cables()).toHaveLength(2)
+      expect(within(shownTab()).queryByText(/だけを表示しています/)).not.toBeInTheDocument()
+    })
   })
 })

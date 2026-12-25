@@ -1,5 +1,6 @@
 // 場所の内容（graph）から、図の箱と線を作る。React Flow に頼らない、純粋な関数だけを置く
 import type { Direction, Kind } from '../../definitions/types'
+import { familiesOf, familyOf, type Family } from '../families'
 import type { Connection, End, Graph, GraphDefinition, Item, Position } from '../types'
 import { cableLabel, itemTitle } from './labels'
 
@@ -11,9 +12,12 @@ export type BoxPort = {
   direction: Direction
   // このポートの結線（無ければ null）。1 つのポートに結線は 1 つ
   connectionId: number | null
+  // 種類で絞っているとき、この端子の形がその仲間でない（薄く描く。narrow が付ける）
+  dim?: boolean
 }
 
-export type Box = { itemId: number; title: string; kind: Kind; x: number; y: number; ports: BoxPort[] }
+// dim：種類で絞っているとき、その仲間の端子を 1 つも持たない（薄く描く。消さない。narrow が付ける）
+export type Box = { itemId: number; title: string; kind: Kind; x: number; y: number; ports: BoxPort[]; dim?: boolean }
 
 // 図の 1 本の線。直接の結線（cableItemId は null、connectionIds は 1 つ）か、
 // 2 ポートのケーブルをはさんだ 2 つの結線（cableItemId はケーブルの実物、connectionIds は 2 つ）。
@@ -27,6 +31,8 @@ export type Line = {
   label: string
   warning: 'shape' | 'gender' | null
   directionWarning: boolean
+  // 線の仲間（種類で絞る）。両端の箱の端子の形の仲間。両端で違えば両方（FAMILIES の順）
+  families: Family[]
 }
 
 // 箱を動かした先（図の座標。小数のことがある）
@@ -69,7 +75,14 @@ function broken(message: string): never {
 
 // 相手がこの図に無い線の印（設計書 5.6）。線の、図に載っている側の端子（itemId、portId）に出す。
 // 相手は、線の反対側の箱（線になるケーブルをはさんでいれば、その先）。diagramIds は、相手が載っている図（id の順。無ければ空）
-export type Stub = { key: string; itemId: number; portId: number; other: { itemId: number; title: string; diagramIds: number[] } }
+// families は、元の線の仲間（種類で絞るとき、線と同じに絞る）
+export type Stub = {
+  key: string
+  itemId: number
+  portId: number
+  other: { itemId: number; title: string; diagramIds: number[] }
+  families: Family[]
+}
 
 type Analysis = {
   items: Map<number, { item: Item; definition: GraphDefinition }>
@@ -77,6 +90,7 @@ type Analysis = {
   // 線として描くケーブル（図によらない）→ その 2 つの結線（ケーブルのポートの並びの順）
   collapsed: Map<number, [Connection, Connection]>
   directionOf: (e: End) => Direction
+  shapeOf: (e: End) => string
 }
 
 // 図によらない部分（実物と定義、端ごとの結線、線として描くケーブル）。内容が壊れていれば投げる
@@ -90,11 +104,12 @@ function analyze(graph: Graph): Analysis {
 
   // 端（実物とポート）→ 結線。端の実物とポートが、graph にあることを確かめる
   const byEnd = new Map<string, Connection>()
-  const directionOf = (e: End): Direction => {
+  const portOf = (e: End) => {
     const found = items.get(e.item_id) ?? broken(`結線の端の実物 ${e.item_id} が無い`)
-    const port = found.definition.ports.find((p) => p.id === e.port_id) ?? broken(`実物 ${e.item_id} にポート ${e.port_id} が無い`)
-    return port.direction
+    return found.definition.ports.find((p) => p.id === e.port_id) ?? broken(`実物 ${e.item_id} にポート ${e.port_id} が無い`)
   }
+  const directionOf = (e: End): Direction => portOf(e).direction
+  const shapeOf = (e: End): string => portOf(e).shape
   for (const c of graph.connections) {
     directionOf(c.a)
     directionOf(c.b)
@@ -114,7 +129,7 @@ function analyze(graph: Graph): Analysis {
   for (const [itemId, pair] of candidates) {
     if (pair.every((c) => !candidates.has(otherEnd(c, itemId).item_id))) collapsed.set(itemId, pair)
   }
-  return { items, byEnd, collapsed, directionOf }
+  return { items, byEnd, collapsed, directionOf, shapeOf }
 }
 
 // 相手の端（itemId でない側）
@@ -158,13 +173,14 @@ export function toDiagram(graph: Graph, diagramId: number): { boxes: Box[]; line
 
   // 片方の端だけが図にあるとき、その端に印を出す
   const stubs: Stub[] = []
-  const stubAt = (here: End, there: End) => {
+  const stubAt = (here: End, there: End, families: Family[]) => {
     const other = items.get(there.item_id) ?? broken('相手')
     stubs.push({
       key: `s${here.item_id}-${here.port_id}`,
       itemId: here.item_id,
       portId: here.port_id,
       other: { itemId: there.item_id, title: itemTitle(other.item, other.definition), diagramIds: diagramsOf.get(there.item_id) ?? [] },
+      families,
     })
   }
   // 両端が図にあれば線、片方だけなら印
@@ -173,8 +189,8 @@ export function toDiagram(graph: Graph, diagramId: number): { boxes: Box[]; line
     const a = shown(line.from.item_id)
     const b = shown(line.to.item_id)
     if (a && b) lines.push(line)
-    else if (a) stubAt(line.from, line.to)
-    else if (b) stubAt(line.to, line.from)
+    else if (a) stubAt(line.from, line.to, line.families)
+    else if (b) stubAt(line.to, line.from, line.families)
   }
 
   eachLine(graph, analysis, add)
@@ -184,7 +200,8 @@ export function toDiagram(graph: Graph, diagramId: number): { boxes: Box[]; line
 
 // 場所の結線を、図の 1 本の線にして、順に渡す（図によらない）。
 // 線は、結線の id の順（ケーブルの線は、その 2 つの結線のうち先に出てきたほうの場所）
-function eachLine(graph: Graph, { items, collapsed, directionOf }: Analysis, add: (line: Line) => void) {
+function eachLine(graph: Graph, { items, collapsed, directionOf, shapeOf }: Analysis, add: (line: Line) => void) {
+  const familiesAt = (a: End, b: End) => familiesOf([shapeOf(a), shapeOf(b)])
   const done = new Set<number>()
   for (const c of graph.connections) {
     if (done.has(c.id)) continue
@@ -200,6 +217,7 @@ function eachLine(graph: Graph, { items, collapsed, directionOf }: Analysis, add
         label: '',
         warning: c.warning,
         directionWarning: clashes(directionOf(c.a), directionOf(c.b)),
+        families: familiesAt(c.a, c.b),
       })
       continue
     }
@@ -218,6 +236,7 @@ function eachLine(graph: Graph, { items, collapsed, directionOf }: Analysis, add
       label: cableLabel(cable.item, cable.definition),
       warning: c0.warning ?? c1.warning,
       directionWarning: clashes(directionOf(from), directionOf(to)),
+      families: familiesAt(from, to),
     })
   }
 }
@@ -235,4 +254,27 @@ export function offDiagram(graph: Graph, diagramId: number): Item[] {
   const { collapsed } = analyze(graph)
   const on = new Set(graph.diagram_items.filter((r) => r.diagram_id === diagramId).map((r) => r.item_id))
   return graph.items.filter((i) => !on.has(i.id) && !collapsed.has(i.id))
+}
+
+export type DiagramContent = { boxes: Box[]; lines: Line[]; stubs: Stub[] }
+
+// 種類で絞った図（設計書 5.6）。only が null なら、同じものを返す。
+// その仲間でない線と印は、除く（描かない）。箱は消さず、位置も変えない。その仲間の端子を持たない箱と、その仲間でない端子に dim
+export function narrow(content: DiagramContent, only: Family | null): DiagramContent {
+  if (only === null) return content
+  return {
+    boxes: content.boxes.map((box) => {
+      const ports = box.ports.map((p) => ({ ...p, dim: familyOf(p.shape) !== only }))
+      return { ...box, ports, dim: ports.every((p) => p.dim) }
+    }),
+    lines: content.lines.filter((l) => l.families.includes(only)),
+    stubs: content.stubs.filter((s) => s.families.includes(only)),
+  }
+}
+
+// 結線の端の端子の形（つないだ線が、いまの絞り込みで見えるかを決めるため）。見つからなければ null
+export function shapeAt(graph: Graph, end: End): string | null {
+  const item = graph.items.find((i) => i.id === end.item_id)
+  const definition = item && graph.definitions.find((d) => d.id === item.definition_id)
+  return definition?.ports.find((p) => p.id === end.port_id)?.shape ?? null
 }

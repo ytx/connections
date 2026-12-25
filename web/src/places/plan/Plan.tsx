@@ -107,7 +107,7 @@ function toNodes(plan: PlanData): PlanNode[] {
       position: furnitureNodePosition(f),
       width: toPx(f.width_cm),
       height: toPx(f.depth_cm),
-      data: { furniture: f },
+      data: { furniture: f, dim: plan.only !== null },
       extent: [
         [0, 0],
         [W, D],

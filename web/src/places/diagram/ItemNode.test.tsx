@@ -35,6 +35,20 @@ const boxOf = (over: Partial<Box> = {}): Box => ({
 const propsOf = (box: Box, stubs: Stub[] = []) => ({ id: 'item-1', data: { box, stubs } }) as unknown as NodeProps<ItemNodeType>
 
 describe('ItemNode', () => {
+  test('種類で絞っているとき：仲間の端子を持たない箱と、仲間でない端子に data-dim。絞っていなければ付けない', () => {
+    const dimmed = boxOf({ dim: false, ports: boxOf().ports.map((p) => ({ ...p, dim: p.portId === 12 })) })
+    const { container, rerender } = render(<ItemNode {...propsOf(dimmed)} />)
+    expect(container.querySelector('.item-node')).not.toHaveAttribute('data-dim')
+    expect([...container.querySelectorAll('.item-node-port')].map((li) => li.getAttribute('data-dim'))).toEqual([null, 'true'])
+    rerender(<ItemNode {...propsOf(boxOf({ dim: true, ports: boxOf().ports.map((p) => ({ ...p, dim: true })) }))} />)
+    expect(container.querySelector('.item-node')).toHaveAttribute('data-dim', 'true')
+    // 薄くしても、題名と端子は残る（操作は減らさない）
+    expect(screen.getByText('PC')).toBeInTheDocument()
+    expect(container.querySelectorAll('[data-handle]')).toHaveLength(2)
+    rerender(<ItemNode {...propsOf(boxOf())} />)
+    expect(container.querySelectorAll('[data-dim]')).toHaveLength(0)
+  })
+
   test('出力の端子は右、ほかは左', () => {
     const { container } = render(<ItemNode {...propsOf(boxOf())} />)
     const handles = [...container.querySelectorAll('[data-handle]')].map((h) => [h.getAttribute('data-handle'), h.getAttribute('data-position')])
@@ -65,7 +79,7 @@ describe('ItemNode', () => {
   test('線の相手がこの図に無い端子の横に、相手の印。押すと、その印を選ぶ（箱の押した知らせへは伝えない）', () => {
     const pick = vi.fn()
     const outer = vi.fn()
-    const stub: Stub = { key: 's1-11', itemId: 1, portId: 11, other: { itemId: 2, title: 'モニター', diagramIds: [] } }
+    const stub: Stub = { key: 's1-11', itemId: 1, portId: 11, other: { itemId: 2, title: 'モニター', diagramIds: [] }, families: ['video'] }
     const box = boxOf({ ports: boxOf().ports.map((p) => (p.portId === 11 ? { ...p, connectionId: 5 } : p)) })
     render(
       <div onClick={outer}>

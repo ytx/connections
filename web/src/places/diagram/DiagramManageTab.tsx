@@ -7,7 +7,7 @@ import type { GraphDiagram } from '../types'
 import ManageList from '../workspace/ManageList'
 import NameForm from '../workspace/NameForm'
 import { afterDiagramDeleted, afterDiagramSaved, createDiagram, deleteDiagram, renameDiagram } from './diagramApi'
-import { diagramPath } from './paths'
+import { usePlacePaths } from '../placePaths'
 
 // サーバの文（Diagrams::TOO_MANY_MESSAGE）
 const TOO_MANY_TEXT = '1 つの場所の結線図は 20 枚までです'
@@ -17,11 +17,12 @@ const LABELS = { edit: '名前を変える', remove: '結線図を消す', add: 
 function CreateDiagramForm({ placeId, onCancel, focusOnOpen }: { placeId: number; onCancel?: () => void; focusOnOpen?: boolean }) {
   const client = useQueryClient()
   const navigate = useNavigate()
+  const paths = usePlacePaths()
   const save = async ({ name }: { name: string }) => {
     try {
       const diagram = await createDiagram(placeId, name)
       void afterDiagramSaved(client, placeId, diagram)
-      navigate(diagramPath(placeId, diagram.id))
+      navigate(paths.diagram(placeId, diagram.id))
     } catch (e) {
       // 場所が別の画面で消されていたら、取り直す（ページが「場所が見つかりません」を出す）
       if (codeOf(e) === 'NOT_FOUND') void client.invalidateQueries({ queryKey: placeKeys.graph(placeId), exact: true })
@@ -48,6 +49,7 @@ export default function DiagramManageTab({ placeId, diagrams, diagram, onGone }:
   const id = useId()
   const client = useQueryClient()
   const navigate = useNavigate()
+  const paths = usePlacePaths()
   if (!diagram || !onGone) {
     return (
       <section className="panel-section" aria-labelledby={id}>
@@ -76,7 +78,7 @@ export default function DiagramManageTab({ placeId, diagrams, diagram, onGone }:
       onRemoved={() => {
         const rest = diagrams.filter((d) => d.id !== diagram.id)
         void afterDiagramDeleted(client, placeId, diagram.id)
-        navigate(diagramPath(placeId, rest[0]?.id))
+        navigate(paths.diagram(placeId, rest[0]?.id))
       }}
       onGone={onGone}
       renderEdit={(close) => (

@@ -8,7 +8,8 @@ import { definitionKeys } from '../../definitions/api'
 import { addItem, connect, deleteItem, disconnect, placeKeys, swapCable, updateItem } from '../api'
 import type { ConnectInput, ConnectResult, Graph, ItemUpdate, NewItem, Position, SwapWith } from '../types'
 import { putOnDiagram, takeOffDiagram } from './diagramApi'
-import type { Line } from './model'
+import { familiesOf, familyLabel, type Family } from '../families'
+import { shapeAt, type Line } from './model'
 import { CLOSED, NOT_FOUND_TEXT, SKIPPED, type Outcome } from '../outcome'
 import { connectNotices } from './notices'
 
@@ -44,6 +45,9 @@ export type DiagramActions = {
 // サーバの TOO_MANY は、場所の数（20 個）と実物の数（300 個）で同じコード。ここは実物
 export const TOO_MANY_ITEMS_TEXT = 'この場所の実物は 300 個までです'
 
+// 種類で絞っている間に、その仲間でない端子どうしをつないだ（つないだ線が、いまの図に出ない）
+export const hiddenByFilterText = (only: Family) => `つなぎました。いまの絞り込み（${familyLabel(only)}）では表示されません`
+
 export const PARTLY_UNPLUGGED_TEXT = '片方は外しましたが、もう片方を外せませんでした。もう一度、外してください'
 
 // ケーブルの線を外す途中で、1 つ目の結線は消えたが、2 つ目を消せなかった
@@ -53,13 +57,15 @@ class PartlyUnplugged extends Error {}
 // 終わったら refresh（graph の取り直し。位置の保存と重ならないよう、ページが時期を決める）を呼び、
 // 場所の一覧（実物の数）と、定義の表示（item_count）を古い扱いにする。
 // 404 と、図の誤りの 422（diagram_id の欄）は、recheck（取り直して、開いている図が無くなっていれば、理由の文を持って入口へ移る。
-// 配置図の部屋と同じ道）を呼ぶ
+// 配置図の部屋と同じ道）を呼ぶ。
+// only（種類で絞っている仲間）は、つないだ線が、いまの絞り込みで見えないときに知らせるため（つなぐ操作は止めない）
 export function useDiagramActions(
   placeId: number,
   diagramId: number,
   graph: Graph,
   refresh: () => void,
   recheck: () => void,
+  only: Family | null = null,
 ): DiagramActions {
   const client = useQueryClient()
   const { busy, run } = useBusy()
@@ -128,9 +134,16 @@ export function useDiagramActions(
     [run, mutateAsync, refresh, client, failed],
   )
 
-  const showNotices = useCallback((result: ConnectResult, ends: Pick<ConnectInput, 'a' | 'b'>) => {
-    setNotice(connectNotices(result, ends, graphRef.current))
-  }, [])
+  const showNotices = useCallback(
+    (result: ConnectResult, ends: Pick<ConnectInput, 'a' | 'b'>) => {
+      const texts = [...connectNotices(result, ends, graphRef.current)]
+      // 線の仲間は、両端（箱の端子）の形で決まる（model の Line.families と同じ）
+      const shapes = [shapeAt(graphRef.current, ends.a), shapeAt(graphRef.current, ends.b)].filter((s) => s !== null)
+      if (only !== null && !familiesOf(shapes).includes(only)) texts.push(hiddenByFilterText(only))
+      setNotice(texts)
+    },
+    [only],
+  )
 
   return useMemo(
     () => ({

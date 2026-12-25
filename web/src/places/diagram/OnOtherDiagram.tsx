@@ -2,7 +2,7 @@ import { useContext, useId, useState, type MouseEvent, type Ref } from 'react'
 import { Link } from 'react-router'
 import type { GraphDiagram } from '../types'
 import type { Box, Stub } from './model'
-import { diagramPath } from './paths'
+import { usePlacePaths } from '../placePaths'
 import { StubContext, stubName } from './stubContext'
 import { unplacedText, type DiagramActions } from './useDiagramActions'
 
@@ -52,6 +52,7 @@ export function StubPanel({ stub, boxes, diagrams, placeId, actions, position, o
   const box = boxes.find((b) => b.itemId === stub.itemId)
   const port = box?.ports.find((p) => p.portId === stub.portId)
   const on = diagrams.filter((d) => stub.other.diagramIds.includes(d.id))
+  const paths = usePlacePaths()
 
   const putOn = async () => {
     const outcome = await actions.putOn([{ id: stub.other.itemId, ...position() }])
@@ -86,7 +87,7 @@ export function StubPanel({ stub, boxes, diagrams, placeId, actions, position, o
         <ul aria-labelledby={`${id}-on`} className="stub-diagrams">
           {on.map((d) => (
             <li key={d.id}>
-              <Link to={diagramPath(placeId, d.id)}>{d.name}</Link>
+              <Link to={paths.diagram(placeId, d.id)}>{d.name}</Link>
             </li>
           ))}
         </ul>

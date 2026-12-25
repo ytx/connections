@@ -322,6 +322,69 @@ describe('toPlan', () => {
     })
   })
 
+  describe('種類で絞る（only）', () => {
+    // PC 1（0, 0）、モニター 2（300, 400）、PC 3（600, 0）。PC 1 の HDMI → モニターの HDMI（映像、ケーブル 4 をはさむ。150 cm で足りない）、
+    // PC 1 の LAN → PC 3 の LAN（ネットワーク、直接）、PC 1 の LAN は使っているので、PC 3 の HDMI → 別の部屋のモニター 5 の USB-C（映像と USB）
+    const defs = [graphDefinitionOf(), monitorDefinition(), cableDefinition()]
+    const rooms = [roomOf({ id: 1, width_cm: 1000, depth_cm: 1000 }), roomOf({ id: 2, name: '居間' })]
+    const graph = () =>
+      graphOf({
+        rooms,
+        definitions: defs,
+        furniture: [furnitureOf()],
+        items: [
+          placed({ id: 1, plan_x_cm: 0, plan_y_cm: 0 }),
+          placed({ id: 2, definition_id: 2, plan_x_cm: 300, plan_y_cm: 400 }),
+          placed({ id: 3, plan_x_cm: 600, plan_y_cm: 0 }),
+          cableItem(4),
+          placed({ id: 5, definition_id: 2, room_id: 2 }),
+        ],
+        connections: [
+          ...viaCable(1, 4, { item_id: 1, port_id: 11 }, { item_id: 2, port_id: 21 }),
+          connectionOf({ id: 3, a: { item_id: 1, port_id: 12 }, b: { item_id: 3, port_id: 12 } }),
+          connectionOf({ id: 4, a: { item_id: 3, port_id: 11 }, b: { item_id: 5, port_id: 22 } }),
+        ],
+      })
+
+    test('絞らないときは、すべての線。どの実物も dim でない。only は null', () => {
+      const plan = toPlan(graph(), 1)
+      expect(plan.only).toBeNull()
+      expect(plan.links.map((l) => l.key)).toEqual(['k4', 'c3'])
+      expect(plan.elsewhere.map((e) => e.key)).toEqual(['c4'])
+      expect(plan.placed.map((p) => p.dim)).toEqual([false, false, false])
+    })
+
+    test('ネットワーク：その仲間の線だけ。距離と「足りない」も、出ている線の分だけ。仲間の端子を持たない実物は dim', () => {
+      const plan = toPlan(graph(), 1, 'network')
+      expect(plan.only).toBe('network')
+      expect(plan.links).toEqual([{ key: 'c3', fromItemId: 1, toItemId: 3, label: null, distance_cm: 600, length_cm: null, short: false }])
+      expect(plan.links.some((l) => l.short)).toBe(false)
+      expect(plan.elsewhere).toEqual([])
+      // モニターは LAN を持たない
+      expect(plan.placed.map((p) => [p.item.id, p.dim])).toEqual([
+        [1, false],
+        [2, true],
+        [3, false],
+      ])
+      // 家具は消さない（描く側が薄くする）。置いていない実物の一覧も変えない
+      expect(plan.furniture).toHaveLength(1)
+      expect(plan.unplaced).toEqual(toPlan(graph(), 1).unplaced)
+    })
+
+    test('USB：両端で仲間が違う線（「別の部屋へ」）も、どちらかの仲間で残る', () => {
+      const plan = toPlan(graph(), 1, 'usb')
+      expect(plan.links).toEqual([])
+      expect(plan.elsewhere.map((e) => e.key)).toEqual(['c4'])
+      expect(plan.placed.map((p) => p.dim)).toEqual([true, false, true])
+    })
+
+    test('映像：ケーブルをはさむ線は、両端の機器の端子で決まる', () => {
+      const plan = toPlan(graph(), 1, 'video')
+      expect(plan.links.map((l) => [l.key, l.short])).toEqual([['k4', true]])
+      expect(plan.elsewhere.map((e) => e.key)).toEqual(['c4'])
+    })
+  })
+
   test('無い部屋は、壊れた内容として投げる', () => {
     expect(() => toPlan(graphOf({ rooms: twoRooms }), 9)).toThrow()
   })

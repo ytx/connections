@@ -356,6 +356,14 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     expect(within(within(panel()).getByRole('region', { name: 'この図に無い実物' })).getAllByRole('listitem')).toHaveLength(1)
   })
 
+  test('種類で絞っているとき、相手が載っている図へのリンクも ?only= を引き継ぐ', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(twoDiagrams()) })
+    const r = renderAt('/places/1/diagrams/2?only=video')
+    await r.user.click(await screen.findByRole('button', { name: '印 メーカー MON-27 モニター' }))
+    const selected = within(panel()).getByRole('region', { name: '選んだもの' })
+    expect(within(selected).getByRole('link', { name: '全体' })).toHaveAttribute('href', '/places/1/diagrams/1?only=video')
+  })
+
   test('相手の印を選ぶと、「選択」に相手の名前、「この図に載せる」、相手が載っている図へのリンク。載せると印が線に変わる', async () => {
     let n = 0
     const calls = stubApi({

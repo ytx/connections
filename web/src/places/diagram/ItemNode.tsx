@@ -15,6 +15,7 @@ export type ItemNodeType = Node<ItemNodeData, 'item'>
 
 // 実物の箱。題名と、ポートの一覧（表示名と形）。ポートごとに端子を 1 つ置く。
 // 線の相手がこの図に無い端子には、その横に、相手の印（短い線と名前。押すと選ぶ）。
+// 種類で絞っているとき、仲間の端子を持たない箱と、仲間でない端子は薄く描く（data-dim。押せる・動かせる・つなげるのは同じ）。
 // 入力と指定なしの端子は左、出力の端子は右。端子は、どれも source にして、図は ConnectionMode.Loose で使う
 // （ポートは、結線のどちらの端にもなるため）。端子は、引いてつなぐ（マウス）か、順にタップしてつなぐ（タッチ）
 function ItemNode({ id, data }: NodeProps<ItemNodeType>) {
@@ -30,7 +31,7 @@ function ItemNode({ id, data }: NodeProps<ItemNodeType>) {
     updateNodeInternals(id)
   }, [id, handlesKey, updateNodeInternals])
   return (
-    <div className={`item-node item-node-${box.kind}`}>
+    <div className={`item-node item-node-${box.kind}`} data-dim={box.dim ? 'true' : undefined}>
       <div className="item-node-head">
         <span className="item-node-kind">{kindLabel(box.kind)}</span>
         <span className="item-node-title">{box.title}</span>
@@ -43,7 +44,7 @@ function ItemNode({ id, data }: NodeProps<ItemNodeType>) {
             const free = p.connectionId === null
             const stub = stubs.find((st) => st.portId === p.portId)
             return (
-              <li key={p.portId} className={out ? 'item-node-port out' : 'item-node-port'}>
+              <li key={p.portId} className={out ? 'item-node-port out' : 'item-node-port'} data-dim={p.dim ? 'true' : undefined}>
                 {/* 包む span は、箱の並びに加わらない（CSS の display: contents。端子の位置は、li を基準のまま） */}
                 <span className="item-node-handle" onClick={stopAtHandle}>
                   <Handle

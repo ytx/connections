@@ -10,7 +10,8 @@ import FrameOnly from '../workspace/FrameOnly'
 import type { Panel } from '../workspace/usePanel'
 import { usePanel } from '../workspace/usePanel'
 import { useNotice } from '../workspace/useNotice'
-import { planPath } from './paths'
+import { useOnly } from '../families'
+import { usePlacePaths } from '../placePaths'
 import PlanEditor from './PlanEditor'
 import { toPlan } from './planModel'
 import PlanManageTab from './PlanManageTab'
@@ -32,15 +33,16 @@ function PlanFrameOnly({ graph, panel, notice, children }: { graph: Graph; panel
   )
 }
 
-// 1 つの部屋の配置図。graph から部屋の分を作り、編集（PlanEditor）に渡す
+// 1 つの部屋の配置図。graph から部屋の分を作り（種類で絞っていれば、その仲間の線だけ）、編集（PlanEditor）に渡す
 function RoomPlan({ graph, roomId, panel, notice }: { graph: Graph; roomId: number; panel: Panel; notice: ReactNode }) {
+  const only = useOnly()
   const plan = useMemo(() => {
     try {
-      return toPlan(graph, roomId)
+      return toPlan(graph, roomId, only)
     } catch {
       return null
     }
-  }, [graph, roomId])
+  }, [graph, roomId, only])
   if (plan === null) {
     return (
       <PlanFrameOnly graph={graph} panel={panel} notice={notice}>
@@ -65,6 +67,7 @@ export default function PlanPage() {
   const graph = useQuery({ queryKey: placeKeys.graph(id ?? 0), queryFn: () => getGraph(id ?? 0), enabled: id !== null })
   const notice = useNotice(graph.data !== undefined && !(params.roomId === undefined && graph.data.rooms.length > 0))
   const panel = usePanel()
+  const paths = usePlacePaths()
 
   if (id === null || (graph.isError && codeOf(graph.error) === 'NOT_FOUND')) return <PlaceNotFound />
   if (graph.isError && !graph.data) {
@@ -75,7 +78,7 @@ export default function PlanPage() {
 
   const { rooms } = graph.data
   // 入口から最初の部屋へ移るときは、移ってきた理由の文（履歴の state）も渡す
-  if (params.roomId === undefined && rooms.length > 0) return <Navigate to={planPath(id, rooms[0].id)} replace state={notice.forward} />
+  if (params.roomId === undefined && rooms.length > 0) return <Navigate to={paths.plan(id, rooms[0].id)} replace state={notice.forward} />
 
   const roomId = params.roomId === undefined ? null : idFromParam(params.roomId)
   const room = roomId === null ? undefined : rooms.find((r) => r.id === roomId)
@@ -94,7 +97,7 @@ export default function PlanPage() {
         <section>
           <h2>部屋が見つかりません</h2>
           <p>
-            <Link to={planPath(id)}>配置図の入口へ</Link>
+            <Link to={paths.plan(id)}>配置図の入口へ</Link>
           </p>
         </section>
       )}

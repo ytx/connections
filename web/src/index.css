@@ -972,6 +972,21 @@ input[type='checkbox'] {
   border-radius: 50%;
 }
 
+/* 種類で絞っているときの、関係のない実物と家具（消さずに薄く。字は --muted で読める濃さを保つ） */
+.plan-item[data-dim='true'] {
+  border-color: var(--line);
+}
+
+.plan-item-name[data-dim='true'] {
+  color: var(--muted);
+}
+
+.plan-furniture[data-dim='true'] {
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 8%, var(--bg));
+  border-color: var(--line);
+}
+
 .plan-item-name {
   position: absolute;
   top: calc(100% + 2px);
@@ -1228,6 +1243,25 @@ input[type='checkbox'] {
 .item-node-port-shape {
   font-size: 0.7rem;
   color: var(--muted);
+}
+
+/* 種類で絞っているときの、関係のない箱と端子。消さずに薄く描く（枠を淡くし、字は --muted。--muted は、明・暗のどちらでも
+   背景との差が十分にあり、字は読める。不透明度は下げない（下げると字が読みにくくなる）） */
+.item-node[data-dim='true'] {
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+.item-node[data-dim='true'] .item-node-head {
+  border-bottom-color: color-mix(in srgb, var(--line) 60%, var(--bg));
+}
+
+.item-node-port[data-dim='true'] {
+  color: var(--muted);
+}
+
+.item-node-port[data-dim='true'] .react-flow__handle {
+  opacity: 0.45;
 }
 
 /* 線の相手がこの図に無い端子の印（OnOtherDiagram の StubMark）。端子の横、箱の外に、短い破線と相手の名前。
@@ -1729,9 +1763,58 @@ input[type='checkbox'] {
   border-radius: 0.5rem;
 }
 
-.pick-menu-popup a[aria-current='page'] {
+.pick-menu-popup a[aria-current='page'],
+.pick-menu-popup a[aria-current='true'] {
   color: var(--accent);
   font-weight: 600;
+}
+
+/* 種類で絞るメニュー。ボタンは「絞る」と、いまの絞り方。絞っているときは、色の付いた枠と背景で分かる */
+.pick-menu-prefix {
+  flex: none;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.pick-menu > button[data-active='true'] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg));
+  border-color: var(--accent);
+}
+
+.pick-menu > button[data-active='true'] .pick-menu-prefix {
+  color: inherit;
+}
+
+/* 「一覧」のタブの上の、絞っていることの知らせ */
+.filter-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  border-left: 4px solid var(--accent);
+  border-radius: 0.25rem;
+}
+
+.filter-note a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+/* 全体のメニューの一番上の、場所の名前（幅の狭い画面でだけ出す。広い画面では帯にある） */
+.family-short {
+  display: none;
+}
+
+.global-menu-place {
+  display: none;
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
 /* 全体のメニュー（帯の右の端） */
@@ -1983,8 +2066,62 @@ input[type='checkbox'] {
     padding: 0 0.4rem;
   }
 
+  /* 帯を 1 行に収める：戻る矢印とメニューのボタンは、押せる大きさ（44 px）だけにする */
+  .topbar-back {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .global-menu > button {
+    justify-content: center;
+    min-width: 44px;
+    padding: 0 0.6rem;
+  }
+
+  .pick-menu {
+    min-width: 4rem;
+  }
+
+  .topbar {
+    gap: 0.125rem;
+  }
+
+  .family-long {
+    display: none;
+  }
+
+  .family-short {
+    display: inline;
+  }
+
   .pick-menu > button {
     max-width: 8rem;
+  }
+
+  /* 幅の狭い画面では、場所の名前を帯に見せない（見出しは読み上げに残す）。全体のメニューの一番上に出す */
+  .topbar-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .global-menu-place {
+    display: block;
+  }
+
+  /* 「絞る」のボタンは短く：絞っていなければ「絞る」だけ、絞っていれば仲間の名前だけ */
+  .filter-menu {
+    min-width: 0;
+    flex: none;
+  }
+
+  .filter-menu > button:not([data-active='true']) .pick-menu-current,
+  .filter-menu > button[data-active='true'] .pick-menu-prefix {
+    display: none;
   }
 
   /* 幅の狭い画面では、開いた一覧を、帯のすぐ下に、画面の幅いっぱいで出す（はみ出さない） */

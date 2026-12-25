@@ -8,7 +8,7 @@ import { CLOSED, NOT_FOUND_TEXT, ROOM_GONE_TEXT, SKIPPED, type Outcome } from '.
 import type { FurnitureUpdate, Item, Room } from '../types'
 import { useRecheck } from '../workspace/useRecheck'
 import { createFurniture, deleteFurniture, placeItem, updateFurniture } from './editApi'
-import { planPath } from './paths'
+import { usePlacePaths } from '../placePaths'
 import type { PlanSelection } from './Plan'
 import { furnitureSpot, roomCenter, turned } from './planModel'
 
@@ -53,9 +53,10 @@ export function usePlanActions(placeId: number, room: Room, refresh: () => Promi
   const [placed, setPlaced] = useState<PlanSelection | null>(null)
   const clearPlaced = useCallback(() => setPlaced(null), [])
   const roomId = room.id
+  const paths = usePlacePaths()
 
   // 取り直して、部屋が無くなっていたら、配置図の入口へ（残った部屋か、作るフォーム）。理由の文は、移った先（PlanPage）が出す
-  const recheck = useRecheck(placeId, refresh, (g) => g.rooms.some((r) => r.id === roomId), planPath(placeId), ROOM_GONE_TEXT)
+  const recheck = useRecheck(placeId, refresh, (g) => g.rooms.some((r) => r.id === roomId), paths.plan(placeId), ROOM_GONE_TEXT)
 
   const failed = useCallback(
     (e: unknown): Outcome => {

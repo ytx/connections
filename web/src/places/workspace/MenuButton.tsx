@@ -9,6 +9,8 @@ type Props = {
   button: ReactNode
   // 開くものが一覧だと知らせる（aria-haspopup）
   haspopup?: boolean
+  // ボタンに印を付ける（data-active="true"。種類で絞っている、など。見た目は CSS）
+  buttonActive?: boolean
   // 開いた欄の中身。close は、項目を選んで移った後に呼ぶ
   children: (close: () => void) => ReactNode
 }
@@ -16,7 +18,7 @@ type Props = {
 // 帯のメニュー（全体のメニュー、部屋のメニュー）の開閉。押して開く。外を押す、外へフォーカスが移る、Esc で閉じる
 // （Esc では、ボタンへフォーカスを戻す）。開いている間は、↑↓ か Tab で、欄の中のリンクとボタンを移る（端では反対の端へ）。
 // ARIA の menu ではなく、開閉のボタンと、その直後の欄（中身はリンクやボタンのまま）
-export default function MenuButton({ className, popupClassName, buttonLabel, button, haspopup, children }: Props) {
+export default function MenuButton({ className, popupClassName, buttonLabel, button, haspopup, buttonActive, children }: Props) {
   const id = useId()
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -61,6 +63,7 @@ export default function MenuButton({ className, popupClassName, buttonLabel, but
         type="button"
         aria-label={buttonLabel}
         aria-haspopup={haspopup ? 'true' : undefined}
+        data-active={buttonActive ? 'true' : undefined}
         aria-expanded={open}
         aria-controls={`${id}-popup`}
         onClick={() => setOpen((v) => !v)}

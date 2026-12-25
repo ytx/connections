@@ -6,11 +6,11 @@ import { idFromParam } from '../definitions/api'
 import { getGraph, placeKeys } from './api'
 import DiagramManageTab from './diagram/DiagramManageTab'
 import Editor from './diagram/Editor'
-import { toDiagram, type Move } from './diagram/model'
-import { diagramPath } from './diagram/paths'
+import { narrow, toDiagram, type Move } from './diagram/model'
+import { useOnly } from './families'
 import { DIAGRAM_GONE_TEXT } from './outcome'
 import { GraphLoadFailed, PlaceNotFound } from './PlaceStatus'
-import { planPath } from './plan/paths'
+import { usePlacePaths } from './placePaths'
 import type { Graph, GraphDiagram } from './types'
 import { useLayoutSave } from './useLayoutSave'
 import FrameOnly from './workspace/FrameOnly'
@@ -21,12 +21,13 @@ import { useRecheck } from './workspace/useRecheck'
 
 // 内容が壊れているとき（ありえない）。図の画面の骨組みを使わない（アプリ全体の見出しが出たまま）
 function Broken({ graph, onRetry, retrying }: { graph: Graph; onRetry: () => void; retrying: boolean }) {
+  const paths = usePlacePaths()
   return (
     <article className="diagram-page">
       <div className="page-head">
         <h1>{graph.place.name}</h1>
         <Link to="/places">場所の一覧へ</Link>
-        <Link to={planPath(graph.place.id)}>配置図へ</Link>
+        <Link to={paths.plan(graph.place.id)}>配置図へ</Link>
       </div>
       <div role="alert" className="error">
         <p>場所の内容を読めませんでした。読み込み直してください</p>
@@ -50,15 +51,18 @@ type DiagramViewProps = {
   retrying: boolean
 }
 
-// 1 枚の結線図。graph から、その図の箱と線と印を作り、編集（Editor）に渡す。図ごとに作り直す（ページが key で分ける）
+// 1 枚の結線図。graph から、その図の箱と線と印を作り（種類で絞っていれば narrow）、編集（Editor）に渡す。
+// 図ごとに作り直す（ページが key で分ける）。絞り方を変えても作り直さない（箱の位置と、図の収まり方を変えない）
 function DiagramView({ graph, diagram, panel, onMove, refresh, recheck, notice, onRetry, retrying }: DiagramViewProps) {
-  const content = useMemo(() => {
+  const only = useOnly()
+  const whole = useMemo(() => {
     try {
       return toDiagram(graph, diagram.id)
     } catch {
       return null
     }
   }, [graph, diagram.id])
+  const content = useMemo(() => (whole === null ? null : narrow(whole, only)), [whole, only])
   // 動かした位置は、この図へ送る（図を切り替えた後に、前の図に残っていた位置が渡されても、前の図へ送る）
   const diagramId = diagram.id
   const move = useCallback((moves: Move[]) => onMove(diagramId, moves), [onMove, diagramId])
@@ -70,6 +74,7 @@ function DiagramView({ graph, diagram, panel, onMove, refresh, recheck, notice, 
       boxes={content.boxes}
       lines={content.lines}
       stubs={content.stubs}
+      only={only}
       onMove={move}
       refresh={refresh}
       recheck={recheck}
@@ -93,6 +98,7 @@ export default function DiagramPage() {
   const notice = useNotice(graph.data !== undefined && !(params.diagramId === undefined && graph.data.diagrams.length > 0))
   const panel = usePanel()
   const diagramId = params.diagramId === undefined ? null : idFromParam(params.diagramId)
+  const paths = usePlacePaths()
 
   // 位置の保存の失敗も、図が消されていないかを確かめる（recheck は、保存の取り直しを待つ refresh を使うので、後で作る）
   const recheckRef = useRef(() => {})
@@ -102,7 +108,7 @@ export default function DiagramPage() {
     id ?? 0,
     layout.refresh,
     (g) => g.diagrams.some((d) => d.id === diagramId),
-    diagramPath(id ?? 0),
+    paths.diagram(id ?? 0),
     DIAGRAM_GONE_TEXT,
   )
   useEffect(() => {
@@ -125,7 +131,7 @@ export default function DiagramPage() {
   const { diagrams } = graph.data
   // 入口から最初の図へ移るときは、移ってきた理由の文（履歴の state）も渡す
   if (params.diagramId === undefined && diagrams.length > 0) {
-    return <Navigate to={diagramPath(id, diagrams[0].id)} replace state={notice.forward} />
+    return <Navigate to={paths.diagram(id, diagrams[0].id)} replace state={notice.forward} />
   }
 
   const diagram = diagramId === null ? undefined : diagrams.find((d) => d.id === diagramId)
@@ -175,7 +181,7 @@ export default function DiagramPage() {
         <section>
           <h2>結線図が見つかりません</h2>
           <p>
-            <Link to={diagramPath(id)}>結線図の入口へ</Link>
+            <Link to={paths.diagram(id)}>結線図の入口へ</Link>
           </p>
         </section>
       )}

@@ -47,6 +47,7 @@ function renderEditor() {
         boxes={boxes}
         lines={lines}
         stubs={stubs}
+        only={null}
         onMove={vi.fn()}
         refresh={vi.fn()}
         recheck={vi.fn()}

@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router'
 import { codeOf } from '../../app/queryClient'
 import { afterRoomDeleted, afterRoomSaved, createRoom, deleteRoom, placeKeys, updateRoom } from '../api'
 import type { Room, RoomInput } from '../types'
-import { planPath, roomTitle } from './paths'
+import { usePlacePaths } from '../placePaths'
+import { roomTitle } from './paths'
 import ManageList from '../workspace/ManageList'
 import RoomForm from './RoomForm'
 
@@ -16,11 +17,12 @@ function refetchIfNotFound(client: QueryClient, placeId: number, e: unknown) {
 export function CreateRoomForm({ placeId, onCancel, focusOnOpen }: { placeId: number; onCancel?: () => void; focusOnOpen?: boolean }) {
   const client = useQueryClient()
   const navigate = useNavigate()
+  const paths = usePlacePaths()
   const save = async (input: RoomInput) => {
     try {
       const room = await createRoom(placeId, input)
       void afterRoomSaved(client, placeId, room)
-      navigate(planPath(placeId, room.id))
+      navigate(paths.plan(placeId, room.id))
     } catch (e) {
       refetchIfNotFound(client, placeId, e)
       throw e
@@ -44,6 +46,7 @@ const LABELS = { edit: '名前と大きさを変える', remove: '部屋を消�
 export default function RoomList({ placeId, rooms, current, onGone }: Props) {
   const client = useQueryClient()
   const navigate = useNavigate()
+  const paths = usePlacePaths()
   const saveRoom = async (input: RoomInput, close: () => void) => {
     try {
       const room = await updateRoom(current.id, input)
@@ -63,7 +66,7 @@ export default function RoomList({ placeId, rooms, current, onGone }: Props) {
       onRemoved={() => {
         const rest = rooms.filter((r) => r.id !== current.id)
         void afterRoomDeleted(client, placeId, current.id)
-        navigate(planPath(placeId, rest[0]?.id))
+        navigate(paths.plan(placeId, rest[0]?.id))
       }}
       onGone={onGone}
       renderEdit={(close) => <RoomForm room={current} submitLabel="保存する" save={(input) => saveRoom(input, close)} onCancel={close} focusOnOpen />}

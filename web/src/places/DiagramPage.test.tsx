@@ -17,7 +17,7 @@ vi.mock('./diagram/Diagram', () => ({
       <div>
         <ul aria-label="にせものの図">
           {boxes.map((b) => (
-            <li key={b.itemId}>{`${b.title} ${b.x},${b.y}`}</li>
+            <li key={b.itemId}>{`${b.title} ${b.x},${b.y}${b.dim ? ' 薄い' : ''}`}</li>
           ))}
         </ul>
         <p>{`線 ${lines.length}`}</p>
@@ -300,5 +300,106 @@ describe('DiagramPage', () => {
     resolvePut(json({ ok: true }))
     await waitFor(() => expect(calls.filter((c) => c.key === 'GET /api/places/1/graph')).toHaveLength(2))
     await waitFor(() => expect(boxTexts()[0]).toBe('メーカー PC-1 パソコン 11,-3'))
+  })
+
+  describe('種類で絞る（?only=）', () => {
+    // PC（11 HDMI 出力、12 LAN、13 電源）、モニター（21 HDMI 入力、22 USB-C）、電源タップ（51、52 AC）。
+    // PC の HDMI → モニター（映像）、PC の電源 → タップ（電源）
+    const pcWithPower = graphDefinitionOf({
+      ports: [...graphDefinitionOf().ports, { ...graphDefinitionOf().ports[1], id: 13, label: '電源', shape: 'ac' }],
+    })
+    const tap = graphDefinitionOf({
+      id: 5,
+      model: 'TAP',
+      name: '電源タップ',
+      ports: [
+        { ...graphDefinitionOf().ports[1], id: 51, label: 'AC 1', shape: 'ac' },
+        { ...graphDefinitionOf().ports[1], id: 52, label: 'AC 2', shape: 'ac' },
+      ],
+    })
+    const filtered = () =>
+      graphOf({
+        definitions: [pcWithPower, monitorDefinition(), tap],
+        items: [itemOf(), itemOf({ id: 2, definition_id: 2 }), itemOf({ id: 3, definition_id: 5 })],
+        connections: [
+          connectionOf({ id: 1, a: { item_id: 1, port_id: 11 }, b: { item_id: 2, port_id: 21 } }),
+          connectionOf({ id: 2, a: { item_id: 1, port_id: 13 }, b: { item_id: 3, port_id: 51 } }),
+        ],
+      })
+
+    test('?only=power で開くと、電源の線だけ。箱は消さず、電源の端子を持たない箱は薄い。位置は変えない', async () => {
+      stubApi({ 'GET /api/places/1/graph': () => json(filtered()) })
+      renderAt('/places/1/diagrams/1?only=power')
+      expect(await screen.findByText('線 1')).toBeInTheDocument()
+      expect(boxTexts()).toEqual(['メーカー PC-1 パソコン 0,0', 'メーカー MON-27 モニター 300,0 薄い', 'メーカー TAP 電源タップ 600,0'])
+      expect(screen.getByRole('button', { name: '種類で絞る' })).toHaveTextContent('電源')
+    })
+
+    test('入口（/places/1?only=power）から最初の図へ移っても、絞ったまま', async () => {
+      stubApi({ 'GET /api/places/1/graph': () => json(filtered()) })
+      const r = renderAt('/places/1?only=power')
+      expect(await screen.findByText('線 1')).toBeInTheDocument()
+      expect(r.path()).toBe('/places/1/diagrams/1?only=power')
+    })
+
+    test('「一覧」のタブも同じ線だけ。「電源だけを表示しています」と、やめるリンク（押すと、すべての線に戻る）', async () => {
+      stubApi({ 'GET /api/places/1/graph': () => json(filtered()) })
+      const r = renderAt('/places/1/diagrams/1?only=power')
+      await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+      expect(screen.getByText('電源だけを表示しています')).toBeVisible()
+      const lines = within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')
+      expect(lines.map((li) => li.querySelector('.list-text')?.textContent)).toEqual([
+        'メーカー PC-1 パソコン — 電源相手: メーカー TAP 電源タップ — AC 1',
+      ])
+      // 実物は、どれも残る（箱を消さない）
+      expect(within(screen.getByRole('region', { name: '実物' })).getAllByRole('listitem')).toHaveLength(3)
+      await r.user.click(screen.getByRole('link', { name: 'すべて表示する' }))
+      expect(r.path()).toBe('/places/1/diagrams/1')
+      expect(await screen.findByText('線 2')).toBeInTheDocument()
+      expect(screen.queryByText('電源だけを表示しています')).not.toBeInTheDocument()
+      expect(within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')).toHaveLength(2)
+    })
+
+    test('絞っていないときは、「一覧」に絞りの知らせを出さない', async () => {
+      stubApi({ 'GET /api/places/1/graph': () => json(filtered()) })
+      const r = renderAt('/places/1/diagrams/1')
+      await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+      expect(screen.queryByText(/だけを表示しています/)).not.toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'すべて表示する' })).not.toBeInTheDocument()
+    })
+
+    test('絞っている間に、仲間でない端子どうしをつなぐ → つなぐ操作は止めず、「いまの絞り込みでは表示されません」と知らせる', async () => {
+      const calls = stubApi({
+        'GET /api/places/1/graph': () => json(filtered()),
+        'GET /api/places': () => json({ places: [] }),
+        'GET /api/definitions': () => json({ definitions: [] }),
+        'POST /api/places/1/connections': () =>
+          json({ connections: [connectionOf({ id: 9, a: { item_id: 1, port_id: 12 }, b: { item_id: 2, port_id: 22 } })], item: null, definition: null }, 201),
+      })
+      const r = renderAt('/places/1/diagrams/1?only=power')
+      await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
+      await r.user.click(screen.getByRole('button', { name: '直接つなぐ' }))
+      const notices = within(screen.getByRole('group', { name: '結線図の知らせ' }))
+      expect(await notices.findByText('つなぎました。いまの絞り込み（電源）では表示されません')).toBeInTheDocument()
+      expect(calls.filter((c) => c.key === 'POST /api/places/1/connections')).toHaveLength(1)
+      expect(r.path()).toBe('/places/1/diagrams/1?only=power')
+    })
+
+    test('仲間の端子をつないだときは、その知らせを出さない', async () => {
+      stubApi({
+        'GET /api/places/1/graph': () => json(filtered()),
+        'GET /api/places': () => json({ places: [] }),
+        'GET /api/definitions': () => json({ definitions: [] }),
+        'POST /api/places/1/connections': () =>
+          json({ connections: [connectionOf({ id: 9, a: { item_id: 1, port_id: 12 }, b: { item_id: 2, port_id: 22 }, warning: 'shape' })], item: null, definition: null }, 201),
+      })
+      // LAN と USB-C は、USB の仲間に入る（両端で違えば両方）
+      const r = renderAt('/places/1/diagrams/1?only=usb')
+      await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
+      await r.user.click(screen.getByRole('button', { name: '直接つなぐ' }))
+      const notices = within(screen.getByRole('group', { name: '結線図の知らせ' }))
+      expect(await notices.findByText(/形が合っていません/)).toBeInTheDocument()
+      expect(screen.queryByText(/いまの絞り込み/)).not.toBeInTheDocument()
+    })
   })
 })

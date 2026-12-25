@@ -9,7 +9,7 @@ import {
   onDiagram,
 } from '../../test/places'
 import type { Connection, Graph } from '../types'
-import { handleId, itemIdOfNode, layoutPositions, nodeId, offDiagram, toDiagram as toDiagramOn } from './model'
+import { handleId, itemIdOfNode, layoutPositions, narrow, nodeId, offDiagram, toDiagram as toDiagramOn } from './model'
 
 // これまでのテストは、すべての実物が「全体」（id 1）に載っている図で確かめる
 const toDiagram = (graph: Graph) => toDiagramOn(graph, 1)
@@ -78,6 +78,7 @@ describe('toDiagram の箱と線', () => {
         label: '',
         warning: null,
         directionWarning: false,
+        families: ['video'],
       },
     ])
   })
@@ -97,6 +98,7 @@ describe('toDiagram の箱と線', () => {
         label: 'HDMI ケーブル（150 cm）',
         warning: null,
         directionWarning: false,
+        families: ['video'],
       },
     ])
   })
@@ -248,7 +250,7 @@ describe('toDiagram と、図ごとの載り方', () => {
     expect(boxes.map((b) => b.itemId)).toEqual([1])
     expect(lines).toEqual([])
     expect(stubs).toEqual([
-      { key: 's1-11', itemId: 1, portId: 11, other: { itemId: 2, title: 'メーカー MON-27 モニター', diagramIds: [1] } },
+      { key: 's1-11', itemId: 1, portId: 11, other: { itemId: 2, title: 'メーカー MON-27 モニター', diagramIds: [1] }, families: ['video'] },
     ])
     // 箱の端子は、つながっているまま（相手が図に無くても、空きではない）
     expect(boxes[0].ports[0].connectionId).toBe(1)
@@ -270,7 +272,7 @@ describe('toDiagram と、図ごとの載り方', () => {
     const two = toDiagramOn(graph, 2)
     expect(two.boxes.map((b) => b.itemId)).toEqual([1])
     expect(two.stubs).toEqual([
-      { key: 's1-11', itemId: 1, portId: 11, other: { itemId: 4, title: 'HDMI ケーブル', diagramIds: [1] } },
+      { key: 's1-11', itemId: 1, portId: 11, other: { itemId: 4, title: 'HDMI ケーブル', diagramIds: [1] }, families: ['video'] },
     ])
     // ケーブルの行がある図 1 では、箱と線
     const one = toDiagramOn(graph, 1)
@@ -298,6 +300,91 @@ describe('toDiagram と、図ごとの載り方', () => {
     const { lines, stubs } = toDiagramOn(graph, 1)
     expect(lines.map((l) => l.key)).toEqual(['k4'])
     expect(stubs).toEqual([])
+  })
+})
+
+describe('線の仲間（種類で絞る）', () => {
+  test('両端が同じ仲間の直接の結線 → その仲間 1 つ', () => {
+    const { lines } = toDiagram(graphWith([conn(1, [1, 11], [2, 21]), conn(2, [1, 12], [3, 12])], [pc1, monitor, pc3]))
+    expect(lines.map((l) => l.families)).toEqual([['video'], ['network']])
+  })
+
+  test('両端で仲間が違う線は、両方の仲間に入る（FAMILIES の順）', () => {
+    // PC の HDMI 出力 と、モニターの USB-C
+    const { lines } = toDiagram(graphWith([conn(1, [1, 11], [2, 22])], [pc1, monitor]))
+    expect(lines[0].families).toEqual(['usb', 'video'])
+  })
+
+  test('ケーブルをはさんだ線は、相手の箱の端子で決める（ケーブルの端子の形によらない）', () => {
+    // ケーブルの端子は AC（電源）の形。両端の箱の端子は HDMI
+    const acCable = graphDefinitionOf({
+      ...cableDefinition(),
+      ports: cableDefinition().ports.map((p) => ({ ...p, shape: 'ac' })),
+    })
+    const graph = graphWith([conn(1, [1, 11], [4, 31]), conn(2, [4, 32], [2, 21])], [pc1, monitor, cable4], {
+      definitions: [graphDefinitionOf(), monitorDefinition(), acCable],
+    })
+    const { lines } = toDiagram(graph)
+    expect(lines.map((l) => [l.key, l.families])).toEqual([['k4', ['video']]])
+  })
+
+  test('片方だけつながったケーブル（箱）との線は、機器の端子とケーブルの端子で決める', () => {
+    const acCable = graphDefinitionOf({ ...cableDefinition(), ports: cableDefinition().ports.map((p) => ({ ...p, shape: 'ac' })) })
+    const graph = graphWith([conn(1, [1, 11], [4, 31])], [pc1, monitor, cable4], {
+      definitions: [graphDefinitionOf(), monitorDefinition(), acCable],
+    })
+    expect(toDiagram(graph).lines[0].families).toEqual(['video', 'power'])
+  })
+
+  test('相手の印も、線と同じ仲間を持つ', () => {
+    const graph = graphWith([conn(1, [1, 12], [3, 12])], [pc1, pc3], {
+      diagrams: twoDiagrams,
+      diagram_items: [onDiagram(1), onDiagram(3, 300)],
+    })
+    const graphOne = { ...graph, diagram_items: [onDiagram(1)] }
+    expect(toDiagramOn(graphOne, 1).stubs.map((s) => s.families)).toEqual([['network']])
+  })
+})
+
+describe('narrow（種類で絞る）', () => {
+  // PC 1 の HDMI 出力 → モニターの HDMI 入力（映像）、PC 1 の LAN → PC 3 の LAN（ネットワーク）。
+  // PC 3 の HDMI 出力 → モニターの USB-C（映像と USB）
+  const graph = graphWith([conn(1, [1, 11], [2, 21]), conn(2, [1, 12], [3, 12]), conn(3, [3, 11], [2, 22])], [pc1, monitor, pc3])
+
+  test('絞らない（null）ときは、同じものを返す', () => {
+    const content = toDiagram(graph)
+    expect(narrow(content, null)).toBe(content)
+  })
+
+  test('その仲間でない線は消える。両方の仲間に入る線は残る', () => {
+    expect(narrow(toDiagram(graph), 'usb').lines.map((l) => l.key)).toEqual(['c3'])
+    expect(narrow(toDiagram(graph), 'video').lines.map((l) => l.key)).toEqual(['c1', 'c3'])
+    expect(narrow(toDiagram(graph), 'power').lines).toEqual([])
+  })
+
+  test('箱は消さない。その仲間の端子を 1 つも持たない箱と、その仲間でない端子に dim。位置は変えない', () => {
+    const content = toDiagram(graph)
+    const { boxes } = narrow(content, 'usb')
+    expect(boxes.map((b) => [b.itemId, b.x, b.y, b.dim])).toEqual([
+      [1, 0, 0, true],
+      [2, 300, 0, false],
+      [3, 600, 0, true],
+    ])
+    // モニターは USB-C だけが濃い
+    expect(boxes[1].ports.map((p) => [p.portId, p.dim])).toEqual([
+      [21, true],
+      [22, false],
+    ])
+  })
+
+  test('相手の印も、同じに絞る', () => {
+    const one = graphWith([conn(1, [1, 11], [2, 21]), conn(2, [1, 12], [3, 12])], [pc1, monitor, pc3], {
+      diagram_items: [onDiagram(1)],
+    })
+    const content = toDiagram(one)
+    expect(content.stubs.map((s) => s.key)).toEqual(['s1-11', 's1-12'])
+    expect(narrow(content, 'network').stubs.map((s) => s.key)).toEqual(['s1-12'])
+    expect(narrow(content, 'audio').stubs).toEqual([])
   })
 })
 

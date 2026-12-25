@@ -1,0 +1,113 @@
+import type { Locator, Page } from '@playwright/test'
+import { test, expect, addItem, connect, createDefinition, createPlace, createRoom, firstDiagram, placeItem, portOf, type DefinitionOver } from './fixtures'
+import { box, boxAt, closeSheet, diagram, dragIn, lines, waitFitted } from './flow'
+
+// 種類で絞る（設計書 5.6、5.7）。?only= は URL に入り、読み込み直しても、結線図と配置図を行き来しても残る
+
+const PC: DefinitionOver = {
+  name: 'PC',
+  ports: [
+    { label: 'HDMI 出力', shape: 'hdmi', gender: 'female', standard: '', direction: 'out' },
+    { label: '電源', shape: 'iec-c13-c14', gender: 'male', standard: '' },
+  ],
+}
+const MONITOR: DefinitionOver = {
+  name: 'モニター',
+  ports: [{ label: 'HDMI 入力', shape: 'hdmi', gender: 'female', standard: '', direction: 'in' }],
+}
+const TAP: DefinitionOver = {
+  name: '電源タップ',
+  ports: [{ label: 'AC 1', shape: 'iec-c13-c14', gender: 'female', standard: '' }],
+}
+
+const bar = (page: Page) => page.getByRole('navigation', { name: '場所' })
+const filterButton = (page: Page) => bar(page).getByRole('button', { name: '種類で絞る' })
+const plan = (page: Page) => page.getByRole('region', { name: '配置図', exact: true })
+// 薄く描いた箱（data-dim）か
+const dimmed = (b: Locator) => b.locator('[data-dim="true"]').first()
+
+// 帯の「絞る」で選ぶ
+async function choose(page: Page, label: string) {
+  await filterButton(page).click()
+  await bar(page).getByRole('list', { name: '種類で絞る' }).getByRole('link', { name: label, exact: true }).click()
+}
+
+// PC・モニター・電源タップ。PC の HDMI 出力 → モニター（映像）、PC の電源 → タップ（電源）。3 台とも書斎に置く
+async function prepare(page: Page) {
+  const [pcDef, monitorDef, tapDef] = await Promise.all([PC, MONITOR, TAP].map((d) => createDefinition(page, d)))
+  const placeId = await createPlace(page, '自宅')
+  const whole = await firstDiagram(page, placeId)
+  const pc = await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
+  const monitor = await addItem(page, placeId, { definition_id: monitorDef.id, x: 400, y: 0 })
+  const tap = await addItem(page, placeId, { definition_id: tapDef.id, x: 400, y: 250 })
+  expect((await connect(page, placeId, portOf(pc, 'HDMI 出力'), portOf(monitor, 'HDMI 入力'))).status).toBe(201)
+  expect((await connect(page, placeId, portOf(pc, '電源'), portOf(tap, 'AC 1'))).status).toBe(201)
+  const room = await createRoom(page, placeId, '書斎', 400, 300)
+  await placeItem(page, pc.item.id, { room_id: room, x_cm: 100, y_cm: 100 })
+  await placeItem(page, monitor.item.id, { room_id: room, x_cm: 300, y_cm: 100 })
+  await placeItem(page, tap.item.id, { room_id: room, x_cm: 100, y_cm: 250 })
+  return { placeId, whole, room }
+}
+
+test('「電源」に絞ると、HDMI の線が消えて電源の線が残る。箱は動かない。読み込み直しても、配置図へ移っても絞ったまま', async ({ page, signIn }) => {
+  await signIn(page)
+  const { placeId, whole, room } = await prepare(page)
+  // 直接つないだ HDMI（メスとメス）は、名前に注意が続く
+  const hdmi = /^PC の HDMI 出力 — モニター の HDMI 入力/
+  const power = 'PC の 電源 — 電源タップ の AC 1'
+
+  // 場所の一覧から図を開く（絞り方を変えても履歴を足さないことを、戻るで確かめるため）
+  await page.goto('/places')
+  await page.goto(`/places/${placeId}/diagrams/${whole}`)
+  await waitFitted(diagram(page))
+  await expect(lines(page)).toHaveCount(2)
+  await expect(diagram(page).getByRole('group', { name: hdmi })).toBeAttached()
+  await expect(filterButton(page)).toHaveText(/すべて|絞る/)
+  const monitorBox = box(page, '機器: モニター')
+  const before = await boxAt(monitorBox)
+
+  await choose(page, '電源')
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${whole}\\?only=power$`))
+  await expect(filterButton(page)).toHaveText(/電源/)
+  await expect(filterButton(page)).toHaveAttribute('data-active', 'true')
+  // HDMI の線は描かない（DOM に無い）。電源の線は残る
+  await expect(lines(page)).toHaveCount(1)
+  await expect(diagram(page).locator('.react-flow__edge')).toHaveCount(1)
+  await expect(diagram(page).getByRole('group', { name: hdmi })).toHaveCount(0)
+  await expect(diagram(page).getByRole('group', { name: power, exact: true })).toBeAttached()
+  // 箱は消さず、電源の端子を持たないモニターは薄い。位置は変わらない（収め直さない）
+  await expect(monitorBox).toBeVisible()
+  await expect(dimmed(monitorBox)).toBeAttached()
+  await expect(dimmed(box(page, '機器: 電源タップ'))).toHaveCount(0)
+  expect(await boxAt(monitorBox)).toEqual(before)
+
+  // 薄い箱も、動かせる
+  await closeSheet(page)
+  await dragIn(page, diagram(page), monitorBox.getByText('モニター', { exact: true }), { dx: 60, dy: 40 })
+  await expect.poll(async () => (await boxAt(monitorBox)).x).not.toBe(before.x)
+
+  // 読み込み直しても絞ったまま
+  await page.reload()
+  await waitFitted(diagram(page))
+  await expect(filterButton(page)).toHaveText(/電源/)
+  await expect(lines(page)).toHaveCount(1)
+
+  // 帯の「配置図」で移っても絞ったまま（部屋の配置図にも引き継ぐ）
+  await bar(page).getByRole('link', { name: '配置図', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan/${room}\\?only=power$`))
+  await waitFitted(plan(page))
+  await expect(filterButton(page)).toHaveText(/電源/)
+  await expect(plan(page).locator('.react-flow__edge')).toHaveCount(1)
+  await expect(dimmed(plan(page).locator('.react-flow__node[data-id^="item-"]', { hasText: 'モニター' }))).toBeAttached()
+
+  // 「すべて」に戻すと、両方の線
+  await choose(page, 'すべて')
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan/${room}$`))
+  await expect(plan(page).locator('.react-flow__edge')).toHaveCount(2)
+
+  // 絞り方を変えても履歴を足さない：戻ると、絞り方の違う同じページではなく、配置図へ移る前のページ
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${whole}\\?only=power$`))
+  await page.goBack()
+  await expect(page).toHaveURL(/\/places$/)
+})

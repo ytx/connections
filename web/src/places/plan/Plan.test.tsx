@@ -57,6 +57,26 @@ const nodesOf = (container: HTMLElement, type: string) => [...container.querySel
 const nodeOf = (container: HTMLElement, id: string) => container.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!
 
 describe('Plan', () => {
+  test('種類で絞っているとき：仲間の線だけを描く。仲間の端子を持たない実物と、家具に data-dim（消さない。選べる）', () => {
+    // USB：PC の LAN → NAS の USB-C の線だけ（両端で仲間が違う線）。PC は USB を持たない、モニターと NAS は USB-C を持つ
+    const { container } = render(
+      <div style={{ width: 800, height: 600 }}>
+        <Plan plan={toPlan(graph(), 1, 'usb')} onMove={vi.fn()} />
+      </div>,
+    )
+    expect([...container.querySelectorAll('.react-flow__edge')].map((e) => e.getAttribute('data-id'))).toEqual(['k6'])
+    const dimOf = (id: string) => nodeOf(container, id).querySelector('[data-dim]') !== null
+    expect(['item-1', 'item-2', 'item-3', 'item-4'].map(dimOf)).toEqual([true, false, true, false])
+    expect(['furniture-1', 'furniture-2'].map(dimOf)).toEqual([true, true])
+    expect(nodesOf(container, 'planItem')).toHaveLength(4)
+    expect(nodesOf(container, 'furniture')).toHaveLength(2)
+  })
+
+  test('絞っていなければ、どれにも data-dim を付けない', () => {
+    const { container } = renderPlan()
+    expect(container.querySelectorAll('[data-dim]')).toHaveLength(0)
+  })
+
   test('部屋の枠が 1 つ、家具が 2 つ、実物が 4 つ。名前が出る', () => {
     const { container } = renderPlan()
     expect(screen.getByRole('region', { name: '配置図' })).toBeInTheDocument()

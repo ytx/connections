@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
+import type { Family } from '../families'
 import type { End, Graph, GraphDiagram } from '../types'
 import type { Panel, PanelTab } from '../workspace/usePanel'
 import { useSelection } from '../workspace/useSelection'
@@ -20,6 +21,8 @@ type Props = {
   boxes: Box[]
   lines: Line[]
   stubs: Stub[]
+  // 種類で絞っている仲間（boxes、lines、stubs は、もう絞ってある。narrow）。null はすべて
+  only: Family | null
   // 箱を動かし終えた（ページが、この図の位置として保存する）
   onMove: (moves: Move[]) => void
   // graph の取り直し（位置の保存と重ならない時期に、ページが行う）
@@ -46,8 +49,8 @@ const keyOf = (s: Selection) => (s.type === 'item' ? `i${s.itemId}` : s.key)
 // 「足す」（この図に無い実物を載せる、定義から実物を作る）、「管理」（図を作る、名前を変える、消す）。
 // 選んでいるもの、つなぎ方を選んでいる途中の両端は、ここで持つ（タブを替えても残る）。図を切り替えると、ページが作り直す。
 // フォームの書きかけは、タブの中身を隠したまま残す形で持つ（SidePanel の Activity）
-export default function Editor({ graph, diagram, boxes, lines, stubs, onMove, refresh, recheck, panel, notice }: Props) {
-  const actions = useDiagramActions(graph.place.id, diagram.id, graph, refresh, recheck)
+export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMove, refresh, recheck, panel, notice }: Props) {
+  const actions = useDiagramActions(graph.place.id, diagram.id, graph, refresh, recheck, only)
   const { reveal } = panel
   const off = useMemo(() => offDiagram(graph, diagram.id), [graph, diagram.id])
   const [connecting, setConnecting] = useState<{ a: End; b: End } | null>(null)
@@ -121,6 +124,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, onMove, re
           stubs={stubs}
           actions={actions}
           onSelect={selected.choose}
+          only={only}
         />
       ),
     },

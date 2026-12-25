@@ -603,7 +603,10 @@ test('帯の部屋のメニュー：開くと部屋のリンクが並び、押�
   // 外（図の枠）を押すと閉じる
   await roomButton(page).click()
   await expect(roomList(page)).toBeVisible()
-  await page.getByRole('heading', { level: 1 }).click()
+  // （幅 390 では帯の場所の名前が見えない（Task 7）ので、図の枠の左下の隅を押す。開いた一覧は枠の上の側に重なる）
+  const frame = await plan(page).boundingBox()
+  if (!frame) throw new Error('図の枠がありません')
+  await page.mouse.click(frame.x + 5, frame.y + frame.height - 5)
   await expect(roomList(page)).toHaveCount(0)
 
   // 居間のリンクを押す → 居間へ移り、閉じる
