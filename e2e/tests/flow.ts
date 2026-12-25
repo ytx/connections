@@ -84,6 +84,28 @@ export const bar = (page: Page) => page.getByRole('navigation', { name: '場所'
 // （いまの値が無ければ label だけ）なので、名前の前の部分で探す。ほかのボタンには当たらない
 export const barMenu = (page: Page, label: string) => bar(page).getByRole('button', { name: new RegExp(`^${label}(：|$)`) })
 
+// 帯のメニュー（label）を開いて、項目のリンク（name）を押す
+export async function pickFromBar(page: Page, label: string, name: string) {
+  await barMenu(page, label).click()
+  await bar(page).getByRole('list', { name: label }).getByRole('link', { name, exact: true }).click()
+}
+
+// 結線図の箱の全部（機器、ケーブル、アダプタ）
+export const boxes = (page: Page) => diagram(page).getByRole('group', { name: /^(機器|ケーブル|アダプタ): / })
+
+// ページが縦にも横にもスクロールしない（図の画面は、帯とパネルと図の枠で、画面にちょうど収まる）
+export const noPageScroll = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight && document.documentElement.scrollWidth <= window.innerWidth)
+
+// キーボードの Tab だけで、target にフォーカスが来るまで進む（back なら Shift+Tab で戻る。max 回まで。来なければ落とす）
+export async function tabUntil(page: Page, target: Locator, o: { back?: boolean; max?: number } = {}) {
+  for (let i = 0; i < (o.max ?? 30); i++) {
+    if (await target.evaluate((el) => el === document.activeElement)) return
+    await page.keyboard.press(o.back ? 'Shift+Tab' : 'Tab')
+  }
+  await expect(target).toBeFocused()
+}
+
 export const sidePanel = (page: Page) => page.getByRole('complementary', { name: 'パネル' })
 
 // 左のパネルのタブを開く（name は「選択」「一覧」「足す」）。たたんであれば、開いてから選ぶ。

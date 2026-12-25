@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
-import { test, expect, addItem, connect, createDefinition, createPlace, createRoom, firstDiagram, placeItem, portOf, type DefinitionOver } from './fixtures'
-import { bar, barMenu, box, boxAt, closeSheet, diagram, dragIn, lines, waitFitted } from './flow'
+import { test, expect, addItem, connect, createDefinition, createPlace, createRoom, firstDiagram, getGraph, placeItem, portOf, type DefinitionOver } from './fixtures'
+import { bar, barMenu, box, boxAt, closeSheet, diagram, dragIn, freePort, lines, pickFromBar, waitFitted } from './flow'
 
 // 種類で絞る（設計書 5.6、5.7）。?only= は URL に入り、読み込み直しても、結線図と配置図を行き来しても残る
 
@@ -26,10 +26,7 @@ const plan = (page: Page) => page.getByRole('region', { name: '配置図', exact
 const dimmed = (b: Locator) => b.locator('[data-dim="true"]').first()
 
 // 帯の「絞る」で選ぶ
-async function choose(page: Page, label: string) {
-  await filterButton(page).click()
-  await bar(page).getByRole('list', { name: '種類で絞る' }).getByRole('link', { name: label, exact: true }).click()
-}
+const choose = (page: Page, label: string) => pickFromBar(page, '種類で絞る', label)
 
 // PC・モニター・電源タップ。PC の HDMI 出力 → モニター（映像）、PC の電源 → タップ（電源）。3 台とも書斎に置く
 async function prepare(page: Page) {
@@ -114,4 +111,37 @@ test('「電源」に絞ると、HDMI の線が消えて電源の線が残る。
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${whole}\\?only=power$`))
   await page.goBack()
   await expect(page).toHaveURL(/\/places$/)
+})
+
+test('絞っている間に、仲間でない端子どうしをつなぐと「表示されません」と知らせる。絞り方を変えると消える', async ({ page, signIn }) => {
+  await signIn(page)
+  const [pcDef, monitorDef, tapDef] = await Promise.all([PC, MONITOR, TAP].map((d) => createDefinition(page, d)))
+  const placeId = await createPlace(page, '自宅')
+  const whole = await firstDiagram(page, placeId)
+  const pc = await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
+  await addItem(page, placeId, { definition_id: monitorDef.id, x: 400, y: 0 })
+  const tap = await addItem(page, placeId, { definition_id: tapDef.id, x: 400, y: 250 })
+  expect((await connect(page, placeId, portOf(pc, '電源'), portOf(tap, 'AC 1'))).status).toBe(201)
+  const notices = page.getByRole('group', { name: '結線図の知らせ' })
+  const hidden = 'つなぎました。いまの絞り込み（電源）では表示されません'
+  const hdmi = /^PC の HDMI 出力 — モニター の HDMI 入力/
+
+  await page.goto(`/places/${placeId}/diagrams/${whole}?only=power`)
+  await waitFitted(diagram(page))
+  await expect(lines(page)).toHaveCount(1)
+
+  // 電源に絞ったまま、HDMI どうしを直接つなぐ → 線は出ず、知らせ
+  await closeSheet(page)
+  await dragIn(page, diagram(page), freePort(box(page, '機器: PC'), 'HDMI 出力'), freePort(box(page, '機器: モニター'), 'HDMI 入力'))
+  await page.getByRole('region', { name: 'つなぎ方を選ぶ' }).getByRole('button', { name: '直接つなぐ' }).click()
+  await expect(notices.getByText(hidden)).toBeVisible()
+  await expect(diagram(page).getByRole('group', { name: hdmi })).toHaveCount(0)
+  expect((await getGraph(page, placeId)).connections).toHaveLength(2)
+
+  // 「すべて」に変える → 知らせは消え、HDMI の線が出る
+  await choose(page, 'すべて')
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${whole}$`))
+  await expect(notices.getByText(hidden)).toHaveCount(0)
+  await expect(diagram(page).getByRole('group', { name: hdmi })).toBeAttached()
+  await expect(lines(page)).toHaveCount(2)
 })

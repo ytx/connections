@@ -631,6 +631,43 @@ test('幅 390：家具や実物をタップして選ぶと、パネルが開き�
   }
 })
 
+test('幅 390：家具を選んで「90 度回す」をタップできる。回した後の家具は、縮んだ図の枠の中に見えている', async ({ page, signIn }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', 'タッチの端末だけ')
+  await signIn(page)
+  const pcDef = await createDefinition(page, PC)
+  const placeId = await createPlace(page, '自宅')
+  const roomId = await createRoom(page, placeId, '書斎', 400, 300)
+  // 机は部屋の左下（最初に全体を収めると、画面の下のほう。パネルを引き出すと、その後ろになる位置）。上に PC
+  await createFurniture(page, roomId, { name: '机', x_cm: 20, y_cm: 200, width_cm: 120, depth_cm: 60 })
+  const pc = await addItem(page, placeId, { definition_id: pcDef.id })
+  await placeItem(page, pc.item.id, { room_id: roomId, x_cm: 50, y_cm: 230 })
+  await openPlan(page, placeId, roomId, 1)
+  const desk = planBox(page, '家具: 机')
+
+  // 机をタップ → パネルが開き、机は縮んだ枠の中で押せる
+  await centerIn(plan(page), desk)
+  await desk.click({ position: { x: 10, y: 10 } })
+  await expect(panel(page).getByRole('heading', { name: '家具: 机' })).toBeVisible()
+  await expect(sidePanelOpen(page)).toBeVisible()
+  await expect.poll(() => pressable(plan(page), desk), '机が、縮んだ図の枠の中に見えて、押せる').toBe(true)
+
+  // 「90 度回す」をタップ → 机 (50, 170) 60 × 120。上の PC も回る
+  const saved = responseOf(page, 'PUT', `/api/rooms/${roomId}/layout`)
+  await panel(page).getByRole('button', { name: '90 度回す' }).tap()
+  expect((await saved).status()).toBe(200)
+  await expectFurnitureBox(page, '机', 50, 170, 60, 120)
+  await expect(sidePanelOpen(page)).toBeVisible()
+  // 回した後の机の全体が、縮んだ図の枠の中に見えている（パネルの後ろに隠れていない）。真ん中は押せる
+  const inside = async () => {
+    const d = await desk.boundingBox()
+    const f = await plan(page).boundingBox()
+    if (!d || !f) return false
+    return d.x >= f.x && d.y >= f.y && d.x + d.width <= f.x + f.width && d.y + d.height <= f.y + f.height
+  }
+  await expect.poll(inside, '回した机の全体が、縮んだ図の枠の中にある').toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
 test('家具や実物を引いて動かすだけでは、パネルを開かない。同じ箱を押すと、「選択」に切り替わって開く', async ({ page, signIn }) => {
   await signIn(page)
   const pcDef = await createDefinition(page, PC)
