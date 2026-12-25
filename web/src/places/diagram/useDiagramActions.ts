@@ -75,6 +75,12 @@ export function useDiagramActions(
   const [notice, setNotice] = useState<string[]>([])
   // 種類で絞っている間につないだ結線（取り直した graph で、その線がいまの絞り込みで見えるかを決めてから知らせる）
   const [joined, setJoined] = useState<{ ids: number[]; only: Family } | null>(null)
+  // 絞り方を変えたら、その知らせは消す（前の絞り方の名前のまま残さない。元の絞り方に戻しても、出し直さない）
+  const [joinedFor, setJoinedFor] = useState(only)
+  if (joinedFor !== only) {
+    setJoinedFor(only)
+    setJoined(null)
+  }
   const [message, setMessage] = useState<string | null>(null)
   const [placed, setPlaced] = useState<number | null>(null)
   const clearPlaced = useCallback(() => setPlaced(null), [])

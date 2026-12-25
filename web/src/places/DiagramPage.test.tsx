@@ -400,6 +400,34 @@ describe('DiagramPage', () => {
       expect(r.path()).toBe('/places/1/diagrams/1?only=power')
     })
 
+    test('「表示されません」の知らせは、絞り方を変えると消える（前の絞り方の名前のまま残らない）', async () => {
+      const added = connectionOf({ id: 9, a: { item_id: 1, port_id: 12 }, b: { item_id: 2, port_id: 22 } })
+      let posted = false
+      stubApi({
+        'GET /api/places/1/graph': () => json(posted ? { ...filtered(), connections: [...filtered().connections, added] } : filtered()),
+        'GET /api/places': () => json({ places: [] }),
+        'GET /api/definitions': () => json({ definitions: [] }),
+        'POST /api/places/1/connections': () => {
+          posted = true
+          return json({ connections: [added], item: null, definition: null }, 201)
+        },
+      })
+      const r = renderAt('/places/1/diagrams/1?only=power')
+      await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
+      await r.user.click(screen.getByRole('button', { name: '直接つなぐ' }))
+      const notices = within(screen.getByRole('group', { name: '結線図の知らせ' }))
+      expect(await notices.findByText('つなぎました。いまの絞り込み（電源）では表示されません')).toBeInTheDocument()
+      await r.user.click(screen.getByRole('button', { name: /^種類で絞る/ }))
+      await r.user.click(screen.getByRole('link', { name: '音声' }))
+      expect(r.path()).toBe('/places/1/diagrams/1?only=audio')
+      expect(screen.queryByText(/いまの絞り込み/)).not.toBeInTheDocument()
+      // 元の絞り方に戻しても、出し直さない
+      await r.user.click(screen.getByRole('button', { name: /^種類で絞る/ }))
+      await r.user.click(screen.getByRole('link', { name: '電源' }))
+      expect(r.path()).toBe('/places/1/diagrams/1?only=power')
+      expect(screen.queryByText(/いまの絞り込み/)).not.toBeInTheDocument()
+    })
+
     test('箱のケーブルの空いた端につなぐと、線は先の機器の端子で決まる。見えていれば「表示されません」と出さない', async () => {
       // HDMI ケーブル（実物 4）の端 2 は、モニターの USB-C につながっている（箱のケーブル）。USB に絞り、端 1 に PC の HDMI 出力をつなぐ。
       // つないだ両端の形（HDMI と HDMI）は USB でないが、まとまった線（PC の HDMI 出力 → モニターの USB-C）は USB の仲間に入る
