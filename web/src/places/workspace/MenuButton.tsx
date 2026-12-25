@@ -7,22 +7,22 @@ type Props = {
   // ボタンの名前（見える文と違う名前にするとき）と、ボタンの中身
   buttonLabel?: string
   button: ReactNode
-  // 開くものが一覧だと知らせる（aria-haspopup）
-  haspopup?: boolean
   // ボタンに印を付ける（data-active="true"。種類で絞っている、など。見た目は CSS）
   buttonActive?: boolean
-  // 開いた欄の中身。close は、項目を選んで移った後に呼ぶ
+  // 開いた欄の中身。close は、項目を選んだときに呼ぶ（閉じて、フォーカスをボタンへ戻す）
   children: (close: () => void) => ReactNode
 }
 
 // 帯のメニュー（全体のメニュー、部屋のメニュー）の開閉。押して開く。外を押す、外へフォーカスが移る、Esc で閉じる
-// （Esc では、ボタンへフォーカスを戻す）。開いている間は、↑↓ か Tab で、欄の中のリンクとボタンを移る（端では反対の端へ）。
-// ARIA の menu ではなく、開閉のボタンと、その直後の欄（中身はリンクやボタンのまま）
-export default function MenuButton({ className, popupClassName, buttonLabel, button, haspopup, buttonActive, children }: Props) {
+// （Esc と、項目を選んで閉じたときは、ボタンへフォーカスを戻す。外を押したときは戻さない）。開いている間は、↑↓ か Tab で、欄の中のリンクとボタンを移る（端では反対の端へ）。
+// ARIA の menu ではなく、開閉のボタンと、その直後の欄（中身はリンクやボタンのまま）。だから aria-haspopup は付けない。
+// aria-controls は、欄があるとき（開いているとき）だけ付ける
+export default function MenuButton({ className, popupClassName, buttonLabel, button, buttonActive, children }: Props) {
   const id = useId()
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
-  const buttonRef = useRef<HTMLButtonElement>(null)
+  // ボタンの要素（close は描画の中で子へ渡すので、ref ではなく state で持つ）
+  const [buttonEl, setButtonEl] = useState<HTMLButtonElement | null>(null)
   const popup = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -39,7 +39,7 @@ export default function MenuButton({ className, popupClassName, buttonLabel, but
     if (e.key === 'Escape') {
       e.stopPropagation()
       setOpen(false)
-      buttonRef.current?.focus()
+      buttonEl?.focus()
       return
     }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -54,18 +54,21 @@ export default function MenuButton({ className, popupClassName, buttonLabel, but
   const onBlur = (e: FocusEvent) => {
     if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false)
   }
-  const close = () => setOpen(false)
+  // 選んだ先でボタンが作り直されるとき（図や部屋を切り替える、など）は、戻したフォーカスも一緒に消える
+  const close = () => {
+    setOpen(false)
+    buttonEl?.focus()
+  }
 
   return (
     <div className={className} ref={root} onKeyDown={onKeyDown} onBlur={onBlur}>
       <button
-        ref={buttonRef}
+        ref={setButtonEl}
         type="button"
         aria-label={buttonLabel}
-        aria-haspopup={haspopup ? 'true' : undefined}
         data-active={buttonActive ? 'true' : undefined}
         aria-expanded={open}
-        aria-controls={`${id}-popup`}
+        aria-controls={open ? `${id}-popup` : undefined}
         onClick={() => setOpen((v) => !v)}
       >
         {button}

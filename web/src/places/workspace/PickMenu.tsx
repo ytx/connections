@@ -37,7 +37,6 @@ export default function PickMenu({ label, current, currentText, items, currentKi
       className={className ? `pick-menu ${className}` : 'pick-menu'}
       popupClassName="pick-menu-popup"
       buttonLabel={name}
-      haspopup
       buttonActive={active}
       button={
         <>

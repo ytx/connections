@@ -54,9 +54,22 @@ describe('TopBar', () => {
     expect(screen.getByRole('link', { name: '結線図' })).not.toHaveAttribute('aria-current')
     const button = screen.getByRole('button', { name: /^部屋を選ぶ/ })
     expect(button).toHaveTextContent('居間')
-    expect(button).toHaveAttribute('aria-haspopup', 'true')
+    // 開くのは ARIA の menu ではなく、リンクの並び。aria-haspopup は付けない。aria-controls は、開いているときだけ
+    expect(button).not.toHaveAttribute('aria-haspopup')
     expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(button).not.toHaveAttribute('aria-controls')
     expect(screen.queryByRole('list', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
+  })
+
+  test('開いているときだけ、ボタンの aria-controls が、開いた欄を指す', async () => {
+    const r = renderBar({ current: 'plan', roomId: 4, route: '/places/3/plan/4' })
+    const button = screen.getByRole('button', { name: /^部屋を選ぶ/ })
+    await r.user.click(button)
+    const id = button.getAttribute('aria-controls')
+    expect(id).toBeTruthy()
+    expect(document.getElementById(id!)).toContainElement(screen.getByRole('list', { name: '部屋を選ぶ' }))
+    await r.user.click(button)
+    expect(button).not.toHaveAttribute('aria-controls')
   })
 
   test('部屋のメニューを開くと、部屋のリンクが並ぶ（いまの部屋に aria-current）。押すと移り、閉じる', async () => {
@@ -96,6 +109,8 @@ describe('TopBar', () => {
     expect(screen.getByRole('list', { name: '部屋を選ぶ' })).toBeInTheDocument()
     await r.user.click(screen.getByRole('button', { name: '外のボタン' }))
     expect(screen.queryByRole('list', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
+    // 外を押して閉じたときは、押した所にフォーカスが行く（ボタンへ戻さない）
+    expect(screen.getByRole('button', { name: '外のボタン' })).toHaveFocus()
   })
 
   test('部屋が 1 つだけでも、メニューを出す。無い部屋を開いているときのボタンは「部屋を選ぶ」', () => {
@@ -169,6 +184,8 @@ describe('TopBar', () => {
     await r.user.click(within(list).getByRole('link', { name: '電源' }))
     expect(r.path()).toBe('/places/3/diagrams/7?only=power')
     expect(screen.queryByRole('list', { name: '種類で絞る' })).not.toBeInTheDocument()
+    // 選んで閉じたら、フォーカスはボタンへ戻る（同じページに残るので、キーボードで続けて選び直せる）
+    expect(button).toHaveFocus()
     // 絞っていることが、ボタンの文と印で分かる
     expect(button).toHaveTextContent('電源')
     expect(button).toHaveAttribute('data-active', 'true')
