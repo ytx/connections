@@ -5,7 +5,7 @@ import { messageFor } from '../../api/session'
 import { codeOf } from '../../app/queryClient'
 import { useBusy } from '../../app/useBusy'
 import { CLOSED, NOT_FOUND_TEXT, ROOM_GONE_TEXT, SKIPPED, type Outcome } from '../outcome'
-import type { FurnitureUpdate, Item, Room } from '../types'
+import type { FurnitureUpdate, Graph, Item, Room } from '../types'
 import { useRecheck } from '../workspace/useRecheck'
 import { placeKeys } from '../keys'
 import { createFurniture, deleteFurniture, placeItem, updateFurniture } from './editApi'
@@ -124,6 +124,8 @@ export function usePlanActions(
       let outcome = SKIPPED
       await run(async () => {
         setMessage(null)
+        // 送る前の時刻（422 の後に、その後の取り直しが成功したかを見分ける）
+        const sentAt = Date.now()
         try {
           const result = await rotate(id)
           outcome = result === 'outside' ? ROTATE_OUTSIDE : { ok: true }
@@ -135,9 +137,17 @@ export function usePlanActions(
             outcome = CLOSED
           } else if (code === 'VALIDATION') {
             // 失敗の後の取り直し（useGraphSave が始めたもの）を待つ。走っていれば、それに相乗りする（2 回目を送らない）
-            await client.refetchQueries({ queryKey: placeKeys.graph(placeId), exact: true }, { cancelRefetch: false })
-            const again = checkRotation(id)
-            if (again === 'outside') outcome = ROTATE_OUTSIDE
+            const key = placeKeys.graph(placeId)
+            await client.refetchQueries({ queryKey: key, exact: true }, { cancelRefetch: false })
+            // 取り直せたか（送った後に新しい内容が届き、最後の取り直しも成功した。失敗すると status は error になる）。refetchQueries は失敗しても投げないので、状態で見る。
+            // 取り直せていなければ、古い内容で計算し直さず、一般の文（ログインの切れは、MutationCache の扱いに任せて、文を出さない）
+            const state = client.getQueryState<Graph>(key)
+            const fresh = state !== undefined && state.status === 'success' && state.dataUpdatedAt > sentAt
+            const again = fresh ? checkRotation(id) : null
+            if (again === null) {
+              const failure = state?.status === 'error' && state.errorUpdatedAt > sentAt ? codeOf(state.error) : 'UNKNOWN'
+              outcome = failure === 'UNAUTHENTICATED' ? CLOSED : { ok: false, fields: {}, top: messageFor(failure), closed: false }
+            } else if (again === 'outside') outcome = ROTATE_OUTSIDE
             else if (again === 'fits') outcome = { ok: false, fields: {}, top: CHANGED_ELSEWHERE_TEXT, closed: false }
             else {
               setMessage(CHANGED_ELSEWHERE_TEXT)

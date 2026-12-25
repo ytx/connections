@@ -491,6 +491,22 @@ describe('PlanEditor', () => {
       expect(planNotice().queryByText('位置を保存できませんでした')).not.toBeInTheDocument()
     })
 
+    test('422 の後の取り直しが失敗した（500）→ 「読み込み直しました」とは出さず、一般の誤りの文', async () => {
+      // 最初の読み込みだけ成功し、その後の取り直しは、どれも 500
+      let gets = 0
+      const calls = stubApi({
+        'GET /api/places/1/graph': () => (++gets === 1 ? json(desk()) : failure(500, 'INTERNAL')),
+        'PUT /api/rooms/4/layout': () => failure(422, 'VALIDATION', { items: 'この部屋に置いていない実物があります。読み込み直してください' }),
+      })
+      const r = renderAt('/places/1/plan/4')
+      const panel = await pick(r.container, 'furniture-8')
+      await r.user.click(within(panel).getByRole('button', { name: '90 度回す' }))
+      expect(await within(panel).findByRole('alert')).toHaveTextContent('エラーが起きました')
+      expect(screen.queryByText('ほかの画面で変更されていました。読み込み直しました')).not.toBeInTheDocument()
+      expect(screen.queryByText('回すと、部屋の外に出ます')).not.toBeInTheDocument()
+      expect(graphCalls(calls)).toBeGreaterThanOrEqual(2)
+    })
+
     test('422 で、取り直すと家具が消えていた → 図の枠の知らせに「ほかの画面で変更されていました。読み込み直しました」。選択は消える', async () => {
       const calls = stubApi({
         'GET /api/places/1/graph': () => json(graphCalls(calls) <= 1 ? desk() : desk({ furniture: [] })),
