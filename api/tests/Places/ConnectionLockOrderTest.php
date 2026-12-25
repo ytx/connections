@@ -122,8 +122,9 @@ final class ConnectionLockOrderTest extends PlaceCase
 
     public function testConnectViaNewCableLocksPlaceFirst(): void
     {
-        $this->assertLocksPlaceFirst(static function (Connections $c, array $f): void {
-            $c->connect($f['place'], $f['owner'], ['item_id' => $f['tv'], 'port_id' => $f['tvPort']], ['item_id' => $f['stick'], 'port_id' => $f['stickPort']], ['definition_id' => $f['cableDef'], 'x' => 0, 'y' => 0]);
+        $whole = $this->wholeOf($this->f['place']);
+        $this->assertLocksPlaceFirst(static function (Connections $c, array $f) use ($whole): void {
+            $c->connect($f['place'], $f['owner'], ['item_id' => $f['tv'], 'port_id' => $f['tvPort']], ['item_id' => $f['stick'], 'port_id' => $f['stickPort']], ['definition_id' => $f['cableDef'], 'x' => 0, 'y' => 0], $whole);
         });
     }
 

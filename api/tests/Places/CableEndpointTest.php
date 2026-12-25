@@ -182,6 +182,51 @@ final class CableEndpointTest extends PlaceCase
         $this->assertSame(0, $this->rows('connections'));
     }
 
+    public function testSwapFromDefinitionAtTheLimitRollsBack(): void
+    {
+        $old = $this->connectTvMonitor(['definition_id' => $this->dpHdmi['id'], 'x' => 150, 'y' => 40])->body['item'];
+        $st = $this->pdo->prepare(
+            'INSERT INTO items (place_id, definition_id, name, cable_length_cm, created_at, updated_at)
+             VALUES (?, ?, NULL, NULL, ?, ?)'
+        );
+        for ($i = $this->rows('items'); $i < Items::MAX_PER_PLACE; $i++) {
+            $st->execute([$this->place['id'], $this->tv['id'], '2026-01-01 00:00:00', '2026-01-01 00:00:00']);
+        }
+        $connections = $this->pdo->query('SELECT * FROM connections ORDER BY id')->fetchAll(\PDO::FETCH_ASSOC);
+        $rows = $this->diagramRows();
+        $hdmi = $this->definitionWith($this->a['cookies'], 'cable', [['hdmi', 'male'], ['hdmi', 'male']], 'HDMI ケーブル');
+
+        $res = $this->call('POST', "/items/{$old['id']}/swap", ['definition_id' => $hdmi['id']], $this->a['cookies']);
+        $this->assertError($res, 409, 'TOO_MANY');
+        // 全部を取り消す：実物も、結線の付け替えも、図の行も増えない・変わらない
+        $this->assertSame(Items::MAX_PER_PLACE, $this->rows('items'));
+        $this->assertSame($connections, $this->pdo->query('SELECT * FROM connections ORDER BY id')->fetchAll(\PDO::FETCH_ASSOC));
+        $this->assertSame($rows, $this->diagramRows());
+    }
+
+    public function testConnectRefusesNewCableWithoutDiagram(): void
+    {
+        // 画面の要求では、コントローラが diagram_id を必須にする。ここは、呼び手の誤りを黙って通さないことを見る
+        $places = new \App\Places\Places($this->pdo, $this->clock->closure());
+        $diagramItems = new \App\Places\DiagramItems($this->pdo, $places, new \App\Places\Diagrams($this->pdo, $this->clock->closure(), $places));
+        $connections = new \App\Places\Connections($this->pdo, $this->clock->closure(), $places, new Items($this->pdo, $this->clock->closure(), $places, $diagramItems), $diagramItems);
+        try {
+            $connections->connect(
+                $this->place['id'],
+                $this->a['id'],
+                ['item_id' => $this->t['id'], 'port_id' => $this->tv['ports'][0]],
+                ['item_id' => $this->m['id'], 'port_id' => $this->monitor['ports'][0]],
+                ['definition_id' => $this->dpHdmi['id'], 'x' => 0, 'y' => 0],
+                null,
+            );
+            $this->fail('LogicException が投げられなかった');
+        } catch (\LogicException $e) {
+            $this->assertStringContainsString('diagram', $e->getMessage());
+        }
+        $this->assertSame(2, $this->rows('items'));
+        $this->assertSame(0, $this->rows('connections'));
+    }
+
     public function testSameItemThroughCable(): void
     {
         $sw = $this->definitionWith($this->a['cookies'], 'device', [['rj45', 'female'], ['rj45', 'female']], 'スイッチ');

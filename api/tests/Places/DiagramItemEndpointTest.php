@@ -320,7 +320,7 @@ final class DiagramItemEndpointTest extends PlaceCase
         $this->assertSame([[$f['i1']['id'], 5, 6], [$f['i2']['id'], -100000, 100000]], $this->on($f['diagram']));
         // 同じ実物が載っているほかの図は変わらない
         $this->assertSame([[$f['i1']['id'], 5, 6], [$f['i2']['id'], 7, 8]], $this->on($whole));
-        // 実物の行（updated_at と古い列の位置）は変わらない
+        // 実物の行（updated_at など）は変わらない（位置は図の行だけが持つ）
         $this->assertSame($items, $this->pdo->query('SELECT * FROM items ORDER BY id')->fetchAll(\PDO::FETCH_ASSOC));
 
         $res = $this->layout($f['diagram'], ['items' => [

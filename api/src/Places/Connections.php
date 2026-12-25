@@ -119,6 +119,10 @@ final class Connections
      */
     public function connect(int $placeId, int $ownerId, array $a, array $b, ?array $via, ?int $diagramId = null): array
     {
+        if (isset($via['definition_id']) && $diagramId === null) {
+            // 作ったケーブルが、どの図にも載らずにできてしまう。必須の確かめはコントローラにあるので、ここに来るのは呼び手の誤り
+            throw new \LogicException('定義からケーブルを作るときは、diagram_id が要ります');
+        }
         return $this->transaction(function () use ($placeId, $ownerId, $a, $b, $via, $diagramId): array {
             if ($this->places->ownedBy($placeId, $ownerId, true) === null) {
                 throw new \OutOfBoundsException('場所がありません');

@@ -68,7 +68,7 @@ describe('places/types', () => {
     expect(r.data?.connections[1].warning).toBe('shape')
     expect(r.data?.diagrams.map((d) => d.name)).toEqual(['全体', '書斎'])
     expect(r.data?.diagram_items[2]).toEqual({ diagram_id: 5, item_id: 7, x: 10, y: 10 })
-    // 実物の古い列（x、y）は、画面では読まない（スキーマに無いキーは捨てる）
+    // 結線図での位置は、図の行（diagram_items）だけが持つ。実物に x、y が付いて来ても、スキーマに無いキーとして捨てる
     expect(r.data?.items[0]).not.toHaveProperty('x')
   })
 
