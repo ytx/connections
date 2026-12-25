@@ -465,6 +465,33 @@ describe('rotateFurniture（家具を時計回りに 90 度回す）', () => {
     expect(items).toEqual(riders)
   })
 
+  test.each([
+    ['幅と奥行きの差が偶数', 120, 60],
+    ['幅と奥行きの差が奇数', 121, 60],
+    ['奥行きのほうが大きく、差が奇数', 45, 90],
+  ])('上の実物が縁ぎりぎり（中心が境目の上）でも、毎回 carried で集め直して 4 回回すと、家具も実物も元に戻る（%s）', (_name, width_cm, depth_cm) => {
+    const start = furnitureOf({ x_cm: 101, y_cm: 77, width_cm, depth_cm })
+    // 4 つの縁の上（角と、辺の途中）。床の実物（縁のすぐ外）は、どの回でも集めない
+    const edges = [
+      itemOf({ id: 1, room_id: 1, plan_x_cm: 101, plan_y_cm: 77, rotation: 0 }),
+      itemOf({ id: 2, room_id: 1, plan_x_cm: 101 + width_cm, plan_y_cm: 90, rotation: 90 }),
+      itemOf({ id: 3, room_id: 1, plan_x_cm: 120, plan_y_cm: 77 + depth_cm, rotation: 180 }),
+      itemOf({ id: 4, room_id: 1, plan_x_cm: 101 + width_cm, plan_y_cm: 77 + depth_cm, rotation: 270 }),
+    ]
+    const floor = itemOf({ id: 5, room_id: 1, plan_x_cm: 100, plan_y_cm: 76 })
+    let f = start
+    let items = [...edges, floor]
+    for (let n = 0; n < 4; n++) {
+      const riders = carried(f, items, [f])
+      expect(riders.map((i) => i.id), `${n + 1} 回目に集める実物`).toEqual([1, 2, 3, 4])
+      const [next, moved] = apply(f, riders, rotateFurniture(f, riders))
+      f = next
+      items = items.map((i) => moved.find((m) => m.id === i.id) ?? i)
+    }
+    expect(f).toEqual(start)
+    expect(items).toEqual([...edges, floor])
+  })
+
   test('上に何も無い家具は、家具だけ', () => {
     expect(rotateFurniture(furnitureOf({ x_cm: 50, y_cm: 50, width_cm: 120, depth_cm: 60 }), [])).toEqual({
       furniture: { id: 1, x_cm: 80, y_cm: 20, width_cm: 60, depth_cm: 120 },

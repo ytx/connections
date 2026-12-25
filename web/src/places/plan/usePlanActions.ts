@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, useState } from 'react'
 import { ApiFailure } from '../../api/client'
 import { messageFor } from '../../api/session'
@@ -7,11 +7,12 @@ import { useBusy } from '../../app/useBusy'
 import { CLOSED, NOT_FOUND_TEXT, ROOM_GONE_TEXT, SKIPPED, type Outcome } from '../outcome'
 import type { FurnitureUpdate, Item, Room } from '../types'
 import { useRecheck } from '../workspace/useRecheck'
+import { placeKeys } from '../keys'
 import { createFurniture, deleteFurniture, placeItem, updateFurniture } from './editApi'
 import { usePlacePaths } from '../placePaths'
 import type { PlanSelection } from './Plan'
 import { furnitureSpot, roomCenter, turned } from './planModel'
-import type { RotateResult } from './usePlanSave'
+import type { RotateResult, RotationCheck } from './usePlanSave'
 
 export type PlanActions = {
   // 送っている最中（ボタンを aria-disabled にする）
@@ -45,19 +46,24 @@ export const TOO_MANY_FURNITURE_TEXT = '家具は 100 個までです'
 // 回すと、家具か上の実物が部屋からはみ出す（画面で分かったときも、サーバの 422 のときも）
 export const ROTATE_OUTSIDE_TEXT = '回すと、部屋の外に出ます'
 const ROTATE_OUTSIDE: Outcome = { ok: false, fields: {}, top: ROTATE_OUTSIDE_TEXT, closed: false }
+// 回すのが 422 で断られたが、取り直した内容で回せば部屋に収まる（家具か上の実物が、ほかの画面で動かされた・外された・消された）
+export const CHANGED_ELSEWHERE_TEXT = 'ほかの画面で変更されていました。読み込み直しました'
 
 // 配置図の編集の操作（結線図の useDiagramActions と同じ作り）。どれも useBusy で 1 つずつ送り、送り直さない。
 // 成功したら refresh（graph の取り直し。位置の保存の途中なら、その後）を呼ぶ。
 // 404 は、ページの上に文を出して取り直す。取り直した内容に、いまの部屋が無ければ、配置図の入口へ移る
 // （部屋の誤りの 422（room_id の欄）も、部屋が消されたときに起きるので、同じく取り直して確かめる）
-// rotate は usePlanSave の rotate（家具を回すのは、位置の保存と同じ道を通す。二重の送信は、ほかの操作と同じ useBusy で防ぐ）
+// rotate は usePlanSave の rotate（家具を回すのは、位置の保存と同じ道を通す。二重の送信は、ほかの操作と同じ useBusy で防ぐ）。
+// checkRotation は usePlanSave の checkRotation（回すのが 422 のとき、取り直した内容で、はみ出しのせいかを見分ける）
 export function usePlanActions(
   placeId: number,
   room: Room,
   refresh: () => Promise<void>,
   rotate: (furnitureId: number) => Promise<RotateResult>,
+  checkRotation: (furnitureId: number) => RotationCheck,
 ): PlanActions {
   const { busy, run } = useBusy()
+  const client = useQueryClient()
   // useMutation を通す（ログインの切れを、ほかの保存と同じく MutationCache で扱うため）
   const mutation = useMutation({ mutationFn: (job: () => Promise<unknown>) => job() })
   const mutateAsync = mutation.mutateAsync
@@ -109,7 +115,10 @@ export function usePlanActions(
   )
 
   // 家具を回す。失敗したとき、位置・大きさ・向きは usePlanSave が元に戻し、取り直す（ログインの切れ以外は recheck も、
-  // usePlanSave の onFailed から呼ばれる）。ここでは、ボタンのそばに出す文を決める
+  // usePlanSave の onFailed から呼ばれる）。ここでは、ボタンのそばに出す文を決める。
+  // 422 は、はみ出しのときも、家具か上の実物がほかの画面で外された・消されたときも、同じ欄（furniture、items）で来る。
+  // 応答の文で見分けず、取り直した内容で回し直して決める：収まらなければ「回すと、部屋の外に出ます」、
+  // 収まれば「ほかの画面で変更されていました…」（ボタンのそば）、家具が無くなっていれば同じ文を図の枠の知らせに（選択は消える）
   const rotateFurniture = useCallback(
     async (id: number): Promise<Outcome> => {
       let outcome = SKIPPED
@@ -124,12 +133,22 @@ export function usePlanActions(
           else if (code === 'NOT_FOUND') {
             setMessage(NOT_FOUND_TEXT)
             outcome = CLOSED
-          } else outcome = code === 'VALIDATION' ? ROTATE_OUTSIDE : { ok: false, fields: {}, top: messageFor(code), closed: false }
+          } else if (code === 'VALIDATION') {
+            // 失敗の後の取り直し（useGraphSave が始めたもの）を待つ。走っていれば、それに相乗りする（2 回目を送らない）
+            await client.refetchQueries({ queryKey: placeKeys.graph(placeId), exact: true }, { cancelRefetch: false })
+            const again = checkRotation(id)
+            if (again === 'outside') outcome = ROTATE_OUTSIDE
+            else if (again === 'fits') outcome = { ok: false, fields: {}, top: CHANGED_ELSEWHERE_TEXT, closed: false }
+            else {
+              setMessage(CHANGED_ELSEWHERE_TEXT)
+              outcome = CLOSED
+            }
+          } else outcome = { ok: false, fields: {}, top: messageFor(code), closed: false }
         }
       })
       return outcome
     },
-    [run, rotate],
+    [run, rotate, client, placeId, checkRotation],
   )
 
   return useMemo((): PlanActions => {

@@ -13,7 +13,7 @@ type Args = { graph: Graph; plan: Plan; actions: PlanActions }
 function Inner({ graph, roomId, children }: { graph: Graph; roomId: number; children: (args: Args) => ReactNode }) {
   const save = usePlanSave(1, roomId)
   const plan = toPlan(graph, roomId)
-  const actions = usePlanActions(1, plan.room, save.refresh, save.rotate)
+  const actions = usePlanActions(1, plan.room, save.refresh, save.rotate, save.checkRotation)
   return children({ graph, plan, actions })
 }
 

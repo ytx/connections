@@ -96,6 +96,13 @@ function HeightForm({ item, actions }: { item: Item; actions: PlanActions }) {
 function RotateFurniture({ furniture, plan, actions }: { furniture: Furniture; plan: Plan; actions: PlanActions }) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
+  // 回せなかった文は、その家具の位置か大きさが変わったら消す（動かした・大きさを変えた後には、もう当てはまらない）
+  const shape = `${furniture.x_cm},${furniture.y_cm},${furniture.width_cm},${furniture.depth_cm}`
+  const [shapeSeen, setShapeSeen] = useState(shape)
+  if (shapeSeen !== shape) {
+    setShapeSeen(shape)
+    setError(null)
+  }
   const riders = carried(
     furniture,
     plan.placed.map((p) => p.item),

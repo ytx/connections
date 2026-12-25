@@ -3,7 +3,7 @@ import { useCallback, useRef } from 'react'
 import { placeKeys, saveRoomLayout } from '../api'
 import type { Graph, LayoutPosition, RoomLayout } from '../types'
 import { useGraphSave } from '../useGraphSave'
-import { carried, clampToRoom, rotateFurniture, rotationFits } from './planModel'
+import { carried, clampToRoom, rotateFurniture, rotationFits, type RotatedFurniture } from './planModel'
 
 // 図で動かしたもの（cm の整数）。家具は左上の角、実物は中心。家具に乗っている実物は入れない（ここで足す）
 export type PlanMove = { type: 'furniture' | 'item'; id: number; x_cm: number; y_cm: number }
@@ -90,6 +90,8 @@ type PlanSaveValue = { roomId: number; layout: RoomLayout }
 // 家具を回した結果。sent：送って、保存された。outside：回すと部屋からはみ出すので、送っていない。
 // missing：その家具が、いまの部屋に無い（送っていない）
 export type RotateResult = 'sent' | 'outside' | 'missing'
+// いまの内容で回したら、どうなるか。fits：部屋に収まる
+export type RotationCheck = 'fits' | 'outside' | 'missing'
 
 // 配置図の位置の保存。動いた家具と実物だけを、1 回の PUT /rooms/{id}/layout で送る。
 // 先に書き換える、失敗したら戻して取り直す、送り直さない、取り直しの時期は、結線図と同じ（useGraphSave）。
@@ -101,6 +103,9 @@ export function usePlanSave(placeId: number, roomId: number, onFailed?: () => vo
   // 送ると決めたが、まだ graph に書き込んでいない値（書き込みは、取り直しを止めた後になる）。
   // 動かした直後に回すとき、回す計算を、動かした後の位置から行うため
   const ahead = useRef<PlanSaveValue[]>([])
+  // 最後に送った値（mutation の observer が追っている値）。回すのが失敗したとき、その後ろに位置の保存が並んでいれば、
+  // observer はそちらを追っているので、失敗の印を消さない（消すと、後ろの保存の失敗も出なくなる）
+  const lastSent = useRef<PlanSaveValue | null>(null)
   const flushRef = useRef<(() => void) | null>(null)
   const { mutateAsync, failed, refresh, dismiss } = useGraphSave<PlanSaveValue>(placeId, {
     send: (value) => saveRoomLayout(value.roomId, value.layout),
@@ -123,6 +128,7 @@ export function usePlanSave(placeId: number, roomId: number, onFailed?: () => vo
     (layout: RoomLayout): Promise<void> => {
       const value = { roomId, layout }
       ahead.current = [...ahead.current, value]
+      lastSent.current = value
       return mutateAsync(value)
     },
     [roomId, mutateAsync],
@@ -139,13 +145,10 @@ export function usePlanSave(placeId: number, roomId: number, onFailed?: () => vo
     return true
   }
 
-  // 家具を時計回りに 90 度回す。上の実物（carried）も一緒に回し、1 回の PUT で送る。
-  // 図にまだ渡していない動き（矢印キー）があれば、先に送る（回す計算は、その後の位置から）。
-  // 回すと部屋からはみ出すときは、送らない（サーバも 422 で断る）。
-  // 送って失敗したときは、位置・大きさ・向きを元に戻して、誤りを投げる（位置の保存の失敗の印は出さない。文は呼ぶ側が出す）
-  const rotate = useCallback(
-    async (furnitureId: number): Promise<RotateResult> => {
-      flushRef.current?.()
+  // いまの graph（送る値を重ねたもの）で、家具を時計回りに 90 度回した結果。上の実物（carried）も一緒に回す。
+  // 家具がいまの部屋に無ければ missing、回すと部屋からはみ出すなら outside
+  const rotation = useCallback(
+    (furnitureId: number): RotatedFurniture | 'outside' | 'missing' => {
       const graph = current()
       const room = graph?.rooms.find((r) => r.id === roomId)
       if (!graph || !room) return 'missing'
@@ -154,17 +157,40 @@ export function usePlanSave(placeId: number, roomId: number, onFailed?: () => vo
       if (!f) return 'missing'
       const items = graph.items.filter((i) => i.room_id === roomId && i.plan_x_cm !== null && i.plan_y_cm !== null)
       const rotated = rotateFurniture(f, carried(f, items, furniture))
-      if (!rotationFits(rotated, room)) return 'outside'
+      return rotationFits(rotated, room) ? rotated : 'outside'
+    },
+    [current, roomId],
+  )
+
+  // 家具を時計回りに 90 度回し、1 回の PUT で送る。
+  // 図にまだ渡していない動き（矢印キー）があれば、先に送る（回す計算は、その後の位置から）。
+  // 回すと部屋からはみ出すときは、送らない（サーバも 422 で断る）。
+  // 送って失敗したときは、位置・大きさ・向きを元に戻して、誤りを投げる（位置の保存の失敗の印は出さない。文は呼ぶ側が出す）
+  const rotate = useCallback(
+    async (furnitureId: number): Promise<RotateResult> => {
+      flushRef.current?.()
+      const rotated = rotation(furnitureId)
+      if (rotated === 'outside' || rotated === 'missing') return rotated
+      const value = { furniture: [rotated.furniture], items: rotated.items }
       try {
-        await send({ furniture: [rotated.furniture], items: rotated.items })
+        await send(value)
       } catch (e) {
-        dismiss()
+        if (lastSent.current?.layout === value) dismiss()
         throw e
       }
       return 'sent'
     },
-    [current, roomId, send, dismiss],
+    [rotation, send, dismiss],
   )
 
-  return { onMove, rotate, flushRef, failed, refresh }
+  // 回した結果が、いまの graph で部屋に収まるか（回すのが 422 で断られ、取り直した後に、理由を見分けるのに使う）
+  const checkRotation = useCallback(
+    (furnitureId: number): RotationCheck => {
+      const rotated = rotation(furnitureId)
+      return rotated === 'outside' || rotated === 'missing' ? rotated : 'fits'
+    },
+    [rotation],
+  )
+
+  return { onMove, rotate, checkRotation, flushRef, failed, refresh }
 }

@@ -454,9 +454,12 @@ describe('PlanEditor', () => {
       expect(within(panel).queryByText(/一緒に回ります/)).not.toBeInTheDocument()
     })
 
-    test('422 → 「回すと、部屋の外に出ます」をボタンのそばに出し、図は元のまま。位置を保存できなかった文は出さない', async () => {
+    // ほかの画面で、部屋の奥行きが 120 に縮められていた（取り直すと、回した机 (80, 20) 60 × 120 は奥行きに収まらない）
+    const shallow = () => desk({ rooms: [roomOf({ id: 4, depth_cm: 120 })] })
+
+    test('422 → 取り直した内容で回しても部屋に収まらない → 「回すと、部屋の外に出ます」をボタンのそばに出し、図は元のまま。位置を保存できなかった文は出さない', async () => {
       const calls = stubApi({
-        'GET /api/places/1/graph': () => json(desk()),
+        'GET /api/places/1/graph': () => json(graphCalls(calls) <= 1 ? desk() : shallow()),
         'PUT /api/rooms/4/layout': () => failure(422, 'VALIDATION', { furniture: '部屋の外に出ます' }),
       })
       const r = renderAt('/places/1/plan/4')
@@ -468,6 +471,79 @@ describe('PlanEditor', () => {
       expect(layoutPuts(calls)).toHaveLength(1)
       expect(planNotice().queryByText('位置を保存できませんでした')).not.toBeInTheDocument()
       expect(r.path()).toBe('/places/1/plan/4')
+    })
+
+    test('422 でも、取り直した内容で回せば部屋に収まる（上の実物が、ほかの画面で外されていた）→ 「ほかの画面で変更されていました。読み込み直しました」', async () => {
+      // ほかの画面で、ルーター（実物 3）が部屋から外されていた
+      const unplaced = () => desk({ items: [itemOf({ id: 1, name: 'PC', room_id: 4, plan_x_cm: 80, plan_y_cm: 70 }), itemOf({ id: 3, name: 'ルーター' })] })
+      const calls = stubApi({
+        'GET /api/places/1/graph': () => json(graphCalls(calls) <= 1 ? desk() : unplaced()),
+        'PUT /api/rooms/4/layout': () => failure(422, 'VALIDATION', { items: 'この部屋に置いていない実物があります。読み込み直してください' }),
+      })
+      const r = renderAt('/places/1/plan/4')
+      const panel = await pick(r.container, 'furniture-8')
+      await r.user.click(within(panel).getByRole('button', { name: '90 度回す' }))
+      expect(await within(panel).findByRole('alert')).toHaveTextContent('ほかの画面で変更されていました。読み込み直しました')
+      expect(within(panel).queryByText('回すと、部屋の外に出ます')).not.toBeInTheDocument()
+      // 取り直した内容（上の実物は PC だけ）が出ている
+      expect(within(panel).getByText('上に載っている実物（1 個）も、一緒に回ります')).toBeInTheDocument()
+      expect(layoutPuts(calls)).toHaveLength(1)
+      expect(planNotice().queryByText('位置を保存できませんでした')).not.toBeInTheDocument()
+    })
+
+    test('422 で、取り直すと家具が消えていた → 図の枠の知らせに「ほかの画面で変更されていました。読み込み直しました」。選択は消える', async () => {
+      const calls = stubApi({
+        'GET /api/places/1/graph': () => json(graphCalls(calls) <= 1 ? desk() : desk({ furniture: [] })),
+        'PUT /api/rooms/4/layout': () => failure(422, 'VALIDATION', { furniture: 'この部屋に無い家具があります。読み込み直してください' }),
+      })
+      const r = renderAt('/places/1/plan/4')
+      const panel = await pick(r.container, 'furniture-8')
+      await r.user.click(within(panel).getByRole('button', { name: '90 度回す' }))
+      expect(await planNotice().findByText('ほかの画面で変更されていました。読み込み直しました')).toBeInTheDocument()
+      await waitFor(() => expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument())
+      expect(screen.queryByText('回すと、部屋の外に出ます')).not.toBeInTheDocument()
+    })
+
+    test('回せなかった文は、その家具の大きさを変えた後や、動かした後には消える', async () => {
+      // サーバの内容（取り直すと、これを返す）。回すのは、いつも 422
+      let server = desk()
+      const calls = stubApi({
+        'GET /api/places/1/graph': () => json(server),
+        'PUT /api/rooms/4/layout': (body) => {
+          const b = body as { furniture: { width_cm?: number }[] }
+          if (b.furniture[0]?.width_cm !== undefined) return failure(422, 'VALIDATION', { furniture: '部屋の外に出ます' })
+          return json({ ok: true })
+        },
+        'PUT /api/furniture/8': () => {
+          server = shallowWith({ width_cm: 100 })
+          return json({ furniture: server.furniture[0] })
+        },
+      })
+      const shallowWith = (f: Partial<Graph['furniture'][number]>) => ({ ...shallow(), furniture: [{ ...shallow().furniture[0], ...f }] })
+      const r = renderAt('/places/1/plan/4')
+      const panel = await pick(r.container, 'furniture-8')
+      server = shallow()
+      const rotate = within(panel).getByRole('button', { name: '90 度回す' })
+      const outside = () => within(panel).queryByText('回すと、部屋の外に出ます')
+
+      // 回せない → 文。大きさを変える（幅 100）→ 文は消える
+      await r.user.click(rotate)
+      expect(await within(panel).findByRole('alert')).toHaveTextContent('回すと、部屋の外に出ます')
+      await waitFor(() => expect(graphCalls(calls)).toBe(2))
+      const width = within(panel).getByLabelText('幅（cm）')
+      await r.user.clear(width)
+      await r.user.type(width, '100')
+      await r.user.click(within(panel).getByRole('button', { name: '保存する' }))
+      await waitFor(() => expect(nodeOf(r.container, 'furniture-8')).toHaveStyle({ width: '200px' }))
+      await waitFor(() => expect(outside()).not.toBeInTheDocument())
+
+      // また回せない → 文。矢印キーで動かす → 文は消える
+      await r.user.click(rotate)
+      expect(await within(panel).findByText('回すと、部屋の外に出ます')).toBeInTheDocument()
+      const node = nodeOf(r.container, 'furniture-8')!
+      node.focus()
+      fireEvent.keyDown(node, { key: 'ArrowRight' })
+      await waitFor(() => expect(outside()).not.toBeInTheDocument(), { timeout: 2000 })
     })
 
     test('回すと部屋からはみ出す（画面で分かる）→ 送らずに、同じ文', async () => {

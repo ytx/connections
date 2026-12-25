@@ -289,5 +289,31 @@ describe('usePlanSave', () => {
       await waitFor(() => expect(calls.filter((c) => c.key === 'GET /api/places/1/graph')).toHaveLength(1))
       expect(puts(calls)).toHaveLength(1)
     })
+
+    test('回すのを送っている間に引いた位置の保存が、回すのの失敗の後に失敗する → 位置の保存の失敗の印が出る', async () => {
+      const releases: ((r: Response) => void)[] = []
+      const calls = stubApi({
+        'PUT /api/rooms/1/layout': () => new Promise<Response>((resolve) => releases.push(resolve)),
+        'GET /api/places/1/graph': () => json(start()),
+      })
+      const { hook } = setup()
+      let rotated: Promise<string> = Promise.resolve('')
+      act(() => {
+        rotated = hook.result.current.rotate(1)
+      })
+      await waitFor(() => expect(puts(calls)).toHaveLength(1))
+      // 回すのの応答を待つ間に、床のモニターを引く（順に送るので、後ろに並ぶ）
+      act(() => void hook.result.current.onMove([{ type: 'item', id: 2, x_cm: 300, y_cm: 250 }]))
+      // 回すのが失敗する（投げる。回すのの失敗では、位置の保存の失敗の印は出さない）
+      act(() => releases[0](failure(422, 'VALIDATION', { furniture: '部屋の外に出ます' })))
+      await act(async () => {
+        await rotated.catch(() => {})
+      })
+      expect(hook.result.current.failed).toBe(false)
+      // 後ろに並んだ位置の保存が送られ、失敗する → 印が出る
+      await waitFor(() => expect(puts(calls)).toHaveLength(2))
+      act(() => releases[1](failure(500, 'INTERNAL', {})))
+      await waitFor(() => expect(hook.result.current.failed).toBe(true))
+    })
   })
 })
