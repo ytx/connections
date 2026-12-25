@@ -23,6 +23,7 @@ import {
   line,
   lines,
   openTab,
+  pressable,
   showFrame,
   sidePanel,
   takenPort,
@@ -87,11 +88,9 @@ const panel = (page: Page) => page.getByRole('region', { name: '選んだもの'
 const choice = (page: Page) => page.getByRole('region', { name: 'つなぎ方を選ぶ' })
 
 const center = (l: Locator) => centerIn(diagram(l.page()), l)
-// 図の中を押す前に、下から引き出したパネル（幅 390）を閉じる（図の下半分を覆うため）
-const showDiagram = async (page: Page) => {
-  await closeSheet(page)
-  await showFrame(diagram(page))
-}
+const showDiagram = (page: Page) => showFrame(diagram(page))
+// 引く前に、引き出したパネル（幅 390）を閉じる。パネルを引き出すと、図の枠が上の半分に縮み、引く両端の箱が
+// 枠の外に出ていることがあるため（引いて動かすだけでは、パネルは開かない。それは別のテストで確かめる）
 const dragTo = async (page: Page, from: Locator, to: Locator | { dx: number; dy: number }) => {
   await closeSheet(page)
   await dragIn(page, diagram(page), from, to)
@@ -191,7 +190,7 @@ test('直接つなぐと、警告', async ({ page, signIn }) => {
   await openDiagram(page, placeId, 4)
   const pc = box(page, '機器: PC')
   const monitor = box(page, '機器: モニター')
-  const status = page.getByRole('status')
+  const status = page.getByRole('status', { name: '結線図の知らせ' })
 
   // 形の違うポートを、直接つなぐ → 知らせ。線は残る
   await dragTo(page, freePort(pc, 'LAN'), freePort(monitor, 'USB-C'))
@@ -213,7 +212,10 @@ test('直接つなぐと、警告', async ({ page, signIn }) => {
   await expect(status).toContainText(DIRECTION_NOTICE)
   await expect(await openListRows(page)).toHaveCount(2)
 
-  // 出力と入力では、出ない（知らせは、つなぐたびに置き換わる）
+  // 出力と入力では、出ない（知らせは、つなぐたびに置き換わる）。
+  // 幅 390 では、前につないだときに、引き始めた側の箱を見せるよう図が動いているので、全体を収めてから引く
+  await closeSheet(page)
+  await diagram(page).getByRole('button', { name: '全体を収める' }).click()
   await dragTo(page, freePort(box(page, '機器: レコーダー'), 'HDMI 出力'), freePort(monitor, 'HDMI 入力'))
   await choice(page).getByRole('button', { name: 'HDMI ケーブル', exact: true }).click()
   await expect(await openListRows(page)).toHaveCount(3)
@@ -528,19 +530,20 @@ test('幅 390 のタッチで、端子を順にタップしてつなぐ', async 
   expect((await getGraph(page, placeId)).connections).toHaveLength(1)
 })
 
-test('つなぎ方を選ぶ内容が出ても、図の位置と大きさが変わらない', async ({ page, signIn }) => {
+test('つなぎ方を選ぶ内容が出ても、図を押し下げない（広い画面では、枠も箱も動かない）', async ({ page, signIn }, testInfo) => {
   await signIn(page)
   const [pcDef, monitorDef] = await Promise.all([PC, MONITOR].map((d) => createDefinition(page, d)))
   const placeId = await createPlace(page, '居間')
   await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
   await addItem(page, placeId, { definition_id: monitorDef.id, x: 400, y: 0 })
   await openDiagram(page, placeId, 2)
-  await closeSheet(page)
+  const pc = box(page, '機器: PC')
   const monitor = box(page, '機器: モニター')
   // 図の枠と、箱の画面の上の位置と大きさ（止まってから測る）
   await center(monitor)
   const frameBefore = await diagram(page).boundingBox()
   const boxBefore = await monitor.boundingBox()
+  if (!frameBefore) throw new Error('図の枠がありません')
   // ページは、縦にも横にもスクロールしない
   const noScroll = () =>
     page.evaluate(
@@ -548,25 +551,97 @@ test('つなぎ方を選ぶ内容が出ても、図の位置と大きさが変�
     )
   expect(await noScroll()).toBe(true)
 
-  await dragTo(page, freePort(box(page, '機器: PC'), 'HDMI 出力'), freePort(monitor, 'HDMI 入力'))
+  await dragTo(page, freePort(pc, 'HDMI 出力'), freePort(monitor, 'HDMI 入力'))
   await expect(choice(page)).toBeVisible()
-  expect(await diagram(page).boundingBox()).toEqual(frameBefore)
-  expect(await monitor.boundingBox()).toEqual(boxBefore)
   expect(await noScroll()).toBe(true)
-  // パネルの外に見えている図（枠の上の端の近く）は、押せる（パネルや、ほかのものに覆われていない）。
-  // 幅 390 では、下から引き出したパネルが、図の下の 6 割に重なっている
-  const f = frameBefore ?? { x: 0, y: 0, width: 0, height: 0 }
-  const reachable = await page.evaluate(
-    ([x, y]) => document.elementFromPoint(x, y)?.closest('[role="region"][aria-label="結線図"]') !== null,
-    [f.x + f.width / 2, f.y + 80],
-  )
-  expect(reachable).toBe(true)
-  // やめると、つなぐ前に戻る（図はそのまま）
+  if (testInfo.project.name === 'desktop') {
+    expect(await diagram(page).boundingBox()).toEqual(frameBefore)
+    expect(await monitor.boundingBox()).toEqual(boxBefore)
+  } else {
+    // 幅 390：パネルを引き出すと、図の枠は、上の帯とパネルの間に縮む（上の端と幅は、そのまま）。
+    // 線を引き始めた側の箱は、縮んだ枠の中に見えていて、押せる
+    await expect.poll(async () => (await diagram(page).boundingBox())?.height).toBeLessThan(frameBefore.height)
+    const shrunk = await diagram(page).boundingBox()
+    expect(shrunk?.y).toBe(frameBefore.y)
+    expect(shrunk?.width).toBe(frameBefore.width)
+    const panelBox = await sidePanel(page).boundingBox()
+    expect((shrunk?.y ?? 0) + (shrunk?.height ?? 0)).toBeLessThanOrEqual((panelBox?.y ?? 0) + 1)
+    await center(pc)
+    expect(await pressable(diagram(page), pc)).toBe(true)
+  }
+  // やめると、つなぐ前に戻る（図は押し下げない）
   await choice(page).getByRole('button', { name: 'やめる' }).click()
   await expect(choice(page)).toHaveCount(0)
   await expect(sidePanel(page).getByText('図の中の箱か線を選んでください')).toBeVisible()
-  expect(await diagram(page).boundingBox()).toEqual(frameBefore)
-  expect(await monitor.boundingBox()).toEqual(boxBefore)
+  if (testInfo.project.name === 'desktop') {
+    expect(await diagram(page).boundingBox()).toEqual(frameBefore)
+    expect(await monitor.boundingBox()).toEqual(boxBefore)
+  }
+})
+
+test('幅 390：パネルを引き出しても、選んだ箱と、置いた箱が見えて、押せる', async ({ page, signIn }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', '下から引き出す形だけ')
+  await signIn(page)
+  const ids = await Promise.all([PC, MONITOR, ROUTER].map((d) => createDefinition(page, d)))
+  const placeId = await createPlace(page, '居間')
+  // 縦に並べる（選んだ下の箱が、引き出したパネルの位置に来るように）
+  await addItem(page, placeId, { definition_id: ids[0].id, x: 0, y: 0 })
+  await addItem(page, placeId, { definition_id: ids[1].id, x: 0, y: 700 })
+  await openDiagram(page, placeId, 2)
+  const monitor = box(page, '機器: モニター')
+  await expect(sidePanel(page).getByRole('button', { name: 'パネルを開く' })).toBeVisible()
+
+  // 下の箱をタップして選ぶ → パネルが開く → 選んだ箱は、縮んだ枠の中に見えていて、押せる
+  await monitor.getByText('モニター', { exact: true }).tap()
+  await expect(panel(page).getByRole('heading', { name: '機器: モニター' })).toBeVisible()
+  await center(monitor)
+  expect(await pressable(diagram(page), monitor)).toBe(true)
+
+  // パネルを開いたまま、「足す」から置く → 置いた箱は、枠の中に見えていて、押せる
+  await openTab(page, '足す')
+  const form = sidePanel(page).getByRole('region', { name: '実物を置く' })
+  await form.getByRole('radio', { name: '機器 ルーター' }).check()
+  await form.getByRole('button', { name: '置く', exact: true }).click()
+  await expect(form.getByRole('status')).toHaveText('置きました：ルーター')
+  const router = box(page, '機器: ルーター')
+  await expect(router).toBeVisible()
+  await expect.poll(() => insideFrame(page, router), 'ルーターが、縮んだ枠の中にある').toBe(true)
+  await center(router)
+  expect(await pressable(diagram(page), router)).toBe(true)
+})
+
+test('箱を引いて動かすだけでは、パネルを開かない。同じ箱を押し直すと、「選択」に切り替わって開く', async ({ page, signIn }) => {
+  await signIn(page)
+  const [pcDef, monitorDef] = await Promise.all([PC, MONITOR].map((d) => createDefinition(page, d)))
+  const placeId = await createPlace(page, '居間')
+  await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
+  await addItem(page, placeId, { definition_id: monitorDef.id, x: 400, y: 0 })
+  await openDiagram(page, placeId, 2)
+  const pc = box(page, '機器: PC')
+  const title = pc.getByText('PC', { exact: true })
+  const opener = sidePanel(page).getByRole('button', { name: 'パネルを開く' })
+  const selectionTab = sidePanel(page).getByRole('tab', { name: '選択' })
+
+  // 広い画面では「一覧」のタブ、幅 390 では閉じたパネル、から始める
+  const narrow = (page.viewportSize()?.width ?? 0) < 768
+  if (narrow) await expect(opener).toBeVisible()
+  else await openTab(page, '一覧')
+  await dragTo(page, title, { dx: 60, dy: 80 })
+  await expect.poll(async () => (await boxAt(pc)).y).toBeGreaterThan(0)
+  if (narrow) await expect(opener).toBeVisible()
+  else await expect(sidePanel(page).getByRole('tab', { name: '一覧' })).toHaveAttribute('aria-selected', 'true')
+  await expect(panel(page)).toHaveCount(0)
+
+  // 押すと、選ばれて、「選択」のタブに切り替わる（幅 390 では開く）
+  await title.click()
+  await expect(selectionTab).toHaveAttribute('aria-selected', 'true')
+  await expect(panel(page).getByRole('heading', { name: '機器: PC' })).toBeVisible()
+  // 選んだまま「一覧」へ移る（幅 390 では、たたむ）→ 同じ箱を押し直す → また「選択」に切り替わって開く
+  if (narrow) await closeSheet(page)
+  else await openTab(page, '一覧')
+  await title.click()
+  await expect(selectionTab).toHaveAttribute('aria-selected', 'true')
+  await expect(panel(page).getByRole('heading', { name: '機器: PC' })).toBeVisible()
 })
 
 test('横に 3 台：左の出力と右の入力の線は、真ん中の箱の上か下を回る', async ({ page, signIn }) => {

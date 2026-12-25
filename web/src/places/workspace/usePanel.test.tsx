@@ -62,3 +62,33 @@ describe('usePanel', () => {
     expect(localStorage.getItem('cx.panel')).toBe('open')
   })
 })
+
+describe('usePanel と幅の境目', () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => localStorage.clear())
+
+  test('狭い側へまたぐと閉じ、広い側へ戻ると、覚えた値に戻る', () => {
+    let narrow = false
+    const listeners = new Set<() => void>()
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() {
+        return narrow
+      },
+      media: query,
+      addEventListener: (_: string, f: () => void) => listeners.add(f),
+      removeEventListener: (_: string, f: () => void) => listeners.delete(f),
+    }))
+    const { result } = renderHook(() => usePanel())
+    expect(result.current.open).toBe(true)
+    act(() => {
+      narrow = true
+      listeners.forEach((f) => f())
+    })
+    expect(result.current.open).toBe(false)
+    act(() => {
+      narrow = false
+      listeners.forEach((f) => f())
+    })
+    expect(result.current.open).toBe(true)
+  })
+})

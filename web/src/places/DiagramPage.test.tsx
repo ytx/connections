@@ -227,7 +227,7 @@ describe('DiagramPage', () => {
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
     await r.user.click(screen.getByRole('button', { name: '直接つなぐ' }))
-    const status = await screen.findByRole('status')
+    const status = await screen.findByRole('status', { name: '結線図の知らせ' })
     expect(status).toHaveTextContent('形が合っていません（LAN（RJ45） と USB-C）。つないだままにできます')
     await r.user.click(within(status).getByRole('button', { name: '知らせを閉じる' }))
     expect(screen.queryByText(/形が合っていません/)).not.toBeInTheDocument()

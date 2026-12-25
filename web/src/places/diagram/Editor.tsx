@@ -10,6 +10,7 @@ import DiagramSelectionTab from './DiagramSelectionTab'
 import type { Box, Line, Move, Selection } from './model'
 import { placeNear } from './placement'
 import { useDiagramActions } from './useDiagramActions'
+import type { ShowRequest } from './useDiagramView'
 
 type Props = {
   graph: Graph
@@ -55,11 +56,29 @@ export default function Editor({ graph, boxes, lines, onMove, refresh, notice }:
   const paneFocused = useRef(false)
 
   const current = selection && exists(selection, boxes, lines) ? selection : null
-  // 図で何かを選んだら、「選択」のタブへ（たたんであれば開く）。選択を外しても、タブは変えない
+  // 見せたい箱（図が、見えていなければ、倍率を変えずに見える位置へ動かす）
+  const [show, setShow] = useState<ShowRequest | null>(null)
+  const showBoxes = (ids: number[]) => setShow((prev) => ({ ids, seq: (prev?.seq ?? 0) + 1 }))
+  // 選んだものを、「選択」のタブに出し（たたんであれば開く）、図の中で見えるようにする。
+  // 線は、両端の箱（ケーブルの箱は描かない）
+  const showSelection = (s: Selection) => {
+    reveal('selection')
+    const line = s.type === 'line' ? lines.find((l) => l.key === s.key) : undefined
+    showBoxes(s.type === 'item' ? [s.itemId] : line ? [line.from.item_id, line.to.item_id] : [])
+  }
+  // 下の effect が読む、いまの値（effect を、選んでいるものの key が変わったときだけ走らせるため）
+  const latest = useRef({ current, showSelection })
+  useEffect(() => {
+    latest.current = { current, showSelection }
+  })
+  // 図で何かを選んだら（押した、キーボードで選んだ）、「選択」のタブへ。選択を外しても、タブは変えない。
+  // 箱を引いて動かすだけでは、選ばれない（Diagram の selectNodesOnDrag）ので、開かない
   const selectedKey = current ? keyOf(current) : null
   useEffect(() => {
-    if (selectedKey !== null) reveal('selection')
-  }, [selectedKey, reveal])
+    // 選んでいるものが変わったときだけ（同じものを押し直したときは、onPick が受け持つ）
+    const { current: now, showSelection: showNow } = latest.current
+    if (selectedKey !== null && now) showNow(now)
+  }, [selectedKey])
   useEffect(() => {
     if (current && focusHeading.current) selectionHeading.current?.focus()
     focusHeading.current = false
@@ -127,7 +146,7 @@ export default function Editor({ graph, boxes, lines, onMove, refresh, notice }:
           onSelect={(s) => {
             focusHeading.current = true
             setSelection(s)
-            reveal('selection')
+            showSelection(s)
           }}
         />
       ),
@@ -153,7 +172,7 @@ export default function Editor({ graph, boxes, lines, onMove, refresh, notice }:
               {actions.message}
             </p>
           )}
-          <div role="status" className={actions.notice.length > 0 ? 'notice diagram-notice' : 'diagram-notice-empty'}>
+          <div role="status" aria-label="結線図の知らせ" className={actions.notice.length > 0 ? 'notice diagram-notice' : 'diagram-notice-empty'}>
             {actions.notice.length > 0 && (
               <>
                 <ul>
@@ -184,7 +203,11 @@ export default function Editor({ graph, boxes, lines, onMove, refresh, notice }:
               if (actions.busy) return
               setConnecting({ a, b })
               reveal('selection')
+              // 両端の箱を見せる（入りきらなければ、引き始めた側）
+              showBoxes([a.item_id, b.item_id])
             }}
+            onPick={showSelection}
+            show={show}
             connectable={connecting === null && !actions.busy}
             viewRef={viewRef}
             reveal={actions.placed}

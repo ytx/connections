@@ -100,3 +100,18 @@ export async function closeSheet(page: Page) {
   if (await closer.isVisible()) await closer.click()
   await expect(sidePanel(page).getByRole('button', { name: 'パネルを開く' })).toBeVisible()
 }
+
+// 箱の中心が、図の枠（いまの大きさ）の中に見えていて、押せるか（その点の要素が、箱か、箱の中の要素）。
+// 幅 390 で、パネルを引き出した後に、選んだ箱や置いた箱が、パネルや枠の外に隠れていないことを確かめる
+export async function pressable(frame: Locator, b: Locator): Promise<boolean> {
+  const f = await frame.boundingBox()
+  if (!f) return false
+  return b.evaluate((el, f) => {
+    const r = el.getBoundingClientRect()
+    const x = r.left + r.width / 2
+    const y = r.top + r.height / 2
+    if (x < f.x || x > f.x + f.width || y < f.y || y > f.y + f.height) return false
+    const hit = document.elementFromPoint(x, y)
+    return hit !== null && el.contains(hit)
+  }, f)
+}

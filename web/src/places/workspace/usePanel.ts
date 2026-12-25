@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactNode } from 'react'
-import { isSheet } from './media'
+import { isSheet, useSheet } from './media'
 
 // 左のパネルのタブ。並びと中身は、図の画面（結線図、配置図）が決める
 export type PanelTabId = 'selection' | 'list' | 'add' | 'manage'
@@ -27,9 +27,16 @@ function writeOpen(open: boolean) {
 
 // 左のパネルの開閉と、選んでいるタブ。
 // 幅 768 px 未満（下から引き出す形）では、閉じた形（タブの帯だけ）で始め、開閉を覚えない
-// （広い画面で開いたままにしていても、スマホで開くたびに図の 6 割を覆わないように）
+// （広い画面で開いたままにしていても、スマホで開くたびに図の半分を使わないように）。
+// 幅が境目をまたいだときも同じ：狭い側へ移ったら閉じ、広い側へ戻ったら、覚えた値に戻す
 export function usePanel() {
-  const [open, setOpenState] = useState(() => !isSheet() && readOpen())
+  const sheet = useSheet()
+  const [open, setOpenState] = useState(() => !sheet && readOpen())
+  const [shownSheet, setShownSheet] = useState(sheet)
+  if (shownSheet !== sheet) {
+    setShownSheet(sheet)
+    setOpenState(!sheet && readOpen())
+  }
   const [tab, setTab] = useState<PanelTabId>('selection')
   const setOpen = useCallback((next: boolean) => {
     setOpenState(next)

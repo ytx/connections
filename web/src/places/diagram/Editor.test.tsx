@@ -9,13 +9,17 @@ import { toDiagram } from './model'
 
 // 図はにせもの。箱を選ぶ、線を引く、を押しボタンで起こす
 vi.mock('./Diagram', () => ({
-  default: ({ onSelectionChange, onConnect, viewRef, selection }: DiagramProps) => {
+  default: ({ onSelectionChange, onConnect, onPick, viewRef, selection, show }: DiagramProps) => {
     viewRef.current = { center: () => ({ x: 0, y: 0 }), rects: () => [] }
     return (
       <div role="region" aria-label="結線図">
         <p>{`選択 ${selection ? JSON.stringify(selection) : 'なし'}`}</p>
+        <p>{`見せる ${show ? `${show.ids.join(',')} #${show.seq}` : 'なし'}`}</p>
         <button type="button" onClick={() => onSelectionChange({ type: 'item', itemId: 1 })}>
           PC を選ぶ
+        </button>
+        <button type="button" onClick={() => onPick?.({ type: 'item', itemId: 1 })}>
+          PC を押す
         </button>
         <button type="button" onClick={() => onConnect({ item_id: 1, port_id: 11 }, { item_id: 2, port_id: 21 })}>
           PC の HDMI 出力からモニターの HDMI 入力へ引く
@@ -76,7 +80,9 @@ describe('Editor（結線図の、左のパネル）', () => {
     const r = renderEditor()
     await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
     await r.user.click(tab('足す'))
-    const before = frame().parentElement?.parentElement?.innerHTML
+    // 図の枠の HTML（にせものの図が出す「見せる」の行は、頼むたびに変わるので除く）
+    const frameHtml = () => (frame().parentElement?.parentElement?.innerHTML ?? '').replace(/見せる [^<]*/, '')
+    const before = frameHtml()
     await r.user.click(screen.getByRole('button', { name: 'PC の HDMI 出力からモニターの HDMI 入力へ引く' }))
     expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
     const choose = within(panel()).getByRole('region', { name: 'つなぎ方を選ぶ' })
@@ -84,7 +90,7 @@ describe('Editor（結線図の、左のパネル）', () => {
     expect(within(choose).getByRole('button', { name: '直接つなぐ' })).toHaveFocus()
     expect(within(choose).getByRole('heading', { name: 'ケーブルをはさむ' })).toBeInTheDocument()
     // 図の枠（とその中）は、引く前と同じ
-    expect(frame().parentElement?.parentElement?.innerHTML).toBe(before)
+    expect(frameHtml()).toBe(before)
     expect(within(frame()).queryByText('つなぎ方を選ぶ')).not.toBeInTheDocument()
     await r.user.click(within(choose).getByRole('button', { name: 'やめる' }))
     expect(within(panel()).queryByRole('region', { name: 'つなぎ方を選ぶ' })).not.toBeInTheDocument()
@@ -129,5 +135,38 @@ describe('Editor（結線図の、左のパネル）', () => {
     expect(within(panel()).getByRole('textbox', { name: '名前' })).toHaveValue('書斎の PC')
     await r.user.click(tab('足す'))
     await waitFor(() => expect(within(panel()).getByRole('textbox', { name: '名前（任意）' })).toHaveValue('予備'))
+  })
+
+  test('つなぎ方を選んで、やめても、選んだ実物の名前の書きかけが残る', async () => {
+    const r = renderEditor()
+    await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
+    await r.user.type(within(panel()).getByRole('textbox', { name: '名前' }), '書きかけ')
+    await r.user.click(screen.getByRole('button', { name: 'PC の HDMI 出力からモニターの HDMI 入力へ引く' }))
+    // つなぎ方を選ぶ間は、選んだものの欄は見えない
+    expect(within(panel()).queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
+    await r.user.click(within(panel()).getByRole('button', { name: 'やめる' }))
+    expect(within(panel()).getByRole('textbox', { name: '名前' })).toHaveValue('書きかけ')
+  })
+
+  test('選んでいる箱を、「一覧」のタブやたたんだ状態から押し直すと、「選択」に切り替わって開く', async () => {
+    const r = renderEditor()
+    await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
+    await r.user.click(tab('一覧'))
+    await r.user.click(screen.getByRole('button', { name: 'PC を押す' }))
+    expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
+    await r.user.click(within(panel()).getByRole('button', { name: 'パネルをたたむ' }))
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    await r.user.click(screen.getByRole('button', { name: 'PC を押す' }))
+    expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
+    expect(within(panel()).getByRole('region', { name: '選んだもの' })).toBeVisible()
+  })
+
+  test('選んだ箱、線の両端、つなぐ両端（引き始めた側が先）を、図に見せるよう頼む', async () => {
+    const r = renderEditor()
+    expect(screen.getByText('見せる なし')).toBeInTheDocument()
+    await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
+    expect(screen.getByText(/^見せる 1 #/)).toBeInTheDocument()
+    await r.user.click(screen.getByRole('button', { name: 'PC の HDMI 出力からモニターの HDMI 入力へ引く' }))
+    expect(screen.getByText(/^見せる 1,2 #/)).toBeInTheDocument()
   })
 })

@@ -18,6 +18,9 @@ export const MIN_ZOOM = 0.2
 
 type Bounds = { x: number; y: number; width: number; height: number }
 
+// 見せたい箱（実物の id。先頭を優先）。頼むたびに新しいもの（seq で見分ける）
+export type ShowRequest = { ids: number[]; seq: number }
+
 function union(rects: Bounds[]): Bounds | null {
   if (rects.length === 0) return null
   const x0 = Math.min(...rects.map((r) => r.x))
@@ -30,7 +33,11 @@ function union(rects: Bounds[]): Bounds | null {
 // いまの見え方（見えている範囲の中央、箱の位置と大きさ）を、図の外へ渡す（実物を置く位置を決めるため）。
 // あわせて、全体を収める（fit）。React Flow の fitView は箱だけを見るので、両端が同じ側の線が箱の外側を回る
 // 通り道と、その外側のラベルが、図の外へはみ出す。そこで、描いた線とラベルの範囲も含めて収める
-export function useDiagramView<N extends Node, E extends Edge>(viewRef: RefObject<DiagramView | null>, measured: boolean) {
+export function useDiagramView<N extends Node, E extends Edge>(
+  viewRef: RefObject<DiagramView | null>,
+  measured: boolean,
+  showRequest: ShowRequest | null = null,
+) {
   const wrapper = useRef<HTMLDivElement>(null)
   const instance = useRef<ReactFlowInstance<N, E> | null>(null)
   const onInit = useCallback((i: ReactFlowInstance<N, E>) => {
@@ -94,6 +101,60 @@ export function useDiagramView<N extends Node, E extends Edge>(viewRef: RefObjec
     return () => cancelAnimationFrame(frame)
   }, [measured, fitted, fit])
 
+  // 見せたい箱が、いまの枠に全部は見えていなければ、倍率を変えずに、その中央を枠の中央へ動かす。
+  // 今の倍率で全部が入りきらないときは、先頭の箱（線を引き始めた側）を見せる。見えていれば、動かさない
+  const show = useCallback((ids: number[]) => {
+    const i = instance.current
+    const root = wrapper.current
+    if (!i || !root || root.clientWidth === 0 || root.clientHeight === 0) return
+    const rects = ids.flatMap((id) => {
+      const n = i.getNode(nodeId(id))
+      const width = n?.measured?.width
+      const height = n?.measured?.height
+      return n && width && height ? [{ ...n.position, width, height }] : []
+    })
+    const all = union(rects)
+    if (!all) return
+    const viewport = i.getViewport()
+    const view = visibleRect(viewport, root.clientWidth, root.clientHeight)
+    if (insideRect(view, all)) return
+    const fits = all.width <= view.width && all.height <= view.height
+    const target = fits ? all : rects[0]
+    if (!fits && insideRect(view, target)) return
+    void i.setCenter(target.x + target.width / 2, target.y + target.height / 2, { zoom: viewport.zoom })
+  }, [])
+
+  // 頼まれたら、次の描画で見せる。あわせて、その後に枠の大きさが変わったとき（狭い画面で、パネルが開いて枠が縮んだ）に、
+  // もう 1 回だけ見せる。利用者が自分で図を動かしたら、取りやめる（引き戻さない）
+  // （showRequest は、頼むたびに新しいものを渡す。同じものなら、頼み直さない）
+  const pending = useRef<number[] | null>(null)
+  useEffect(() => {
+    if (!showRequest) return
+    const { ids } = showRequest
+    pending.current = ids
+    const frame = requestAnimationFrame(() => show(ids))
+    return () => cancelAnimationFrame(frame)
+  }, [showRequest, show])
+  useEffect(() => {
+    const root = wrapper.current
+    if (!root || typeof ResizeObserver !== 'function') return
+    let size = `${root.clientWidth}x${root.clientHeight}`
+    const observer = new ResizeObserver(() => {
+      const now = `${root.clientWidth}x${root.clientHeight}`
+      if (now === size) return
+      size = now
+      const ids = pending.current
+      pending.current = null
+      if (ids) requestAnimationFrame(() => show(ids))
+    })
+    observer.observe(root)
+    return () => observer.disconnect()
+  }, [show])
+  // 利用者が動かし始めた（event がある）。プログラムで動かしたとき（setCenter、収め直し）は event が無い
+  const onMoveStart = useCallback((event: unknown) => {
+    if (event) pending.current = null
+  }, [])
+
   useImperativeHandle(
     viewRef,
     () => ({
@@ -106,7 +167,7 @@ export function useDiagramView<N extends Node, E extends Edge>(viewRef: RefObjec
     }),
     [rects],
   )
-  return { wrapper, onInit, fit, reveal, fitted }
+  return { wrapper, onInit, fit, reveal, fitted, onMoveStart }
 }
 
 // 置いたばかりの実物（itemId）の箱を、React Flow が測り終えてから見せる（取り直しで箱が現れた後）。見せたら onRevealed

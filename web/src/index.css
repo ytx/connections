@@ -1652,6 +1652,7 @@ input[type='checkbox'] {
   --bar-height: 3rem;
   --panel-width: 360px;
   --sheet-bar-height: 48px;
+  --sheet-open-height: 50dvh;
   display: flex;
   flex-direction: column;
   height: 100dvh;
@@ -1914,8 +1915,8 @@ input[type='checkbox'] {
   margin: 2rem 1rem;
 }
 
-/* 幅 768 px 未満：パネルは、下から引き出す形。閉じているときは、タブの帯だけ（48 px）。
-   開くと、画面の高さの 6 割。図の枠の大きさは変えない（帯の分を除いた残り）。開いたパネルは、図の上に重なる */
+/* 幅 768 px 未満：パネルは、下から引き出す形。閉じているときは、タブの帯だけ（48 px）で、図はその上の全部。
+   開くと、画面の高さの 5 割。図に重ねず、図の枠は、上の帯とパネルの間の残りに縮む */
 @media (max-width: 767.98px) {
   .workspace-body {
     display: block;
@@ -1924,6 +1925,10 @@ input[type='checkbox'] {
   .workspace-frame {
     position: absolute;
     inset: 0 0 var(--sheet-bar-height);
+  }
+
+  .workspace-body:not(.workspace-panel-closed) .workspace-frame {
+    bottom: var(--sheet-open-height);
   }
 
   .topbar-back-text,
@@ -1964,7 +1969,7 @@ input[type='checkbox'] {
 }
 
 .side-panel-sheet.side-panel-open {
-  height: 60dvh;
+  height: var(--sheet-open-height);
 }
 
 .side-panel-sheet .side-panel-tabs {
