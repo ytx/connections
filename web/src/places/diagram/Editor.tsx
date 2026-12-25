@@ -109,8 +109,8 @@ export default function Editor({ graph, boxes, lines, onMove, refresh, notice }:
       placeId={graph.place.id}
       placeName={graph.place.name}
       current="diagram"
-      rooms={graph.rooms}
       tabs={tabs}
+      noticeLabel="結線図の知らせ"
       tab={panel.tab}
       onTab={panel.setTab}
       open={panel.open}
@@ -123,7 +123,7 @@ export default function Editor({ graph, boxes, lines, onMove, refresh, notice }:
               {actions.message}
             </p>
           )}
-          <div role="status" aria-label="結線図の知らせ" className={actions.notice.length > 0 ? 'notice diagram-notice' : 'diagram-notice-empty'}>
+          <div role="status" className={actions.notice.length > 0 ? 'notice diagram-notice' : 'diagram-notice-empty'}>
             {actions.notice.length > 0 && (
               <>
                 <ul>

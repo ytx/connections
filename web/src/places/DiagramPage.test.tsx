@@ -58,13 +58,12 @@ describe('DiagramPage', () => {
     expect(screen.getByRole('link', { name: '場所の一覧へ' })).toHaveAttribute('href', '/places')
   })
 
-  test('帯に「結線図」（aria-current）と「配置図」の選び（部屋の名前）が出る', async () => {
+  test('帯に「結線図」（aria-current）と「配置図」のリンク。部屋のメニューは出さない', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(graphOf({ rooms: [roomOf({ id: 4 })] })) })
     renderAt('/places/1')
     expect(await screen.findByRole('link', { name: '結線図' })).toHaveAttribute('aria-current', 'page')
-    const select = screen.getByRole('combobox', { name: '配置図' })
-    expect(select).not.toHaveAttribute('aria-current')
-    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['書斎'])
+    expect(screen.getByRole('link', { name: '配置図' })).toHaveAttribute('href', '/places/1/plan')
+    expect(screen.queryByRole('button', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
   })
 
   test('無い場所（404）は「場所が見つかりません」と、一覧へのリンク', async () => {
@@ -228,7 +227,7 @@ describe('DiagramPage', () => {
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
     await r.user.click(screen.getByRole('button', { name: '直接つなぐ' }))
-    const status = await screen.findByRole('status', { name: '結線図の知らせ' })
+    const status = await waitFor(() => within(screen.getByRole('region', { name: '結線図の知らせ' })).getByRole('status'))
     expect(status).toHaveTextContent('形が合っていません（LAN（RJ45） と USB-C）。つないだままにできます')
     await r.user.click(within(status).getByRole('button', { name: '知らせを閉じる' }))
     expect(screen.queryByText(/形が合っていません/)).not.toBeInTheDocument()

@@ -98,6 +98,7 @@ export default function PlanEditor({ graph, plan, panel, notice }: Props) {
       rooms={graph.rooms}
       roomId={plan.room.id}
       tabs={tabs}
+      noticeLabel="配置図の知らせ"
       tab={panel.tab}
       onTab={panel.setTab}
       open={panel.open}
@@ -106,12 +107,12 @@ export default function PlanEditor({ graph, plan, panel, notice }: Props) {
         <>
           {notice}
           {save.failed && (
-            <p role="alert" aria-label="配置図の知らせ" className="error">
+            <p role="alert" className="error">
               位置を保存できませんでした
             </p>
           )}
           {actions.message && (
-            <p role="alert" aria-label="配置図の知らせ" className="error">
+            <p role="alert" className="error">
               {actions.message}
             </p>
           )}

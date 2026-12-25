@@ -30,6 +30,7 @@ function PlanFrameOnly({ graph, panel, notice, children }: { graph: Graph; panel
       rooms={graph.rooms}
       roomId={null}
       tabs={tabs}
+      noticeLabel="配置図の知らせ"
       tab="manage"
       onTab={panel.setTab}
       open={panel.open}
@@ -110,7 +111,7 @@ export default function PlanPage() {
   const roomId = params.roomId === undefined ? null : idFromParam(params.roomId)
   const room = roomId === null ? undefined : rooms.find((r) => r.id === roomId)
   const noticeNode = notice.text && (
-    <p role="alert" aria-label="配置図の知らせ" className="error">
+    <p role="alert" className="error">
       {notice.text}
     </p>
   )

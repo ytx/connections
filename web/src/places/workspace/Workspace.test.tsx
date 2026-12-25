@@ -12,7 +12,7 @@ describe('Workspace', () => {
         placeId={3}
         placeName="自宅"
         current="diagram"
-        rooms={[]}
+        noticeLabel="図の知らせ"
         tabs={[{ id: 'list', label: '一覧', content: <p>一覧の中身</p> }]}
         tab="list"
         onTab={onTab}
@@ -28,6 +28,7 @@ describe('Workspace', () => {
     expect(within(screen.getByRole('complementary', { name: 'パネル' })).getByText('一覧の中身')).toBeVisible()
     const frame = screen.getByRole('region', { name: '図のにせもの' }).parentElement
     expect(frame).toHaveClass('workspace-frame')
-    expect(within(frame as HTMLElement).getByRole('alert')).toHaveTextContent('位置を保存できませんでした')
+    const notices = within(frame as HTMLElement).getByRole('region', { name: '図の知らせ' })
+    expect(within(notices).getByRole('alert')).toHaveTextContent('位置を保存できませんでした')
   })
 })

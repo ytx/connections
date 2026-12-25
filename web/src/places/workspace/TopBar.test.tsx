@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 import { json, signedIn, stubApi } from '../../test/definitions'
 import { renderWithProviders } from '../../test/render'
@@ -22,68 +22,77 @@ function renderBar({ current = 'diagram', rooms = [{ id: 4, name: '書斎' }, { 
 }
 
 describe('TopBar', () => {
-  test('帯（navigation「場所」）に、一覧へ戻るリンク、場所の名前、「結線図」のリンク、「配置図」の選び', () => {
+  test('帯（navigation「場所」）に、一覧へ戻るリンク、場所の名前、「結線図」と「配置図」のリンク。結線図のページでは、部屋のメニューを出さない', () => {
     renderBar()
     const bar = screen.getByRole('navigation', { name: '場所' })
     expect(within(bar).getByRole('link', { name: '場所の一覧へ' })).toHaveAttribute('href', '/places')
     expect(within(bar).getByRole('heading', { level: 1, name: '自宅' })).toBeInTheDocument()
     expect(within(bar).getByRole('link', { name: '結線図' })).toHaveAttribute('aria-current', 'page')
     expect(within(bar).getByRole('link', { name: '結線図' })).toHaveAttribute('href', '/places/3')
-    const select = within(bar).getByRole('combobox', { name: '配置図' })
-    expect(select).not.toHaveAttribute('aria-current')
-    // 結線図のページでは、どの部屋も選んでいない（選ぶと、その部屋へ移る）
-    expect(select).toHaveDisplayValue('選ぶ')
-    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['書斎', '居間'])
+    expect(within(bar).getByRole('link', { name: '配置図' })).toHaveAttribute('href', '/places/3/plan')
+    expect(within(bar).getByRole('link', { name: '配置図' })).not.toHaveAttribute('aria-current')
+    expect(within(bar).queryByRole('button', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
   })
 
-  test('結線図のページで、部屋を選ぶと、その部屋の配置図へ移る', async () => {
-    const r = renderBar()
-    await r.user.selectOptions(screen.getByRole('combobox', { name: '配置図' }), '居間')
-    expect(r.path()).toBe('/places/3/plan/5')
-  })
-
-  test('配置図のページ：選びに aria-current と、いまの部屋。「結線図」のリンクには印が無い。ほかの部屋を選ぶと移る', async () => {
-    const r = renderBar({ current: 'plan', roomId: 4, route: '/places/3/plan/4' })
-    const select = screen.getByRole('combobox', { name: '配置図' })
-    expect(select).toHaveAttribute('aria-current', 'page')
-    expect(select).toHaveDisplayValue('書斎')
+  test('配置図のページ：「配置図」に aria-current。部屋のメニューのボタンは、いまの部屋の名前（名前は「部屋を選ぶ」）', () => {
+    renderBar({ current: 'plan', roomId: 5, route: '/places/3/plan/5' })
+    expect(screen.getByRole('link', { name: '配置図' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('link', { name: '結線図' })).not.toHaveAttribute('aria-current')
-    await r.user.selectOptions(select, '居間')
-    expect(r.path()).toBe('/places/3/plan/5')
+    const button = screen.getByRole('button', { name: '部屋を選ぶ' })
+    expect(button).toHaveTextContent('居間')
+    expect(button).toHaveAttribute('aria-haspopup', 'true')
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('list', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
   })
 
-  test('矢印キーで選びを動かしただけでは移らない。Enter で移る。移らずに離れると、いまの値に戻る', () => {
+  test('部屋のメニューを開くと、部屋のリンクが並ぶ（いまの部屋に aria-current）。押すと移り、閉じる', async () => {
     const r = renderBar({ current: 'plan', roomId: 4, route: '/places/3/plan/4' })
-    const select = screen.getByRole('combobox', { name: '配置図' })
-    // 閉じた選びで矢印キーを押すと、ブラウザは、押している間に値を替えて change を送る
-    fireEvent.keyDown(select, { key: 'ArrowDown' })
-    fireEvent.change(select, { target: { value: '5' } })
-    fireEvent.keyUp(select, { key: 'ArrowDown' })
-    expect(r.path()).toBe('/places/3/plan/4')
-    expect(select).toHaveDisplayValue('居間')
-    fireEvent.blur(select)
-    expect(select).toHaveDisplayValue('書斎')
-    fireEvent.keyDown(select, { key: 'ArrowDown' })
-    fireEvent.change(select, { target: { value: '5' } })
-    fireEvent.keyUp(select, { key: 'ArrowDown' })
-    fireEvent.keyDown(select, { key: 'Enter' })
+    const button = screen.getByRole('button', { name: '部屋を選ぶ' })
+    await r.user.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    const list = screen.getByRole('list', { name: '部屋を選ぶ' })
+    const links = within(list).getAllByRole('link')
+    expect(links.map((l) => [l.textContent, l.getAttribute('href'), l.getAttribute('aria-current')])).toEqual([
+      ['書斎', '/places/3/plan/4', 'page'],
+      ['居間', '/places/3/plan/5', null],
+    ])
+    await r.user.click(links[1])
     expect(r.path()).toBe('/places/3/plan/5')
+    expect(screen.queryByRole('list', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
   })
 
-  test('部屋が無いときは「（なし）」。結線図のページで選ぶと、配置図の入口へ移る', async () => {
-    const r = renderBar({ rooms: [] })
-    const select = screen.getByRole('combobox', { name: '配置図' })
-    expect(select).toHaveDisplayValue('（なし）')
-    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['（なし）'])
-    await r.user.selectOptions(select, within(select).getByRole('option', { name: '（なし）' }))
-    expect(r.path()).toBe('/places/3/plan')
+  test('部屋のメニュー：矢印キーで項目を移る。Esc で閉じてボタンへ戻る。外を押すと閉じる', async () => {
+    const r = renderBar({ current: 'plan', roomId: 4, route: '/places/3/plan/4' })
+    const button = screen.getByRole('button', { name: '部屋を選ぶ' })
+    button.focus()
+    await r.user.keyboard('{Enter}')
+    await r.user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('link', { name: '書斎' })).toHaveFocus()
+    await r.user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('link', { name: '居間' })).toHaveFocus()
+    await r.user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('link', { name: '書斎' })).toHaveFocus()
+    await r.user.keyboard('{ArrowUp}')
+    expect(screen.getByRole('link', { name: '居間' })).toHaveFocus()
+    await r.user.keyboard('{Escape}')
+    expect(screen.queryByRole('list', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
+    expect(button).toHaveFocus()
+    expect(r.path()).toBe('/places/3/plan/4')
+    await r.user.click(button)
+    expect(screen.getByRole('list', { name: '部屋を選ぶ' })).toBeInTheDocument()
+    await r.user.click(screen.getByRole('button', { name: '外のボタン' }))
+    expect(screen.queryByRole('list', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
   })
 
-  test('配置図の入口（部屋が無い）では、「（なし）」に aria-current', () => {
+  test('部屋が 1 つだけでも、メニューを出す。無い部屋を開いているときのボタンは「部屋を選ぶ」', () => {
+    renderBar({ current: 'plan', rooms: [{ id: 4, name: '書斎' }], roomId: 99, route: '/places/3/plan/99' })
+    expect(screen.getByRole('button', { name: '部屋を選ぶ' })).toHaveTextContent('部屋を選ぶ')
+  })
+
+  test('部屋が 1 つも無いとき（配置図の入口）は、メニューを出さない', () => {
     renderBar({ current: 'plan', rooms: [], route: '/places/3/plan' })
-    const select = screen.getByRole('combobox', { name: '配置図' })
-    expect(select).toHaveAttribute('aria-current', 'page')
-    expect(select).toHaveDisplayValue('（なし）')
+    expect(screen.getByRole('link', { name: '配置図' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('button', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
   })
 
   test('全体のメニュー：開くと、アプリの名前、場所・定義・探す・アカウント、ログアウト。Esc で閉じ、ボタンへ戻る', async () => {

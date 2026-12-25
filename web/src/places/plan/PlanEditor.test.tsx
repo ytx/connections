@@ -50,7 +50,19 @@ const ROOM_GONE = '部屋が見つかりません。ほかの画面で消され�
 const sidePanel = () => screen.getByRole('complementary', { name: 'パネル' })
 const tab = (name: string) => within(sidePanel()).getByRole('tab', { name })
 const shownTab = () => within(sidePanel()).getByRole('tabpanel')
-const roomSelect = () => screen.getByRole('combobox', { name: '配置図' })
+const roomButton = () => screen.getByRole('button', { name: '部屋を選ぶ' })
+// 帯の部屋のメニューを開いて、部屋のリンクを返す（閉じるときは Esc）
+async function roomLinks(r: { user: { click: (e: Element) => Promise<void> } }) {
+  if (roomButton().getAttribute('aria-expanded') !== 'true') await r.user.click(roomButton())
+  return within(screen.getByRole('list', { name: '部屋を選ぶ' })).getAllByRole('link')
+}
+async function chooseRoom(r: { user: { click: (e: Element) => Promise<void> } }, name: string) {
+  const link = (await roomLinks(r)).find((l) => l.textContent === name)
+  if (!link) throw new Error(`部屋のリンクがありません: ${name}`)
+  await r.user.click(link)
+}
+// 図の枠の知らせ（1 つの領域の中に、文が並ぶ）
+const planNotice = () => within(screen.getByRole('region', { name: '配置図の知らせ' }))
 async function openTab(r: { user: { click: (e: Element) => Promise<void> } }, name: string) {
   await r.user.click(tab(name))
   expect(tab(name)).toHaveAttribute('aria-selected', 'true')
@@ -116,8 +128,8 @@ describe('PlanEditor', () => {
     await r.user.type(screen.getByLabelText('奥行き（cm）'), '40')
     await r.user.click(within(screen.getByRole('region', { name: '家具を足す' })).getByRole('button', { name: '家具を足す' }))
     await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'))
-    expect(roomSelect()).toHaveDisplayValue('居間')
-    expect(screen.getByRole('alert', { name: '配置図の知らせ' })).toHaveTextContent(ROOM_GONE)
+    expect(roomButton()).toHaveTextContent('居間')
+    expect(planNotice().getByRole('alert')).toHaveTextContent(ROOM_GONE)
   })
 
   test('実物を回すときに部屋が消されていた（422 room_id）→ 理由の文を出して、入口へ。部屋が残っていなければ、作るフォームと文', async () => {
@@ -135,7 +147,7 @@ describe('PlanEditor', () => {
     await waitFor(() => expect(r.path()).toBe('/places/1/plan'))
     expect(await screen.findByText('部屋がありません')).toBeInTheDocument()
     expect(await within(shownTab()).findByRole('button', { name: '部屋を作る' })).toBeVisible()
-    expect(screen.getByRole('alert', { name: '配置図の知らせ' })).toHaveTextContent(ROOM_GONE)
+    expect(planNotice().getByRole('alert')).toHaveTextContent(ROOM_GONE)
   })
 
   test('理由の文は、部屋を切り替えたら消え、戻っても出ない', async () => {
@@ -154,10 +166,10 @@ describe('PlanEditor', () => {
     await r.user.click(within(panel).getByRole('button', { name: '削除を確定する' }))
     await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'))
     expect(await screen.findByText(ROOM_GONE)).toBeInTheDocument()
-    await r.user.selectOptions(roomSelect(), '寝室')
+    await chooseRoom(r, '寝室')
     await waitFor(() => expect(r.path()).toBe('/places/1/plan/6'))
     expect(screen.queryByText(ROOM_GONE)).not.toBeInTheDocument()
-    await r.user.selectOptions(roomSelect(), '居間')
+    await chooseRoom(r, '居間')
     await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'))
     expect(screen.queryByText(ROOM_GONE)).not.toBeInTheDocument()
   })
@@ -298,7 +310,7 @@ describe('PlanEditor', () => {
     await waitFor(() => expect(node).toHaveClass('selected'))
     for (let i = 0; i < 4; i++) fireEvent.keyDown(node, { key: 'ArrowRight' })
     await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'), { timeout: 3000 })
-    expect(await screen.findByRole('alert', { name: '配置図の知らせ' })).toHaveTextContent(ROOM_GONE)
+    expect(await waitFor(() => planNotice().getByRole('alert'))).toHaveTextContent(ROOM_GONE)
   })
 
   test('部屋の名前を変えるときに部屋が消されていた（404）→ 入口へ移り、理由の文', async () => {
@@ -316,7 +328,7 @@ describe('PlanEditor', () => {
     await r.user.click(screen.getByRole('button', { name: '名前と大きさを変える' }))
     await r.user.click(screen.getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'))
-    expect(await screen.findByRole('alert', { name: '配置図の知らせ' })).toHaveTextContent(ROOM_GONE)
+    expect(await waitFor(() => planNotice().getByRole('alert'))).toHaveTextContent(ROOM_GONE)
   })
 
   test('部屋を消すときに部屋が消されていた（404）→ 入口へ移り、理由の文', async () => {
@@ -334,7 +346,7 @@ describe('PlanEditor', () => {
     await r.user.click(screen.getByRole('button', { name: '部屋を消す' }))
     await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
     await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'))
-    expect(await screen.findByRole('alert', { name: '配置図の知らせ' })).toHaveTextContent(ROOM_GONE)
+    expect(await waitFor(() => planNotice().getByRole('alert'))).toHaveTextContent(ROOM_GONE)
   })
 
   test('位置を保存できなかった（部屋は残っている）→ 図の枠の知らせ。図は、そのまま', async () => {
@@ -352,8 +364,38 @@ describe('PlanEditor', () => {
     fireEvent.keyDown(node, { key: 'Enter' })
     await waitFor(() => expect(node).toHaveClass('selected'))
     for (let i = 0; i < 4; i++) fireEvent.keyDown(node, { key: 'ArrowRight' })
-    expect(await screen.findByRole('alert', { name: '配置図の知らせ' }, { timeout: 3000 })).toHaveTextContent('位置を保存できませんでした')
+    expect(await waitFor(() => planNotice().getByRole('alert'), { timeout: 3000 })).toHaveTextContent('位置を保存できませんでした')
     expect(r.path()).toBe('/places/1/plan/4')
     expect(screen.getByRole('region', { name: '配置図' }).closest('.workspace-frame')).not.toBeNull()
+  })
+
+  test('移ってきた理由の文と、位置を保存できなかった文は、1 つの知らせの領域に並ぶ', async () => {
+    let gone = false
+    const after = () => ({ ...full(), rooms: [full().rooms[1]], furniture: [], items: [itemOf({ id: 1, name: 'PC', room_id: 5, plan_x_cm: 100, plan_y_cm: 80 }), full().items[1]] })
+    stubApi({
+      'GET /api/places/1/graph': () => json(gone ? after() : full()),
+      'PUT /api/rooms/4': () => {
+        gone = true
+        return failure(404, 'NOT_FOUND')
+      },
+      'PUT /api/rooms/5/layout': () => failure(500, 'SERVER_ERROR'),
+    })
+    const r = renderAt('/places/1/plan/4')
+    await screen.findByRole('region', { name: '配置図' })
+    await openTab(r, '管理')
+    await r.user.click(screen.getByRole('button', { name: '名前と大きさを変える' }))
+    await r.user.click(screen.getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'))
+    const node = await waitFor(() => {
+      const n = nodeOf(r.container, 'item-1')
+      expect(n).not.toBeNull()
+      return n!
+    })
+    node.focus()
+    fireEvent.keyDown(node, { key: 'Enter' })
+    await waitFor(() => expect(node).toHaveClass('selected'))
+    for (let i = 0; i < 4; i++) fireEvent.keyDown(node, { key: 'ArrowRight' })
+    await waitFor(() => expect(planNotice().getAllByRole('alert')).toHaveLength(2), { timeout: 3000 })
+    expect(planNotice().getAllByRole('alert').map((a) => a.textContent)).toEqual([ROOM_GONE, '位置を保存できませんでした'])
   })
 })

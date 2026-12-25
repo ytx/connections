@@ -19,6 +19,7 @@ import {
   diagram,
   dragIn,
   expectBoxAt,
+  expectDragKeepsPanel,
   freePort,
   line,
   lines,
@@ -190,7 +191,7 @@ test('直接つなぐと、警告', async ({ page, signIn }) => {
   await openDiagram(page, placeId, 4)
   const pc = box(page, '機器: PC')
   const monitor = box(page, '機器: モニター')
-  const status = page.getByRole('status', { name: '結線図の知らせ' })
+  const status = page.getByRole('region', { name: '結線図の知らせ' }).getByRole('status')
 
   // 形の違うポートを、直接つなぐ → 知らせ。線は残る
   await dragTo(page, freePort(pc, 'LAN'), freePort(monitor, 'USB-C'))
@@ -619,23 +620,17 @@ test('箱を引いて動かすだけでは、パネルを開かない。同じ�
   await openDiagram(page, placeId, 2)
   const pc = box(page, '機器: PC')
   const title = pc.getByText('PC', { exact: true })
-  const opener = sidePanel(page).getByRole('button', { name: 'パネルを開く' })
   const selectionTab = sidePanel(page).getByRole('tab', { name: '選択' })
-
-  // 広い画面では「一覧」のタブ、幅 390 では閉じたパネル、から始める
   const narrow = (page.viewportSize()?.width ?? 0) < 768
-  if (narrow) await expect(opener).toBeVisible()
-  else await openTab(page, '一覧')
-  await dragTo(page, title, { dx: 60, dy: 80 })
-  await expect.poll(async () => (await boxAt(pc)).y).toBeGreaterThan(0)
-  if (narrow) await expect(opener).toBeVisible()
-  else await expect(sidePanel(page).getByRole('tab', { name: '一覧' })).toHaveAttribute('aria-selected', 'true')
-  await expect(panel(page)).toHaveCount(0)
 
-  // 押すと、選ばれて、「選択」のタブに切り替わる（幅 390 では開く）
-  await title.click()
-  await expect(selectionTab).toHaveAttribute('aria-selected', 'true')
-  await expect(panel(page).getByRole('heading', { name: '機器: PC' })).toBeVisible()
+  // 引いて動かす → パネルは開かず、タブも変わらない。押すと、選ばれて、「選択」に切り替わる（幅 390 では開く）
+  await expectDragKeepsPanel(page, diagram(page), title, {
+    moved: async () => {
+      await expect.poll(async () => (await boxAt(pc)).y).toBeGreaterThan(0)
+    },
+    empty: '図の中の箱か線を選んでください',
+    heading: '機器: PC',
+  })
   // 選んだまま「一覧」へ移る（幅 390 では、たたむ）→ 同じ箱を押し直す → また「選択」に切り替わって開く
   if (narrow) await closeSheet(page)
   else await openTab(page, '一覧')

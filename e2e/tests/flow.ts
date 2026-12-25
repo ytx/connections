@@ -65,7 +65,7 @@ export async function boxAt(b: Locator): Promise<{ x: number; y: number }> {
 
 // ---- 結線図の中を探す（役割と名前、アプリが付けた title で。React Flow の内部のクラス名には頼らない） ----
 
-export const diagram = (page: Page) => page.getByRole('region', { name: '結線図' })
+export const diagram = (page: Page) => page.getByRole('region', { name: '結線図', exact: true })
 // 箱（node）。名前は「機器: PC」の形
 export const box = (page: Page, name: string) => diagram(page).getByRole('group', { name, exact: true })
 // 線（edge）。名前は「A の P — B の Q（ケーブル: …）」の形。箱の名前には「 — 」が無い
@@ -114,4 +114,44 @@ export async function pressable(frame: Locator, b: Locator): Promise<boolean> {
     const hit = document.elementFromPoint(x, y)
     return hit !== null && el.contains(hit)
   }, f)
+}
+
+// 箱を引いて動かすだけでは、パネルを開かない（幅 768 px 未満）・タブを切り替えない（広い画面。「一覧」のまま）。
+// 「選択」のタブには、選んでいない文（empty）が出たまま。その後、同じ箱（grip）を押すと、「選択」に切り替わって開き、
+// 見出し（heading）が出る。moved は、箱が動いたことを確かめる。結線図（diagram.spec.ts）と配置図（plan.spec.ts）で使う
+export async function expectDragKeepsPanel(
+  page: Page,
+  frame: Locator,
+  grip: Locator,
+  o: { moved: () => Promise<void>; empty: string; heading: string },
+) {
+  const panel = sidePanel(page)
+  const opener = panel.getByRole('button', { name: 'パネルを開く' })
+  const listTab = panel.getByRole('tab', { name: '一覧', exact: true })
+  const selectionTab = panel.getByRole('tab', { name: '選択', exact: true })
+  const chosen = page.getByRole('region', { name: '選んだもの' })
+  const narrow = (page.viewportSize()?.width ?? 0) < 768
+  // 閉じたパネル（幅 390）か、「一覧」のタブ（広い画面）から始める
+  const settle = async () => {
+    if (narrow) await closeSheet(page)
+    else await openTab(page, '一覧')
+  }
+
+  await settle()
+  await dragIn(page, frame, grip, { dx: 60, dy: 80 })
+  await o.moved()
+  if (narrow) await expect(opener).toBeVisible()
+  else await expect(listTab).toHaveAttribute('aria-selected', 'true')
+  await expect(chosen).toHaveCount(0)
+  // 「選択」のタブを開いて見ると、選んでいない文
+  await openTab(page, '選択')
+  await expect(panel.getByText(o.empty, { exact: true })).toBeVisible()
+  await expect(chosen).toHaveCount(0)
+
+  // 元の形に戻して、同じ箱を押す → 選ばれて、「選択」に切り替わる（幅 390 では開く）
+  await settle()
+  await grip.click()
+  await expect(selectionTab).toHaveAttribute('aria-selected', 'true')
+  await expect(chosen.getByRole('heading', { name: o.heading })).toBeVisible()
+  if (narrow) await expect(panel.getByRole('button', { name: 'パネルをたたむ' })).toBeVisible()
 }
