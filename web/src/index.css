@@ -2051,8 +2051,8 @@ input[type='checkbox'] {
   margin-top: 0.75rem;
 }
 
-.take-off .small {
-  margin: 0.25rem 0 0;
+.take-off .field-hint {
+  margin: 0 0 0.25rem;
 }
 
 /* 結線図の「足す」の、この図に無い実物と、部屋の実物をまとめて載せる */

@@ -22,7 +22,7 @@ function withPositions(graph: Graph, { diagramId, positions }: DiagramLayout): G
 // onMove は、送り先の図を引数で受ける（呼ぶ側の図が、その時点の図の id を渡す）。
 // ログインの切れ以外の失敗では onFailed を呼ぶ（図が別の画面で消されていないかを確かめる）。
 export function useLayoutSave(placeId: number, onFailed?: () => void) {
-  const { mutate, failed, variables, refresh } = useGraphSave<DiagramLayout>(placeId, {
+  const { mutate, failed, variables, refresh, dismiss } = useGraphSave<DiagramLayout>(placeId, {
     send: ({ diagramId, positions }) => saveDiagramLayout(diagramId, positions),
     apply: withPositions,
     previous: (graph, { diagramId, positions }) => ({
@@ -34,7 +34,8 @@ export function useLayoutSave(placeId: number, onFailed?: () => void) {
     onFailed,
   })
   const onMove = (diagramId: number, moves: Move[]) => mutate({ diagramId, positions: layoutPositions(moves) })
-  // 保存できなかった図（ログインの切れは除く。無ければ null）。知らせは、その図を見ている間だけ出す
+  // 保存できなかった図（ログインの切れは除く。無ければ null）。知らせは、その図を見ている間だけ出す。
+  // 図を切り替えたら、ページが dismiss で消す（戻ってきたときに、古い失敗の文を出し直さない）
   const failedOn = failed && variables ? variables.diagramId : null
-  return { onMove, failedOn, refresh }
+  return { onMove, failedOn, refresh, dismissFailure: dismiss }
 }

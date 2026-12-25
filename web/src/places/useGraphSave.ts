@@ -68,6 +68,7 @@ export function useGraphSave<V>(placeId: number, options: Options<V>) {
   })
 
   const failed = save.isError && codeOf(save.error) !== 'UNAUTHENTICATED'
-  // variables は、最後に送った値（失敗したときに、どこへ送ったものかを見分ける）
-  return { mutate: save.mutate, failed, variables: save.variables, refresh }
+  // variables は、最後に送った値（失敗したときに、どこへ送ったものかを見分ける）。
+  // dismiss は、失敗の印を消す（送っている途中の保存は、そのまま続く）
+  return { mutate: save.mutate, failed, variables: save.variables, refresh, dismiss: save.reset }
 }

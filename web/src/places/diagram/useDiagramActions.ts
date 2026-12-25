@@ -45,6 +45,9 @@ export type DiagramActions = {
 // サーバの TOO_MANY は、場所の数（20 個）と実物の数（300 個）で同じコード。ここは実物
 export const TOO_MANY_ITEMS_TEXT = 'この場所の実物は 300 個までです'
 
+// ケーブルを定義から替えたが、替わりのケーブルを開いている図に載せられなかった（替えたことは成功として扱う）
+export const SWAPPED_BUT_OFF_TEXT = 'ケーブルは替えましたが、この図に載せられませんでした。「足す」のタブから載せられます'
+
 export const PARTLY_UNPLUGGED_TEXT = '片方は外しましたが、もう片方を外せませんでした。もう一度、外してください'
 
 // ケーブルの線を外す途中で、1 つ目の結線は消えたが、2 つ目を消せなかった
@@ -99,6 +102,8 @@ export function useDiagramActions(
       const fields = e instanceof ApiFailure ? e.error.fields : {}
       if (Object.keys(fields).length > 0) {
         if ('diagram_id' in fields) recheck()
+        // 載せる実物が、ほかの画面で消されていた（「足す」の一覧に残さない）
+        else if ('items' in fields) refresh()
         return { ok: false, fields, top: null, closed: false }
       }
       return { ok: false, fields: {}, top: code === 'TOO_MANY' ? TOO_MANY_ITEMS_TEXT : messageFor(code), closed: false }
@@ -175,7 +180,9 @@ export function useDiagramActions(
             }
           }
         }),
-      // 定義から作った替わりのケーブルは、開いている図に載せる（サーバは、まだ、どの図にも載せないため）
+      // 定義から作った替わりのケーブルは、開いている図に載せる（サーバは、まだ、どの図にも載せないため。Task 6 でサーバの 1 回にまとめる）。
+      // 替えるのが成功したら、載せるのが失敗しても、成功として扱う（取り直し、知らせ）。載せる失敗は、ページに別の文で出す。
+      // 図が消されていた（404）なら確かめ直す。ログインの切れは、ほかの失敗と同じ扱い（投げ直して、MutationCache に任せる）
       swapCable: (line, withCable) =>
         line.cableItemId === null
           ? Promise.resolve(SKIPPED)
@@ -183,12 +190,25 @@ export function useDiagramActions(
               async () => {
                 const spot = spotOf(line)
                 const result = await swapCable(line.cableItemId ?? 0, withCable)
-                if (result.item) await putOnDiagram(diagramId, [{ id: result.item.id, ...spot }])
-                return result
+                let off: 'gone' | 'failed' | null = null
+                if (result.item) {
+                  try {
+                    await putOnDiagram(diagramId, [{ id: result.item.id, ...spot }])
+                  } catch (e) {
+                    const code = codeOf(e)
+                    if (code === 'UNAUTHENTICATED') throw e
+                    off = code === 'NOT_FOUND' ? 'gone' : 'failed'
+                  }
+                }
+                return { result, off }
               },
-              (r) => showNotices(r, { a: line.from, b: line.to }),
+              ({ result, off }) => {
+                showNotices(result, { a: line.from, b: line.to })
+                if (off === 'failed') setMessage(SWAPPED_BUT_OFF_TEXT)
+                if (off === 'gone') recheck()
+              },
             ),
     }),
-    [busy, notice, message, placed, clearPlaced, perform, placeId, diagramId, showNotices, spotOf],
+    [busy, notice, message, placed, clearPlaced, perform, placeId, diagramId, showNotices, spotOf, recheck],
   )
 }

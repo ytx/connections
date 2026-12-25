@@ -5,6 +5,7 @@ import { renderWithActions } from '../../test/diagram'
 import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition } from '../../test/places'
 import { toDiagram, type Selection } from './model'
 import SelectionPanel from './SelectionPanel'
+import { SWAPPED_BUT_OFF_TEXT } from './useDiagramActions'
 
 // 1 PC、2 モニター、3 予備の PC、4 ケーブル（1 と 2 のあいだ。線 k4）、5 と 6 は空いているケーブル（箱）。
 // 結線 1、2 はケーブル 4 をはさむ。結線 3 は直接（予備の PC の LAN − モニターの USB-C。線 c3）
@@ -39,6 +40,14 @@ function renderPanel(selection: Selection, handlers: Record<string, (body: unkno
 }
 
 describe('SelectionPanel：箱', () => {
+  test('「この図から外す」の説明は、ボタンの上（ボタンと一緒に目に入る）', () => {
+    renderPanel({ type: 'item', itemId: 1 })
+    const button = screen.getByRole('button', { name: 'この図から外す' })
+    const note = screen.getByText('図から外しても、実物と結線は消えません（ほかの図と配置図に残ります）')
+    expect(button).toHaveAccessibleDescription(note.textContent ?? '')
+    expect(note.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   test('機器：名前を変える（長さの欄は無い）。両方のキーを送る', async () => {
     const r = renderPanel({ type: 'item', itemId: 1 }, { 'PUT /api/items/1': itemBody })
     const panel = screen.getByRole('region', { name: '選んだもの' })
@@ -144,6 +153,42 @@ describe('SelectionPanel：ケーブルを定義から替える', () => {
     expect(r.sent('POST /api/items/4/swap')[0].body).toEqual({ definition_id: 3 })
     // ケーブル 4 は、図 1 の 4 番目（(900, 0)）
     expect(r.sent('POST /api/diagrams/1/items')[0].body).toEqual({ items: [{ id: 9, x: 900, y: 0 }] })
+  })
+})
+
+describe('SelectionPanel：ケーブルは替わったが、図に載せるのだけ失敗した', () => {
+  const swapped = () => json({ connections: [], item: itemOf({ id: 9, definition_id: 3 }), definition: cableDefinition() })
+  const definitions = () =>
+    json({ definitions: [summaryOf({ id: 3, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル', port_count: 2 })] })
+
+  async function swap(r: ReturnType<typeof renderPanel>) {
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    await r.user.click(within(panel).getByRole('button', { name: 'ケーブルを替える' }))
+    await r.user.click(await within(panel).findByRole('button', { name: 'HDMI ケーブル' }))
+    await waitFor(() => expect(r.sent('POST /api/diagrams/1/items')).toHaveLength(1))
+  }
+
+  test('載せるのが 500 → 替えたものとして取り直し、ページに別の文。替えるのに失敗した文は出さない', async () => {
+    const r = renderPanel(
+      { type: 'line', key: 'k4' },
+      { 'GET /api/definitions': definitions, 'POST /api/items/4/swap': swapped, 'POST /api/diagrams/1/items': () => failure(500, 'INTERNAL') },
+    )
+    await swap(r)
+    await waitFor(() => expect(r.refresh).toHaveBeenCalled())
+    expect(screen.getByRole('status', { name: 'ページの誤り' })).toHaveTextContent(SWAPPED_BUT_OFF_TEXT)
+    expect(screen.getByRole('region', { name: '選んだもの' })).not.toHaveTextContent('サーバ')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(r.recheck).not.toHaveBeenCalled()
+  })
+
+  test('載せるのが 404（図が消されていた）→ 確かめ直し（recheck）', async () => {
+    const r = renderPanel(
+      { type: 'line', key: 'k4' },
+      { 'GET /api/definitions': definitions, 'POST /api/items/4/swap': swapped, 'POST /api/diagrams/1/items': () => failure(404, 'NOT_FOUND') },
+    )
+    await swap(r)
+    await waitFor(() => expect(r.recheck).toHaveBeenCalled())
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
 

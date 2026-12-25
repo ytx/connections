@@ -54,15 +54,16 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
             定義を見る
           </Link>
         </div>
+        {/* 説明は、ボタンの上（配置図の「部屋から外す」と同じ並べ方。狭い画面でも、ボタンと一緒に目に入る） */}
         <div className="take-off">
+          <p id={`${id}-take-off`} className="field-hint">
+            図から外しても、実物と結線は消えません（ほかの図と配置図に残ります）
+          </p>
           <div className="actions">
             <button type="button" aria-disabled={actions.busy} aria-describedby={`${id}-take-off`} onClick={() => void actions.takeOff(item.id).then((o) => finish(o))}>
               この図から外す
             </button>
           </div>
-          <p id={`${id}-take-off`} className="small">
-            図から外しても、実物と結線は消えません（ほかの図と配置図に残ります）
-          </p>
         </div>
         <div className="actions">
           <DeleteButton

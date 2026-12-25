@@ -108,6 +108,12 @@ export default function DiagramPage() {
   useEffect(() => {
     recheckRef.current = recheck
   }, [recheck])
+  // 図を切り替えたら、位置の保存の失敗の文を消す（前の図の失敗を、戻ってきたときに出し直さない。
+  // 切り替えの後に届いた前の図の失敗も、新しい図では出さず、戻ったときにも出さない）
+  const { dismissFailure } = layout
+  useEffect(() => {
+    dismissFailure()
+  }, [diagramId, dismissFailure])
 
   if (id === null || (graph.isError && codeOf(graph.error) === 'NOT_FOUND')) return <PlaceNotFound />
   if (graph.isError && !graph.data) {

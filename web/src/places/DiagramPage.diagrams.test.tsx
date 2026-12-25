@@ -176,6 +176,43 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     await waitFor(() => expect(boxTexts()).toEqual(['メーカー PC-1 パソコン 40,50']))
   })
 
+  test('位置を保存できなかった文は、図を離れて戻ると消えている', async () => {
+    stubApi({
+      'GET /api/places/1/graph': () => json(twoDiagrams()),
+      'PUT /api/diagrams/1/layout': () => failure(500, 'INTERNAL'),
+    })
+    const r = renderAt('/places/1/diagrams/1')
+    await r.user.click(await screen.findByRole('button', { name: '実物 1 を動かす' }))
+    expect(await within(notice()).findByText('位置を保存できませんでした')).toBeInTheDocument()
+    await r.user.click(within(await openMenu(r)).getByRole('link', { name: '書斎' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/2'))
+    expect(within(notice()).queryByText('位置を保存できませんでした')).not.toBeInTheDocument()
+    await r.user.click(within(await openMenu(r)).getByRole('link', { name: '全体' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/1'))
+    await waitFor(() => expect(boxTexts()).toEqual(['メーカー PC-1 パソコン 0,0', 'メーカー MON-27 モニター 300,0']))
+    expect(within(notice()).queryByText('位置を保存できませんでした')).not.toBeInTheDocument()
+  })
+
+  test('保存の途中で図を切り替え、前の図の保存が失敗しても、新しい図にも、戻った前の図にも、文を出さない', async () => {
+    let reject: (r: Response) => void = () => {}
+    const calls = stubApi({
+      'GET /api/places/1/graph': () => json(twoDiagrams()),
+      'PUT /api/diagrams/1/layout': () => new Promise<Response>((resolve) => (reject = resolve)),
+    })
+    const r = renderAt('/places/1/diagrams/1')
+    await r.user.click(await screen.findByRole('button', { name: '実物 1 を動かしかける' }))
+    await r.user.click(within(await openMenu(r)).getByRole('link', { name: '書斎' }))
+    await waitFor(() => expect(calls.map((c) => c.key)).toContain('PUT /api/diagrams/1/layout'))
+    reject(failure(500, 'INTERNAL'))
+    // 失敗の後の取り直しが済むまで待つ
+    await waitFor(() => expect(calls.filter((c) => c.key === 'GET /api/places/1/graph').length).toBeGreaterThan(1))
+    expect(within(notice()).queryByText('位置を保存できませんでした')).not.toBeInTheDocument()
+    await r.user.click(within(await openMenu(r)).getByRole('link', { name: '全体' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/1'))
+    await waitFor(() => expect(boxTexts()).toEqual(['メーカー PC-1 パソコン 0,0', 'メーカー MON-27 モニター 300,0']))
+    expect(within(notice()).queryByText('位置を保存できませんでした')).not.toBeInTheDocument()
+  })
+
   test('実物を作ると、開いている図に載る（diagram_id を送る）', async () => {
     let n = 0
     const calls = stubApi({
@@ -240,6 +277,24 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     // 載せると、印が線に変わる
     expect(screen.getByText('線 c1')).toBeInTheDocument()
     expect(within(screen.getByRole('list', { name: '相手の印' })).queryAllByRole('listitem')).toHaveLength(0)
+    await waitFor(() => expect(within(panel()).getByRole('region', { name: 'この図に無い実物' })).toHaveTextContent('この図に無い実物はありません'))
+  })
+
+  test('載せるのが 422 の items（ほかの画面で実物が消されていた）→ 文を出し、取り直す（「足す」に消えた実物を残さない）', async () => {
+    let n = 0
+    const calls = stubApi({
+      'GET /api/places/1/graph': () =>
+        json(++n === 1 ? twoDiagrams() : twoDiagrams({ items: [graphOf().items[0]], connections: [], diagram_items: [onDiagram(1), onDiagram(1, 40, 50, 2)] })),
+      'GET /api/places': () => json({ places: [] }),
+      'GET /api/definitions': () => json({ definitions: [] }),
+      'POST /api/diagrams/2/items': () => failure(422, 'VALIDATION', { items: '実物が見つかりません' }),
+    })
+    const r = renderAt('/places/1/diagrams/2')
+    await r.user.click(await screen.findByRole('tab', { name: '足す' }))
+    const off = within(panel()).getByRole('region', { name: 'この図に無い実物' })
+    await r.user.click(within(within(off).getAllByRole('listitem')[0]).getByRole('button', { name: '載せる' }))
+    await waitFor(() => expect(calls.map((c) => c.key)).toContain('POST /api/diagrams/2/items'))
+    expect(await within(panel()).findByText(/実物が見つかりません/)).toBeInTheDocument()
     await waitFor(() => expect(within(panel()).getByRole('region', { name: 'この図に無い実物' })).toHaveTextContent('この図に無い実物はありません'))
   })
 
