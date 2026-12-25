@@ -77,6 +77,13 @@ export const takenPort = (b: Locator, label: string) => b.getByTitle(`${label}�
 
 // ---- 図の画面の骨組み（上の帯、左のパネル。web/src/places/workspace/） ----
 
+// 上の帯
+export const bar = (page: Page) => page.getByRole('navigation', { name: '場所' })
+
+// 帯のメニューのボタン（label は「結線図を選ぶ」「部屋を選ぶ」「種類で絞る」）。ボタンの名前は「label：いまの値」
+// （いまの値が無ければ label だけ）なので、名前の前の部分で探す。ほかのボタンには当たらない
+export const barMenu = (page: Page, label: string) => bar(page).getByRole('button', { name: new RegExp(`^${label}(：|$)`) })
+
 export const sidePanel = (page: Page) => page.getByRole('complementary', { name: 'パネル' })
 
 // 左のパネルのタブを開く（name は「選択」「一覧」「足す」）。たたんであれば、開いてから選ぶ。

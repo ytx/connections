@@ -974,7 +974,8 @@ input[type='checkbox'] {
 
 /* 種類で絞っているときの、関係のない実物と家具（消さずに薄く。字は --muted で読める濃さを保つ） */
 .plan-item[data-dim='true'] {
-  border-color: var(--line);
+  /* --line では、暗い配色で丸がほとんど見えないので、字の色と背景の間の濃さにする（形は見え、薄いことも分かる） */
+  border-color: color-mix(in srgb, var(--fg) 45%, var(--bg));
 }
 
 .plan-item-name[data-dim='true'] {
@@ -1786,6 +1787,11 @@ input[type='checkbox'] {
   color: inherit;
 }
 
+/* 絞っている仲間の短い名前（幅の狭い画面のボタンでだけ出す。広い画面では元の名前） */
+.family-short {
+  display: none;
+}
+
 /* 「一覧」のタブの上の、絞っていることの知らせ */
 .filter-note {
   display: flex;
@@ -1806,10 +1812,6 @@ input[type='checkbox'] {
 }
 
 /* 全体のメニューの一番上の、場所の名前（幅の狭い画面でだけ出す。広い画面では帯にある） */
-.family-short {
-  display: none;
-}
-
 .global-menu-place {
   display: none;
   margin: 0;

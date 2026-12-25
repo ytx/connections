@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react'
+import { FILTERED_EMPTY_TEXT } from '../families'
 import { distanceText } from '../diagram/labels'
 import { SHORT_TEXT } from './lengths'
 import type { PlanSelection } from './Plan'
@@ -21,12 +22,12 @@ function cableText(label: string | null, length_cm: number | null): string {
   return length_cm === null ? `${label}、長さの指定なし` : label
 }
 
-function Section({ title, empty, children }: { title: string; empty: boolean; children: ReactNode }) {
+function Section({ title, empty, emptyText = 'ありません', children }: { title: string; empty: boolean; emptyText?: string; children: ReactNode }) {
   const id = useId()
   return (
     <section className="plan-list-section">
       <h3 id={id}>{title}</h3>
-      {empty ? <p className="plan-list-empty">ありません</p> : <ul aria-labelledby={id}>{children}</ul>}
+      {empty ? <p className="plan-list-empty">{emptyText}</p> : <ul aria-labelledby={id}>{children}</ul>}
     </section>
   )
 }
@@ -40,6 +41,8 @@ export default function PlanList({ plan, onSelect }: { plan: Plan; onSelect?: (s
       </div>
     )
   }
+  // 種類で絞っていて線が無いときは、絞り込みのせいだと分かる文（結線図の一覧と同じ）
+  const lineEmpty = plan.only === null ? 'ありません' : FILTERED_EMPTY_TEXT
   const titles = new Map(plan.placed.map((p) => [p.item.id, p.title]))
   const titleOf = (id: number) => titles.get(id) ?? '？'
   const linkText = (l: PlanLink) => `${titleOf(l.fromItemId)} — ${titleOf(l.toItemId)}：${cableText(l.label, l.length_cm)}、${distanceText(l.distance_cm)}`
@@ -61,7 +64,7 @@ export default function PlanList({ plan, onSelect }: { plan: Plan; onSelect?: (s
           ),
         )}
       </Section>
-      <Section title="ケーブル" empty={plan.links.length === 0}>
+      <Section title="ケーブル" empty={plan.links.length === 0} emptyText={lineEmpty}>
         {plan.links.map((l) => (
           <li key={l.key}>
             {linkText(l)}
@@ -74,7 +77,7 @@ export default function PlanList({ plan, onSelect }: { plan: Plan; onSelect?: (s
           </li>
         ))}
       </Section>
-      <Section title="別の部屋へ" empty={plan.elsewhere.length === 0}>
+      <Section title="別の部屋へ" empty={plan.elsewhere.length === 0} emptyText={lineEmpty}>
         {plan.elsewhere.map((e) => (
           <li key={e.key}>{elsewhereText(e)}</li>
         ))}

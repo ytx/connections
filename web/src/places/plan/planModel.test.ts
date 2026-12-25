@@ -371,11 +371,12 @@ describe('toPlan', () => {
       expect(plan.unplaced).toEqual(toPlan(graph(), 1).unplaced)
     })
 
-    test('USB：両端で仲間が違う線（「別の部屋へ」）も、どちらかの仲間で残る', () => {
+    test('USB：両端で仲間が違う線（「別の部屋へ」）も、どちらかの仲間で残る。見えている線の端の実物は薄くしない', () => {
       const plan = toPlan(graph(), 1, 'usb')
       expect(plan.links).toEqual([])
       expect(plan.elsewhere.map((e) => e.key)).toEqual(['c4'])
-      expect(plan.placed.map((p) => p.dim)).toEqual([true, false, true])
+      // PC 3 は USB の端子を持たないが、「別の部屋へ」の線の端
+      expect(plan.placed.map((p) => p.dim)).toEqual([true, false, false])
     })
 
     test('映像：ケーブルをはさむ線は、両端の機器の端子で決まる', () => {

@@ -28,7 +28,7 @@ const renderAt = (route: string) =>
 
 const twoRooms = () => graphOf({ rooms: [roomOf({ id: 4 }), roomOf({ id: 5, name: '居間', width_cm: 500, depth_cm: 350 })] })
 
-const roomButton = () => screen.getByRole('button', { name: '部屋を選ぶ' })
+const roomButton = () => screen.getByRole('button', { name: /^部屋を選ぶ/ })
 // 帯の部屋のメニューを開いて、部屋のリンクを返す（閉じるときは Esc）
 async function roomLinks(r: { user: { click: (e: Element) => Promise<void> } }) {
   if (roomButton().getAttribute('aria-expanded') !== 'true') await r.user.click(roomButton())
@@ -58,7 +58,7 @@ describe('PlanPage', () => {
     expect(within(shownTab()).getByRole('button', { name: '部屋を作る' })).toBeVisible()
     expect(screen.queryByRole('region', { name: '配置図' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '配置図' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.queryByRole('button', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^部屋を選ぶ/ })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '結線図' })).not.toHaveAttribute('aria-current')
     expect(screen.getByRole('link', { name: '結線図' })).toHaveAttribute('href', '/places/1')
     expect(r.path()).toBe('/places/1/plan')
@@ -304,7 +304,7 @@ describe('PlanPage', () => {
       const r = renderAt('/places/1/plan?only=network')
       await screen.findByRole('region', { name: '配置図' })
       expect(r.path()).toBe('/places/1/plan/4?only=network')
-      expect(screen.getByRole('button', { name: '種類で絞る' })).toHaveTextContent('ネットワーク')
+      expect(screen.getByRole('button', { name: /^種類で絞る/ })).toHaveTextContent('ネットワーク')
       expect(screen.getByRole('link', { name: '結線図' })).toHaveAttribute('href', '/places/1?only=network')
       await openTab(r, '一覧')
       expect(within(shownTab()).getByText('ネットワークだけを表示しています')).toBeVisible()
@@ -313,6 +313,15 @@ describe('PlanPage', () => {
       expect(within(shownTab()).queryByText('足りないかもしれません')).not.toBeInTheDocument()
       // 置いてあるものは、どれも残る
       expect(within(within(shownTab()).getByRole('heading', { name: '置いてあるもの' }).parentElement!).getAllByRole('listitem')).toHaveLength(3)
+    })
+
+    test('線が 1 本も残らない絞り方では、「ケーブル」と「別の部屋へ」に「この絞り込みの結線はありません」', async () => {
+      stubApi({ 'GET /api/places/1/graph': () => json(filtered()) })
+      const r = renderAt('/places/1/plan/4?only=audio')
+      await screen.findByRole('region', { name: '配置図' })
+      await openTab(r, '一覧')
+      expect(within(shownTab()).getAllByText('この絞り込みの結線はありません')).toHaveLength(2)
+      expect(within(shownTab()).queryByText('ありません', { exact: true })).not.toBeInTheDocument()
     })
 
     test('映像に絞ると、ケーブルの線と「足りない」。「すべて表示する」で、すべての線に戻る', async () => {

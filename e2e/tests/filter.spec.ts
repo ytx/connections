@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, addItem, connect, createDefinition, createPlace, createRoom, firstDiagram, placeItem, portOf, type DefinitionOver } from './fixtures'
-import { box, boxAt, closeSheet, diagram, dragIn, lines, waitFitted } from './flow'
+import { bar, barMenu, box, boxAt, closeSheet, diagram, dragIn, lines, waitFitted } from './flow'
 
 // 種類で絞る（設計書 5.6、5.7）。?only= は URL に入り、読み込み直しても、結線図と配置図を行き来しても残る
 
@@ -20,8 +20,7 @@ const TAP: DefinitionOver = {
   ports: [{ label: 'AC 1', shape: 'iec-c13-c14', gender: 'female', standard: '' }],
 }
 
-const bar = (page: Page) => page.getByRole('navigation', { name: '場所' })
-const filterButton = (page: Page) => bar(page).getByRole('button', { name: '種類で絞る' })
+const filterButton = (page: Page) => barMenu(page, '種類で絞る')
 const plan = (page: Page) => page.getByRole('region', { name: '配置図', exact: true })
 // 薄く描いた箱（data-dim）か
 const dimmed = (b: Locator) => b.locator('[data-dim="true"]').first()
@@ -70,6 +69,11 @@ test('「電源」に絞ると、HDMI の線が消えて電源の線が残る。
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${whole}\\?only=power$`))
   await expect(filterButton(page)).toHaveText(/電源/)
   await expect(filterButton(page)).toHaveAttribute('data-active', 'true')
+  // 絞っていても、帯は 1 行に収まる（幅 390 でも横にはみ出さない）
+  const fits = await bar(page).evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().height <= 50)
+  expect(fits).toBe(true)
+  // ボタンの名前に、いまの値が入る
+  await expect(bar(page).getByRole('button', { name: '種類で絞る：電源', exact: true })).toBeVisible()
   // HDMI の線は描かない（DOM に無い）。電源の線は残る
   await expect(lines(page)).toHaveCount(1)
   await expect(diagram(page).locator('.react-flow__edge')).toHaveCount(1)

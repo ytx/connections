@@ -50,7 +50,7 @@ const ROOM_GONE = '部屋が見つかりません。ほかの画面で消され�
 const sidePanel = () => screen.getByRole('complementary', { name: 'パネル' })
 const tab = (name: string) => within(sidePanel()).getByRole('tab', { name })
 const shownTab = () => within(sidePanel()).getByRole('tabpanel')
-const roomButton = () => screen.getByRole('button', { name: '部屋を選ぶ' })
+const roomButton = () => screen.getByRole('button', { name: /^部屋を選ぶ/ })
 // 帯の部屋のメニューを開いて、部屋のリンクを返す（閉じるときは Esc）
 async function roomLinks(r: { user: { click: (e: Element) => Promise<void> } }) {
   if (roomButton().getAttribute('aria-expanded') !== 'true') await r.user.click(roomButton())

@@ -3,7 +3,7 @@
 // 図（React Flow）に渡すときだけ px に直す。cm と px の変換は、このファイルの中だけで行う
 import { itemTitle } from '../diagram/labels'
 import { allLines } from '../diagram/model'
-import { familyOf, type Family } from '../families'
+import { dimmed, type Family } from '../families'
 import type { Furniture, Graph, GraphDefinition, Item, Room, Rotation } from '../types'
 import { distanceCm, isShort } from './lengths'
 
@@ -73,7 +73,7 @@ export function clampToRoom(x_cm: number, y_cm: number, room: Room): { x_cm: num
   return { x_cm: Math.min(room.width_cm, Math.max(0, x_cm)), y_cm: Math.min(room.depth_cm, Math.max(0, y_cm)) }
 }
 
-// dim：種類で絞っているとき、その仲間の端子を 1 つも持たない（薄く描く。消さない）
+// dim：種類で絞っているとき、その仲間の端子を持たず、見えている線の端でもない（薄く描く。消さない）
 export type PlacedItem = { item: Item; title: string; footprint: Footprint; on: Furniture | null; dim: boolean }
 // この部屋に置いていない機器とアダプタ。ほかの部屋にあれば、その部屋の名前
 export type PlanCandidate = { item: Item; title: string; roomName: string | null }
@@ -107,7 +107,7 @@ function broken(message: string): never {
 
 // graph のうち、1 つの部屋の分。線は、結線図と同じ 1 本の線（allLines。2 ポートのケーブルを 1 本にまとめる決まり）から作る。
 // only（種類で絞る）を渡すと、線と「別の部屋へ」は、その仲間の線（Line.families）だけ。距離と「足りない」も、残った線の分だけ。
-// 実物は消さず、その仲間の端子を持たないものに dim
+// 実物は消さず、その仲間の端子を持たず、見えている線の端でもないものに dim
 export function toPlan(graph: Graph, roomId: number, only: Family | null = null): Plan {
   const room = graph.rooms.find((r) => r.id === roomId) ?? broken(`部屋 ${roomId} が無い`)
   const roomNames = new Map(graph.rooms.map((r) => [r.id, r.name]))
@@ -123,8 +123,7 @@ export function toPlan(graph: Graph, roomId: number, only: Family | null = null)
     if (def.kind === 'cable') continue
     const title = itemTitle(item, def)
     if (item.room_id === roomId && item.plan_x_cm !== null && item.plan_y_cm !== null) {
-      const dim = only !== null && !def.ports.some((p) => familyOf(p.shape) === only)
-      placed.push({ item, title, footprint: footprint(item, def), on: furnitureUnder(item.plan_x_cm, item.plan_y_cm, furniture), dim })
+      placed.push({ item, title, footprint: footprint(item, def), on: furnitureUnder(item.plan_x_cm, item.plan_y_cm, furniture), dim: false })
     } else {
       unplaced.push({ item, title, roomName: item.room_id === null ? null : (roomNames.get(item.room_id) ?? null) })
     }
@@ -157,6 +156,11 @@ export function toPlan(graph: Graph, roomId: number, only: Family | null = null)
         otherRoomName: other.room_id === null ? null : (roomNames.get(other.room_id) ?? null),
       })
     }
+  }
+  // 薄く描くのは、その仲間の端子を持たず、見えている線（「別の部屋へ」を含む）の端でもない実物（結線図と同じ決まり。families.ts の dimmed）
+  if (only !== null) {
+    const ends = new Set([...links.flatMap((l) => [l.fromItemId, l.toItemId]), ...elsewhere.map((e) => e.itemId)])
+    for (const p of placed) p.dim = dimmed(only, defOf(p.item).ports.map((port) => port.shape), ends.has(p.item.id))
   }
   return { only, room, furniture, placed, unplaced, links, elsewhere }
 }

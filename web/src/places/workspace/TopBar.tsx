@@ -86,6 +86,7 @@ function FilterMenu() {
       prefix="絞る"
       className="filter-menu"
       current={only === null ? 'すべて' : <FamilyName family={only} />}
+      currentText={only === null ? 'すべて' : familyLabel(only)}
       items={items}
       currentKind="true"
       replace

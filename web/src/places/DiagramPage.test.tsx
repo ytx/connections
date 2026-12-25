@@ -32,6 +32,9 @@ vi.mock('./diagram/Diagram', () => ({
         <button type="button" onClick={() => onConnect({ item_id: 1, port_id: 12 }, { item_id: 2, port_id: 22 })}>
           PC の LAN とモニターの USB-C をつなぐ
         </button>
+        <button type="button" onClick={() => onConnect({ item_id: 1, port_id: 11 }, { item_id: 4, port_id: 31 })}>
+          PC の HDMI 出力とケーブルの端 1 をつなぐ
+        </button>
       </div>
     )
   },
@@ -64,7 +67,7 @@ describe('DiagramPage', () => {
     renderAt('/places/1')
     expect(await screen.findByRole('link', { name: '結線図' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('link', { name: '配置図' })).toHaveAttribute('href', '/places/1/plan')
-    expect(screen.queryByRole('button', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^部屋を選ぶ/ })).not.toBeInTheDocument()
   })
 
   test('無い場所（404）は「場所が見つかりません」と、一覧へのリンク', async () => {
@@ -332,7 +335,7 @@ describe('DiagramPage', () => {
       renderAt('/places/1/diagrams/1?only=power')
       expect(await screen.findByText('線 1')).toBeInTheDocument()
       expect(boxTexts()).toEqual(['メーカー PC-1 パソコン 0,0', 'メーカー MON-27 モニター 300,0 薄い', 'メーカー TAP 電源タップ 600,0'])
-      expect(screen.getByRole('button', { name: '種類で絞る' })).toHaveTextContent('電源')
+      expect(screen.getByRole('button', { name: /^種類で絞る/ })).toHaveTextContent('電源')
     })
 
     test('入口（/places/1?only=power）から最初の図へ移っても、絞ったまま', async () => {
@@ -360,6 +363,14 @@ describe('DiagramPage', () => {
       expect(within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')).toHaveLength(2)
     })
 
+    test('線が 1 本も残らない絞り方では、「一覧」に「この絞り込みの結線はありません」', async () => {
+      stubApi({ 'GET /api/places/1/graph': () => json(filtered()) })
+      const r = renderAt('/places/1/diagrams/1?only=audio')
+      await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+      expect(within(screen.getByRole('region', { name: '結線' })).getByText('この絞り込みの結線はありません')).toBeInTheDocument()
+      expect(screen.queryByText('結線はありません')).not.toBeInTheDocument()
+    })
+
     test('絞っていないときは、「一覧」に絞りの知らせを出さない', async () => {
       stubApi({ 'GET /api/places/1/graph': () => json(filtered()) })
       const r = renderAt('/places/1/diagrams/1')
@@ -368,13 +379,17 @@ describe('DiagramPage', () => {
       expect(screen.queryByRole('link', { name: 'すべて表示する' })).not.toBeInTheDocument()
     })
 
-    test('絞っている間に、仲間でない端子どうしをつなぐ → つなぐ操作は止めず、「いまの絞り込みでは表示されません」と知らせる', async () => {
+    test('絞っている間に、仲間でない端子どうしをつなぐ → つなぐ操作は止めず、取り直した後に「いまの絞り込みでは表示されません」と知らせる', async () => {
+      const added = connectionOf({ id: 9, a: { item_id: 1, port_id: 12 }, b: { item_id: 2, port_id: 22 } })
+      let posted = false
       const calls = stubApi({
-        'GET /api/places/1/graph': () => json(filtered()),
+        'GET /api/places/1/graph': () => json(posted ? { ...filtered(), connections: [...filtered().connections, added] } : filtered()),
         'GET /api/places': () => json({ places: [] }),
         'GET /api/definitions': () => json({ definitions: [] }),
-        'POST /api/places/1/connections': () =>
-          json({ connections: [connectionOf({ id: 9, a: { item_id: 1, port_id: 12 }, b: { item_id: 2, port_id: 22 } })], item: null, definition: null }, 201),
+        'POST /api/places/1/connections': () => {
+          posted = true
+          return json({ connections: [added], item: null, definition: null }, 201)
+        },
       })
       const r = renderAt('/places/1/diagrams/1?only=power')
       await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
@@ -383,6 +398,35 @@ describe('DiagramPage', () => {
       expect(await notices.findByText('つなぎました。いまの絞り込み（電源）では表示されません')).toBeInTheDocument()
       expect(calls.filter((c) => c.key === 'POST /api/places/1/connections')).toHaveLength(1)
       expect(r.path()).toBe('/places/1/diagrams/1?only=power')
+    })
+
+    test('箱のケーブルの空いた端につなぐと、線は先の機器の端子で決まる。見えていれば「表示されません」と出さない', async () => {
+      // HDMI ケーブル（実物 4）の端 2 は、モニターの USB-C につながっている（箱のケーブル）。USB に絞り、端 1 に PC の HDMI 出力をつなぐ。
+      // つないだ両端の形（HDMI と HDMI）は USB でないが、まとまった線（PC の HDMI 出力 → モニターの USB-C）は USB の仲間に入る
+      const base = graphOf({
+        definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()],
+        items: [itemOf(), itemOf({ id: 2, definition_id: 2 }), itemOf({ id: 4, definition_id: 3 })],
+        connections: [connectionOf({ id: 1, a: { item_id: 4, port_id: 32 }, b: { item_id: 2, port_id: 22 } })],
+      })
+      const added = connectionOf({ id: 9, a: { item_id: 1, port_id: 11 }, b: { item_id: 4, port_id: 31 } })
+      let posted = false
+      stubApi({
+        'GET /api/places/1/graph': () => json(posted ? { ...base, connections: [...base.connections, added] } : base),
+        'GET /api/places': () => json({ places: [] }),
+        'GET /api/definitions': () => json({ definitions: [] }),
+        'POST /api/places/1/connections': () => {
+          posted = true
+          return json({ connections: [added], item: null, definition: null }, 201)
+        },
+      })
+      const r = renderAt('/places/1/diagrams/1?only=usb')
+      expect(await screen.findByText('線 1')).toBeInTheDocument()
+      await r.user.click(screen.getByRole('button', { name: 'PC の HDMI 出力とケーブルの端 1 をつなぐ' }))
+      await r.user.click(screen.getByRole('button', { name: '直接つなぐ' }))
+      // 取り直した後、ケーブルは線にまとまる（箱は PC とモニターの 2 つ、線 1 本）
+      await waitFor(() => expect(boxTexts()).toHaveLength(2))
+      expect(screen.getByText('線 1')).toBeInTheDocument()
+      expect(screen.queryByText(/いまの絞り込み/)).not.toBeInTheDocument()
     })
 
     test('仲間の端子をつないだときは、その知らせを出さない', async () => {

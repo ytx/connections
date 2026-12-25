@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent, type Ref } from 'react'
 import { Link } from 'react-router'
 import { kindLabel } from '../../definitions/format'
 import DeleteButton from '../diagram/DeleteButton'
+import { usePlacePaths } from '../placePaths'
 import { unplacedText, type Outcome } from '../outcome'
 import type { Graph, GraphDefinition, Item } from '../types'
 import type { PlanSelection } from './Plan'
@@ -93,6 +94,7 @@ function HeightForm({ item, actions }: { item: Item; actions: PlanActions }) {
 function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; placed: PlacedItem; def: GraphDefinition; actions: PlanActions; finish: (o: Outcome, close: boolean) => void }) {
   const { item } = placed
   const size = sizeText(def)
+  const paths = usePlacePaths()
   return (
     <>
       {size === null ? (
@@ -117,7 +119,7 @@ function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; 
         <button type="button" aria-disabled={actions.busy} onClick={() => void actions.unplaceItem(item.id).then((o) => finish(o, true))}>
           部屋から外す
         </button>
-        <Link to={`/places/${placeId}`} className="button-link">
+        <Link to={paths.diagram(placeId)} className="button-link">
           結線図で見る
         </Link>
       </div>

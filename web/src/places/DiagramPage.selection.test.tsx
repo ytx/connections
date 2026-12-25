@@ -22,13 +22,13 @@ vi.mock('./diagram/Diagram', () => ({
   },
 }))
 
-const renderAt = () =>
+const renderAt = (route = '/places/1') =>
   renderWithProviders(
     <Routes>
       <Route path="/places/:id" element={<DiagramPage />} />
       <Route path="/places/:id/diagrams/:diagramId" element={<DiagramPage />} />
     </Routes>,
-    { route: '/places/1', me: signedIn },
+    { route, me: signedIn },
   )
 
 // 1 PC、2 モニター、4 と 6 は HDMI ケーブル（6 は「短いの」）
@@ -113,5 +113,32 @@ describe('結線図の選択と、途中までの失敗', () => {
     await r.client.invalidateQueries({ queryKey: placeKeys.graph(1) })
     await waitFor(() => expect(screen.getByText('線 k4')).toBeInTheDocument())
     expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
+  })
+
+  test('線を選んだまま絞り方を変え、その線が消える → 「選択」は、何も選んでいないときの文に戻る', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(graphWith(via(4))) })
+    const r = renderAt()
+    const panel = await selectFirstLine(r.user)
+    expect(within(panel).getByRole('heading', { name: /^ケーブル: HDMI ケーブル/ })).toBeInTheDocument()
+    await r.user.click(screen.getByRole('button', { name: /^種類で絞る/ }))
+    await r.user.click(within(screen.getByRole('list', { name: '種類で絞る' })).getByRole('link', { name: '電源' }))
+    await waitFor(() => expect(screen.getByText('選択 なし')).toBeInTheDocument())
+    expect(screen.queryByText('線 k4')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
+    expect(screen.getByText('図の中の箱か線を選んでください')).toBeVisible()
+  })
+
+  test('薄く描く箱も選べる（「選択」に、その箱の内容が出る）', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(graphWith(via(4))) })
+    // 電源に絞ると、線は無く、PC もモニターも薄い
+    const r = renderAt('/places/1/diagrams/1?only=power')
+    await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+    const rows = within(await screen.findByRole('region', { name: '実物' })).getAllByRole('listitem')
+    const monitorRow = rows.find((li) => li.textContent?.includes('モニター'))
+    if (!monitorRow) throw new Error('モニターの行がありません')
+    await r.user.click(within(monitorRow).getByRole('button', { name: '選ぶ' }))
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    expect(within(panel).getByRole('heading', { name: '機器: メーカー MON-27 モニター' })).toBeInTheDocument()
+    expect(screen.getByText('選択 {"type":"item","itemId":2}')).toBeInTheDocument()
   })
 })

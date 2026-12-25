@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { kindLabel } from '../../definitions/format'
+import { FILTERED_EMPTY_TEXT } from '../families'
 import type { End, Graph } from '../types'
 import { cableLabel, itemTitle, warningTexts } from './labels'
 import type { Box, Line, Selection, Stub } from './model'
@@ -13,11 +14,13 @@ type Props = {
   stubs: Stub[]
   actions: DiagramActions
   onSelect: (selection: Selection) => void
+  // 種類で絞っている（線が無いときの文を「この絞り込みの結線はありません」にする）
+  filtered?: boolean
 }
 
 // 図と同じ内容（開いている図に出ている実物と線、相手がこの図に無い線）を、文で読める形にしたもの。
 // 図を使わなくても（キーボードだけでも）読めて、外せて、選べる。左のパネルの「一覧」のタブの中に出す
-export default function ConnectionList({ graph, boxes, lines, stubs, actions, onSelect }: Props) {
+export default function ConnectionList({ graph, boxes, lines, stubs, actions, onSelect, filtered = false }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
   // 外した行は消えるので、フォーカスを「結線」の見出しへ移す
@@ -51,7 +54,7 @@ export default function ConnectionList({ graph, boxes, lines, stubs, actions, on
           結線
         </h3>
         {lines.length === 0 && stubs.length === 0 ? (
-          <p className="small">結線はありません</p>
+          <p className="small">{filtered ? FILTERED_EMPTY_TEXT : '結線はありません'}</p>
         ) : (
           <ul className="list-rows">
             {lines.map((line) => {

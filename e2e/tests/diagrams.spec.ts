@@ -17,7 +17,7 @@ import {
   positionOn,
   type DefinitionOver,
 } from './fixtures'
-import { box, centerIn, closeSheet, diagram, dragIn, lines, openTab, sidePanel, takenPort, waitFitted } from './flow'
+import { bar, barMenu, box, centerIn, closeSheet, diagram, dragIn, lines, openTab, sidePanel, takenPort, waitFitted } from './flow'
 
 // 1 つの場所に、結線図を何枚でも（設計書 5.6）。図を選ぶ・作る・名前を変える・消す、載せる・外す、相手がこの図に無い線の印
 
@@ -37,8 +37,7 @@ const ROUTER: DefinitionOver = {
   ports: [{ label: 'LAN 1', shape: 'rj45', gender: 'female', standard: '' }],
 }
 
-const bar = (page: Page) => page.getByRole('navigation', { name: '場所' })
-const menuButton = (page: Page) => bar(page).getByRole('button', { name: '結線図を選ぶ' })
+const menuButton = (page: Page) => barMenu(page, '結線図を選ぶ')
 const chosen = (page: Page) => page.getByRole('region', { name: '選んだもの' })
 const boxes = (page: Page) => diagram(page).getByRole('group', { name: /^(機器|ケーブル|アダプタ): / })
 const GONE = '結線図が見つかりません。ほかの画面で消された可能性があります'

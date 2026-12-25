@@ -362,18 +362,36 @@ describe('narrow（種類で絞る）', () => {
     expect(narrow(toDiagram(graph), 'power').lines).toEqual([])
   })
 
-  test('箱は消さない。その仲間の端子を 1 つも持たない箱と、その仲間でない端子に dim。位置は変えない', () => {
+  test('箱は消さない。その仲間の端子を持たず、見えている線の端でもない箱と端子に dim。位置は変えない', () => {
     const content = toDiagram(graph)
     const { boxes } = narrow(content, 'usb')
+    // PC 3 は USB の端子を持たないが、見えている変換の線（HDMI → USB-C）の端なので、薄くしない
     expect(boxes.map((b) => [b.itemId, b.x, b.y, b.dim])).toEqual([
       [1, 0, 0, true],
       [2, 300, 0, false],
-      [3, 600, 0, true],
+      [3, 600, 0, false],
     ])
     // モニターは USB-C だけが濃い
     expect(boxes[1].ports.map((p) => [p.portId, p.dim])).toEqual([
       [21, true],
       [22, false],
+    ])
+    // PC 3 は、線の端の HDMI 出力は濃く、LAN は薄い
+    expect(boxes[2].ports.map((p) => [p.portId, p.dim])).toEqual([
+      [11, false],
+      [12, true],
+    ])
+  })
+
+  test('相手の印の端の箱と端子も、薄くしない', () => {
+    // PC 1 だけが載っている。HDMI 出力 → モニターの USB-C（この図に無い）の印は、USB に絞っても残る
+    const one = graphWith([conn(1, [1, 11], [2, 22])], [pc1, monitor], { diagram_items: [onDiagram(1)] })
+    const { boxes, stubs } = narrow(toDiagram(one), 'usb')
+    expect(stubs.map((s) => s.key)).toEqual(['s1-11'])
+    expect(boxes[0].dim).toBe(false)
+    expect(boxes[0].ports.map((p) => [p.portId, p.dim])).toEqual([
+      [11, false],
+      [12, true],
     ])
   })
 

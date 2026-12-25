@@ -45,14 +45,14 @@ describe('TopBar', () => {
     expect(within(bar).getByRole('link', { name: '結線図' })).toHaveAttribute('href', '/places/3')
     expect(within(bar).getByRole('link', { name: '配置図' })).toHaveAttribute('href', '/places/3/plan')
     expect(within(bar).getByRole('link', { name: '配置図' })).not.toHaveAttribute('aria-current')
-    expect(within(bar).queryByRole('button', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
+    expect(within(bar).queryByRole('button', { name: /^部屋を選ぶ/ })).not.toBeInTheDocument()
   })
 
   test('配置図のページ：「配置図」に aria-current。部屋のメニューのボタンは、いまの部屋の名前（名前は「部屋を選ぶ」）', () => {
     renderBar({ current: 'plan', roomId: 5, route: '/places/3/plan/5' })
     expect(screen.getByRole('link', { name: '配置図' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('link', { name: '結線図' })).not.toHaveAttribute('aria-current')
-    const button = screen.getByRole('button', { name: '部屋を選ぶ' })
+    const button = screen.getByRole('button', { name: /^部屋を選ぶ/ })
     expect(button).toHaveTextContent('居間')
     expect(button).toHaveAttribute('aria-haspopup', 'true')
     expect(button).toHaveAttribute('aria-expanded', 'false')
@@ -61,7 +61,7 @@ describe('TopBar', () => {
 
   test('部屋のメニューを開くと、部屋のリンクが並ぶ（いまの部屋に aria-current）。押すと移り、閉じる', async () => {
     const r = renderBar({ current: 'plan', roomId: 4, route: '/places/3/plan/4' })
-    const button = screen.getByRole('button', { name: '部屋を選ぶ' })
+    const button = screen.getByRole('button', { name: /^部屋を選ぶ/ })
     await r.user.click(button)
     expect(button).toHaveAttribute('aria-expanded', 'true')
     const list = screen.getByRole('list', { name: '部屋を選ぶ' })
@@ -77,7 +77,7 @@ describe('TopBar', () => {
 
   test('部屋のメニュー：矢印キーで項目を移る。Esc で閉じてボタンへ戻る。外を押すと閉じる', async () => {
     const r = renderBar({ current: 'plan', roomId: 4, route: '/places/3/plan/4' })
-    const button = screen.getByRole('button', { name: '部屋を選ぶ' })
+    const button = screen.getByRole('button', { name: /^部屋を選ぶ/ })
     button.focus()
     await r.user.keyboard('{Enter}')
     await r.user.keyboard('{ArrowDown}')
@@ -100,13 +100,13 @@ describe('TopBar', () => {
 
   test('部屋が 1 つだけでも、メニューを出す。無い部屋を開いているときのボタンは「部屋を選ぶ」', () => {
     renderBar({ current: 'plan', rooms: [{ id: 4, name: '書斎' }], roomId: 99, route: '/places/3/plan/99' })
-    expect(screen.getByRole('button', { name: '部屋を選ぶ' })).toHaveTextContent('部屋を選ぶ')
+    expect(screen.getByRole('button', { name: /^部屋を選ぶ/ })).toHaveTextContent('部屋を選ぶ')
   })
 
   test('部屋が 1 つも無いとき（配置図の入口）は、メニューを出さない', () => {
     renderBar({ current: 'plan', rooms: [], route: '/places/3/plan' })
     expect(screen.getByRole('link', { name: '配置図' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.queryByRole('button', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^部屋を選ぶ/ })).not.toBeInTheDocument()
   })
 
   test('全体のメニュー：開くと、アプリの名前、場所・定義・探す・アカウント、ログアウト。Esc で閉じ、ボタンへ戻る', async () => {
@@ -152,7 +152,7 @@ describe('TopBar', () => {
 
   test('「種類で絞る」：ボタンは、いまの絞り方（「すべて」）。開くと、いまの URL に ?only= を付けたリンクが並ぶ（いまの項目に aria-current="true"）', async () => {
     const r = renderBar({ diagrams: [{ id: 7, name: '全体' }], diagramId: 7, route: '/places/3/diagrams/7' })
-    const button = screen.getByRole('button', { name: '種類で絞る' })
+    const button = screen.getByRole('button', { name: /^種類で絞る/ })
     expect(button).toHaveTextContent('すべて')
     expect(button).not.toHaveAttribute('data-active')
     await r.user.click(button)
@@ -180,11 +180,11 @@ describe('TopBar', () => {
 
   test('絞っているとき（?only=power）：結線図・配置図の切り替えと、図・部屋のメニューのリンクに引き継ぐ。場所の外へのリンクには付けない', async () => {
     const r = renderBar({ current: 'plan', roomId: 4, route: '/places/3/plan/4?only=power' })
-    expect(screen.getByRole('button', { name: '種類で絞る' })).toHaveTextContent('電源')
+    expect(screen.getByRole('button', { name: /^種類で絞る/ })).toHaveTextContent('電源')
     expect(screen.getByRole('link', { name: '結線図' })).toHaveAttribute('href', '/places/3?only=power')
     expect(screen.getByRole('link', { name: '配置図' })).toHaveAttribute('href', '/places/3/plan?only=power')
     expect(screen.getByRole('link', { name: '場所の一覧へ' })).toHaveAttribute('href', '/places')
-    await r.user.click(screen.getByRole('button', { name: '部屋を選ぶ' }))
+    await r.user.click(screen.getByRole('button', { name: /^部屋を選ぶ/ }))
     expect(within(screen.getByRole('list', { name: '部屋を選ぶ' })).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual([
       '/places/3/plan/4?only=power',
       '/places/3/plan/5?only=power',
@@ -203,7 +203,7 @@ describe('TopBar', () => {
       diagramId: 7,
       route: '/places/3/diagrams/7?only=usb',
     })
-    await r.user.click(screen.getByRole('button', { name: '結線図を選ぶ' }))
+    await r.user.click(screen.getByRole('button', { name: /^結線図を選ぶ/ }))
     expect(within(screen.getByRole('list', { name: '結線図を選ぶ' })).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual([
       '/places/3/diagrams/7?only=usb',
       '/places/3/diagrams/8?only=usb',
@@ -212,7 +212,7 @@ describe('TopBar', () => {
 
   test('知らない値（?only=hdmi）は「すべて」。リンクにも付けない', () => {
     renderBar({ route: '/places/3?only=hdmi' })
-    expect(screen.getByRole('button', { name: '種類で絞る' })).toHaveTextContent('すべて')
+    expect(screen.getByRole('button', { name: /^種類で絞る/ })).toHaveTextContent('すべて')
     expect(screen.getByRole('link', { name: '配置図' })).toHaveAttribute('href', '/places/3/plan')
   })
 
@@ -222,5 +222,22 @@ describe('TopBar', () => {
     const name = screen.getByText('自宅', { selector: '.global-menu-place' })
     expect(name.tagName).toBe('P')
     expect(name.parentElement?.firstElementChild).toBe(name)
+  })
+
+  test('メニューのボタンの名前に、いまの値が入る（開かなくても、読み上げで分かる）', () => {
+    const { unmount } = renderBar({ current: 'plan', roomId: 4, route: '/places/3/plan/4?only=power' })
+    expect(screen.getByRole('button', { name: '部屋を選ぶ：書斎' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '種類で絞る：電源' })).toBeInTheDocument()
+    unmount()
+    renderBar({ diagrams: [{ id: 7, name: '全体' }], diagramId: 7, route: '/places/3/diagrams/7?only=network' })
+    expect(screen.getByRole('button', { name: '結線図を選ぶ：全体' })).toBeInTheDocument()
+    // 狭い画面の短い名前（「ネット」）ではなく、元の名前
+    expect(screen.getByRole('button', { name: '種類で絞る：ネットワーク' })).toBeInTheDocument()
+  })
+
+  test('絞っていなければ「種類で絞る：すべて」。無い部屋を開いているときは「部屋を選ぶ」だけ', () => {
+    renderBar({ current: 'plan', rooms: [{ id: 4, name: '書斎' }], roomId: 99, route: '/places/3/plan/99' })
+    expect(screen.getByRole('button', { name: '種類で絞る：すべて' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '部屋を選ぶ' })).toBeInTheDocument()
   })
 })

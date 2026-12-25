@@ -58,7 +58,8 @@ const nodeOf = (container: HTMLElement, id: string) => container.querySelector<H
 
 describe('Plan', () => {
   test('種類で絞っているとき：仲間の線だけを描く。仲間の端子を持たない実物と、家具に data-dim（消さない。選べる）', () => {
-    // USB：PC の LAN → NAS の USB-C の線だけ（両端で仲間が違う線）。PC は USB を持たない、モニターと NAS は USB-C を持つ
+    // USB：PC の LAN → NAS の USB-C の線だけ（両端で仲間が違う線）。PC は USB を持たないが、見えている線の端なので薄くしない。
+    // モニターと NAS は USB-C を持つ。ルーター（PC と同じ定義）は USB を持たず、線も無い
     const { container } = render(
       <div style={{ width: 800, height: 600 }}>
         <Plan plan={toPlan(graph(), 1, 'usb')} onMove={vi.fn()} />
@@ -66,7 +67,7 @@ describe('Plan', () => {
     )
     expect([...container.querySelectorAll('.react-flow__edge')].map((e) => e.getAttribute('data-id'))).toEqual(['k6'])
     const dimOf = (id: string) => nodeOf(container, id).querySelector('[data-dim]') !== null
-    expect(['item-1', 'item-2', 'item-3', 'item-4'].map(dimOf)).toEqual([true, false, true, false])
+    expect(['item-1', 'item-2', 'item-3', 'item-4'].map(dimOf)).toEqual([false, false, true, false])
     expect(['furniture-1', 'furniture-2'].map(dimOf)).toEqual([true, true])
     expect(nodesOf(container, 'planItem')).toHaveLength(4)
     expect(nodesOf(container, 'furniture')).toHaveLength(2)

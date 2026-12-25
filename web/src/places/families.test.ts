@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { PORT_SHAPES } from '../definitions/portShapes'
-import { FAMILIES, SHAPE_FAMILY, familiesOf, familyLabel, familyOf, parseOnly, withOnly } from './families'
+import { FAMILIES, SHAPE_FAMILY, dimmed, familiesOf, familyLabel, familyOf, parseOnly, withOnly } from './families'
 
 describe('places/families', () => {
   test('仲間は 6 つ。ラベルは「USB」「映像」「ネットワーク」「電源」「音声」「そのほか」', () => {
@@ -56,5 +56,13 @@ describe('places/families', () => {
   test('withOnly：パスに ?only= を付ける。null なら付けない', () => {
     expect(withOnly('/places/1/diagrams/2', 'usb')).toBe('/places/1/diagrams/2?only=usb')
     expect(withOnly('/places/1/plan', null)).toBe('/places/1/plan')
+  })
+
+  test('dimmed：絞っていて、その仲間の形を持たず、見えている線の端でもないときだけ薄い', () => {
+    expect(dimmed(null, ['hdmi'], false)).toBe(false)
+    expect(dimmed('usb', ['hdmi', 'rj45'], false)).toBe(true)
+    expect(dimmed('usb', ['hdmi', 'usb-c'], false)).toBe(false)
+    expect(dimmed('usb', ['hdmi'], true)).toBe(false)
+    expect(dimmed('usb', [], false)).toBe(true)
   })
 })

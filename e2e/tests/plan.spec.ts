@@ -15,7 +15,7 @@ import {
   portOf,
   type DefinitionOver,
 } from './fixtures'
-import { box, boxAt, centerIn, closeSheet, diagram, dragIn, expectBoxAt, expectDragKeepsPanel, freePort, line, openTab, pressable, showFrame, waitFitted } from './flow'
+import { bar, barMenu, box, boxAt, centerIn, closeSheet, diagram, dragIn, expectBoxAt, expectDragKeepsPanel, freePort, line, openTab, pressable, showFrame, waitFitted } from './flow'
 
 // ---- 準備に使う定義（API で登録する）。大きさは cm ----
 
@@ -55,8 +55,7 @@ const plan = (page: Page) => page.getByRole('region', { name: '配置図', exact
 const planBox = (page: Page, name: string) => plan(page).getByRole('group', { name, exact: true })
 const panel = (page: Page) => page.getByRole('region', { name: '選んだもの' })
 // 上の帯（navigation「場所」）の「結線図」「配置図」のリンクと、部屋のメニュー（ボタンには、いまの部屋の名前）
-const bar = (page: Page) => page.getByRole('navigation', { name: '場所' })
-const roomButton = (page: Page) => bar(page).getByRole('button', { name: '部屋を選ぶ' })
+const roomButton = (page: Page) => barMenu(page, '部屋を選ぶ')
 const roomList = (page: Page) => bar(page).getByRole('list', { name: '部屋を選ぶ' })
 // 部屋のメニューを開いて、部屋のリンクを押す
 async function chooseRoom(page: Page, name: string) {

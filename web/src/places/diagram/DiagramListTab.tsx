@@ -23,7 +23,7 @@ export default function DiagramListTab({ only, ...props }: Props) {
   return (
     <>
       <FilterNote only={only} />
-      <ConnectionList {...props} />
+      <ConnectionList {...props} filtered={only !== null} />
     </>
   )
 }

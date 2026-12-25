@@ -20,10 +20,10 @@ function graph(): Graph {
   })
 }
 
-const renderList = () =>
+const renderList = (route = '/places/1/plan/4') =>
   renderWithProviders(
     <PlanHarness roomId={4}>{({ plan, actions }) => <UnplacedList placeId={1} candidates={plan.unplaced} actions={actions} />}</PlanHarness>,
-    { route: '/places/1/plan/4', me: signedIn },
+    { route, me: signedIn },
   )
 
 describe('UnplacedList', () => {
@@ -66,5 +66,13 @@ describe('UnplacedList', () => {
     renderList()
     expect(await screen.findByText('置けるものは、ありません')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '結線図で実物を足す' })).toHaveAttribute('href', '/places/1')
+  })
+
+  test('種類で絞っているとき、「結線図で実物を足す」は ?only= を引き継ぐ', async () => {
+    const g = graph()
+    g.items = [itemOf({ id: 1, room_id: 4, plan_x_cm: 10, plan_y_cm: 10 }), itemOf({ id: 3, definition_id: 3 })]
+    stubApi({ 'GET /api/places/1/graph': () => json(g) })
+    renderList('/places/1/plan/4?only=usb')
+    expect(await screen.findByRole('link', { name: '結線図で実物を足す' })).toHaveAttribute('href', '/places/1?only=usb')
   })
 })

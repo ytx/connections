@@ -8,8 +8,8 @@ import { definitionKeys } from '../../definitions/api'
 import { addItem, connect, deleteItem, disconnect, placeKeys, swapCable, updateItem } from '../api'
 import type { ConnectInput, ConnectResult, Graph, ItemUpdate, NewItem, Position, SwapWith } from '../types'
 import { putOnDiagram, takeOffDiagram } from './diagramApi'
-import { familiesOf, familyLabel, type Family } from '../families'
-import { shapeAt, type Line } from './model'
+import { familyLabel, type Family } from '../families'
+import { allLines, type Line } from './model'
 import { CLOSED, NOT_FOUND_TEXT, SKIPPED, type Outcome } from '../outcome'
 import { connectNotices } from './notices'
 
@@ -73,6 +73,8 @@ export function useDiagramActions(
   const mutation = useMutation({ mutationFn: (job: () => Promise<unknown>) => job() })
   const mutateAsync = mutation.mutateAsync
   const [notice, setNotice] = useState<string[]>([])
+  // 種類で絞っている間につないだ結線（取り直した graph で、その線がいまの絞り込みで見えるかを決めてから知らせる）
+  const [joined, setJoined] = useState<{ ids: number[]; only: Family } | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [placed, setPlaced] = useState<number | null>(null)
   const clearPlaced = useCallback(() => setPlaced(null), [])
@@ -135,21 +137,36 @@ export function useDiagramActions(
   )
 
   const showNotices = useCallback(
-    (result: ConnectResult, ends: Pick<ConnectInput, 'a' | 'b'>) => {
-      const texts = [...connectNotices(result, ends, graphRef.current)]
-      // 線の仲間は、両端（箱の端子）の形で決まる（model の Line.families と同じ）
-      const shapes = [shapeAt(graphRef.current, ends.a), shapeAt(graphRef.current, ends.b)].filter((s) => s !== null)
-      if (only !== null && !familiesOf(shapes).includes(only)) texts.push(hiddenByFilterText(only))
-      setNotice(texts)
+    (result: ConnectResult, ends: Pick<ConnectInput, 'a' | 'b'>, checkFilter: boolean) => {
+      setNotice(connectNotices(result, ends, graphRef.current))
+      setJoined(checkFilter && only !== null ? { ids: result.connections.map((c) => c.id), only } : null)
     },
     [only],
   )
+  // つないだ線が、いまの絞り込みで見えないときの知らせ。取り直した graph に新しい結線が入ってから、
+  // その結線を含む図の 1 本の線（ケーブルの箱が線にまとまれば、先の機器の端子までの線）の仲間で決める。
+  // 取り直しを待つ間は出さない。ほかの知らせ（次につなぐ、ケーブルを替える）や「知らせを閉じる」で消える
+  const hiddenText = useMemo(() => {
+    if (joined === null) return null
+    const ids = new Set(graph.connections.map((c) => c.id))
+    if (!joined.ids.every((id) => ids.has(id))) return null
+    try {
+      const line = allLines(graph).find((l) => l.connectionIds.some((id) => joined.ids.includes(id)))
+      return line && !line.families.includes(joined.only) ? hiddenByFilterText(joined.only) : null
+    } catch {
+      return null
+    }
+  }, [joined, graph])
+  const notices = useMemo(() => (hiddenText === null ? notice : [...notice, hiddenText]), [notice, hiddenText])
 
   return useMemo(
     () => ({
       busy,
-      notice,
-      dismissNotice: () => setNotice([]),
+      notice: notices,
+      dismissNotice: () => {
+        setNotice([])
+        setJoined(null)
+      },
       message,
       addItem: (input) => perform(() => addItem(placeId, input, diagramId), (r) => setPlaced(r.item.id)),
       putOn: (positions) =>
@@ -160,7 +177,7 @@ export function useDiagramActions(
       takeOff: (itemId) => perform(() => takeOffDiagram(diagramId, itemId)),
       placed,
       clearPlaced,
-      connect: (input) => perform(() => connect(placeId, input, diagramId), (r) => showNotices(r, input)),
+      connect: (input) => perform(() => connect(placeId, input, diagramId), (r) => showNotices(r, input, true)),
       updateItem: (itemId, input) => perform(() => updateItem(itemId, input)),
       deleteItem: (itemId) => perform(() => deleteItem(itemId)),
       disconnect: (ids) =>
@@ -182,9 +199,9 @@ export function useDiagramActions(
           ? Promise.resolve(SKIPPED)
           : perform(
               () => swapCable(line.cableItemId ?? 0, withCable),
-              (result) => showNotices(result, { a: line.from, b: line.to }),
+              (result) => showNotices(result, { a: line.from, b: line.to }, false),
             ),
     }),
-    [busy, notice, message, placed, clearPlaced, perform, placeId, diagramId, showNotices],
+    [busy, notices, message, placed, clearPlaced, perform, placeId, diagramId, showNotices],
   )
 }

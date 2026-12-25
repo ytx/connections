@@ -63,6 +63,16 @@ export function familiesOf(shapes: string[]): Family[] {
   return ORDER.filter((f) => found.has(f))
 }
 
+// 種類で絞っているとき、薄く描くか（結線図の箱と端子、配置図の実物で共通の決まり。設計書 5.6）。
+// shapes は、その箱（端子なら、その端子 1 つ）の形。onVisibleLine は、見えている線（相手がこの図に無い印を含む）の端か。
+// 薄くするのは、絞っていて、その仲間の形を持たず、見えている線の端でもないときだけ
+export function dimmed(only: Family | null, shapes: string[], onVisibleLine: boolean): boolean {
+  return only !== null && !onVisibleLine && !shapes.some((s) => familyOf(s) === only)
+}
+
+// 種類で絞って、線が 1 本も残らないときの「一覧」の文（結線図と配置図で同じ）
+export const FILTERED_EMPTY_TEXT = 'この絞り込みの結線はありません'
+
 // URL の検索の部分のキー
 export const ONLY_PARAM = 'only'
 

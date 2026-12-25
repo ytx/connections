@@ -1,6 +1,6 @@
 // 場所の内容（graph）から、図の箱と線を作る。React Flow に頼らない、純粋な関数だけを置く
 import type { Direction, Kind } from '../../definitions/types'
-import { familiesOf, familyOf, type Family } from '../families'
+import { dimmed, familiesOf, type Family } from '../families'
 import type { Connection, End, Graph, GraphDefinition, Item, Position } from '../types'
 import { cableLabel, itemTitle } from './labels'
 
@@ -12,11 +12,11 @@ export type BoxPort = {
   direction: Direction
   // このポートの結線（無ければ null）。1 つのポートに結線は 1 つ
   connectionId: number | null
-  // 種類で絞っているとき、この端子の形がその仲間でない（薄く描く。narrow が付ける）
+  // 種類で絞っているとき、この端子の形がその仲間でなく、見えている線・印の端でもない（薄く描く。narrow が付ける）
   dim?: boolean
 }
 
-// dim：種類で絞っているとき、その仲間の端子を 1 つも持たない（薄く描く。消さない。narrow が付ける）
+// dim：種類で絞っているとき、その仲間の端子を持たず、見えている線・印の端でもない（薄く描く。消さない。narrow が付ける）
 export type Box = { itemId: number; title: string; kind: Kind; x: number; y: number; ports: BoxPort[]; dim?: boolean }
 
 // 図の 1 本の線。直接の結線（cableItemId は null、connectionIds は 1 つ）か、
@@ -259,22 +259,37 @@ export function offDiagram(graph: Graph, diagramId: number): Item[] {
 export type DiagramContent = { boxes: Box[]; lines: Line[]; stubs: Stub[] }
 
 // 種類で絞った図（設計書 5.6）。only が null なら、同じものを返す。
-// その仲間でない線と印は、除く（描かない）。箱は消さず、位置も変えない。その仲間の端子を持たない箱と、その仲間でない端子に dim
+// その仲間でない線と印は、除く（描かない）。箱は消さず、位置も変えない。
+// 薄く描く（dim）のは、その仲間の形を持たず、見えている線・印の端でもない端子と箱（families.ts の dimmed）
 export function narrow(content: DiagramContent, only: Family | null): DiagramContent {
   if (only === null) return content
+  const lines = content.lines.filter((l) => l.families.includes(only))
+  const stubs = content.stubs.filter((s) => s.families.includes(only))
+  const endItems = new Set<number>()
+  const endPorts = new Set<string>()
+  const addEnd = (itemId: number, portId: number) => {
+    endItems.add(itemId)
+    endPorts.add(endKey({ item_id: itemId, port_id: portId }))
+  }
+  for (const l of lines) {
+    addEnd(l.from.item_id, l.from.port_id)
+    addEnd(l.to.item_id, l.to.port_id)
+  }
+  for (const s of stubs) addEnd(s.itemId, s.portId)
   return {
     boxes: content.boxes.map((box) => {
-      const ports = box.ports.map((p) => ({ ...p, dim: familyOf(p.shape) !== only }))
-      return { ...box, ports, dim: ports.every((p) => p.dim) }
+      const ports = box.ports.map((p) => ({
+        ...p,
+        dim: dimmed(only, [p.shape], endPorts.has(endKey({ item_id: box.itemId, port_id: p.portId }))),
+      }))
+      const dim = dimmed(
+        only,
+        box.ports.map((p) => p.shape),
+        endItems.has(box.itemId),
+      )
+      return { ...box, ports, dim }
     }),
-    lines: content.lines.filter((l) => l.families.includes(only)),
-    stubs: content.stubs.filter((s) => s.families.includes(only)),
+    lines,
+    stubs,
   }
-}
-
-// 結線の端の端子の形（つないだ線が、いまの絞り込みで見えるかを決めるため）。見つからなければ null
-export function shapeAt(graph: Graph, end: End): string | null {
-  const item = graph.items.find((i) => i.id === end.item_id)
-  const definition = item && graph.definitions.find((d) => d.id === item.definition_id)
-  return definition?.ports.find((p) => p.id === end.port_id)?.shape ?? null
 }
