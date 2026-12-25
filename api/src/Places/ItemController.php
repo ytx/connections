@@ -56,6 +56,12 @@ final class ItemController
                 $extra['cable_length_cm'] = $e->getMessage();
             }
         }
+        $diagramId = null;
+        try {
+            $diagramId = ItemInput::diagramId($body['diagram_id'] ?? null);
+        } catch (\InvalidArgumentException $e) {
+            $extra['diagram_id'] = $e->getMessage();
+        }
         $input = ItemInput::create($body, $extra);
         // ItemInput::create は、$extra があれば投げる。型を絞るために書く
         if ($definition === null) {
@@ -63,7 +69,7 @@ final class ItemController
         }
 
         try {
-            $id = $this->items->create($place['id'], $viewerId, $definition['id'], $input['name'], $input['x'], $input['y'], $length);
+            $id = $this->items->create($place['id'], $viewerId, $definition['id'], $input['name'], $input['x'], $input['y'], $length, $diagramId);
         } catch (\OutOfBoundsException) {
             throw self::notFound();
         } catch (\DomainException) {
@@ -71,6 +77,9 @@ final class ItemController
             throw ItemInput::invalid(['definition_id' => ItemInput::DEFINITION_MESSAGE]);
         } catch (TooManyItems) {
             throw new HttpError(409, 'TOO_MANY', Items::TOO_MANY_MESSAGE);
+        } catch (InvalidPlacement $e) {
+            // 図が、この場所のものでない・無い（ほかの人の図も、同じ文）
+            throw ItemInput::invalid([$e->field => $e->getMessage()]);
         }
         $item = $this->items->find($id) ?? throw self::notFound();
         return Response::json(['item' => self::item($item), 'definition' => Graph::definition($definition)], 201);

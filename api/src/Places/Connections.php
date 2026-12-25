@@ -105,15 +105,18 @@ final class Connections
      * @param End $a
      * @param End $b
      * @param array{item_id:int}|array{definition_id:int, x:int, y:int}|null $via
+     * @param int|null $diagramId ケーブルを作るとき（via に definition_id があるとき）、そのケーブルを、via の位置で載せる図。
+     *   持っているケーブル（via に item_id）や直接の結線では使わない（確かめもしない）
      * @return Written 作った結線の id（作った順）と、作ったケーブルの実物の id
      * @throws \OutOfBoundsException その人の場所が無い
      * @throws InvalidConnection 実物やポートが、この場所のものでない。ケーブルが条件に合わない
      * @throws PortTaken どちらかのポートに、すでに結線がある
      * @throws TooManyItems ケーブルを作ると、実物の数が上限を超える
+     * @throws InvalidPlacement ケーブルを載せる図が、この場所のものでない・無い（diagram_id の欄。実物も結線も作られない）
      */
-    public function connect(int $placeId, int $ownerId, array $a, array $b, ?array $via): array
+    public function connect(int $placeId, int $ownerId, array $a, array $b, ?array $via, ?int $diagramId = null): array
     {
-        return $this->transaction(function () use ($placeId, $ownerId, $a, $b, $via): array {
+        return $this->transaction(function () use ($placeId, $ownerId, $a, $b, $via, $diagramId): array {
             if ($this->places->ownedBy($placeId, $ownerId, true) === null) {
                 throw new \OutOfBoundsException('場所がありません');
             }
@@ -159,7 +162,7 @@ final class Connections
             }
             $createdId = null;
             if ($viaDefinitionId !== null) {
-                $createdId = $this->createCable($placeId, $ownerId, $viaDefinitionId, (int) $via['x'], (int) $via['y']);
+                $createdId = $this->createCable($placeId, $ownerId, $viaDefinitionId, (int) $via['x'], (int) $via['y'], $diagramId);
             }
             $cableId = $createdId ?? (int) $viaItemId;
             [$forA, $forB] = PortMatch::cableEnds($portA, $portB, $cablePorts);
@@ -380,11 +383,15 @@ final class Connections
         return $st->fetchColumn() !== false;
     }
 
-    /** @throws InvalidConnection 定義が無い（isOwnCable で押さえているので、起きないはず） @throws TooManyItems */
-    private function createCable(int $placeId, int $ownerId, int $definitionId, int $x, int $y): int
+    /**
+     * @throws InvalidConnection 定義が無い（isOwnCable で押さえているので、起きないはず）
+     * @throws TooManyItems
+     * @throws InvalidPlacement $diagramId の図が、この場所のものでない・無い
+     */
+    private function createCable(int $placeId, int $ownerId, int $definitionId, int $x, int $y, ?int $diagramId = null): int
     {
         try {
-            return $this->items->insertInLockedPlace($placeId, $ownerId, $definitionId, null, $x, $y, null);
+            return $this->items->insertInLockedPlace($placeId, $ownerId, $definitionId, null, $x, $y, null, $diagramId);
         } catch (\DomainException) {
             throw new InvalidConnection(['via' => self::VIA_MESSAGE]);
         }

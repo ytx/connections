@@ -18,6 +18,8 @@ final class ItemInput
 
     public const COORD_MESSAGE = '位置は -' . self::MAX_COORD . ' から ' . self::MAX_COORD . ' の整数で送ってください';
     public const DEFINITION_MESSAGE = '自分の定義を選んでください';
+    /** 載せる結線図の誤り。形の誤りも、ほかの人の図・別の場所の図・無い図も、同じ文（あるかどうかを教えない） */
+    public const DIAGRAM_MESSAGE = 'この場所の結線図を選んでください';
 
     /**
      * 図の位置。JSON の整数だけを受ける（1.5、"10"、1e3 は誤り。1e3 は PHP では float になる）
@@ -28,6 +30,24 @@ final class ItemInput
     {
         if (!is_int($raw) || $raw < -self::MAX_COORD || $raw > self::MAX_COORD) {
             throw new \InvalidArgumentException(self::COORD_MESSAGE);
+        }
+        return $raw;
+    }
+
+    /**
+     * 作った実物（はさんだケーブル）を載せる結線図の id（実物を作る本文、ケーブルをはさむ本文の、任意の diagram_id）。
+     * 無い・null なら null（どの図にも載せない）。JSON の 1 以上の整数だけ（"5"、5.0、0 は誤り）。
+     * その場所の図かは、呼ぶ側が、場所の行を押さえた後に確かめる（DiagramItems::addInLockedPlace）
+     *
+     * @throws \InvalidArgumentException
+     */
+    public static function diagramId(mixed $raw): ?int
+    {
+        if ($raw === null) {
+            return null;
+        }
+        if (!is_int($raw) || $raw < 1) {
+            throw new \InvalidArgumentException(self::DIAGRAM_MESSAGE);
         }
         return $raw;
     }

@@ -374,4 +374,70 @@ final class ItemEndpointTest extends PlaceCase
         $got = array_map(static fn (array $i): array => ['id' => $i['id'], 'x' => $i['x'], 'y' => $i['y']], $this->graph($this->a['cookies'], $place['id'])['items']);
         $this->assertSame($items, $got);
     }
+
+    /** 図に載っている行（diagram_id、item_id の順） @return list<array{0:int,1:int,2:int,3:int}> 図の id、実物の id、x、y */
+    private function diagramItemRows(): array
+    {
+        return array_map(
+            static fn (array $r): array => [(int) $r['diagram_id'], (int) $r['item_id'], (int) $r['x'], (int) $r['y']],
+            $this->pdo->query('SELECT diagram_id, item_id, x, y FROM diagram_items ORDER BY diagram_id, item_id')->fetchAll(\PDO::FETCH_ASSOC),
+        );
+    }
+
+    public function testCreateOnDiagram(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $diagram = $this->diagram($place['id'], 'テレビまわり');
+        $def = $this->create($this->a['cookies']);
+        $item = $this->item($this->a['cookies'], $place['id'], $def['id'], ['x' => 120, 'y' => -40, 'diagram_id' => $diagram]);
+        // その図に、本文の位置で載る（ほかの図には載らない）。実物の位置（古い列）にも、同じ位置を書く
+        $this->assertSame([[$diagram, $item['id'], 120, -40]], $this->diagramItemRows());
+        $this->assertSame([120, -40], [$item['x'], $item['y']]);
+        $row = $this->itemRows()[0];
+        $this->assertSame([120, -40], [(int) $row['diagram_x'], (int) $row['diagram_y']]);
+        $this->assertSame(
+            [['diagram_id' => $diagram, 'item_id' => $item['id'], 'x' => 120, 'y' => -40]],
+            $this->graph($this->a['cookies'], $place['id'])['diagram_items'],
+        );
+    }
+
+    public function testCreateWithoutDiagramIsOnNoDiagram(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $def = $this->create($this->a['cookies']);
+        $this->item($this->a['cookies'], $place['id'], $def['id'], ['x' => 5, 'y' => 6]);
+        $this->item($this->a['cookies'], $place['id'], $def['id'], ['diagram_id' => null]);
+        $this->assertSame(2, $this->rows('items'));
+        $this->assertSame([], $this->diagramItemRows());
+    }
+
+    public function testCreateRejectsDiagramOutsideThePlace(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $other = $this->place($this->a['cookies'], '実家');
+        $theirs = $this->place($this->b['cookies']);
+        $def = $this->create($this->a['cookies']);
+        $wholeOf = function (int $placeId): int {
+            $st = $this->pdo->prepare('SELECT MIN(id) FROM diagrams WHERE place_id = ?');
+            $st->execute([$placeId]);
+            return (int) $st->fetchColumn();
+        };
+        foreach ([
+            '別の場所の図' => $wholeOf($other['id']),
+            'ほかの人の図' => $wholeOf($theirs['id']),
+            '無い図' => 999999,
+            '文字' => (string) $wholeOf($place['id']),
+            'ゼロ' => 0,
+            '小数' => 1.5,
+        ] as $label => $diagramId) {
+            $res = $this->call('POST', "/places/{$place['id']}/items", [
+                'definition_id' => $def['id'], 'name' => null, 'x' => 0, 'y' => 0, 'cable_length_cm' => null, 'diagram_id' => $diagramId,
+            ], $this->a['cookies']);
+            $this->assertError($res, 422, 'VALIDATION');
+            $this->assertSame(['diagram_id' => 'この場所の結線図を選んでください'], $res->body['error']['fields'], $label);
+        }
+        // 実物は作られない
+        $this->assertSame(0, $this->rows('items'));
+        $this->assertSame([], $this->diagramItemRows());
+    }
 }

@@ -31,11 +31,14 @@ final class Items
     /**
      * @param \Closure(): \DateTimeImmutable $clock
      * @param Places $places 場所の持ち主の確かめと、場所の行のロックに使う（同じ PDO のもの）
+     * @param DiagramItems|null $diagramItems 作った実物を結線図に載せるのに使う（同じ PDO のもの）。
+     *   無いときに、図を指定して実物を作ると LogicException（図を使わないテストのため、省ける）
      */
     public function __construct(
         private readonly \PDO $pdo,
         private readonly \Closure $clock,
         private readonly Places $places,
+        private readonly ?DiagramItems $diagramItems = null,
     ) {
     }
 
@@ -69,19 +72,21 @@ final class Items
     /**
      * 実物を置く。場所の行をロックしてから数える（同じ場所への同時の追加は、ここで順に並ぶ）。
      * 定義は、ロックの中で、まだ持ち主のものかを確かめ直す（確かめた後に消された定義を指さない）。
+     * $diagramId があれば、同じトランザクションで、その図に同じ位置で載せる（insertInLockedPlace を見る）。
      *
      * @return int 新しい実物の id
      * @throws \OutOfBoundsException その人の場所が無い
      * @throws \DomainException その人の定義が無い
      * @throws TooManyItems 場所の実物が、すでに上限の数ある
+     * @throws InvalidPlacement 図がその場所のものでない・無い（diagram_id の欄。実物は作られない）
      */
-    public function create(int $placeId, int $ownerId, int $definitionId, ?string $name, int $x, int $y, ?float $cableLengthCm): int
+    public function create(int $placeId, int $ownerId, int $definitionId, ?string $name, int $x, int $y, ?float $cableLengthCm, ?int $diagramId = null): int
     {
-        return $this->transaction(function () use ($placeId, $ownerId, $definitionId, $name, $x, $y, $cableLengthCm): int {
+        return $this->transaction(function () use ($placeId, $ownerId, $definitionId, $name, $x, $y, $cableLengthCm, $diagramId): int {
             if ($this->places->ownedBy($placeId, $ownerId, true) === null) {
                 throw new \OutOfBoundsException('場所がありません');
             }
-            return $this->insertInLockedPlace($placeId, $ownerId, $definitionId, $name, $x, $y, $cableLengthCm);
+            return $this->insertInLockedPlace($placeId, $ownerId, $definitionId, $name, $x, $y, $cableLengthCm, $diagramId);
         });
     }
 
@@ -89,12 +94,15 @@ final class Items
      * 実物を置く処理のうち、場所の行を押さえた後の部分（定義の確かめ直し、上限の数の確かめ、INSERT）。
      * 呼ぶ側が、トランザクションを開き、Places::ownedBy($placeId, $ownerId, true) で場所の行を押さえてから呼ぶ
      * （結線の API が、ケーブルの実物を作って結線と同じトランザクションに入れるために使う）。
+     * 位置は、古い列（items.diagram_x、diagram_y）に書く。$diagramId があれば、同じ位置で、その図にも載せる
+     * （図がその場所のものかは DiagramItems::addInLockedPlace が確かめる。誤りなら投げるので、呼ぶ側のトランザクションごと取り消す）。
      *
      * @return int 新しい実物の id
      * @throws \DomainException その人の定義が無い
      * @throws TooManyItems 場所の実物が、すでに上限の数ある
+     * @throws InvalidPlacement 図がその場所のものでない・無い（diagram_id の欄）
      */
-    public function insertInLockedPlace(int $placeId, int $ownerId, int $definitionId, ?string $name, int $x, int $y, ?float $cableLengthCm): int
+    public function insertInLockedPlace(int $placeId, int $ownerId, int $definitionId, ?string $name, int $x, int $y, ?float $cableLengthCm, ?int $diagramId = null): int
     {
         $st = $this->pdo->prepare('SELECT 1 FROM definitions WHERE id = ? AND owner_id = ? FOR SHARE');
         $st->execute([$definitionId, $ownerId]);
@@ -111,7 +119,12 @@ final class Items
             'INSERT INTO items (place_id, definition_id, name, diagram_x, diagram_y, cable_length_cm, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([$placeId, $definitionId, $name, $x, $y, self::decimal($cableLengthCm), $now, $now]);
-        return (int) $this->pdo->lastInsertId();
+        $id = (int) $this->pdo->lastInsertId();
+        if ($diagramId !== null) {
+            $diagramItems = $this->diagramItems ?? throw new \LogicException('DiagramItems が渡されていません');
+            $diagramItems->addInLockedPlace($diagramId, $placeId, $id, $x, $y);
+        }
+        return $id;
     }
 
     /**

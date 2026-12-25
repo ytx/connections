@@ -56,6 +56,12 @@ final class ConnectionController
         } catch (\InvalidArgumentException $ex) {
             $e['via'] = $ex->getMessage();
         }
+        $diagramId = null;
+        try {
+            $diagramId = ItemInput::diagramId($body['diagram_id'] ?? null);
+        } catch (\InvalidArgumentException $ex) {
+            $e['diagram_id'] = $ex->getMessage();
+        }
         if ($a !== null && $b !== null) {
             if ($a === $b) {
                 $e['b'] = self::SAME_PORT_MESSAGE;
@@ -66,15 +72,15 @@ final class ConnectionController
                 $e['via'] = self::VIA_IS_END_MESSAGE;
             }
         }
-        // 一番上の段のキーは a、b、via だけ（via は無くてもよい）。打ち間違い（"Via" など）を、黙って直接の結線にしない
-        if (array_diff(array_map('strval', array_keys($body)), ['a', 'b', 'via']) !== []) {
+        // 一番上の段のキーは a、b、via、diagram_id だけ（via と diagram_id は無くてもよい）。打ち間違い（"Via" など）を、黙って直接の結線にしない
+        if (array_diff(array_map('strval', array_keys($body)), ['a', 'b', 'via', 'diagram_id']) !== []) {
             $e['body'] = self::UNKNOWN_KEY_MESSAGE;
         }
         if ($e !== [] || $a === null || $b === null) {
             throw ItemInput::invalid($e);
         }
 
-        $written = $this->write(fn (): array => $this->connections->connect($place['id'], $viewerId, $a, $b, $via));
+        $written = $this->write(fn (): array => $this->connections->connect($place['id'], $viewerId, $a, $b, $via, $diagramId));
         return Response::json($this->result($written, $via['definition_id'] ?? null), 201);
     }
 
@@ -117,6 +123,9 @@ final class ConnectionController
             throw new HttpError(409, 'PORT_TAKEN', self::TAKEN_MESSAGE);
         } catch (TooManyItems) {
             throw new HttpError(409, 'TOO_MANY', Items::TOO_MANY_MESSAGE);
+        } catch (InvalidPlacement $e) {
+            // はさんだケーブルを載せる図が、この場所のものでない・無い（ほかの人の図も、同じ文）
+            throw ItemInput::invalid([$e->field => $e->getMessage()]);
         }
     }
 

@@ -74,6 +74,13 @@ abstract class PlaceCase extends ApiCase
         return (int) $this->pdo->lastInsertId();
     }
 
+    /** 実物を結線図に載せる行を、DB に直接入れる（持ち主も、同じ場所かも確かめない） */
+    protected function onDiagram(int $diagramId, int $itemId, int $x = 0, int $y = 0): void
+    {
+        $this->pdo->prepare('INSERT INTO diagram_items (diagram_id, item_id, x, y) VALUES (?, ?, ?, ?)')
+            ->execute([$diagramId, $itemId, $x, $y]);
+    }
+
     /**
      * 実物を部屋に置く（200 を確かめる）。既定は 位置 (100, 100)、向き 0、高さ null
      *
