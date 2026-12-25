@@ -71,9 +71,9 @@ final class DiagramMigrationTest extends TestCase
     }
 
     /**
-     * 場所 3 つ：実物 0 個／機器 2 とケーブル 1（結線 2 本）／実物 1 個。場所ごとに時刻を変える
+     * 場所 4 つ：実物 0 個／機器 2 とケーブル 1（結線 2 本）／実物 1 個／ケーブルの実物 1 本だけ（結線なし）。場所ごとに時刻を変える
      *
-     * @return array{empty:int, wired:int, single:int}
+     * @return array{empty:int, wired:int, single:int, cableOnly:int}
      */
     private function fixture(): array
     {
@@ -107,16 +107,18 @@ final class DiagramMigrationTest extends TestCase
         $empty = $place('空', '2026-02-01 01:02:03', '2026-02-03 04:05:06');
         $wired = $place('居間', '2026-03-01 00:00:00', '2026-03-09 12:00:00');
         $single = $place('書斎', '2026-04-01 00:00:00', '2026-04-01 00:00:00');
+        $cableOnly = $place('物置', '2026-05-01 00:00:00', '2026-05-02 00:00:00');
         $tv = $item($wired, $device, 120, -40);
         $box = $item($wired, $device, -300, 7);
         $hdmi = $item($wired, $cable, 0, 0);
         $item($single, $device, 55, 66);
+        $item($cableOnly, $cable, -8, 9);
         foreach ([[$tv, $cPorts[0]], [$box, $cPorts[1]]] as [$end, $port]) {
             $this->insert('connections', [
                 'place_id' => $wired, 'a_item_id' => $end, 'a_port_id' => $dPort, 'b_item_id' => $hdmi, 'b_port_id' => $port, 'created_at' => $t,
             ]);
         }
-        return compact('empty', 'wired', 'single');
+        return compact('empty', 'wired', 'single', 'cableOnly');
     }
 
     /** @return list<array<string,mixed>> */
@@ -146,6 +148,7 @@ final class DiagramMigrationTest extends TestCase
             ['place_id' => $f['empty'], 'name' => '全体', 'created_at' => '2026-02-01 01:02:03', 'updated_at' => '2026-02-03 04:05:06'],
             ['place_id' => $f['wired'], 'name' => '全体', 'created_at' => '2026-03-01 00:00:00', 'updated_at' => '2026-03-09 12:00:00'],
             ['place_id' => $f['single'], 'name' => '全体', 'created_at' => '2026-04-01 00:00:00', 'updated_at' => '2026-04-01 00:00:00'],
+            ['place_id' => $f['cableOnly'], 'name' => '全体', 'created_at' => '2026-05-01 00:00:00', 'updated_at' => '2026-05-02 00:00:00'],
         ], array_map(
             static fn (array $r): array => ['place_id' => (int) $r['place_id']] + array_slice($r, 1),
             $this->all('SELECT place_id, name, created_at, updated_at FROM diagrams ORDER BY place_id'),
@@ -156,16 +159,25 @@ final class DiagramMigrationTest extends TestCase
             'SELECT d.id AS diagram_id, i.id AS item_id, i.diagram_x AS x, i.diagram_y AS y
              FROM items i JOIN diagrams d ON d.place_id = i.place_id ORDER BY i.id'
         );
-        $this->assertCount(4, $expected);
+        $this->assertCount(5, $expected);
         $this->assertSame($expected, $this->all('SELECT diagram_id, item_id, x, y FROM diagram_items ORDER BY item_id'));
         $this->assertSame(
-            [[120, -40], [-300, 7], [0, 0], [55, 66]],
+            [[120, -40], [-300, 7], [0, 0], [55, 66], [-8, 9]],
             array_map(static fn (array $r): array => [(int) $r['x'], (int) $r['y']], $expected),
         );
         // 実物 0 個の場所の図には、何も載らない
         $st = $this->pdo->prepare('SELECT COUNT(*) FROM diagram_items di JOIN diagrams d ON d.id = di.diagram_id WHERE d.place_id = ?');
         $st->execute([$f['empty']]);
         $this->assertSame(0, (int) $st->fetchColumn());
+        // ケーブルだけの場所（結線なし）でも、そのケーブルが、その場所の「全体」に、同じ位置で載る
+        $st = $this->pdo->prepare(
+            'SELECT d.name, di.x, di.y FROM diagram_items di JOIN diagrams d ON d.id = di.diagram_id WHERE d.place_id = ?'
+        );
+        $st->execute([$f['cableOnly']]);
+        $this->assertSame([['name' => '全体', 'x' => -8, 'y' => 9]], array_map(
+            static fn (array $r): array => ['name' => (string) $r['name'], 'x' => (int) $r['x'], 'y' => (int) $r['y']],
+            $st->fetchAll(\PDO::FETCH_ASSOC),
+        ));
 
         // もう一度 migrate しても、何も増えない
         $diagrams = $this->all('SELECT * FROM diagrams ORDER BY id');

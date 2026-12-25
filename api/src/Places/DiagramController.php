@@ -37,7 +37,7 @@ final class DiagramController
         } catch (TooManyDiagrams) {
             throw new HttpError(409, 'TOO_MANY', Diagrams::TOO_MANY_MESSAGE);
         }
-        return Response::json(['id' => $id, 'name' => $name], 201);
+        return Response::json(['diagram' => ['id' => $id, 'name' => $name]], 201);
     }
 
     public function update(Request $request, string $diagramId): Response
@@ -48,7 +48,7 @@ final class DiagramController
         if (!$this->diagrams->rename($id, $viewerId, $name)) {
             throw self::notFound();
         }
-        return Response::json(['id' => $id, 'name' => $name]);
+        return Response::json(['diagram' => ['id' => $id, 'name' => $name]]);
     }
 
     public function delete(Request $request, string $diagramId): Response

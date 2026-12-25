@@ -74,9 +74,11 @@ final class DiagramEndpointTest extends PlaceCase
         $this->clock->advance(86400);
         $res = $this->call('POST', "/places/{$place['id']}/diagrams", ['name' => ' テレビまわり '], $this->a['cookies']);
         $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
-        $this->assertSame(['id', 'name'], array_keys($res->body));
-        $this->assertIsInt($res->body['id']);
-        $this->assertSame('テレビまわり', $res->body['name']);
+        // 部屋の API と同じ包み方
+        $this->assertSame(['diagram'], array_keys($res->body));
+        $this->assertSame(['id', 'name'], array_keys($res->body['diagram']));
+        $this->assertIsInt($res->body['diagram']['id']);
+        $this->assertSame('テレビまわり', $res->body['diagram']['name']);
         // 同じ名前が 2 つあってもよい。60 文字は通る
         $same = $this->call('POST', "/places/{$place['id']}/diagrams", ['name' => 'テレビまわり'], $this->a['cookies']);
         $this->assertSame(201, $same->status);
@@ -85,7 +87,7 @@ final class DiagramEndpointTest extends PlaceCase
 
         $graph = $this->graph($this->a['cookies'], $place['id']);
         // id の順
-        $this->assertSame([['id' => $whole, 'name' => '全体'], $res->body, $same->body, $long->body], $graph['diagrams']);
+        $this->assertSame([['id' => $whole, 'name' => '全体'], $res->body['diagram'], $same->body['diagram'], $long->body['diagram']], $graph['diagrams']);
         $row = $this->diagramRows()[1];
         $this->assertSame(['2026-01-02 00:00:00', '2026-01-02 00:00:00'], [$row['created_at'], $row['updated_at']]);
     }
@@ -124,14 +126,14 @@ final class DiagramEndpointTest extends PlaceCase
         $this->clock->advance(86400);
         $res = $this->call('PUT', "/diagrams/$id", ['name' => '　配線 '], $this->a['cookies']);
         $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
-        $this->assertSame(['id' => $id, 'name' => '配線'], $res->body);
-        $this->assertSame([$res->body], $this->graph($this->a['cookies'], $place['id'])['diagrams']);
+        $this->assertSame(['diagram' => ['id' => $id, 'name' => '配線']], $res->body);
+        $this->assertSame([$res->body['diagram']], $this->graph($this->a['cookies'], $place['id'])['diagrams']);
         $row = $this->diagramRows()[0];
         $this->assertSame(['2026-01-01 00:00:00', '2026-01-02 00:00:00'], [$row['created_at'], $row['updated_at']]);
         // 同じ内容でもう一度送っても 200
         $again = $this->call('PUT', "/diagrams/$id", ['name' => '配線'], $this->a['cookies']);
         $this->assertSame(200, $again->status);
-        $this->assertSame(['id' => $id, 'name' => '配線'], $again->body);
+        $this->assertSame(['diagram' => ['id' => $id, 'name' => '配線']], $again->body);
     }
 
     public function testDeleteKeepsItemsAndConnections(): void

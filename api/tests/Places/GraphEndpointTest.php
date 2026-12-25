@@ -232,7 +232,7 @@ final class GraphEndpointTest extends PlaceCase
         return (int) $st->fetchColumn();
     }
 
-        private function questions(): int
+    private function questions(): int
     {
         return (int) $this->pdo->query("SHOW SESSION STATUS LIKE 'Questions'")->fetch(\PDO::FETCH_NUM)[1];
     }
