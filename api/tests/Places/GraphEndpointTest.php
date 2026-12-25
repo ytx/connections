@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Tests\Places;
 
 use App\Places\Connections;
+use App\Places\Diagrams;
 use App\Places\Furniture;
 use App\Places\Graph;
 use App\Places\Items;
@@ -28,7 +29,11 @@ final class GraphEndpointTest extends PlaceCase
     {
         $place = $this->place($this->a['cookies'], '書斎');
         $this->assertSame(
-            ['place' => ['id' => $place['id'], 'name' => '書斎'], 'definitions' => [], 'items' => [], 'connections' => [], 'rooms' => [], 'furniture' => []],
+            [
+                'place' => ['id' => $place['id'], 'name' => '書斎'], 'definitions' => [], 'items' => [], 'connections' => [], 'rooms' => [], 'furniture' => [],
+                // 場所を作ると「全体」の図が 1 枚できる
+                'diagrams' => [['id' => $this->wholeDiagramId($place['id']), 'name' => '全体']], 'diagram_items' => [],
+            ],
             $this->graph($this->a['cookies'], $place['id']),
         );
     }
@@ -187,6 +192,11 @@ final class GraphEndpointTest extends PlaceCase
             }
             $conn->execute([$place['id'], ...$ends, '2026-01-01 00:00:00']);
         }
+        // すべての実物を、「全体」ともう 1 枚の図に載せる（図に載っている行 600 個）
+        $second = $this->diagram($place['id'], 'もう 1 枚');
+        foreach ([$this->wholeDiagramId($place['id']), $second] as $d) {
+            $this->pdo->prepare('INSERT INTO diagram_items (diagram_id, item_id, x, y) SELECT ?, id, 0, 0 FROM items WHERE place_id = ?')->execute([$d, $place['id']]);
+        }
         $places = new Places($this->pdo, $this->clock->closure());
         $items = new Items($this->pdo, $this->clock->closure(), $places);
         $rooms = new Rooms($this->pdo, $this->clock->closure(), $places);
@@ -197,6 +207,7 @@ final class GraphEndpointTest extends PlaceCase
             new Connections($this->pdo, $this->clock->closure(), $places, $items),
             $rooms,
             new Furniture($this->pdo, $this->clock->closure(), $places, $rooms),
+            new Diagrams($this->pdo, $this->clock->closure(), $places),
         );
         $before = $this->questions();
         $result = $graph->load($place['id'], $this->a['id']);
@@ -206,11 +217,22 @@ final class GraphEndpointTest extends PlaceCase
         $this->assertCount(30, $result['definitions']);
         $this->assertSame(4, count($result['definitions'][0]['ports']));
         $this->assertCount(150, $result['connections']);
-        $this->assertLessThanOrEqual(9, $used, "問い合わせ $used 回");
+        $this->assertCount(2, $result['diagrams']);
+        $this->assertCount(600, $result['diagram_items']);
+        // 区切り 7 で、図と、図に載っている行の 2 回が増えた
+        $this->assertLessThanOrEqual(11, $used, "問い合わせ $used 回");
         $this->assertNull($graph->load($place['id'], $this->b['id']));
     }
 
-    private function questions(): int
+    /** 場所を作るとできる「全体」の図の id */
+    private function wholeDiagramId(int $placeId): int
+    {
+        $st = $this->pdo->prepare('SELECT MIN(id) FROM diagrams WHERE place_id = ?');
+        $st->execute([$placeId]);
+        return (int) $st->fetchColumn();
+    }
+
+        private function questions(): int
     {
         return (int) $this->pdo->query("SHOW SESSION STATUS LIKE 'Questions'")->fetch(\PDO::FETCH_NUM)[1];
     }

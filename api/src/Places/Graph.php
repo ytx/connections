@@ -4,17 +4,19 @@ declare(strict_types=1);
 namespace App\Places;
 
 /**
- * 場所 1 つぶんの内容（場所、実物が指す定義とポート、実物、結線、部屋、家具）を読む。HTTP のことは知らない。
- * 問い合わせの数は、実物や結線の数に比例しない（場所、実物、定義、ポート、結線、部屋、家具を 1 回ずつ）。
+ * 場所 1 つぶんの内容（場所、実物が指す定義とポート、実物、結線、部屋、家具、結線図と、図に載っている行）を読む。HTTP のことは知らない。
+ * 問い合わせの数は、実物や結線の数に比例しない（場所、実物、定義、ポート、結線、部屋、家具、結線図、図に載っている行を 1 回ずつ）。
  *
  * @phpstan-import-type Item from Items
  * @phpstan-import-type Connection from Connections
  * @phpstan-import-type FurnitureRow from Furniture
+ * @phpstan-import-type DiagramRow from Diagrams
+ * @phpstan-import-type DiagramItemRow from Diagrams
  * @phpstan-type GraphPort array{id:int, port_key:string, label:string, shape:string, gender:string, standard:string, direction:string}
  * @phpstan-type GraphDefinition array{id:int, kind:string, maker:string, model:string, name:string, cable_length_cm:?float, width_cm:?float, depth_cm:?float, height_cm:?float, ports:list<GraphPort>}
  * @phpstan-type GraphRoom array{id:int, name:string, width_cm:int, depth_cm:int}
  * @phpstan-type GraphFurniture array{id:int, room_id:int, name:string, x_cm:int, y_cm:int, width_cm:int, depth_cm:int}
- * @phpstan-type GraphData array{place:array{id:int, name:string}, definitions:list<GraphDefinition>, items:list<Item>, connections:list<Connection>, rooms:list<GraphRoom>, furniture:list<GraphFurniture>}
+ * @phpstan-type GraphData array{place:array{id:int, name:string}, definitions:list<GraphDefinition>, items:list<Item>, connections:list<Connection>, rooms:list<GraphRoom>, furniture:list<GraphFurniture>, diagrams:list<DiagramRow>, diagram_items:list<DiagramItemRow>}
  */
 final class Graph
 {
@@ -25,6 +27,7 @@ final class Graph
         private readonly Connections $connections,
         private readonly Rooms $rooms,
         private readonly Furniture $furniture,
+        private readonly Diagrams $diagrams,
     ) {
     }
 
@@ -113,7 +116,7 @@ final class Graph
         ];
     }
 
-    /** @return array{definitions:list<GraphDefinition>, items:list<Item>, connections:list<Connection>, rooms:list<GraphRoom>, furniture:list<GraphFurniture>} */
+    /** @return array{definitions:list<GraphDefinition>, items:list<Item>, connections:list<Connection>, rooms:list<GraphRoom>, furniture:list<GraphFurniture>, diagrams:list<DiagramRow>, diagram_items:list<DiagramItemRow>} */
     private function contents(int $placeId): array
     {
         $items = $this->items->inPlace($placeId);
@@ -159,6 +162,8 @@ final class Graph
             'connections' => $this->connections->inPlace($placeId),
             'rooms' => array_map(self::room(...), $this->rooms->inPlace($placeId)),
             'furniture' => array_map(self::furniture(...), $this->furniture->inPlace($placeId)),
+            'diagrams' => $this->diagrams->inPlace($placeId),
+            'diagram_items' => $this->diagrams->itemsInPlace($placeId),
         ];
     }
 

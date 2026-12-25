@@ -5,7 +5,7 @@ namespace App\Places;
 
 /**
  * 場所のテーブルの読み書き。HTTP のことは知らない。
- * 実物と結線は、場所を消すと外部キーで一緒に消える。
+ * 実物と結線と結線図は、場所を消すと外部キーで一緒に消える。
  *
  * @phpstan-type Row array{id:int, owner_id:int, name:string, item_count:int, updated_at:string}
  */
@@ -52,6 +52,8 @@ final class Places
     }
 
     /**
+     * 場所と、その「全体」の結線図（Diagrams::DEFAULT_NAME）を作る
+     *
      * @return int 新しい場所の id
      * @throws TooManyPlaces 持ち主の場所が、すでに上限の数ある
      */
@@ -68,7 +70,11 @@ final class Places
             $now = $this->now();
             $this->pdo->prepare('INSERT INTO places (owner_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
                 ->execute([$ownerId, $name, $now, $now]);
-            return (int) $this->pdo->lastInsertId();
+            $id = (int) $this->pdo->lastInsertId();
+            // 場所を作ると、同じトランザクションで「全体」の図が 1 枚できる
+            $this->pdo->prepare('INSERT INTO diagrams (place_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
+                ->execute([$id, Diagrams::DEFAULT_NAME, $now, $now]);
+            return $id;
         });
     }
 

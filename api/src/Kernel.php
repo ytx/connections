@@ -25,6 +25,8 @@ use App\Places\Furniture;
 use App\Places\FurnitureController;
 use App\Places\Placement;
 use App\Places\PlacementController;
+use App\Places\DiagramController;
+use App\Places\Diagrams;
 use App\Places\RoomController;
 use App\Places\Rooms;
 
@@ -75,6 +77,7 @@ final class Kernel
         $placeRepo = self::lazy(fn (): Places => new Places(($this->sharedPdo)(), $clock));
         $itemRepo = self::lazy(fn (): Items => new Items(($this->sharedPdo)(), $clock, $placeRepo()));
         $roomRepo = self::lazy(fn (): Rooms => new Rooms(($this->sharedPdo)(), $clock, $placeRepo()));
+        $diagramRepo = self::lazy(fn (): Diagrams => new Diagrams(($this->sharedPdo)(), $clock, $placeRepo()));
         $furnitureRepo = self::lazy(fn (): Furniture => new Furniture(($this->sharedPdo)(), $clock, $placeRepo(), $roomRepo()));
         $connectionRepo = self::lazy(fn (): Connections => new Connections(($this->sharedPdo)(), $clock, $placeRepo(), $itemRepo()));
         $repo = self::lazy(fn (): Definitions => new Definitions(($this->sharedPdo)(), $clock, $connectionRepo(), $itemRepo()));
@@ -95,11 +98,12 @@ final class Kernel
             $itemRepo(),
             $placeRepo(),
             $repo(),
-            new Graph(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $connectionRepo(), $roomRepo(), $furnitureRepo()),
+            new Graph(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $connectionRepo(), $roomRepo(), $furnitureRepo(), $diagramRepo()),
             $auth,
         ));
         $connections = self::lazy(fn (): ConnectionController => new ConnectionController($connectionRepo(), $itemRepo(), $placeRepo(), $repo(), $auth));
         $rooms = self::lazy(fn (): RoomController => new RoomController($roomRepo(), $placeRepo(), $auth));
+        $diagrams = self::lazy(fn (): DiagramController => new DiagramController($diagramRepo(), $placeRepo(), $auth));
         $furniture = self::lazy(fn (): FurnitureController => new FurnitureController($furnitureRepo(), $roomRepo(), $placeRepo(), $auth));
         $placement = self::lazy(fn (): PlacementController => new PlacementController(
             new Placement(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $roomRepo()),
@@ -120,6 +124,9 @@ final class Kernel
         $this->router->add('POST', '/places/{id}/connections', $this->authed($connections, fn (ConnectionController $c, Request $r, array $p): Response => $c->create($r, $p['id'])));
         $this->router->add('DELETE', '/connections/{id}', $this->authed($connections, fn (ConnectionController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
         $this->router->add('POST', '/items/{id}/swap', $this->authed($connections, fn (ConnectionController $c, Request $r, array $p): Response => $c->swap($r, $p['id'])));
+        $this->router->add('POST', '/places/{id}/diagrams', $this->authed($diagrams, fn (DiagramController $c, Request $r, array $p): Response => $c->create($r, $p['id'])));
+        $this->router->add('PUT', '/diagrams/{id}', $this->authed($diagrams, fn (DiagramController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
+        $this->router->add('DELETE', '/diagrams/{id}', $this->authed($diagrams, fn (DiagramController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
         $this->router->add('POST', '/places/{id}/rooms', $this->authed($rooms, fn (RoomController $c, Request $r, array $p): Response => $c->create($r, $p['id'])));
         $this->router->add('PUT', '/rooms/{id}', $this->authed($rooms, fn (RoomController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
         $this->router->add('DELETE', '/rooms/{id}', $this->authed($rooms, fn (RoomController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));

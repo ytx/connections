@@ -1,0 +1,229 @@
+<?php
+declare(strict_types=1);
+
+namespace Tests\Places;
+
+use App\Migrator;
+use PHPUnit\Framework\TestCase;
+use Tests\TestDb;
+
+/**
+ * 結線図のテーブルを作り、区切り 6 までの場所を移す SQL（0013〜0016）。
+ * 0012 までを適用した DB に、行を直接入れてから、0013〜0016 を適用する。
+ * 本物の migrations のフォルダから、番号を選んで一時のフォルダに写し、そこを Migrator に渡す
+ * （後の区切りの SQL が増えても、このテストが見るのは 0016 まで）
+ */
+final class DiagramMigrationTest extends TestCase
+{
+    private const SOURCE = __DIR__ . '/../../migrations';
+
+    private \PDO $pdo;
+    private string $dir;
+
+    protected function setUp(): void
+    {
+        $this->pdo = TestDb::connect();
+        TestDb::dropAll($this->pdo);
+        $this->dir = sys_get_temp_dir() . '/diagram-migration-' . bin2hex(random_bytes(6));
+        mkdir($this->dir);
+    }
+
+    protected function tearDown(): void
+    {
+        foreach (glob($this->dir . '/*') ?: [] as $f) {
+            unlink($f);
+        }
+        rmdir($this->dir);
+        TestDb::dropAll($this->pdo);
+    }
+
+    /** 本物の SQL のうち、番号が $from〜$to のものを、一時のフォルダに写す @return list<string> 写したファイル名 */
+    private function copy(int $from, int $to): array
+    {
+        $names = [];
+        foreach (glob(self::SOURCE . '/*.sql') ?: [] as $path) {
+            $name = basename($path);
+            $version = (int) substr($name, 0, 4);
+            if ($version >= $from && $version <= $to) {
+                copy($path, $this->dir . '/' . $name);
+                $names[] = $name;
+            }
+        }
+        sort($names);
+        return $names;
+    }
+
+    private function migrator(): Migrator
+    {
+        return new Migrator($this->pdo, $this->dir, 0);
+    }
+
+    /** @param array<string,mixed> $cols */
+    private function insert(string $table, array $cols): int
+    {
+        $this->pdo->prepare(sprintf(
+            'INSERT INTO %s (%s) VALUES (%s)',
+            $table,
+            implode(', ', array_keys($cols)),
+            implode(', ', array_fill(0, count($cols), '?')),
+        ))->execute(array_values($cols));
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    /**
+     * 場所 3 つ：実物 0 個／機器 2 とケーブル 1（結線 2 本）／実物 1 個。場所ごとに時刻を変える
+     *
+     * @return array{empty:int, wired:int, single:int}
+     */
+    private function fixture(): array
+    {
+        $t = '2026-01-01 00:00:00';
+        $user = $this->insert('users', [
+            'google_sub' => 'a', 'email' => 'a@example.com', 'name' => 'a', 'created_at' => $t, 'last_login_at' => $t,
+        ]);
+        $device = $this->insert('definitions', [
+            'owner_id' => $user, 'kind' => 'device', 'maker' => '', 'model' => '', 'name' => 'TV', 'memo' => '', 'created_at' => $t, 'updated_at' => $t,
+        ]);
+        $cable = $this->insert('definitions', [
+            'owner_id' => $user, 'kind' => 'cable', 'maker' => '', 'model' => '', 'name' => 'HDMI', 'memo' => '', 'created_at' => $t, 'updated_at' => $t,
+        ]);
+        $dPort = $this->insert('definition_ports', [
+            'definition_id' => $device, 'port_key' => 'aaaaaaaaaaaaaaa1', 'label' => 'HDMI', 'shape' => 'hdmi', 'gender' => 'female', 'standard' => '', 'position' => 0,
+        ]);
+        $cPorts = [];
+        foreach (['aaaaaaaaaaaaaab1', 'aaaaaaaaaaaaaab2'] as $i => $key) {
+            $cPorts[] = $this->insert('definition_ports', [
+                'definition_id' => $cable, 'port_key' => $key, 'label' => "端 $i", 'shape' => 'hdmi', 'gender' => 'male', 'standard' => '', 'position' => $i,
+            ]);
+        }
+        $place = fn (string $name, string $created, string $updated): int => $this->insert('places', [
+            'owner_id' => $user, 'name' => $name, 'created_at' => $created, 'updated_at' => $updated,
+        ]);
+        $item = fn (int $placeId, int $defId, int $x, int $y): int => $this->insert('items', [
+            'place_id' => $placeId, 'definition_id' => $defId, 'name' => null, 'diagram_x' => $x, 'diagram_y' => $y,
+            'cable_length_cm' => null, 'created_at' => $t, 'updated_at' => $t,
+        ]);
+
+        $empty = $place('空', '2026-02-01 01:02:03', '2026-02-03 04:05:06');
+        $wired = $place('居間', '2026-03-01 00:00:00', '2026-03-09 12:00:00');
+        $single = $place('書斎', '2026-04-01 00:00:00', '2026-04-01 00:00:00');
+        $tv = $item($wired, $device, 120, -40);
+        $box = $item($wired, $device, -300, 7);
+        $hdmi = $item($wired, $cable, 0, 0);
+        $item($single, $device, 55, 66);
+        foreach ([[$tv, $cPorts[0]], [$box, $cPorts[1]]] as [$end, $port]) {
+            $this->insert('connections', [
+                'place_id' => $wired, 'a_item_id' => $end, 'a_port_id' => $dPort, 'b_item_id' => $hdmi, 'b_port_id' => $port, 'created_at' => $t,
+            ]);
+        }
+        return compact('empty', 'wired', 'single');
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function all(string $sql): array
+    {
+        return $this->pdo->query($sql)->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    public function testSeedsOneDiagramPerPlaceWithAllItems(): void
+    {
+        $this->assertSame(12, count($this->copy(1, 12)));
+        $this->migrator()->run();
+        $this->assertFalse(TestDb::tableExists($this->pdo, 'diagrams'));
+        $f = $this->fixture();
+
+        $this->assertSame(
+            ['0013_create_diagrams.sql', '0014_create_diagram_items.sql', '0015_seed_diagrams.sql', '0016_seed_diagram_items.sql'],
+            $this->copy(13, 16),
+        );
+        $this->assertSame(
+            ['0013_create_diagrams.sql', '0014_create_diagram_items.sql', '0015_seed_diagrams.sql', '0016_seed_diagram_items.sql'],
+            $this->migrator()->run(),
+        );
+
+        // 場所ごとに 1 枚。名前は「全体」、時刻は場所の時刻
+        $this->assertSame([
+            ['place_id' => $f['empty'], 'name' => '全体', 'created_at' => '2026-02-01 01:02:03', 'updated_at' => '2026-02-03 04:05:06'],
+            ['place_id' => $f['wired'], 'name' => '全体', 'created_at' => '2026-03-01 00:00:00', 'updated_at' => '2026-03-09 12:00:00'],
+            ['place_id' => $f['single'], 'name' => '全体', 'created_at' => '2026-04-01 00:00:00', 'updated_at' => '2026-04-01 00:00:00'],
+        ], array_map(
+            static fn (array $r): array => ['place_id' => (int) $r['place_id']] + array_slice($r, 1),
+            $this->all('SELECT place_id, name, created_at, updated_at FROM diagrams ORDER BY place_id'),
+        ));
+
+        // すべての実物（ケーブルも）が、その場所の図に、いまの位置で 1 回ずつ載る
+        $expected = $this->all(
+            'SELECT d.id AS diagram_id, i.id AS item_id, i.diagram_x AS x, i.diagram_y AS y
+             FROM items i JOIN diagrams d ON d.place_id = i.place_id ORDER BY i.id'
+        );
+        $this->assertCount(4, $expected);
+        $this->assertSame($expected, $this->all('SELECT diagram_id, item_id, x, y FROM diagram_items ORDER BY item_id'));
+        $this->assertSame(
+            [[120, -40], [-300, 7], [0, 0], [55, 66]],
+            array_map(static fn (array $r): array => [(int) $r['x'], (int) $r['y']], $expected),
+        );
+        // 実物 0 個の場所の図には、何も載らない
+        $st = $this->pdo->prepare('SELECT COUNT(*) FROM diagram_items di JOIN diagrams d ON d.id = di.diagram_id WHERE d.place_id = ?');
+        $st->execute([$f['empty']]);
+        $this->assertSame(0, (int) $st->fetchColumn());
+
+        // もう一度 migrate しても、何も増えない
+        $diagrams = $this->all('SELECT * FROM diagrams ORDER BY id');
+        $items = $this->all('SELECT * FROM diagram_items ORDER BY diagram_id, item_id');
+        $this->assertSame([], $this->migrator()->run());
+        $this->assertSame($diagrams, $this->all('SELECT * FROM diagrams ORDER BY id'));
+        $this->assertSame($items, $this->all('SELECT * FROM diagram_items ORDER BY diagram_id, item_id'));
+    }
+
+    public function testTablesAndKeys(): void
+    {
+        $this->copy(1, 16);
+        $this->migrator()->run();
+        $cols = [];
+        foreach ($this->all(
+            "SELECT table_name AS t, column_name AS c, column_type AS type, is_nullable AS n
+             FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name IN ('diagrams', 'diagram_items')"
+        ) as $r) {
+            $cols["{$r['t']}.{$r['c']}"] = strtolower((string) $r['type']) . ($r['n'] === 'YES' ? ' null' : '');
+        }
+        ksort($cols);
+        $this->assertSame([
+            'diagram_items.diagram_id' => 'bigint unsigned',
+            'diagram_items.item_id' => 'bigint unsigned',
+            'diagram_items.x' => 'int',
+            'diagram_items.y' => 'int',
+            'diagrams.created_at' => 'datetime',
+            'diagrams.id' => 'bigint unsigned',
+            'diagrams.name' => 'varchar(60)',
+            'diagrams.place_id' => 'bigint unsigned',
+            'diagrams.updated_at' => 'datetime',
+        ], $cols);
+
+        $keys = [];
+        foreach ($this->all(
+            "SELECT table_name AS t, index_name AS i, GROUP_CONCAT(column_name ORDER BY seq_in_index) AS cols
+             FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name IN ('diagrams', 'diagram_items')
+             GROUP BY table_name, index_name"
+        ) as $r) {
+            $keys[] = "{$r['t']}: {$r['cols']}";
+        }
+        sort($keys);
+        $this->assertSame(['diagram_items: diagram_id,item_id', 'diagram_items: item_id', 'diagrams: id', 'diagrams: place_id'], $keys);
+
+        $fks = [];
+        foreach ($this->all(
+            "SELECT k.table_name AS t, k.column_name AS c, k.referenced_table_name AS rt, r.delete_rule AS rule
+             FROM information_schema.key_column_usage k
+             JOIN information_schema.referential_constraints r ON r.constraint_schema = k.constraint_schema AND r.constraint_name = k.constraint_name
+             WHERE k.table_schema = DATABASE() AND k.table_name IN ('diagrams', 'diagram_items') AND k.referenced_table_name IS NOT NULL"
+        ) as $r) {
+            $fks[] = "{$r['t']}.{$r['c']} > {$r['rt']} {$r['rule']}";
+        }
+        sort($fks);
+        $this->assertSame([
+            'diagram_items.diagram_id > diagrams CASCADE',
+            'diagram_items.item_id > items CASCADE',
+            'diagrams.place_id > places CASCADE',
+        ], $fks);
+    }
+}

@@ -62,6 +62,19 @@ abstract class PlaceCase extends ApiCase
     }
 
     /**
+     * 結線図の行を、DB に直接入れる（持ち主は確かめない）。時刻は、注入した時計から
+     *
+     * @return int 作った結線図の id
+     */
+    protected function diagram(int $placeId, string $name = '図'): int
+    {
+        $now = ($this->clock->closure())()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+        $this->pdo->prepare('INSERT INTO diagrams (place_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
+            ->execute([$placeId, $name, $now, $now]);
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    /**
      * 実物を部屋に置く（200 を確かめる）。既定は 位置 (100, 100)、向き 0、高さ null
      *
      * @param array<string,string> $cookies
