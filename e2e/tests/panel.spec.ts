@@ -142,8 +142,9 @@ test('広い画面：キーボードだけで、タブを移り、「一覧」�
   const tab = (name: string) => panel.getByRole('tab', { name, exact: true })
   const listRegion = (name: string) => panel.getByRole('region', { name, exact: true })
 
-  // 「選択」のタブから、→ で「一覧」へ（フォーカスとタブが移る）
-  await tab('選択').focus()
+  // ページの先頭から Tab で「選択」のタブへ入り、→ で「一覧」へ（フォーカスとタブが移る）
+  await expect(tab('選択')).not.toBeFocused()
+  await tabUntil(page, tab('選択'))
   await page.keyboard.press('ArrowRight')
   await expect(tab('一覧')).toBeFocused()
   await expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
@@ -267,6 +268,11 @@ test('結線図と配置図を行き来しても、帯と、絞り込み（?only
     await expect(barMenu(page, current === 'diagram' ? '結線図を選ぶ' : '部屋を選ぶ')).toHaveAccessibleName(`${current === 'diagram' ? '結線図を選ぶ' : '部屋を選ぶ'}：${name}`)
     await expect(barMenu(page, current === 'diagram' ? '部屋を選ぶ' : '結線図を選ぶ')).toHaveCount(0)
     await expect(barMenu(page, '種類で絞る')).toHaveAccessibleName('種類で絞る：電源')
+    // 右の端に全体のメニュー。場所の名前（見出し）は、広い画面では帯に見えていて、狭い画面では帯に無い（読み上げには残る）
+    await expect(bar(page).getByRole('button', { name: 'メニュー', exact: true })).toBeVisible()
+    const placeName = await bar(page).getByRole('heading', { level: 1, name: '自宅' }).boundingBox()
+    if (wide) expect(placeName?.width ?? 0).toBeGreaterThan(1)
+    else expect(placeName?.width ?? 0).toBeLessThanOrEqual(1)
     // 帯は 1 行で、横にはみ出さない
     expect(await bar(page).evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().height <= 50)).toBe(true)
   }
@@ -337,18 +343,55 @@ test('結線図と配置図を行き来しても、帯と、絞り込み（?only
   if (wide) await expect(closer(page)).toBeVisible()
 })
 
-test.fixme('狭い画面：パネルを引き出したまま、結線図と配置図を行き来しても、引き出したまま', async ({ page, signIn }, testInfo) => {
-  // 区切り 7 の Task 3 の判断で、幅 768 px 未満では、図の画面を開くたびに閉じた形で始め、開閉を覚えない
-  // （usePanel。結線図と配置図は、それぞれのページが開閉を持つ）。計画（Task 9 の Step 2 の 4）の「パネルの開閉が保たれる」と
-  // 食い違うので、どちらにするかを決めるまで、ここに残す
+test('狭い画面：パネルを引き出しても、結線図と配置図を行き来すると、移った先は閉じた形で始まる（図や部屋をメニューで切り替えても、開閉はそのまま）', async ({ page, signIn }, testInfo) => {
+  // 幅 768 px 未満では、図の画面を開くたびに閉じた形で始め、開閉を覚えない（区切り 7 の Task 3 の判断。設計書 5.12）。
+  // 移った先の図を、まず画面いっぱいに見せるため。広い画面では、開閉を覚えて引き継ぐ（上のテスト）
   test.skip(testInfo.project.name !== 'mobile', '下から引き出す形だけ')
   await signIn(page)
-  const { placeId, desk, study } = await prepareBoth(page)
+  const { placeId, whole, desk, study, living } = await prepareBoth(page)
+  const diagramLink = bar(page).getByRole('link', { name: '結線図', exact: true })
+  const planLink = bar(page).getByRole('link', { name: '配置図', exact: true })
+  const expectClosed = async () => {
+    await expect(opener(page)).toBeVisible()
+    await expect(closer(page)).toHaveCount(0)
+  }
+  const pull = async () => {
+    await openTab(page, '一覧')
+    await expect(closer(page)).toBeVisible()
+  }
+
   await page.goto(`/places/${placeId}/diagrams/${desk}`)
   await waitFitted(diagram(page))
-  await openTab(page, '一覧')
+  await expectClosed()
+  // 全体のメニューを開くと、一番上に場所の名前
+  await bar(page).getByRole('button', { name: 'メニュー', exact: true }).click()
+  const menuPlace = bar(page).locator('.global-menu-place')
+  await expect(menuPlace).toHaveText('自宅')
+  await expect(menuPlace).toBeVisible()
+  expect(await menuPlace.evaluate((el) => el.parentElement?.firstElementChild === el)).toBe(true)
+  await page.keyboard.press('Escape')
+
+  // 結線図で引き出す → メニューで別の図へ：引き出したまま
+  await pull()
+  await pickFromBar(page, '結線図を選ぶ', '全体')
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${whole}$`))
   await expect(closer(page)).toBeVisible()
-  await bar(page).getByRole('link', { name: '配置図', exact: true }).click()
+
+  // 帯の「配置図」→ 閉じた形で始まる
+  await planLink.click()
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan/${study}$`))
+  await waitFitted(plan(page))
+  await expectClosed()
+
+  // 配置図で引き出す → メニューで別の部屋へ：引き出したまま
+  await pull()
+  await pickFromBar(page, '部屋を選ぶ', '居間')
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan/${living}$`))
   await expect(closer(page)).toBeVisible()
+
+  // 帯の「結線図」→ 閉じた形で始まる
+  await diagramLink.click()
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${whole}$`))
+  await waitFitted(diagram(page))
+  await expectClosed()
 })

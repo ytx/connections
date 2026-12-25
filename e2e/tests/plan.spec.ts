@@ -646,7 +646,7 @@ test('幅 390：家具を選んで「90 度回す」をタップできる。回�
 
   // 机をタップ → パネルが開き、机は縮んだ枠の中で押せる
   await centerIn(plan(page), desk)
-  await desk.click({ position: { x: 10, y: 10 } })
+  await desk.tap({ position: { x: 10, y: 10 } })
   await expect(panel(page).getByRole('heading', { name: '家具: 机' })).toBeVisible()
   await expect(sidePanelOpen(page)).toBeVisible()
   await expect.poll(() => pressable(plan(page), desk), '机が、縮んだ図の枠の中に見えて、押せる').toBe(true)

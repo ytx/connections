@@ -160,6 +160,21 @@ test('「この図から外す」は、実物を消さない。外した実物�
   await expect(lines(page)).toHaveCount(2)
   const g = await getGraph(page, placeId)
   expect(g.diagram_items.filter((r) => r.diagram_id === desk)).toHaveLength(3)
+
+  // 「管理」で作ったばかりの空の図に、部屋（書斎）の実物をまとめて載せる → 3 台と線 2 本
+  await openTab(page, '管理')
+  await sidePanel(page).getByRole('button', { name: '結線図を足す' }).click()
+  await sidePanel(page).getByRole('textbox', { name: '結線図の名前' }).fill('書斎の図')
+  await sidePanel(page).getByRole('button', { name: '結線図を作る' }).click()
+  await expect(menuButton(page)).toHaveText(/書斎の図/)
+  await expect(boxes(page)).toHaveCount(0)
+  await openTab(page, '足す')
+  await rooms.getByRole('combobox', { name: '部屋' }).selectOption({ label: '書斎' })
+  await rooms.getByRole('button', { name: 'この部屋の実物を載せる（3 個）' }).click()
+  await expect(boxes(page)).toHaveCount(3)
+  await expect(lines(page)).toHaveCount(2)
+  const fresh = (await getGraph(page, placeId)).diagrams.find((d) => d.name === '書斎の図')!
+  expect((await getGraph(page, placeId)).diagram_items.filter((r) => r.diagram_id === fresh.id)).toHaveLength(3)
 })
 
 test('「管理」で結線図を作る、名前を変える、消す。最後の 1 枚を消しても、場所は開ける', async ({ page, signIn }) => {
