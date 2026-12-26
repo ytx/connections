@@ -1,19 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { deleteAccount, messageFor, signOut } from '../api/session'
+import { deleteAccount, messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
 import { useBusy } from '../app/useBusy'
 import { useLeave } from '../app/useLeave'
 import { useMe } from '../app/useMe'
 
-type Props = {
-  // ログアウトのボタンを出すか（アカウントのページは出す。設定のモーダルは出さない。ログアウトはアバターのメニューにある）
-  signOutButton?: boolean
-}
-
-// アカウントの中身（名前、メールアドレス、写真、退会）。アカウントのページと、設定のモーダルで使う
-export default function Account({ signOutButton = false }: Props) {
+// アカウントの中身（名前、メールアドレス、写真、退会）。設定のモーダルで使う（ログアウトは、アバターのメニューにある）
+export default function Account() {
   const user = useMe().data?.user
-  // ログアウトと退会は、同じ後始末（useLeave）
+  // 退会の後始末は、ログアウトと同じ（useLeave）
   const leave = useLeave()
   // 送信中のボタンは aria-disabled（焦点を残す。確かめの中の Esc を、確かめが受け続けられる）。二重の送信は useBusy で防ぐ
   const sending = useBusy()
@@ -49,11 +44,6 @@ export default function Account({ signOutButton = false }: Props) {
         </div>
       </div>
       <div className="actions">
-        {signOutButton && (
-          <button type="button" onClick={() => send(signOut)} aria-disabled={busy || undefined}>
-            ログアウト
-          </button>
-        )}
         {!confirming && (
           <button
             type="button"

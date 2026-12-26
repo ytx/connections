@@ -26,6 +26,7 @@ export {
   ScrollText as IconNotes,
   Languages as IconLanguage,
   SunMoon as IconTheme,
+  Check as IconCheck,
 } from 'lucide-react'
 
 export type { LucideIcon as IconType } from 'lucide-react'

@@ -26,7 +26,7 @@ type Props = {
 
 // 帯の、いま見ているものの中身を選ぶメニュー（結線図の図、配置図の部屋）と、種類で絞るメニュー。
 // 閉じているときは、いまの名前を出すボタン。開くと、項目がリンクの並びで出る（いまの項目に aria-current。値は currentKind）。
-// リンクなので、選べば移る。移ったら閉じる。開閉は全体のメニューと同じ（MenuButton）
+// リンクなので、選べば移る。移ったら閉じる。開閉はアバターのメニューと同じ（MenuButton）
 // ボタンの名前は「label：いまの値」（aria-label が見える文を上書きするので、読み上げで、開かなくても、いまの値が分かるように）。
 // いまの値が label と同じ（無い部屋を開いている、など）ときは label だけ
 export default function PickMenu({ label, current, currentText, items, currentKind = 'page', replace = false, active = false, prefix, className }: Props) {

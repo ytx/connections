@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
-import { Link, Navigate, useParams } from 'react-router'
+import { Link, Navigate, useLocation, useParams } from 'react-router'
+import { FROM_LANDING, useRememberLast } from '../app/lastOpened'
 import { codeOf } from '../app/queryClient'
+import { carryModal } from '../app/useModal'
 import { idFromParam } from '../definitions/api'
 import { getGraph, placeKeys } from './api'
 import DiagramManageTab from './diagram/DiagramManageTab'
@@ -19,7 +21,7 @@ import { usePanel } from './workspace/usePanel'
 import { useNotice } from './workspace/useNotice'
 import { useRecheck } from './workspace/useRecheck'
 
-// 内容が壊れているとき（ありえない）。図の画面の骨組みを使わない（アプリ全体の見出しが出たまま）
+// 内容が壊れているとき（ありえない）。図の画面の骨組みを使わない（枠の帯の道具は出ない。ロゴとアバターは出る）
 function Broken({ graph, onRetry, retrying }: { graph: Graph; onRetry: () => void; retrying: boolean }) {
   const paths = usePlacePaths()
   return (
@@ -89,7 +91,7 @@ function DiagramView({ graph, diagram, panel, onMove, refresh, recheck, notice, 
 // 箱を動かすと、その図の上の位置を保存する。置く、つなぐ、外す、消す、載せるは Editor。
 // 左のパネルの開閉とタブは、ここで持つ（図を切り替えても、開いているタブは変えない）。
 // 図が別の画面で消されていたときは、どの操作でも、入口へ移って理由の文を出す（useRecheck。配置図の部屋と同じ道）。
-// 読み込み中、見つからない、読めない、のときは、骨組みを使わない（アプリ全体の見出しが出たまま）。
+// 読み込み中、見つからない、読めない、のときは、骨組みを使わない（枠の帯の道具は出ない。ロゴとアバターは出る）。
 // このページは、図（React Flow）と一緒に、経路の側（routes.tsx）で後から読み込む
 export default function DiagramPage() {
   const params = useParams()
@@ -99,6 +101,13 @@ export default function DiagramPage() {
   const panel = usePanel()
   const diagramId = params.diagramId === undefined ? null : idFromParam(params.diagramId)
   const paths = usePlacePaths()
+  const location = useLocation()
+
+  // 開けた（場所が読めた）ら、最後に開いていた図として覚える（入口から最初の図へ移る途中は、移った先で覚える）
+  const opened = id !== null && graph.data !== undefined && !(graph.isError && codeOf(graph.error) === 'NOT_FOUND')
+  const forwarding = params.diagramId === undefined && (graph.data?.diagrams.length ?? 0) > 0
+  const shownId = graph.data?.diagrams.find((d) => d.id === diagramId)?.id ?? null
+  useRememberLast(opened && !forwarding ? { place: id, view: 'diagram', id: shownId } : null)
 
   // 位置の保存の失敗も、図が消されていないかを確かめる（recheck は、保存の取り直しを待つ refresh を使うので、後で作る）
   const recheckRef = useRef(() => {})
@@ -130,11 +139,16 @@ export default function DiagramPage() {
 
   const { diagrams } = graph.data
   // 入口から最初の図へ移るときは、移ってきた理由の文（履歴の state）も渡す
+  // 開いていたモーダル（?m=）は、移った先にも付ける
   if (params.diagramId === undefined && diagrams.length > 0) {
-    return <Navigate to={paths.diagram(id, diagrams[0].id)} replace state={notice.forward} />
+    return <Navigate to={carryModal(paths.diagram(id, diagrams[0].id), location.search)} replace state={notice.forward} />
   }
 
   const diagram = diagramId === null ? undefined : diagrams.find((d) => d.id === diagramId)
+  // 最後に開いていた図へ送られて（Landing）、その図が消えていたときは、入口へ移る（直接開いた URL では「見つかりません」）
+  if (params.diagramId !== undefined && !diagram && (location.state as Record<string, unknown> | null)?.[FROM_LANDING] === true) {
+    return <Navigate to={carryModal(paths.diagram(id), location.search)} replace />
+  }
   const noticeNode = (
     <>
       {notice.text && (

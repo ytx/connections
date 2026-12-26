@@ -60,7 +60,8 @@ describe('DiagramPage', () => {
     expect(await screen.findByRole('heading', { name: '自宅' })).toBeInTheDocument()
     expect(await screen.findByRole('list', { name: 'にせものの図' })).toBeInTheDocument()
     expect(boxTexts()).toEqual(['メーカー PC-1 パソコン 0,0', 'メーカー MON-27 モニター 300,0'])
-    expect(screen.getByRole('link', { name: '場所の一覧へ' })).toHaveAttribute('href', '/places')
+    // 帯の場所の名前は、場所のモーダルを開くボタン（場所の一覧へ移る道）
+    expect(screen.getByRole('button', { name: '自宅' })).toHaveAttribute('aria-haspopup', 'dialog')
   })
 
   test('帯に「結線図」（aria-current）と「配置図」のリンク。部屋のメニューは出さない', async () => {

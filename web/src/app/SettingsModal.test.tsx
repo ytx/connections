@@ -118,10 +118,11 @@ describe('?m=settings（アプリの中）', () => {
       'GET /api/places': () => json({ places: [] }),
       'DELETE /api/me': () => json({ ok: true }),
     })
-    const r = renderWithProviders(<App />, { route: '/places?m=settings', me: signedIn, root: true })
+    const r = renderWithProviders(<App />, { route: '/?m=settings', me: signedIn, root: true })
     const dialog = await screen.findByRole('dialog', { name: '設定' })
     expect(document.getElementById('root')).toHaveAttribute('inert')
-    await screen.findByText('release: r1')
+    // 後ろは枠（場所が 0 件のときの Landing）
+    await screen.findByText('場所がありません')
     r.client.setQueryData(['definitions', 'list'], ['前の利用者のデータ'])
 
     await r.user.click(within(dialog).getByRole('button', { name: '退会する' }))
@@ -132,7 +133,7 @@ describe('?m=settings（アプリの中）', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(document.getElementById('root')).not.toHaveAttribute('inert')
     // ?m= は外れる（ログインし直したとき、設定がいきなり開かない）
-    await waitFor(() => expect(r.path()).toBe('/places'))
+    await waitFor(() => expect(r.path()).toBe('/'))
     await waitFor(() => expect(r.client.getQueryData(['definitions', 'list'])).toBeUndefined())
     expect(r.client.getQueryData(['me'])).toEqual(signedOut)
   })
@@ -142,10 +143,10 @@ describe('?m=settings（アプリの中）', () => {
       'GET /api/health': () => json({ ok: true, db: true, release: 'r1' }),
       'GET /api/places': () => json({ places: [] }),
     })
-    const r = renderWithProviders(<App />, { route: '/places?m=nothing', me: signedIn, root: true })
-    await screen.findByText('release: r1')
+    const r = renderWithProviders(<App />, { route: '/?m=nothing', me: signedIn, root: true })
+    await screen.findByText('場所がありません')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(r.path()).toBe('/places')
+    expect(r.path()).toBe('/')
     expect(document.getElementById('root')).not.toHaveAttribute('inert')
   })
 })

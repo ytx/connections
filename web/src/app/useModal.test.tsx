@@ -1,7 +1,7 @@
 import { act, render } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { describe, expect, test } from 'vitest'
-import { formatModal, parseModal, useModal, withoutModal, type ModalState } from './useModal'
+import { carryModal, formatModal, parseModal, useModal, withoutModal, type ModalState } from './useModal'
 
 describe('parseModal', () => {
   test.each<[string, ModalState]>([
@@ -56,6 +56,23 @@ function setup(entries: string[]) {
   )
   return probe
 }
+
+describe('carryModal', () => {
+  test('search の ?m= を、行き先に付ける（ほかの検索の値は行き先のもの）', () => {
+    expect(carryModal('/places/1/diagrams/2', '?m=settings')).toBe('/places/1/diagrams/2?m=settings')
+    expect(carryModal('/places/1?only=usb', '?only=video&m=def:12')).toBe('/places/1?only=usb&m=def:12')
+  })
+
+  test('?m= が無い・読めないときは、行き先のまま', () => {
+    expect(carryModal('/places/1', '')).toBe('/places/1')
+    expect(carryModal('/places/1', '?only=usb')).toBe('/places/1')
+    expect(carryModal('/places/1', '?m=nothing')).toBe('/places/1')
+  })
+
+  test('行き先に ?m= があれば、そちらを残す', () => {
+    expect(carryModal('/places/1?m=places', '?m=settings')).toBe('/places/1?m=places')
+  })
+})
 
 describe('useModal', () => {
   test('?m=def:12 → { kind: def, id: 12 }。ほかの値は残る', () => {

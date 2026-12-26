@@ -1,5 +1,11 @@
 import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 
+// 矢印のキーで移る先。既定は、欄の中のリンクと、押せるボタン。menu では、項目（押せない項目も含む。説明を読めるように）
+function itemsOf(popup: HTMLElement | null, menu: boolean): HTMLElement[] {
+  const selector = menu ? '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]' : 'a[href], button:not([disabled])'
+  return [...(popup?.querySelectorAll<HTMLElement>(selector) ?? [])]
+}
+
 type Props = {
   // 外側と、開いた欄の class
   className: string
@@ -9,15 +15,21 @@ type Props = {
   button: ReactNode
   // ボタンに印を付ける（data-active="true"。種類で絞っている、など。見た目は CSS）
   buttonActive?: boolean
+  // ボタンの説明（title。アイコンだけのボタンのとき）
+  buttonTitle?: string
+  // 真なら、開いた欄は ARIA の menu（中身が role="menu" と menuitem・menuitemradio を描く）。
+  // ボタンに aria-haspopup="menu"。開くと最初の項目へ焦点。矢印のキーは項目（押せない項目も含む）を移り、Home・End で端へ
+  menu?: boolean
   // 開いた欄の中身。close は、項目を選んだときに呼ぶ（閉じて、フォーカスをボタンへ戻す）
   children: (close: () => void) => ReactNode
 }
 
-// 帯のメニュー（全体のメニュー、部屋のメニュー）の開閉。押して開く。外を押す、外へフォーカスが移る、Esc で閉じる
+// 帯のメニュー（アバターのメニュー、図・部屋のメニュー、絞り込み）の開閉。押して開く。外を押す、外へフォーカスが移る、Esc で閉じる
 // （Esc と、項目を選んで閉じたときは、ボタンへフォーカスを戻す。外を押したときは戻さない）。開いている間は、↑↓ か Tab で、欄の中のリンクとボタンを移る（端では反対の端へ）。
-// ARIA の menu ではなく、開閉のボタンと、その直後の欄（中身はリンクやボタンのまま）。だから aria-haspopup は付けない。
+// 既定は ARIA の menu ではなく、開閉のボタンと、その直後の欄（中身はリンクやボタンのまま）。だから aria-haspopup は付けない。
+// menu のとき（アバターのメニュー）だけ、ARIA の menu として振る舞う。
 // aria-controls は、欄があるとき（開いているとき）だけ付ける
-export default function MenuButton({ className, popupClassName, buttonLabel, button, buttonActive, children }: Props) {
+export default function MenuButton({ className, popupClassName, buttonLabel, button, buttonActive, buttonTitle, menu = false, children }: Props) {
   const id = useId()
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -34,6 +46,11 @@ export default function MenuButton({ className, popupClassName, buttonLabel, but
     return () => document.removeEventListener('pointerdown', onDown)
   }, [open])
 
+  // menu は、開いたら最初の項目へ焦点
+  useEffect(() => {
+    if (open && menu) itemsOf(popup.current, menu)[0]?.focus()
+  }, [open, menu])
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (!open) return
     if (e.key === 'Escape') {
@@ -42,10 +59,15 @@ export default function MenuButton({ className, popupClassName, buttonLabel, but
       buttonEl?.focus()
       return
     }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-    const items = [...(popup.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') ?? [])]
+    const ends = menu && (e.key === 'Home' || e.key === 'End')
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && !ends) return
+    const items = itemsOf(popup.current, menu)
     if (items.length === 0) return
     e.preventDefault()
+    if (ends) {
+      items[e.key === 'Home' ? 0 : items.length - 1].focus()
+      return
+    }
     const at = items.indexOf(document.activeElement as HTMLElement)
     const step = e.key === 'ArrowDown' ? 1 : -1
     const next = at === -1 ? (step === 1 ? 0 : items.length - 1) : (at + step + items.length) % items.length
@@ -66,6 +88,8 @@ export default function MenuButton({ className, popupClassName, buttonLabel, but
         ref={setButtonEl}
         type="button"
         aria-label={buttonLabel}
+        title={buttonTitle}
+        aria-haspopup={menu ? 'menu' : undefined}
         data-active={buttonActive ? 'true' : undefined}
         aria-expanded={open}
         aria-controls={open ? `${id}-popup` : undefined}

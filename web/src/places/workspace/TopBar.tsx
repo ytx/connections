@@ -1,11 +1,8 @@
-import { Link, NavLink, useLocation } from 'react-router'
-import { messageFor, signOut } from '../../api/session'
-import { Release } from '../../app/Layout'
-import { codeOf } from '../../app/queryClient'
-import { useLeave } from '../../app/useLeave'
+import { Link, useLocation } from 'react-router'
+import { BarPortal, TempLinks } from '../../app/AppShell'
+import { useModal } from '../../app/useModal'
 import { FAMILIES, familyLabel, useOnly, withOnly, type Family } from '../families'
 import { usePlacePaths } from '../placePaths'
-import MenuButton from './MenuButton'
 import PickMenu from './PickMenu'
 
 // 帯のメニューに出す部屋と結線図
@@ -25,46 +22,52 @@ type Props = {
   diagramId?: number | null
 }
 
-// 図の画面の上の帯（1 行）。左から、場所の一覧へ戻るリンク、場所の名前、「結線図」「配置図」の切り替え（いま見ているほうに
-// aria-current="page"。それぞれの入口へ。入口は、最初の図・部屋へ移る）、いま見ているほうの中身を選ぶメニュー
-// （結線図では図、配置図では部屋。1 つも無ければ出さない。1 つでも出す）、種類で絞るメニュー、右の端に全体のメニュー。
-// 場所の中のリンクは、いまの絞り方（?only=）を引き継ぐ（usePlacePaths）。幅の狭い画面では、場所の名前を帯に見せず
-// （見出しは読み上げには残す）、全体のメニューの一番上に出す。
-// 帯に項目を足すときは、GlobalMenu の前に置く（右の端は、いつもメニュー）
+// 図の画面の、帯の道具（設計書 5.14）。枠（AppShell）の帯の真ん中に差し込む（BarPortal）。
+// 左から、場所の名前（見出し。押すと場所のモーダル）、定義のページへの仮の入口、右へ寄せて、「結線図」「配置図」の切り替え
+// （いま見ているほうに aria-current="page"。それぞれの入口へ。入口は、最初の図・部屋へ移る）、いま見ているほうの中身を選ぶメニュー
+// （結線図では図、配置図では部屋。1 つも無ければ出さない。1 つでも出す）、種類で絞るメニュー。帯の右の端（アバター）は枠が描く。
+// 場所の中のリンクは、いまの絞り方（?only=）を引き継ぐ（usePlacePaths）。幅の狭い画面では、場所の名前を短く切り、
+// 仮の入口は帯から外す（場所のモーダルの中に出る。CSS）
 export default function TopBar({ placeId, placeName, current, rooms = [], roomId = null, diagrams = [], diagramId = null }: Props) {
   const room = rooms.find((r) => r.id === roomId)
   const diagram = diagrams.find((d) => d.id === diagramId)
   const paths = usePlacePaths()
+  const { open } = useModal()
   return (
-    <nav className="topbar" aria-label="場所">
-      <Link to="/places" className="topbar-back">
-        <span aria-hidden="true">←</span>
-        <span className="topbar-back-text">場所の一覧へ</span>
-      </Link>
-      <h1 className="topbar-name">{placeName}</h1>
-      <Link to={paths.diagram(placeId)} className="topbar-view" aria-current={current === 'diagram' ? 'page' : undefined}>
-        結線図
-      </Link>
-      <Link to={paths.plan(placeId)} className="topbar-view" aria-current={current === 'plan' ? 'page' : undefined}>
-        配置図
-      </Link>
-      {current === 'diagram' && diagrams.length > 0 && (
-        <PickMenu
-          label="結線図を選ぶ"
-          current={diagram?.name ?? '結線図を選ぶ'}
-          items={diagrams.map((d) => ({ key: d.id, text: d.name, to: paths.diagram(placeId, d.id), current: d.id === diagramId }))}
-        />
-      )}
-      {current === 'plan' && rooms.length > 0 && (
-        <PickMenu
-          label="部屋を選ぶ"
-          current={room?.name ?? '部屋を選ぶ'}
-          items={rooms.map((r) => ({ key: r.id, text: r.name, to: paths.plan(placeId, r.id), current: r.id === roomId }))}
-        />
-      )}
-      <FilterMenu />
-      <GlobalMenu placeName={placeName} />
-    </nav>
+    <BarPortal>
+      <nav className="app-bar-nav app-bar-nav-place" aria-label="場所">
+        <h1 className="app-bar-place">
+          <button type="button" aria-haspopup="dialog" title="場所を選ぶ・作る" onClick={() => open({ kind: 'places' })}>
+            <span className="app-bar-place-name">{placeName}</span>
+            <span aria-hidden="true">▾</span>
+          </button>
+        </h1>
+        <TempLinks />
+        <span className="app-bar-tools">
+          <Link to={paths.diagram(placeId)} className="app-bar-view" aria-current={current === 'diagram' ? 'page' : undefined}>
+            結線図
+          </Link>
+          <Link to={paths.plan(placeId)} className="app-bar-view" aria-current={current === 'plan' ? 'page' : undefined}>
+            配置図
+          </Link>
+          {current === 'diagram' && diagrams.length > 0 && (
+            <PickMenu
+              label="結線図を選ぶ"
+              current={diagram?.name ?? '結線図を選ぶ'}
+              items={diagrams.map((d) => ({ key: d.id, text: d.name, to: paths.diagram(placeId, d.id), current: d.id === diagramId }))}
+            />
+          )}
+          {current === 'plan' && rooms.length > 0 && (
+            <PickMenu
+              label="部屋を選ぶ"
+              current={room?.name ?? '部屋を選ぶ'}
+              items={rooms.map((r) => ({ key: r.id, text: r.name, to: paths.plan(placeId, r.id), current: r.id === roomId }))}
+            />
+          )}
+          <FilterMenu />
+        </span>
+      </nav>
+    </BarPortal>
   )
 }
 
@@ -104,56 +107,5 @@ function FamilyName({ family }: { family: Family }) {
       <span className="family-long">{familyLabel(family)}</span>
       <span className="family-short">{short}</span>
     </>
-  )
-}
-
-// アプリ全体の見出し（アプリの名前、場所・定義・探す・アカウント、ログアウト）を、1 つのメニューにまとめたもの。
-// 開閉のボタン（aria-expanded）と、その直後の欄（Tab で入れる）。Esc、外を押す、外へフォーカスが移る、リンクで移る、で閉じる
-function GlobalMenu({ placeName }: { placeName: string }) {
-  const leave = useLeave()
-  const failed = leave.error && codeOf(leave.error) !== 'UNAUTHENTICATED'
-  return (
-    <MenuButton
-      className="global-menu"
-      popupClassName="global-menu-popup"
-      button={
-        <>
-          <span aria-hidden="true">☰</span>
-          <span className="global-menu-text">メニュー</span>
-        </>
-      }
-    >
-      {(close) => (
-        <>
-          <p className="global-menu-place">{placeName}</p>
-          <Link to="/places" className="app-name" onClick={close}>
-            connections
-          </Link>
-          <nav aria-label="メニュー">
-            <NavLink to="/places" onClick={close}>
-              場所
-            </NavLink>
-            <NavLink to="/definitions" onClick={close}>
-              定義
-            </NavLink>
-            <NavLink to="/catalog" onClick={close}>
-              探す
-            </NavLink>
-            <NavLink to="/account" onClick={close}>
-              アカウント
-            </NavLink>
-          </nav>
-          {failed && (
-            <p role="alert" className="error">
-              {messageFor(codeOf(leave.error))}
-            </p>
-          )}
-          <button type="button" onClick={() => leave.mutate(signOut)} disabled={leave.isPending}>
-            ログアウト
-          </button>
-          <Release />
-        </>
-      )}
-    </MenuButton>
   )
 }

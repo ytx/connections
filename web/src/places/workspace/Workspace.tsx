@@ -29,7 +29,7 @@ type Props = {
 }
 
 // 図の画面（結線図、配置図）の骨組み（設計書 5.12）。上の帯、左のパネル、残りの全部が図の枠。ページはスクロールしない。
-// この骨組みがあるときは、アプリ全体の見出しを出さない（index.css の .layout:has(.workspace)。見出しは帯のメニューにある）
+// 帯の道具（場所の名前、切り替え、メニュー、絞り込み）は TopBar が、枠（AppShell）の帯へ差し込む
 export default function Workspace(props: Props) {
   const { placeId, placeName, current, rooms, roomId = null, diagrams, diagramId = null, tabs, tab, onTab, open, onOpenChange, notice, noticeLabel, children } = props
   return (

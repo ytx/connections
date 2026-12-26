@@ -1,18 +1,18 @@
-import { lazy, Suspense } from 'react'
-import { Link, Navigate, Route, Routes, useParams } from 'react-router'
-import CatalogPage from '../definitions/CatalogPage'
-import DefinitionPage from '../definitions/DefinitionPage'
-import MyDefinitionsPage from '../definitions/MyDefinitionsPage'
-import PlacesPage from '../places/PlacesPage'
-import AccountPage from './AccountPage'
-import Layout from './Layout'
+import { lazy, Suspense, type ComponentType } from 'react'
+import { Link, Route, Routes, useParams } from 'react-router'
+import AppShell, { PlainFrame } from './AppShell'
+import Landing from './Landing'
 import LoadBoundary from './LoadBoundary'
 
 // 結線図のページ（React Flow を含む）は、開いたときに読み込む（最初に読み込む JavaScript を小さくする）
 // 配置図のページ（図に React Flow を使う）も同じ
 const DiagramPage = lazy(() => import('../places/DiagramPage'))
 const PlanPage = lazy(() => import('../places/plan/PlanPage'))
-// 定義の登録・変更のフォームと、取り込みの差分のページも、開いたときに読み込む
+// 定義のページ（一覧、内容、探す、登録・変更のフォーム、取り込みの差分）も、開いたときに読み込む。
+// 区切り 9 の Task 7 で、左のパネルとモーダルへ移るまでの、仮のページ
+const MyDefinitionsPage = lazy(() => import('../definitions/MyDefinitionsPage'))
+const DefinitionPage = lazy(() => import('../definitions/DefinitionPage'))
+const CatalogPage = lazy(() => import('../definitions/CatalogPage'))
 const NewDefinitionPage = lazy(() => import('../definitions/DefinitionFormPage').then((m) => ({ default: m.NewDefinitionPage })))
 const EditDefinitionPage = lazy(() => import('../definitions/DefinitionFormPage').then((m) => ({ default: m.EditDefinitionPage })))
 const MergePage = lazy(() => import('../definitions/MergePage'))
@@ -30,8 +30,8 @@ function LazyPlacePage({ page: Page, name }: { page: typeof DiagramPage; name: '
   )
 }
 
-// 定義のページ（登録、変更、取り込み）。経路ごとに、受け止めの状態を分ける
-function LazyDefinitionPage({ page: Page, name }: { page: typeof MergePage; name: 'new' | 'edit' | 'merge' }) {
+// 定義のページ。経路ごとに、受け止めの状態を分ける
+function LazyDefinitionPage({ page: Page, name }: { page: ComponentType; name: string }) {
   const { id } = useParams()
   return (
     <LoadBoundary key={`definition-${name}:${id}`} message="ページを表示できませんでした">
@@ -42,40 +42,45 @@ function LazyDefinitionPage({ page: Page, name }: { page: typeof MergePage; name
   )
 }
 
+// 知らない道（設計書 5.14：最後の図へ送らず、枠の中に出す）
 function NotFound() {
   return (
     <section>
       <h1>ページが見つかりません</h1>
       <p>
-        <Link to="/definitions">定義の一覧へ</Link>
+        <Link to="/">図へ戻る</Link>
       </p>
     </section>
   )
 }
 
-// ログインしているときの経路の一覧。ページを足すときは、Layout の中に Route を足す
+// ログインしているときの経路の一覧。どのページも、1 つの枠（AppShell）の中。
+// /、/places、/account は、最後に開いていた図へ送る（Landing。/places は場所のモーダル、/account は設定のモーダルを開いた形）。
+// 図の画面でないページ（定義のページ、見つからないページ）は、PlainFrame（帯に仮の入口）の中に置く
 export function AppRoutes() {
   return (
     <Routes>
-      <Route element={<Layout />}>
-        <Route index element={<Navigate to="/places" replace />} />
+      <Route element={<AppShell />}>
+        <Route index element={<Landing />} />
         <Route path="places">
-          <Route index element={<PlacesPage />} />
+          <Route index element={<Landing modal="places" />} />
           <Route path=":id" element={<LazyPlacePage page={DiagramPage} name="diagram" />} />
           <Route path=":id/diagrams/:diagramId" element={<LazyPlacePage page={DiagramPage} name="diagram" />} />
           <Route path=":id/plan" element={<LazyPlacePage page={PlanPage} name="plan" />} />
           <Route path=":id/plan/:roomId" element={<LazyPlacePage page={PlanPage} name="plan" />} />
         </Route>
-        <Route path="definitions">
-          <Route index element={<MyDefinitionsPage />} />
-          <Route path="new" element={<LazyDefinitionPage page={NewDefinitionPage} name="new" />} />
-          <Route path=":id" element={<DefinitionPage />} />
-          <Route path=":id/edit" element={<LazyDefinitionPage page={EditDefinitionPage} name="edit" />} />
-          <Route path=":id/merge" element={<LazyDefinitionPage page={MergePage} name="merge" />} />
+        <Route path="account" element={<Landing modal="settings" />} />
+        <Route element={<PlainFrame />}>
+          <Route path="definitions">
+            <Route index element={<LazyDefinitionPage page={MyDefinitionsPage} name="list" />} />
+            <Route path="new" element={<LazyDefinitionPage page={NewDefinitionPage} name="new" />} />
+            <Route path=":id" element={<LazyDefinitionPage page={DefinitionPage} name="detail" />} />
+            <Route path=":id/edit" element={<LazyDefinitionPage page={EditDefinitionPage} name="edit" />} />
+            <Route path=":id/merge" element={<LazyDefinitionPage page={MergePage} name="merge" />} />
+          </Route>
+          <Route path="catalog" element={<LazyDefinitionPage page={CatalogPage} name="catalog" />} />
+          <Route path="*" element={<NotFound />} />
         </Route>
-        <Route path="catalog" element={<CatalogPage />} />
-        <Route path="account" element={<AccountPage />} />
-        <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
   )

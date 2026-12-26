@@ -39,72 +39,342 @@ main {
   padding: 0 1rem;
 }
 
-/* ログインしているときの枠。ページは、一覧を置けるよう広めにする */
-.layout {
-  max-width: 48rem;
-  margin: 0 auto;
-  padding: 0 1rem 2rem;
-}
-
-.layout main {
-  max-width: none;
-  margin: 1.5rem 0;
-  padding: 0;
-}
-
-.app-header {
+/* ログインしているときの、ただ 1 つの枠（設計書 5.14）。上の帯と、ページ。ページの中だけがスクロールする */
+.app-shell {
+  --bar-height: 3rem;
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+/* 上の帯（1 行）。左にロゴ、真ん中にページの道具（ページが差し込む）、右の端にアバター */
+.app-bar {
+  display: flex;
+  flex: none;
+  gap: 0.25rem;
   align-items: center;
-  justify-content: space-between;
-  padding: 0.5rem 0;
+  height: var(--bar-height);
+  padding: 0 0.5rem;
   border-bottom: 1px solid var(--line);
+  white-space: nowrap;
 }
 
-.app-name {
-  font-weight: 700;
-  color: var(--fg);
-  text-decoration: none;
+/* ロゴ（最後の図へのリンク）。広い画面は横長のロゴ、幅 768 px 未満は印だけ */
+.app-bar-logo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 0.5rem;
 }
 
-.app-header nav {
+.app-bar-logo .logo {
+  height: 2rem;
+}
+
+.app-bar-logo .logo-mark {
+  display: none;
+}
+
+/* ページの道具の置き場と、その中身（場所の名前、仮の入口、右へ寄せた切り替え・メニュー・絞り込み） */
+.app-bar-slot {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  min-width: 0;
+}
+
+.app-bar-nav {
+  display: flex;
+  flex: 1;
+  gap: 0.25rem;
+  align-items: center;
+  min-width: 0;
+}
+
+/* 場所の名前（見出しの中のボタン。押すと場所のモーダル）。入りきらなければ「…」で切る */
+.app-bar-place {
+  /* 帯が狭いとき、ほかの道具より先に縮む */
+  flex: 0 100 auto;
+  min-width: 2.75rem;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.app-bar-place > button {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 0.6rem;
+  font-weight: 700;
+  border-color: transparent;
+}
+
+.app-bar-place-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 定義のページへの仮の入口（Task 7 で無くなる）。場所のモーダルの中の分は、幅 768 px 未満でだけ出す */
+.app-bar-temp {
+  display: inline-flex;
+  flex: none;
   gap: 0.25rem;
 }
 
-/* 指で押しやすい大きさ（高さ 44px） */
-.app-header nav a {
+.places-modal-temp {
+  display: none;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0 0 1rem;
+}
+
+.app-bar-tools {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 0.25rem;
+  align-items: center;
+  min-width: min-content;
+  margin-left: auto;
+}
+
+.app-bar-view {
   display: inline-flex;
+  flex: none;
   align-items: center;
   min-height: 44px;
-  padding: 0 0.75rem;
-  border-radius: 0.5rem;
+  padding: 0 0.6rem;
   color: var(--fg);
   text-decoration: none;
+  border-bottom: 3px solid transparent;
 }
 
-/* 狭い画面では、アプリの名前とナビを 1 行に収めるため、リンクの左右を詰める（幅は 44px 以上のまま） */
-@media (max-width: 30rem) {
-  .app-header {
-    column-gap: 0.5rem;
-  }
-
-  .app-header nav {
-    gap: 0;
-  }
-
-  .app-header nav a {
-    padding: 0 0.5rem;
-  }
-}
-
-.app-header nav a[aria-current='page'] {
+/* いま見ているほう（結線図か配置図）は、下線つきの太字 */
+.app-bar-view[aria-current='page'] {
   color: var(--accent);
   font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 0.3em;
+  border-bottom-color: var(--accent);
+}
+
+/* ページ。図の画面でないページは、一覧を置けるよう広めの幅で、真ん中に置く */
+.app-main {
+  flex: 1;
+  min-height: 0;
+  max-width: none;
+  margin: 0;
+  padding: 1.5rem max(1rem, calc((100% - 46rem) / 2)) 2rem;
+  overflow: auto;
+}
+
+/* 図の画面は、ページいっぱい（スクロールしない） */
+.app-main:has(> .workspace) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* アバターのメニュー（帯の右の端） */
+.avatar-menu {
+  position: relative;
+  flex: none;
+}
+
+.avatar-menu > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 50%;
+}
+
+.avatar-picture,
+.avatar-initial {
+  display: block;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+}
+
+.avatar-picture {
+  object-fit: cover;
+}
+
+.avatar-initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  color: var(--brand-ink);
+  background: var(--brand);
+}
+
+.avatar-menu-popup {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  z-index: 20;
+  box-sizing: border-box;
+  width: 16rem;
+  max-width: calc(100vw - 1rem);
+  max-height: calc(100dvh - var(--bar-height) - 1rem);
+  padding: 0.5rem;
+  overflow-y: auto;
+  white-space: normal;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.25);
+}
+
+/* アカウント名とバージョン（項目でない文） */
+.avatar-menu-head {
+  padding: 0.25rem 0.5rem 0.5rem;
+}
+
+.avatar-menu-head p {
+  margin: 0;
+}
+
+.avatar-menu-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.avatar-menu-item {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 0.5rem;
+  text-align: left;
+  border: none;
+  border-radius: 0.5rem;
+}
+
+.avatar-menu-item svg,
+.avatar-menu-icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.avatar-menu-item:hover:not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--fg) 8%, var(--bg));
+}
+
+/* 押せない項目（準備中）。薄い文字（--muted。地との比は 4.5 以上）で、button の共通の半透明にはしない（読めるように） */
+.avatar-menu-item[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: default;
+  opacity: 1;
+}
+
+.avatar-menu-item[aria-checked='true'] {
+  font-weight: 600;
+}
+
+.avatar-menu-item[aria-checked='true'] svg {
+  color: var(--accent);
+}
+
+/* 配色の見出し（読み上げは、まとまりの名前「配色」で読む） */
+.avatar-menu-group-label {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  margin: 0.25rem 0 0;
+  padding: 0 0.5rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.avatar-menu-group-label svg {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.avatar-menu-popup [role='separator'] {
+  height: 1px;
+  margin: 0.25rem 0;
+  background: var(--line);
+}
+
+/* 幅 768 px 未満：ロゴは印だけ。仮の入口は、文字を隠してアイコンだけ（読み上げの名前は残る）。
+   メニューは、帯のすぐ下に、画面の右の端から（はみ出さない） */
+@media (max-width: 767.98px) {
+  .app-bar {
+    gap: 0.125rem;
+    padding: 0 0.25rem;
+  }
+
+  .app-bar-logo .logo-full {
+    display: none;
+  }
+
+  .app-bar-logo .logo-mark {
+    display: block;
+  }
+
+  .app-bar-nav,
+  .app-bar-tools,
+  .app-bar-temp {
+    gap: 0.125rem;
+  }
+
+  /* 場所の名前は、▾ を隠して、短く切る */
+  .app-bar-place > button {
+    padding: 0 0.35rem;
+  }
+
+  .app-bar-place > button > [aria-hidden='true'] {
+    display: none;
+  }
+
+  /* 図の画面では、仮の入口を帯に出さない（9 個を 44 px で 1 行に並べると、幅 390 に収まらない）。場所のモーダルの中に出す */
+  .app-bar-nav-place .app-bar-temp {
+    display: none;
+  }
+
+  .places-modal-temp {
+    display: flex;
+  }
+
+  .app-bar .app-bar-temp .icon-button.icon-button-labeled {
+    width: 44px;
+    padding: 0;
+  }
+
+  .app-bar .app-bar-temp .icon-button-labeled > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .app-bar-view {
+    padding: 0 0.25rem;
+  }
+
+  .avatar-menu-popup {
+    position: fixed;
+    top: calc(var(--bar-height) + 0.25rem);
+    right: 0.5rem;
+  }
 }
 
 a {
@@ -1679,81 +1949,15 @@ input[type='checkbox'] {
 
 /* ---- 図の画面の骨組み（設計書 5.12）。上の帯、左のパネル、残りの全部が図の枠。ページはスクロールしない ---- */
 
-/* 骨組みがあるときは、アプリ全体の見出しと版を出さない（帯の右の端のメニューにまとめてある）。枠の幅の制限も外す */
-.layout:has(.workspace) {
-  max-width: none;
-  padding: 0;
-}
-
-.layout:has(.workspace) > .app-header,
-.layout:has(.workspace) > footer {
-  display: none;
-}
-
-.layout:has(.workspace) > main {
-  margin: 0;
-}
-
 .workspace {
-  --bar-height: 3rem;
   --panel-width: 360px;
   --sheet-bar-height: 48px;
   --sheet-open-height: 50dvh;
   display: flex;
+  flex: 1;
   flex-direction: column;
-  height: 100dvh;
+  min-height: 0;
   overflow: hidden;
-}
-
-/* 上の帯（1 行）。場所の名前は、入りきらなければ「…」で切る */
-.topbar {
-  display: flex;
-  flex: none;
-  gap: 0.25rem;
-  align-items: center;
-  height: var(--bar-height);
-  padding: 0 0.5rem;
-  border-bottom: 1px solid var(--line);
-  white-space: nowrap;
-}
-
-.topbar-back {
-  display: inline-flex;
-  flex: none;
-  gap: 0.35rem;
-  align-items: center;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 0.5rem;
-  color: var(--fg);
-  text-decoration: none;
-}
-
-.topbar-name {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin: 0 0.5rem 0 0;
-  overflow: hidden;
-  font-size: 1rem;
-  text-overflow: ellipsis;
-}
-
-.topbar-view {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 0.6rem;
-  color: var(--fg);
-  text-decoration: none;
-  border-bottom: 3px solid transparent;
-}
-
-/* いま見ているほう（結線図か配置図）は、下線つきの太字 */
-.topbar-view[aria-current='page'] {
-  color: var(--accent);
-  font-weight: 600;
-  border-bottom-color: var(--accent);
 }
 
 /* いま見ているほうの中身を選ぶメニュー（配置図の部屋）。ボタンには、いまの名前。長い名前は「…」で切る */
@@ -1860,66 +2064,6 @@ input[type='checkbox'] {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-}
-
-/* 全体のメニューの一番上の、場所の名前（幅の狭い画面でだけ出す。広い画面では帯にある） */
-.global-menu-place {
-  display: none;
-  margin: 0;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-
-/* 全体のメニュー（帯の右の端） */
-.global-menu {
-  position: relative;
-  flex: none;
-  margin-left: auto;
-}
-
-.global-menu > button {
-  display: inline-flex;
-  gap: 0.35rem;
-  align-items: center;
-}
-
-.global-menu-popup {
-  position: absolute;
-  top: calc(100% + 0.25rem);
-  right: 0;
-  z-index: 20;
-  display: grid;
-  gap: 0.5rem;
-  min-width: 12rem;
-  padding: 0.75rem;
-  white-space: normal;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.25);
-}
-
-.global-menu-popup nav {
-  display: grid;
-}
-
-.global-menu-popup nav a {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 0.5rem;
-  color: var(--fg);
-  text-decoration: none;
-  border-radius: 0.5rem;
-}
-
-.global-menu-popup nav a[aria-current='page'] {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.global-menu-popup footer {
-  margin: 0;
 }
 
 /* 左のパネルと図の枠 */
@@ -2101,42 +2245,8 @@ input[type='checkbox'] {
     bottom: var(--sheet-open-height);
   }
 
-  .topbar-back-text,
-  .global-menu-text {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  .topbar {
-    padding: 0 0.25rem;
-  }
-
-  .topbar-view {
-    padding: 0 0.4rem;
-  }
-
-  /* 帯を 1 行に収める：戻る矢印とメニューのボタンは、押せる大きさ（44 px）だけにする */
-  .topbar-back {
-    justify-content: center;
-    padding: 0;
-  }
-
-  .global-menu > button {
-    justify-content: center;
-    min-width: 44px;
-    padding: 0 0.6rem;
-  }
-
   .pick-menu {
-    min-width: 4rem;
-  }
-
-  .topbar {
-    gap: 0.125rem;
+    min-width: 3.5rem;
   }
 
   .family-long {
@@ -2149,21 +2259,7 @@ input[type='checkbox'] {
 
   .pick-menu > button {
     max-width: 8rem;
-  }
-
-  /* 幅の狭い画面では、場所の名前を帯に見せない（見出しは読み上げに残す）。全体のメニューの一番上に出す */
-  .topbar-name {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  .global-menu-place {
-    display: block;
+    padding: 0 0.4rem;
   }
 
   /* 「絞る」のボタンは短く：絞っていなければ「絞る」だけ、絞っていれば仲間の名前だけ */

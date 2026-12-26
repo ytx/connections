@@ -12,13 +12,14 @@ vi.mock('../places/DiagramPage', () => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('/places/:id の読み込みの失敗', () => {
-  test('「図を表示できませんでした」と「読み込み直す」。ナビは残る', async () => {
+  test('「図を表示できませんでした」と「読み込み直す」。枠（ロゴとアバターのメニュー）は残る', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     stubApi({ 'GET /api/health': () => json({ ok: true, db: true, release: 'r1' }) })
     renderWithProviders(<AppRoutes />, { route: '/places/1', me: signedIn })
     expect(await screen.findByRole('alert')).toHaveTextContent('図を表示できませんでした')
     expect(screen.getByRole('button', { name: '読み込み直す' })).toBeInTheDocument()
-    const nav = screen.getByRole('navigation', { name: 'メニュー' })
-    expect(within(nav).getByRole('link', { name: '場所' })).toBeInTheDocument()
+    const banner = screen.getByRole('banner')
+    expect(within(banner).getByRole('link', { name: 'Connections（図へ戻る）' })).toBeInTheDocument()
+    expect(within(banner).getByRole('button', { name: 'アカウントのメニュー' })).toBeInTheDocument()
   })
 })

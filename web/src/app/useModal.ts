@@ -49,6 +49,19 @@ export function withoutModal(where: Where): string {
   return urlOf(where, null)
 }
 
+// to（パスと検索の値）に、search の ?m= を付けて返す（読める値のときだけ。to に ?m= があれば、そちらを残す）。
+// 最後の図へ送るとき（Landing）と、図の入口から最初の図へ移るときに、開いていたモーダルを落とさないために使う
+export function carryModal(to: string, search: string): string {
+  const m = parseModal(new URLSearchParams(search).get(PARAM))
+  if (!m) return to
+  const at = to.indexOf('?')
+  const path = at === -1 ? to : to.slice(0, at)
+  const params = new URLSearchParams(at === -1 ? '' : to.slice(at))
+  if (params.has(PARAM)) return to
+  params.set(PARAM, formatModal(m))
+  return path + searchOf(params)
+}
+
 // 閉じる処理を送ったときの location（ルーターの location の値。移るたびに新しい値になる）。
 // 戻る処理（history.go(-1)）は非同期なので、location が変わるまでの 2 度目の close を無視する
 // （Esc の連打、閉じるボタンの 2 度押し、保存の成功と Esc が重なる、など。useModal を使う部品のどれから呼ばれても効くよう、モジュールに持つ。
