@@ -149,16 +149,71 @@ final class Definitions
     {
         return $this->transaction(function () use ($ownerId, $sourceId): int {
             $this->lockOwnerUnderLimit($ownerId);
-            // 元の定義を、写しを作り終えるまでロックする（ロックの順は、自分の users の行 → 元の定義）。
-            // 読んだ後に直された・消された・隠された元から、写しを作らない
-            $source = $this->load($sourceId, true);
-            if ($source === null || $source['hidden']) {
-                throw new SourceUnavailable('元の定義がありません');
-            }
-            $id = $this->insert($ownerId, DefinitionDiff::inputOf($source), $sourceId, $source['version']);
-            $this->pdo->prepare('UPDATE definitions SET import_count = import_count + 1 WHERE id = ?')->execute([$sourceId]);
-            return $id;
+            return $this->insertCopy($ownerId, $sourceId);
         });
+    }
+
+    /**
+     * 線を引いたときにはさむ、汎用のケーブルの写し。自分の定義のうち、取り込み元がその定義で、種類がケーブル、
+     * ポートが 2 個のものがあれば、いちばん古いもの。無ければ、写しを作る（createCopy と同じ。取り込まれた回数も 1 増える）。
+     * 場所のトランザクションの外で呼ぶ（ロックの順は、自分の users の行 → 元の定義。場所の行は押さえない）
+     *
+     * @return int 写しの id
+     * @throws TooManyDefinitions 写しを作るときに、持ち主の定義が、すでに上限の数ある
+     * @throws SourceUnavailable 元の定義が、無い、または隠されている
+     */
+    public function copyOfGeneric(int $ownerId, int $genericId): int
+    {
+        // ふつうは、ロックなしの読みで見つかる
+        $found = $this->fittingCopy($ownerId, $genericId);
+        if ($found !== null) {
+            return $found;
+        }
+        return $this->transaction(function () use ($ownerId, $genericId): int {
+            // 利用者の行を押さえた後に、もう一度探す（同じ人の同時の線で、写しが 2 つできないように）。
+            // 見つかれば、上限の数に達していても、それを使う
+            $this->pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$ownerId]);
+            $found = $this->fittingCopy($ownerId, $genericId);
+            if ($found !== null) {
+                return $found;
+            }
+            if ($this->countByOwner($ownerId) >= self::MAX_PER_OWNER) {
+                throw new TooManyDefinitions('定義の数が上限です');
+            }
+            return $this->insertCopy($ownerId, $genericId);
+        });
+    }
+
+    /** 自分の定義のうち、取り込み元がその定義で、種類がケーブル、ポートが 2 個の、いちばん古いもの。ロックなしで読む */
+    private function fittingCopy(int $ownerId, int $sourceId): ?int
+    {
+        $st = $this->pdo->prepare(
+            "SELECT d.id FROM definitions d
+             WHERE d.owner_id = ? AND d.source_definition_id = ? AND d.kind = 'cable'
+               AND (SELECT COUNT(*) FROM definition_ports p WHERE p.definition_id = d.id) = 2
+             ORDER BY d.id LIMIT 1"
+        );
+        $st->execute([$ownerId, $sourceId]);
+        $id = $st->fetchColumn();
+        return $id === false ? null : (int) $id;
+    }
+
+    /**
+     * 写しを作る。持ち主の行を FOR UPDATE で押さえ、数を確かめた後に、同じトランザクションの中で呼ぶ
+     *
+     * @throws SourceUnavailable
+     */
+    private function insertCopy(int $ownerId, int $sourceId): int
+    {
+        // 元の定義を、写しを作り終えるまでロックする（ロックの順は、自分の users の行 → 元の定義）。
+        // 読んだ後に直された・消された・隠された元から、写しを作らない
+        $source = $this->load($sourceId, true);
+        if ($source === null || $source['hidden']) {
+            throw new SourceUnavailable('元の定義がありません');
+        }
+        $id = $this->insert($ownerId, DefinitionDiff::inputOf($source), $sourceId, $source['version']);
+        $this->pdo->prepare('UPDATE definitions SET import_count = import_count + 1 WHERE id = ?')->execute([$sourceId]);
+        return $id;
     }
 
     /**

@@ -15,6 +15,7 @@ use App\Http\Response;
 use App\Http\Router;
 use App\Ops\HttpGet;
 use App\Ops\OpsController;
+use App\Places\AutoCable;
 use App\Places\ConnectionController;
 use App\Places\Connections;
 use App\Places\Graph;
@@ -110,7 +111,7 @@ final class Kernel
             new Graph(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $connectionRepo(), $roomRepo(), $furnitureRepo(), $diagramRepo()),
             $auth,
         ));
-        $connections = self::lazy(fn (): ConnectionController => new ConnectionController($connectionRepo(), $itemRepo(), $placeRepo(), $repo(), $auth));
+        $connections = self::lazy(fn (): ConnectionController => new ConnectionController($connectionRepo(), $itemRepo(), $placeRepo(), $repo(), $auth, new AutoCable(($this->sharedPdo)(), $repo())));
         $rooms = self::lazy(fn (): RoomController => new RoomController($roomRepo(), $placeRepo(), $auth));
         $diagrams = self::lazy(fn (): DiagramController => new DiagramController($diagramRepo(), $placeRepo(), $auth));
         $diagramItems = self::lazy(fn (): DiagramItemController => new DiagramItemController($diagramItemRepo(), $diagramRepo(), $placeRepo(), $auth));

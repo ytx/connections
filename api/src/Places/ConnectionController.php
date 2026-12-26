@@ -4,7 +4,9 @@ declare(strict_types=1);
 namespace App\Places;
 
 use App\Auth\AuthController;
+use App\Definitions\DefinitionController;
 use App\Definitions\Definitions;
+use App\Definitions\TooManyDefinitions;
 use App\Http\HttpError;
 use App\Http\Ids;
 use App\Http\Request;
@@ -32,6 +34,7 @@ final class ConnectionController
         private readonly Places $places,
         private readonly Definitions $definitions,
         private readonly AuthController $auth,
+        private readonly AutoCable $autoCable,
     ) {
     }
 
@@ -60,7 +63,7 @@ final class ConnectionController
         $diagramId = null;
         try {
             $diagramId = ItemInput::diagramId($body['diagram_id'] ?? null);
-            if ($diagramId === null && isset($via['definition_id'])) {
+            if ($diagramId === null && (isset($via['definition_id']) || isset($via['auto']))) {
                 $e['diagram_id'] = ItemInput::DIAGRAM_MESSAGE;
             }
         } catch (\InvalidArgumentException $ex) {
@@ -84,6 +87,17 @@ final class ConnectionController
             throw ItemInput::invalid($e);
         }
 
+        if (isset($via['auto'])) {
+            // 合う汎用のケーブルを選び、自分の写しを用意する（場所のトランザクションの外で、先に）。null は直接
+            try {
+                $cable = $this->autoCable->via($place['id'], $viewerId, $a, $b);
+            } catch (InvalidConnection $ex) {
+                throw ItemInput::invalid($ex->fields);
+            } catch (TooManyDefinitions) {
+                throw DefinitionController::tooMany();
+            }
+            $via = $cable === null ? null : $cable + ['x' => $via['x'], 'y' => $via['y']];
+        }
         $written = $this->write(fn (): array => $this->connections->connect($place['id'], $viewerId, $a, $b, $via, $diagramId));
         return Response::json($this->result($written, $via['definition_id'] ?? null), 201);
     }
@@ -162,9 +176,10 @@ final class ConnectionController
     }
 
     /**
-     * 本文の via。null、{"item_id"}、{"definition_id","x","y"} のどれか
+     * 本文の via。null、{"item_id"}、{"definition_id","x","y"}、{"auto":true,"x","y"} のどれか。
+     * auto は、合う汎用のケーブルをサーバが選ぶ（作ったケーブルを、x、y の位置で図に載せる）
      *
-     * @return array{item_id:int}|array{definition_id:int, x:int, y:int}|null
+     * @return array{item_id:int}|array{definition_id:int, x:int, y:int}|array{auto:true, x:int, y:int}|null
      * @throws \InvalidArgumentException
      */
     private static function via(mixed $raw): ?array
@@ -177,6 +192,9 @@ final class ConnectionController
         }
         if (is_array($raw) && self::hasKeys($raw, ['definition_id', 'x', 'y']) && self::isId($raw['definition_id'])) {
             return ['definition_id' => $raw['definition_id'], 'x' => ItemInput::coord($raw['x']), 'y' => ItemInput::coord($raw['y'])];
+        }
+        if (is_array($raw) && self::hasKeys($raw, ['auto', 'x', 'y']) && $raw['auto'] === true) {
+            return ['auto' => true, 'x' => ItemInput::coord($raw['x']), 'y' => ItemInput::coord($raw['y'])];
         }
         throw new \InvalidArgumentException(Connections::VIA_MESSAGE);
     }
