@@ -22,6 +22,8 @@ type ButtonProps = Common & {
   disabled?: boolean
   // 切り替えのボタンの、いまの状態（aria-pressed）
   pressed?: boolean
+  // 説明（押せない理由など）を置いた要素の id（aria-describedby）。説明は、見える文字で置く（title だけにしない）
+  describedBy?: string
 }
 
 // リンクは、いつも押せる（busy、disabled、pressed は無い）。いま開いているページには current
@@ -50,7 +52,7 @@ export default function IconButton(props: IconButtonProps) {
       </Link>
     )
   }
-  const { onClick, busy, disabled, pressed } = props
+  const { onClick, busy, disabled, pressed, describedBy } = props
   const inert = busy === true || disabled === true
   return (
     <button
@@ -58,6 +60,7 @@ export default function IconButton(props: IconButtonProps) {
       className={className}
       aria-pressed={pressed}
       aria-disabled={inert ? true : undefined}
+      aria-describedby={describedBy}
       onClick={(e) => {
         if (!inert) onClick(e)
       }}

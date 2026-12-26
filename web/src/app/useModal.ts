@@ -108,7 +108,32 @@ export function useModal() {
     else void navigate(urlWith(null), { replace: true, state: location.state })
   }, [opened, navigate, urlWith, location])
 
+  // モーダルを閉じて、別の URL（to。?m= を含めない）へ移る。閉じると移るを、1 度の移動で行う
+  // （close の後に navigate を続けると、close の「戻る」が非同期なので、順が入れ替わったり、2 つ戻ったりする）。
+  // open で開いたなら、モーダルの履歴を to で置き換える（「戻る」で、開く前の頁へ）。
+  // URL で直接開いたなら、to を足す（「戻る」で、モーダルを開いた頁へ。その前の頁を消さない）。
+  // close と同じく、送った後、location が変わるまでの 2 度目（close、leaveTo）は無視する
+  const leaveTo = useCallback(
+    (to: string) => {
+      if (closingAt === location) return
+      closingAt = location
+      void navigate(to, { replace: opened })
+    },
+    [opened, navigate, location],
+  )
+
+  // モーダルを開いたまま、後ろの頁を to（?m= を含めない）に置き換える（いまの場所を消したとき）。
+  // open の印は外す（後の close は、1 つ戻らずに、?m= を外して置き換える。close で、消えた頁へ戻らない）。
+  // ただし、モーダルを開く前の履歴（消えた場所の図）は、ブラウザの「戻る」で残る（履歴の途中は書き換えられない）
+  const moveBehind = useCallback(
+    (to: string) => {
+      if (closingAt === location) return
+      void navigate(carryModal(to, location.search), { replace: true })
+    },
+    [navigate, location],
+  )
+
   const hrefFor = useCallback((m: ModalState) => urlWith(m), [urlWith])
 
-  return { current, open, close, hrefFor }
+  return { current, open, close, hrefFor, leaveTo, moveBehind }
 }

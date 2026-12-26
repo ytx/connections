@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Navigate, useLocation } from 'react-router'
 import { messageFor } from '../api/session'
 import { placeKeys } from '../places/keys'
-import { listPlaces } from '../places/placesApi'
+import { listPlaces, newestPlace } from '../places/placesApi'
 import type { Place } from '../places/placeTypes'
 import { diagramPath } from '../places/diagram/paths'
 import { FROM_LANDING, lastPath, readLast } from './lastOpened'
@@ -13,9 +13,7 @@ import { carryModal, formatModal, useModal } from './useModal'
 function targetOf(places: Place[]): string | null {
   const last = readLast()
   if (last && places.some((p) => p.id === last.place)) return lastPath(last)
-  // updated_at は、サーバが同じ形（ISO 8601、UTC）で返すので、文字の比べで新しさが分かる。同じ時刻（秒まで）なら、後に作った場所
-  const newer = (p: Place, a: Place) => p.updated_at > a.updated_at || (p.updated_at === a.updated_at && p.id > a.id)
-  const newest = places.reduce<Place | null>((a, p) => (a === null || newer(p, a) ? p : a), null)
+  const newest = newestPlace(places)
   return newest ? diagramPath(newest.id) : null
 }
 

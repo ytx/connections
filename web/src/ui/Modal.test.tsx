@@ -180,6 +180,30 @@ describe('Modal', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
+  test('guard の確かめが出ている間に busy になったら、「書きかけを捨てて閉じる」も aria-disabled で、押しても閉じない', async () => {
+    const root = document.createElement('div')
+    root.id = 'root'
+    document.body.appendChild(root)
+    const onClose = vi.fn()
+    const user = userEvent.setup()
+    const view = (busy: boolean) => (
+      <Modal title="見出し" guard={() => true} busy={busy} onClose={onClose}>
+        <button type="button">中のボタン</button>
+      </Modal>
+    )
+    const r = render(view(false), { container: root })
+    await user.keyboard('{Escape}')
+    const discard = screen.getByRole('button', { name: '書きかけを捨てて閉じる' })
+    expect(discard).not.toHaveAttribute('aria-disabled')
+    r.rerender(view(true))
+    expect(discard).toHaveAttribute('aria-disabled', 'true')
+    await user.click(discard)
+    expect(onClose).not.toHaveBeenCalled()
+    r.rerender(view(false))
+    await user.click(discard)
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   test('中の DeleteButton の確かめで Esc → 確かめだけが閉じ、モーダルは残る', async () => {
     const s = setup({ deleteButton: true })
     const dialog = await openIt(s)

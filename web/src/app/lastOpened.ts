@@ -35,6 +35,15 @@ export function writeLast(l: Last): void {
   }
 }
 
+// 消した場所を忘れる（覚えた図が、その場所のときだけ）。使えないときは、何もしない
+export function forgetLast(placeId: number): void {
+  try {
+    if (readLast()?.place === placeId) localStorage.removeItem(KEY)
+  } catch {
+    // 読めなければ、次に開いたとき、Landing が一覧に無い場所として扱う
+  }
+}
+
 // 覚えた図の行き先（id が null なら、その見方の入口）
 export function lastPath(l: Last): string {
   return l.view === 'diagram' ? diagramPath(l.place, l.id ?? undefined) : planPath(l.place, l.id ?? undefined)

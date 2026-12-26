@@ -1045,7 +1045,6 @@ input[type='checkbox'] {
   margin: 0 0 1.5rem;
   padding: 0;
   list-style: none;
-  border-top: 1px solid var(--line);
 }
 
 .place-list li {
@@ -1057,11 +1056,69 @@ input[type='checkbox'] {
   border-bottom: 1px solid var(--line);
 }
 
-.place-name {
+/* 名前（押すと、その場所へ移る）と、いまの場所の印 */
+.place-main {
+  display: flex;
   flex: 1 1 10rem;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  align-items: center;
   min-width: 0;
+}
+
+.place-name {
+  min-width: 0;
+  min-height: 36px;
+  padding: 0.25rem 0.5rem;
+  margin-left: -0.5rem;
   font-weight: 600;
+  text-align: left;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  border-color: transparent;
   overflow-wrap: anywhere;
+}
+
+.place-name[aria-current='true'] {
+  color: var(--fg);
+  text-decoration: none;
+}
+
+/* 色だけで伝えない：アイコンと文字 */
+.place-current {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--brand-ink);
+  background: var(--brand);
+  border-radius: 999px;
+}
+
+.place-current svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* 最後の場所の、消せない理由（見える文字。消すボタンの aria-describedby） */
+.place-only {
+  text-align: right;
+}
+
+/* 場所のモーダルの知らせ（いつも置いておく。空なら場所を取らない） */
+.places-status {
+  margin: 0 0 0.5rem;
+}
+
+.places-status:empty {
+  margin: 0;
+}
+
+.place-list:focus {
+  outline: none;
 }
 
 .place-actions {
@@ -1069,6 +1126,12 @@ input[type='checkbox'] {
   flex-wrap: wrap;
   gap: 0.5rem;
   margin-left: auto;
+}
+
+@media (max-width: 767.98px) {
+  .place-name {
+    min-height: 44px;
+  }
 }
 
 /* 行の中で、次の行に回すもの（誤りの文、消す確かめ） */
@@ -1135,6 +1198,11 @@ input[type='checkbox'] {
   padding: 0.75rem;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
+}
+
+.place-new h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
 }
 
 .place-new .place-create {

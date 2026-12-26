@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { lastPath, readLast, useRememberLast, writeLast, type Last } from './lastOpened'
+import { forgetLast, lastPath, readLast, useRememberLast, writeLast, type Last } from './lastOpened'
 
 // localStorage を、読む・書くたびに例外を投げるものに差し替える（使えない設定のブラウザ）
 function stubBrokenStorage() {
@@ -30,6 +30,17 @@ describe('最後に開いていた図（cx.last）', () => {
       expect(readLast()).toEqual(l)
     }
     expect(JSON.parse(localStorage.getItem('cx.last')!)).toEqual({ place: 12, view: 'plan', id: 4 })
+  })
+
+  test('forgetLast：覚えた図がその場所のときだけ消す。ほかの場所なら残す。使えなくても落ちない', () => {
+    writeLast({ place: 3, view: 'diagram', id: 7 })
+    forgetLast(4)
+    expect(readLast()).toEqual({ place: 3, view: 'diagram', id: 7 })
+    forgetLast(3)
+    expect(readLast()).toBeNull()
+    expect(localStorage.getItem('cx.last')).toBeNull()
+    stubBrokenStorage()
+    expect(() => forgetLast(3)).not.toThrow()
   })
 
   test('無いときは null', () => {

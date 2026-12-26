@@ -40,6 +40,16 @@ describe('IconButton', () => {
     expect(onClick).not.toHaveBeenCalled()
   })
 
+  test('describedBy は aria-describedby（押せない理由など、見える説明を指す）', () => {
+    render(
+      <>
+        <IconButton icon={IconAdd} label="消す" disabled describedBy="why" onClick={() => {}} />
+        <span id="why">最後の場所は消せません</span>
+      </>,
+    )
+    expect(screen.getByRole('button', { name: '消す' })).toHaveAccessibleDescription('最後の場所は消せません')
+  })
+
   test('busy でも disabled でもないときは、aria-disabled を付けない', () => {
     render(<IconButton icon={IconAdd} label="足す" onClick={() => {}} />)
     expect(screen.getByRole('button', { name: '足す' })).not.toHaveAttribute('aria-disabled')

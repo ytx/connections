@@ -166,7 +166,7 @@ describe('AppShell（1 つの枠）', () => {
     await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/1?m=places'))
   })
 
-  test('場所の名前のボタン → 場所のモーダル（いまの場所の一覧）。名前のリンクで、その場所へ移り、モーダルは閉じる（?m= を残さない）', async () => {
+  test('場所の名前のボタン → 場所のモーダル（いまの場所の一覧）。名前のボタンで、その場所へ移り、モーダルは閉じる（?m= を残さない）', async () => {
     const r = renderApp('/places/1/diagrams/1', {
       'GET /api/places': () => json({ places: [placeOf({ id: 1 }), placeOf({ id: 2, name: '実家' })] }),
       'GET /api/places/2/graph': () => json(graphOf({ place: { id: 2, name: '実家' }, diagrams: [{ id: 5, name: '全体' }] })),
@@ -177,7 +177,7 @@ describe('AppShell（1 つの枠）', () => {
     await r.user.click(placeButton)
     const dialog = await screen.findByRole('dialog', { name: '場所' })
     expect(r.path()).toBe('/places/1/diagrams/1?m=places')
-    await r.user.click(await within(dialog).findByRole('link', { name: '実家' }))
+    await r.user.click(await within(dialog).findByRole('button', { name: '実家' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     await waitFor(() => expect(r.path()).toBe('/places/2/diagrams/5'))
     expect(await within(banner()).findByRole('button', { name: '実家' })).toBeInTheDocument()

@@ -13,7 +13,7 @@ import { planPath } from '../places/plan/paths'
 
 // モーダルの中身は、開いたときに読み込む（最初に読み込む JavaScript を小さくする）
 const SettingsModal = lazy(() => import('./SettingsModal'))
-const PlacesModal = lazy(() => import('./PlacesModal'))
+const PlacesModal = lazy(() => import('../places/PlacesModal'))
 
 // 帯の真ん中（ロゴとアバターの間）の置き場。ページ（図の画面の TopBar、定義のページの PlainFrame）が、
 // BarPortal で中身を差し込む。undefined は「枠の外」（部品のテスト）、null は「置き場がまだ描かれていない」

@@ -125,7 +125,15 @@ export default function Modal({ title, onClose, size = 'narrow', guard, busy = f
             <div className="confirm">
               <p>書きかけがあります。閉じますか</p>
               <div className="actions">
-                <button type="button" className="danger" onClick={onClose}>
+                {/* 確かめの間に送信が始まった（中の欄で Enter など）ら、送り終わるまで閉じない */}
+                <button
+                  type="button"
+                  className="danger"
+                  aria-disabled={busy ? true : undefined}
+                  onClick={() => {
+                    if (!busy) onClose()
+                  }}
+                >
                   書きかけを捨てて閉じる
                 </button>
                 <button type="button" ref={cancelButton} onClick={() => setAsking(false)}>

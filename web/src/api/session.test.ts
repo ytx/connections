@@ -86,6 +86,7 @@ describe('messageFor', () => {
     expect(messageFor('PORT_IN_USE')).toBe('結線で使っているポートは消せません')
     expect(messageFor('DEFINITION_IN_USE')).toBe('この定義の実物があるので、消せません')
     expect(messageFor('PORT_TAKEN')).toBe('そのポートは、すでにつながっています')
+    expect(messageFor('LAST_PLACE')).toBe('場所は、1 つ以上が要ります。最後の場所は消せません')
   })
 
   test('知らないコードは「エラーが起きました」', () => {

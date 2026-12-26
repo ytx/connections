@@ -161,6 +161,53 @@ describe('useModal', () => {
     act(() => void p.navigate(-1))
     expect(p.path).toBe('/before')
   })
+
+  test('leaveTo：open で開いたものは、モーダルの履歴を、行き先で置き換える（1 度の移動。「戻る」で、開く前の頁へ）', () => {
+    const p = setup(['/before', '/places/1/diagrams/3?only=usb'])
+    act(() => p.modal.open({ kind: 'places' }))
+    act(() => p.modal.leaveTo('/places/2'))
+    expect(p.path).toBe('/places/2')
+    expect(p.modal.current).toBeNull()
+    act(() => void p.navigate(-1))
+    expect(p.path).toBe('/places/1/diagrams/3?only=usb')
+    act(() => void p.navigate(-1))
+    expect(p.path).toBe('/before')
+  })
+
+  test('leaveTo：URL で直接開いたものは、行き先を足す（「戻る」で、モーダルを開いた頁へ）', () => {
+    const p = setup(['/before', '/places/1?m=places'])
+    act(() => p.modal.leaveTo('/places/2'))
+    expect(p.path).toBe('/places/2')
+    act(() => void p.navigate(-1))
+    expect(p.path).toBe('/places/1?m=places')
+    act(() => void p.navigate(-1))
+    expect(p.path).toBe('/before')
+  })
+
+  test('leaveTo の後、移り終わる前の close は無視する（2 つ戻らない）', () => {
+    const p = setup(['/elsewhere', '/before', '/places/1'])
+    act(() => p.modal.open({ kind: 'places' }))
+    const { leaveTo, close } = p.modal
+    act(() => {
+      leaveTo('/places/2')
+      close()
+    })
+    expect(p.path).toBe('/places/2')
+    act(() => void p.navigate(-1))
+    expect(p.path).toBe('/places/1')
+  })
+
+  test('moveBehind：モーダルを開いたまま、後ろの頁を置き換える。後の close は、?m= を外して置き換える（消えた頁へ戻らない）', () => {
+    const p = setup(['/before', '/places/1/diagrams/3'])
+    act(() => p.modal.open({ kind: 'places' }))
+    act(() => p.modal.moveBehind('/places/2'))
+    expect(p.path).toBe('/places/2?m=places')
+    expect(p.modal.current).toEqual({ kind: 'places' })
+    act(() => p.modal.close())
+    expect(p.path).toBe('/places/2')
+    act(() => void p.navigate(-1))
+    expect(p.path).toBe('/places/1/diagrams/3')
+  })
 })
 
 describe('withoutModal', () => {
