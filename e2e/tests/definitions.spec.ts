@@ -167,7 +167,7 @@ test('消す', async ({ page, signIn }) => {
   await page.goto(`/places/${placeId}`)
 
   const shown = await openDefinition(page, '消す機器')
-  await shown.getByRole('button', { name: '削除する' }).click()
+  await shown.getByRole('button', { name: '定義を消す' }).click()
   await expect(shown.getByText('この定義を消します。元に戻せません')).toBeVisible()
   await shown.getByRole('button', { name: '削除を確定する' }).click()
 

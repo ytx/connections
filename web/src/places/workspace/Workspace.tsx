@@ -1,9 +1,24 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import BottomBar from './BottomBar'
 import { useSheet } from './media'
 import SidePanel from './SidePanel'
 import TopBar, { type DiagramChoice, type RoomChoice } from './TopBar'
 import type { PanelTab, PanelTabId } from './usePanel'
+
+// アプリの題名（web/index.html の <title> と同じ。ログインの画面、「見つかりません」など、図の外のページの題名）
+const APP_TITLE = 'Connections'
+
+// 図のページの題名（タブと履歴に出る）。「場所の名前 – 結線図 | Connections」。離れたら、アプリの題名に戻す。
+// 場所の名前は、題名にだけ使う（ログや誤りの応答へは出さない）
+function usePageTitle(placeName: string, current: 'diagram' | 'plan') {
+  const title = `${placeName} – ${current === 'diagram' ? '結線図' : '配置図'} | ${APP_TITLE}`
+  useEffect(() => {
+    document.title = title
+    return () => {
+      document.title = APP_TITLE
+    }
+  }, [title])
+}
 
 type Props = {
   placeId: number
@@ -36,6 +51,7 @@ type Props = {
 // 幅が変わっても、図の枠とパネルの中身は作り直さない（下の帯を足し引きするだけ。タブは SidePanel が描く場所を替える）
 export default function Workspace(props: Props) {
   const { placeId, placeName, current, rooms, roomId = null, diagrams, diagramId = null, tabs, tab, onTab, open, onOpenChange, notice, noticeLabel, children } = props
+  usePageTitle(placeName, current)
   const sheet = useSheet()
   // 下の帯の、タブの置き場（描かれたら入る）
   const [tabSlot, setTabSlot] = useState<HTMLElement | null>(null)

@@ -33,9 +33,10 @@ body {
   line-height: 1.7;
 }
 
+/* 枠の外のページ（ログインの画面、読み込み中）。端末の上の切り欠きと下の余白（viewport-fit=cover）にかからないように */
 main {
   max-width: 28rem;
-  margin: 2rem auto;
+  margin: max(2rem, env(safe-area-inset-top, 0px)) auto max(2rem, env(safe-area-inset-bottom, 0px));
   padding: 0 1rem;
 }
 
@@ -209,6 +210,14 @@ main {
 
 .avatar-picture {
   object-fit: cover;
+}
+
+/* 設定のモーダルの写真（と、その代わりの頭の 1 文字） */
+.avatar-large {
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  font-size: 1.25rem;
 }
 
 .avatar-initial {
@@ -488,10 +497,6 @@ footer {
   margin-bottom: 1rem;
 }
 
-.profile img {
-  border-radius: 50%;
-}
-
 .name {
   margin: 0;
   font-weight: 600;
@@ -659,14 +664,6 @@ button.primary {
   border-bottom: 1px solid var(--line);
 }
 
-.def-title {
-  flex: 1 1 12rem;
-  min-width: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.kind,
 .badge {
   display: inline-block;
   padding: 0 0.5rem;
@@ -675,10 +672,6 @@ button.primary {
   white-space: nowrap;
   border: 1px solid var(--line);
   border-radius: 999px;
-}
-
-.kind {
-  color: var(--muted);
 }
 
 .badge {
@@ -818,16 +811,18 @@ input[type='radio'] {
   margin-top: 0.75rem;
 }
 
+/* 上へ・下へ・消す（アイコンだけ）は、隣の「複製」（文字のボタン、44 px）と同じ高さに */
+.port-actions .icon-button {
+  width: 44px;
+  height: 44px;
+}
+
 /* 消すは、行の右の端（上へ・下へ・複製と離す） */
 .port-actions .port-remove {
   margin-left: auto;
 }
 
 /* 定義の表示 */
-.def-heading {
-  overflow-wrap: anywhere;
-}
-
 /* 見出しの下の印（「汎用」など） */
 .def-badges {
   display: flex;
@@ -1774,9 +1769,11 @@ input[type='checkbox'] {
   stroke-dasharray: 8 5;
 }
 
+/* 選んだ線（と、キーボードの焦点）は、色に加えて太さでも分かる（明るい配色では、ふつうの線との明るさの差が小さいため） */
 .diagram .react-flow__edge.selected .react-flow__edge-path,
 .diagram .react-flow__edge:focus-visible .react-flow__edge-path {
   stroke: var(--accent);
+  stroke-width: 4;
 }
 
 .line-label {
@@ -1824,45 +1821,12 @@ input[type='checkbox'] {
   font-size: 0.95rem;
 }
 
-.diagram-dialog-form {
-  display: grid;
-  gap: 0.75rem;
-}
-
 .panel-section .field input,
 .item-form .field input {
   box-sizing: border-box;
   width: 100%;
 }
 
-.definition-choices {
-  min-width: 0;
-  max-height: 16rem;
-  margin: 0;
-  padding: 0.25rem 0.5rem;
-  overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-}
-
-.definition-choices[aria-invalid='true'] {
-  border-color: var(--danger);
-}
-
-.definition-choice {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  min-height: 44px;
-  overflow-wrap: anywhere;
-}
-
-.definition-choice input {
-  flex: none;
-  width: 1.1rem;
-  height: 1.1rem;
-  accent-color: var(--accent);
-}
 
 /* ケーブルの選び方（はさむ、替える） */
 .cable-chooser h4 {
@@ -2148,6 +2112,7 @@ input[type='checkbox'] {
 
 .pick-menu-popup a {
   display: flex;
+  gap: 0.6rem;
   align-items: center;
   min-height: 44px;
   padding: 0 0.5rem;
@@ -2155,6 +2120,13 @@ input[type='checkbox'] {
   color: var(--fg);
   text-decoration: none;
   border-radius: 0.5rem;
+}
+
+.pick-menu-popup a svg,
+.pick-menu-icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 .pick-menu-popup a[aria-current='page'],
@@ -2616,7 +2588,12 @@ input[type='checkbox'] {
   padding-left: 1.25rem;
 }
 
-/* 図のライブラリの表示（右下の「React Flow」）。黄色の --accent では浮くので、薄い文字の色にする */
+/* 図のライブラリの表示（右下の「React Flow」。ライセンス上の表示なので、消さない）。黄色の --accent では浮くので、薄い文字の色にする。
+   ライブラリの既定の白い半透明の地は、暗い配色で文字を読みにくくするので、透明にする */
+.react-flow {
+  --xy-attribution-background-color: transparent;
+}
+
 .react-flow__attribution a {
   color: var(--muted);
 }
@@ -2708,7 +2685,11 @@ input[type='checkbox'] {
 
 .modal {
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
   width: 100%;
+  /* 中身が長いとき：見出しと閉じるボタンは上に残し、中身（.modal-body）だけを縦に流す */
+  max-height: calc(100dvh - 6rem);
   padding: 0.75rem 1.25rem 1.25rem;
   background: var(--bg);
   border: 1px solid var(--line);
@@ -2726,6 +2707,7 @@ input[type='checkbox'] {
 
 .modal-header {
   display: flex;
+  flex: none;
   gap: 0.5rem;
   align-items: center;
   justify-content: space-between;
@@ -2737,6 +2719,15 @@ input[type='checkbox'] {
 .modal-header h2 {
   margin: 0;
   font-size: 1.15rem;
+}
+
+.modal-body {
+  min-height: 0;
+  /* 流れる中身の端にあるボタンの焦点の輪（3 px と、離れ 2 px）が切れないよう、内側に 5 px を空け、
+     同じだけ外へ広げて、見た目の位置は変えない */
+  margin: -5px;
+  padding: 5px;
+  overflow-y: auto;
 }
 
 .modal-body > .confirm:first-child {
@@ -2751,8 +2742,10 @@ input[type='checkbox'] {
   }
 
   .modal {
+    height: 100dvh;
     min-height: 100dvh;
     max-width: none;
+    max-height: none;
     /* 端末の切り欠きと下の余白に、見出しや閉じるボタンが隠れないように */
     padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
     padding-right: max(1.25rem, env(safe-area-inset-right, 0px));
@@ -2918,39 +2911,16 @@ input[type='checkbox'] {
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* ---- モーダルの中身が長いとき：見出しと閉じるボタンは上に残し、中身だけを縦に流す ---- */
-
-.modal {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100dvh - 6rem);
-}
-
-.modal-header {
-  flex: none;
-}
-
-.modal-body {
-  min-height: 0;
-  overflow-y: auto;
-}
-
-/* 定義のフォームの保存のボタンは、長いフォームの下で見失わないよう、流れる中身の下の端に付けておく */
+/* 定義のフォームの保存のボタンは、長いフォームの下で見失わないよう、流れる中身の下の端に付けておく。
+   流れる中身の内側の余白（焦点の輪のための 5 px）の分だけ下へ広げ、その下に中身が透けて見えないようにする（ボタンの位置は変えない） */
 .modal .definition-form > .actions:last-child,
 .modal .merge-submit {
   position: sticky;
-  bottom: 0;
-  margin-bottom: 0;
-  padding: 0.5rem 0;
+  bottom: -5px;
+  margin-bottom: -5px;
+  padding: 0.5rem 0 calc(0.5rem + 5px);
   background: var(--bg);
   border-top: 1px solid var(--line);
-}
-
-@media (max-width: 767.98px) {
-  .modal {
-    height: 100dvh;
-    max-height: none;
-  }
 }
 
 /* 「足す」の行の、開くリンク（題名）と「更新があります」は、狭い画面では、押せる範囲だけを 44px の高さに広げる

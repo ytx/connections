@@ -233,7 +233,7 @@ function DefinitionView({ id }: { id: number }) {
   const busy = useIsMutating({ mutationKey: definitionKeys.writing }) > 0
   const cancelRef = useRef<HTMLButtonElement>(null)
   const deleteRef = useRef<HTMLButtonElement>(null)
-  // 確かめを開いたら「やめる」へ、閉じたら「削除する」へ焦点
+  // 確かめを開いたら「やめる」へ、閉じたら「定義を消す」へ焦点
   const shownConfirm = useRef(false)
   useEffect(() => {
     if (confirming) cancelRef.current?.focus()
@@ -283,7 +283,7 @@ function DefinitionView({ id }: { id: number }) {
               <span>変更する</span>
             </ModalLink>
             {!confirming && itemCount === 0 && (
-              <IconButton ref={deleteRef} icon={IconDelete} label="削除する" showLabel danger onClick={() => setConfirming(true)} />
+              <IconButton ref={deleteRef} icon={IconDelete} label="定義を消す" showLabel danger onClick={() => setConfirming(true)} />
             )}
           </div>
         )}

@@ -115,7 +115,7 @@ export default function DefinitionsSection({ onPlace, busy, cannotPlace, onFindO
             <label htmlFor={`${id}-query`}>定義を語で絞る</label>
             <input id={`${id}-query`} type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
-          <div role="group" aria-label="種類で絞る" className="def-kinds">
+          <div role="group" aria-label="定義を種類で絞る" className="def-kinds">
             {kindButton('')}
             {KINDS.map((k) => kindButton(k))}
           </div>

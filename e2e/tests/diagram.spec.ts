@@ -495,11 +495,11 @@ test('使っているものは消せない', async ({ page, signIn }) => {
   const monitorItem = await addItem(page, placeId, { definition_id: monitorDef.id, x: 400, y: 0 })
   expect((await connect(page, placeId, portOf(pc1, 'HDMI 出力'), portOf(monitorItem, 'HDMI 入力'))).status).toBe(201)
 
-  // 定義の内容（図の上のモーダル）：実物の数が出て、「削除する」が無い
+  // 定義の内容（図の上のモーダル）：実物の数が出て、「定義を消す」が無い
   await openDiagram(page, placeId, 3)
   const shown = await openDefinition(page, 'PC')
   await expect(shown.getByText('この定義の実物が 2 個あります。実物を消すと、定義を消せます')).toBeVisible()
-  await expect(shown.getByRole('button', { name: '削除する' })).toHaveCount(0)
+  await expect(shown.getByRole('button', { name: '定義を消す' })).toHaveCount(0)
 
   // 変更のモーダルで、使っているポートを消して保存 → ポートの名前入りの文。入力は残る
   await shown.getByRole('link', { name: '変更する' }).click()

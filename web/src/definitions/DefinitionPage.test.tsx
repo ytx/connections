@@ -26,12 +26,12 @@ function renderPage(search = '?m=def:1') {
 
 // 定義の内容のモーダル（?m=def:{id}）。区切り 8 までの定義のページ（/definitions/{id}）の確かめを、モーダルへ移した
 describe('定義の内容のモーダル', () => {
-  test('内容を出す。自分の定義なら「変更する」と「削除する」', async () => {
+  test('内容を出す。自分の定義なら「変更する」と「定義を消す」', async () => {
     stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf() }) })
     renderPage()
     expect(await screen.findByRole('dialog', { name: 'メーカー X-1 USB ハブ' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '変更する' })).toHaveAttribute('href', `${BASE}?m=def-edit:1`)
-    expect(screen.getByRole('button', { name: '削除する' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '定義を消す' })).toBeInTheDocument()
     const buy = screen.getByRole('link', { name: 'https://connections.example.com/buy' })
     expect(buy).toHaveAttribute('href', 'https://connections.example.com/buy')
     expect(buy).toHaveAttribute('target', '_blank')
@@ -75,12 +75,12 @@ describe('定義の内容のモーダル', () => {
     ])
   })
 
-  test('ほかの人の定義なら、「変更する」も「削除する」も出ない', async () => {
+  test('ほかの人の定義なら、「変更する」も「定義を消す」も出ない', async () => {
     stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false }) }) })
     renderPage()
     await screen.findByRole('dialog', { name: 'メーカー X-1 USB ハブ' })
     expect(screen.queryByRole('link', { name: '変更する' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '削除する' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '定義を消す' })).not.toBeInTheDocument()
   })
 
   test('汎用の定義なら、見出しの下に「汎用」の印と「取り込む」。ほかの人の定義には印を出さない', async () => {
@@ -115,13 +115,13 @@ describe('定義の内容のモーダル', () => {
     expect(memo.querySelector('b')).toBeNull()
   })
 
-  test('削除すると確認の文（焦点は「やめる」）。もう 1 回押すと消して、モーダルを閉じる。知らせは後ろに出す', async () => {
+  test('「定義を消す」を押すと確認の文（焦点は「やめる」）。もう 1 回押すと消して、モーダルを閉じる。知らせは後ろに出す', async () => {
     const calls = stubApi({
       'GET /api/definitions/1': () => json({ definition: detailOf() }),
       'DELETE /api/definitions/1': () => json({ ok: true }),
     })
     const r = renderPage()
-    await r.user.click(await screen.findByRole('button', { name: '削除する' }))
+    await r.user.click(await screen.findByRole('button', { name: '定義を消す' }))
     expect(screen.getByText('この定義を消します。元に戻せません')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'やめる' })).toHaveFocus()
     expect(calls.map((c) => c.key)).not.toContain('DELETE /api/definitions/1')
@@ -140,24 +140,24 @@ describe('定義の内容のモーダル', () => {
       'DELETE /api/definitions/1': () => failure(403, 'FORBIDDEN'),
     })
     const r = renderPage()
-    await r.user.click(await screen.findByRole('button', { name: '削除する' }))
+    await r.user.click(await screen.findByRole('button', { name: '定義を消す' }))
     await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
     expect(await screen.findByText('この操作は、できません')).toBeInTheDocument()
     expect(r.path()).toBe(`${BASE}?m=def:1`)
   })
 
-  test('実物があれば、「削除する」を出さず、実物の数と、消すための手順を出す', async () => {
+  test('実物があれば、「定義を消す」を出さず、実物の数と、消すための手順を出す', async () => {
     stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ item_count: 3 }) }) })
     renderPage()
     expect(await screen.findByText('この定義の実物が 3 個あります。実物を消すと、定義を消せます')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '削除する' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '定義を消す' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '変更する' })).toBeInTheDocument()
   })
 
   test('実物が 0 個なら、実物の文は出さない。ほかの人の定義（null）でも出さない', async () => {
     stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ item_count: 0 }) }) })
     const r = renderPage()
-    expect(await screen.findByRole('button', { name: '削除する' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '定義を消す' })).toBeInTheDocument()
     expect(screen.queryByText(/この定義の実物が/)).not.toBeInTheDocument()
     r.unmount()
     stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false, item_count: null }) }) })
@@ -172,7 +172,7 @@ describe('定義の内容のモーダル', () => {
       'DELETE /api/definitions/1': () => failure(409, 'DEFINITION_IN_USE'),
     })
     const r = renderPage()
-    await r.user.click(await screen.findByRole('button', { name: '削除する' }))
+    await r.user.click(await screen.findByRole('button', { name: '定義を消す' }))
     await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('この定義の実物があるので、消せません')
     expect(r.path()).toBe(`${BASE}?m=def:1`)
@@ -332,14 +332,14 @@ describe('定義の内容のモーダル', () => {
     expect(r.path()).toBe(`${BASE}?m=def-edit:1`)
   })
 
-  test('削除の確かめで Esc → 確かめだけが閉じ、モーダルは残る。焦点は「削除する」へ戻る', async () => {
+  test('削除の確かめで Esc → 確かめだけが閉じ、モーダルは残る。焦点は「定義を消す」へ戻る', async () => {
     stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf() }) })
     const r = renderPage()
-    await r.user.click(await screen.findByRole('button', { name: '削除する' }))
+    await r.user.click(await screen.findByRole('button', { name: '定義を消す' }))
     await r.user.keyboard('{Escape}')
     expect(screen.queryByText('この定義を消します。元に戻せません')).not.toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'メーカー X-1 USB ハブ' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '削除する' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: '定義を消す' })).toHaveFocus()
     expect(r.path()).toBe(`${BASE}?m=def:1`)
   })
 

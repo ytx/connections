@@ -121,10 +121,10 @@ describe('「定義から置く」（自分の定義の一覧）', () => {
     expect(within(section()).getByText('当てはまる定義がありません')).toBeInTheDocument()
   })
 
-  test('種類で絞る（すべて・機器・ケーブル・アダプタ。押しているものに aria-pressed）。言葉と一緒に効く', async () => {
+  test('定義を種類で絞る（すべて・機器・ケーブル・アダプタ。押しているものに aria-pressed）。言葉と一緒に効く', async () => {
     const r = renderPanels({ 'GET /api/definitions': () => json({ definitions: mine }) })
     await within(section()).findAllByRole('listitem')
-    const kinds = within(section()).getByRole('group', { name: '種類で絞る' })
+    const kinds = within(section()).getByRole('group', { name: '定義を種類で絞る' })
     expect(within(kinds).getByRole('button', { name: 'すべて' })).toHaveAttribute('aria-pressed', 'true')
     await r.user.click(within(kinds).getByRole('button', { name: 'ケーブル' }))
     expect(within(kinds).getByRole('button', { name: 'ケーブル' })).toHaveAttribute('aria-pressed', 'true')

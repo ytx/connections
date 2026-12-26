@@ -95,6 +95,8 @@ describe('TopBar', () => {
       ['書斎', '/places/3/plan/4', 'page'],
       ['居間', '/places/3/plan/5', null],
     ])
+    // いまの部屋に ✓ の印
+    expect(links.map((l) => l.querySelector('svg') !== null)).toEqual([true, false])
     await r.user.click(links[1])
     expect(r.path()).toBe('/places/3/plan/5')
     expect(screen.queryByRole('list', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
@@ -164,6 +166,10 @@ describe('TopBar', () => {
       ['音声', '/places/3/diagrams/7?only=audio', null],
       ['そのほか', '/places/3/diagrams/7?only=other', null],
     ])
+    // いまの項目には、色と太字だけでなく、形の印（✓。アバターのメニューの配色と同じ）。ほかの項目には無い
+    const marks = within(list).getAllByRole('link').map((l) => l.querySelector('svg') !== null)
+    expect(marks).toEqual([true, false, false, false, false, false, false])
+    expect(within(list).getByRole('link', { name: 'すべて' }).querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     await r.user.click(within(list).getByRole('link', { name: '電源' }))
     expect(r.path()).toBe('/places/3/diagrams/7?only=power')
     expect(screen.queryByRole('list', { name: '種類で絞る' })).not.toBeInTheDocument()

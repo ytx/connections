@@ -94,7 +94,7 @@ describe('「足す」と定義のモーダル（通し）', () => {
     observer.observe(status, { childList: true, characterData: true, subtree: true })
     await r.user.click(await within(section).findByRole('link', { name: 'メーカー X-1 消す機器' }))
     const dialog = await screen.findByRole('dialog', { name: 'メーカー X-1 消す機器' })
-    await r.user.click(within(dialog).getByRole('button', { name: '削除する' }))
+    await r.user.click(within(dialog).getByRole('button', { name: '定義を消す' }))
     await r.user.click(within(dialog).getByRole('button', { name: '削除を確定する' }))
     await waitFor(() => expect(status).toHaveTextContent('「メーカー X-1 消す機器」を消しました'))
     observer.disconnect()
