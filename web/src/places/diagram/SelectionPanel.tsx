@@ -130,18 +130,26 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
     const at = (itemId: number) => boxes.find((b) => b.itemId === itemId) ?? { x: 0, y: 0 }
     const insert = (pick: SwapWith) =>
       void actions.insertCable(line, pick, cableMidpoint(at(line.from.item_id), at(line.to.item_id))).then((o) => finish(o))
+    // 片側だけつながったケーブル（や、3 ポートのケーブル）の線には、はさめない（サーバも 422 で断る）
+    const isCable = (itemId: number) => {
+      const end = graph.items.find((i) => i.id === itemId)
+      return graph.definitions.find((d) => d.id === end?.definition_id)?.kind === 'cable'
+    }
+    const canInsert = !isCable(line.from.item_id) && !isCable(line.to.item_id)
     body = (
       <>
         <p>{lineText(line, boxes)}</p>
         <div className="actions">
-          <button type="button" aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>
-            ケーブルをはさむ
-          </button>
+          {canInsert && (
+            <button type="button" aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>
+              ケーブルをはさむ
+            </button>
+          )}
           <button type="button" className="danger-outline" aria-disabled={actions.busy} onClick={() => void actions.disconnect(line.connectionIds).then((o) => finish(o))}>
             線を消す
           </button>
         </div>
-        {swapping && (
+        {canInsert && swapping && (
           <div className="swap">
             <h3>はさむケーブルを選ぶ</h3>
             <CableChooser graph={graph} busy={actions.busy} onPick={insert} />

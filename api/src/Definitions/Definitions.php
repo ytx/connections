@@ -184,18 +184,45 @@ final class Definitions
         });
     }
 
-    /** 自分の定義のうち、取り込み元がその定義で、種類がケーブル、ポートが 2 個の、いちばん古いもの。ロックなしで読む */
+    /**
+     * 自分の定義のうち、取り込み元がその定義で、種類がケーブル、ポートが 2 個で、2 つのポートの（形、オス・メス）の組が
+     * 元の定義のいまの組と同じ（順は問わない）もののうち、いちばん古いもの。名前、長さ、向きなどは見ない。ロックなしで読む
+     */
     private function fittingCopy(int $ownerId, int $sourceId): ?int
     {
+        $st = $this->pdo->prepare('SELECT shape, gender FROM definition_ports WHERE definition_id = ?');
+        $st->execute([$sourceId]);
+        $want = self::portPairs($st->fetchAll(\PDO::FETCH_ASSOC));
         $st = $this->pdo->prepare(
-            "SELECT d.id FROM definitions d
+            "SELECT d.id, p.shape, p.gender FROM definitions d JOIN definition_ports p ON p.definition_id = d.id
              WHERE d.owner_id = ? AND d.source_definition_id = ? AND d.kind = 'cable'
-               AND (SELECT COUNT(*) FROM definition_ports p WHERE p.definition_id = d.id) = 2
-             ORDER BY d.id LIMIT 1"
+               AND (SELECT COUNT(*) FROM definition_ports c WHERE c.definition_id = d.id) = 2
+             ORDER BY d.id"
         );
         $st->execute([$ownerId, $sourceId]);
-        $id = $st->fetchColumn();
-        return $id === false ? null : (int) $id;
+        $byCopy = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+            $byCopy[(int) $r['id']][] = $r;
+        }
+        foreach ($byCopy as $id => $ports) {
+            if (self::portPairs($ports) === $want) {
+                return $id;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * ポートの（形、オス・メス）の組を、順によらない形にしたもの
+     *
+     * @param list<array<string,mixed>> $ports
+     * @return list<string>
+     */
+    private static function portPairs(array $ports): array
+    {
+        $pairs = array_map(static fn (array $p): string => $p['shape'] . "\0" . $p['gender'], $ports);
+        sort($pairs);
+        return $pairs;
     }
 
     /**
@@ -363,10 +390,10 @@ final class Definitions
     }
 
     /**
-     * 取り込み元の、いまの版番号。無いもの、隠されたものは含めない
+     * 取り込み元の、いまの版番号と、汎用の定義か。無いもの、隠されたものは含めない
      *
      * @param list<int> $ids
-     * @return array<int,int> id → 版番号
+     * @return array<int,array{version:int, generic:bool}> id → 版番号と、汎用の定義か
      */
     public function latestVersions(array $ids): array
     {
@@ -375,13 +402,13 @@ final class Definitions
         }
         $ids = array_values(array_unique($ids));
         $st = $this->pdo->prepare(sprintf(
-            'SELECT id, version FROM definitions WHERE hidden_at IS NULL AND id IN (%s)',
+            'SELECT id, version, generic_key FROM definitions WHERE hidden_at IS NULL AND id IN (%s)',
             implode(', ', array_fill(0, count($ids), '?')),
         ));
         $st->execute($ids);
         $out = [];
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
-            $out[(int) $r['id']] = (int) $r['version'];
+            $out[(int) $r['id']] = ['version' => (int) $r['version'], 'generic' => $r['generic_key'] !== null];
         }
         return $out;
     }

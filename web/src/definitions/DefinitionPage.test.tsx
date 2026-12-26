@@ -182,8 +182,8 @@ describe('DefinitionPage', () => {
   test('ほかの人の定義で「取り込む」を押すと、写しを作り、その表示へ移る', async () => {
     const calls = stubApi({
       'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false }) }),
-      'POST /api/definitions/1/copy': () => json({ definition: detailOf({ id: 20, name: '写し', source: { id: 1, version: 3, latest_version: 3, has_update: false } }) }, 201),
-      'GET /api/definitions/20': () => json({ definition: detailOf({ id: 20, name: '写し', source: { id: 1, version: 3, latest_version: 3, has_update: false } }) }),
+      'POST /api/definitions/1/copy': () => json({ definition: detailOf({ id: 20, name: '写し', source: { id: 1, version: 3, latest_version: 3, has_update: false, generic: false } }) }, 201),
+      'GET /api/definitions/20': () => json({ definition: detailOf({ id: 20, name: '写し', source: { id: 1, version: 3, latest_version: 3, has_update: false, generic: false } }) }),
     })
     const r = renderPage()
     r.client.setQueryData(['definitions', 'catalog', { q: '', kind: '', page: 1 }], { definitions: [], page: 1, has_more: false })
@@ -259,7 +259,7 @@ describe('DefinitionPage', () => {
   test('自分の定義で、取り込み元に更新があれば、「取り込み元」と「更新があります」と、差分へのリンク', async () => {
     stubApi({
       'GET /api/definitions/1': () =>
-        json({ definition: detailOf({ source: { id: 9, version: 2, latest_version: 3, has_update: true } }) }),
+        json({ definition: detailOf({ source: { id: 9, version: 2, latest_version: 3, has_update: true, generic: false } }) }),
     })
     renderPage()
     const region = await screen.findByRole('region', { name: '取り込み元' })
@@ -273,7 +273,7 @@ describe('DefinitionPage', () => {
   test('取り込み元に更新が無ければ、「更新があります」は出ない', async () => {
     stubApi({
       'GET /api/definitions/1': () =>
-        json({ definition: detailOf({ source: { id: 9, version: 3, latest_version: 3, has_update: false } }) }),
+        json({ definition: detailOf({ source: { id: 9, version: 3, latest_version: 3, has_update: false, generic: false } }) }),
     })
     renderPage()
     const region = await screen.findByRole('region', { name: '取り込み元' })

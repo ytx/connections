@@ -207,6 +207,6 @@ test('汎用の定義を探して、取り込む', async ({ page, signIn }) => {
   await expect(page.getByRole('table').getByRole('row')).toHaveCount(3)
 
   await page.goto('/definitions')
-  await expect(page.getByRole('link', { name: 'HDMI ケーブル', exact: true })).toHaveCount(1)
-  await expect(page.getByRole('link', { name: 'HDMI ケーブル', exact: true })).toHaveAttribute('href', `/definitions/${copyId}`)
+  await expect(page.getByRole('link', { name: 'HDMI ケーブル（汎用）', exact: true })).toHaveCount(1)
+  await expect(page.getByRole('link', { name: 'HDMI ケーブル（汎用）', exact: true })).toHaveAttribute('href', `/definitions/${copyId}`)
 })

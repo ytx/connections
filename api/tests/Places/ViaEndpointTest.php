@@ -175,6 +175,41 @@ final class ViaEndpointTest extends PlaceCase
         $this->assertSame($before, $this->snapshot());
     }
 
+    public function testOthersCableItemIsLikeAMissingId(): void
+    {
+        $bc = $this->b['cookies'];
+        $theirPlace = $this->place($bc, 'b の家');
+        $theirCable = $this->definitionWith($bc, 'cable', [['displayport', 'male'], ['hdmi', 'male']], 'b のケーブル');
+        $theirItem = $this->item($bc, $theirPlace['id'], $theirCable['id']);
+        $before = $this->snapshot();
+
+        $this->assertInvalid($this->via(['item_id' => $theirItem['id']]), ['via' => self::VIA_MESSAGE]);
+        $this->assertSame($before, $this->snapshot());
+    }
+
+    public function testCableItemOfAnotherPlaceIsLikeAMissingId(): void
+    {
+        $other = $this->place($this->a['cookies'], '実家');
+        $cable = $this->item($this->a['cookies'], $other['id'], $this->dpHdmi['id']);
+        $before = $this->snapshot();
+
+        $this->assertInvalid($this->via(['item_id' => $cable['id']]), ['via' => self::VIA_MESSAGE]);
+        $this->assertSame($before, $this->snapshot());
+    }
+
+    public function testPlacedCableWithDiagramOfAnotherPlace(): void
+    {
+        $cable = $this->item($this->a['cookies'], $this->place['id'], $this->dpHdmi['id']);
+        $other = $this->place($this->a['cookies'], '実家');
+        $before = $this->snapshot();
+
+        $this->assertInvalid(
+            $this->via(['item_id' => $cable['id'], 'diagram_id' => $this->wholeOf($other['id'])]),
+            ['diagram_id' => self::DIAGRAM_MESSAGE],
+        );
+        $this->assertSame($before, $this->snapshot());
+    }
+
     public function testBodyShape(): void
     {
         $before = $this->snapshot();

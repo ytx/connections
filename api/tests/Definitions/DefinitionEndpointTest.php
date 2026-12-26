@@ -459,13 +459,13 @@ final class DefinitionEndpointTest extends ApiCase
 
         // 写しの持ち主には、取り込み元の版番号
         $copy = $this->call('GET', "/definitions/$copyId", null, $this->b['cookies'])->body['definition'];
-        $this->assertSame(['id' => $orig['id'], 'version' => 1, 'latest_version' => 1, 'has_update' => false], $copy['source']);
+        $this->assertSame(['id' => $orig['id'], 'version' => 1, 'latest_version' => 1, 'has_update' => false, 'generic' => false], $copy['source']);
         $this->assertSame([], $copy['copies']);
 
         // 元が直されると、has_update
         $this->call('PUT', '/definitions/' . $orig['id'], ['name' => '直した'] + $this->bodyOf($orig), $this->a['cookies']);
         $copy = $this->call('GET', "/definitions/$copyId", null, $this->b['cookies'])->body['definition'];
-        $this->assertSame(['id' => $orig['id'], 'version' => 1, 'latest_version' => 2, 'has_update' => true], $copy['source']);
+        $this->assertSame(['id' => $orig['id'], 'version' => 1, 'latest_version' => 2, 'has_update' => true, 'generic' => false], $copy['source']);
         $list = $this->call('GET', '/definitions', null, $this->b['cookies'])->body['definitions'];
         $this->assertSame(true, array_column($list, 'source', 'id')[$copyId]['has_update']);
 

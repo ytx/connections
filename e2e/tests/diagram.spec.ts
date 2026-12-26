@@ -273,11 +273,11 @@ test('HDMI のメスどうしを引くと、汎用の HDMI ケーブルが入る
   ]
   for (const [i, [x, y]] of at.entries()) await addItem(page, placeId, { definition_id: ids[i].id, x, y })
   const status = page.getByRole('group', { name: '結線図の知らせ' }).getByRole('status')
-  // 自分の定義の一覧（定義の画面）の「HDMI ケーブル」の数
+  // 自分の定義の一覧（定義の画面）の「HDMI ケーブル（汎用）」（汎用の HDMI ケーブルの写し）の数
   const copies = async () => {
     await page.goto('/definitions')
     await expect(page.getByRole('link', { name: 'ゲーム機', exact: true })).toBeVisible()
-    return page.getByRole('link', { name: 'HDMI ケーブル', exact: true }).count()
+    return page.getByRole('link', { name: 'HDMI ケーブル（汎用）', exact: true }).count()
   }
   expect(await copies()).toBe(0)
 

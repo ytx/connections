@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { messageFor } from '../../api/session'
 import { codeOf } from '../../app/queryClient'
 import { definitionKeys, listMine } from '../../definitions/api'
-import { titleOf } from '../../definitions/format'
+import { genericMark, titleOf } from '../../definitions/format'
 import type { Graph, SwapWith } from '../types'
 import { cableDefinitions, freeCables } from './cables'
 import { cableLabel } from './labels'
@@ -69,6 +69,7 @@ export default function CableChooser({ graph, busy, onPick }: Props) {
               <li key={d.id}>
                 <button type="button" aria-disabled={busy} onClick={() => onPick({ definition_id: d.id })}>
                   {titleOf(d)}
+                  {genericMark(d)}
                 </button>
               </li>
             ))}

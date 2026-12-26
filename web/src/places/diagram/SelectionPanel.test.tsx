@@ -217,6 +217,25 @@ describe('SelectionPanel：ケーブルをはさむ', () => {
     expect(screen.getByRole('status', { name: '知らせ' })).toHaveTextContent('HDMI ケーブル をはさんでつなぎました')
   })
 
+  test('汎用の定義から取り込んだケーブルの定義は、題名の後に「（汎用）」', async () => {
+    const r = renderPanel(
+      { type: 'line', key: 'c3' },
+      {
+        'GET /api/definitions': () =>
+          json({
+            definitions: [
+              summaryOf({ id: 3, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル', port_count: 2 }),
+              summaryOf({ id: 8, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル', port_count: 2, source: { id: 90, version: 1, latest_version: 1, has_update: false, generic: true } }),
+            ],
+          }),
+      },
+    )
+    await r.user.click(screen.getByRole('button', { name: 'ケーブルをはさむ' }))
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    expect(await within(panel).findByRole('button', { name: 'HDMI ケーブル（汎用）' })).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'HDMI ケーブル' })).toBeInTheDocument()
+  })
+
   test('置いてある空いたケーブルを選ぶと、その id で送る', async () => {
     const r = renderPanel(
       { type: 'line', key: 'c3' },
@@ -245,6 +264,21 @@ describe('SelectionPanel：ケーブルをはさむ', () => {
   test('ケーブルの線には「ケーブルをはさむ」を出さない', () => {
     renderPanel({ type: 'line', key: 'k4' })
     expect(screen.queryByRole('button', { name: 'ケーブルをはさむ' })).not.toBeInTheDocument()
+  })
+
+  test('片側だけつながったケーブルと機器の線には「ケーブルをはさむ」を出さない（「線を消す」は出す）', () => {
+    // 予備の PC（3）と、片側だけつながったケーブル（5）の線。どちらの向きでも
+    for (const [a, b] of [
+      [{ item_id: 3, port_id: 11 }, { item_id: 5, port_id: 31 }],
+      [{ item_id: 5, port_id: 31 }, { item_id: 3, port_id: 11 }],
+    ]) {
+      const oneSided = graphOf({ ...graph, connections: [...graph.connections, connectionOf({ id: 7, a, b })] })
+      const { unmount } = renderPanel({ type: 'line', key: 'c7' }, {}, oneSided)
+      const panel = screen.getByRole('region', { name: '選んだもの' })
+      expect(within(panel).getByRole('button', { name: '線を消す' })).toBeInTheDocument()
+      expect(within(panel).queryByRole('button', { name: 'ケーブルをはさむ' })).not.toBeInTheDocument()
+      unmount()
+    }
   })
 })
 

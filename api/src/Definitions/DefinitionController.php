@@ -249,7 +249,7 @@ final class DefinitionController
      * Summary から port_count を除いたもの
      *
      * @param Row|ListRow $r
-     * @param array<int,int> $latest 取り込み元の id → いまの版番号
+     * @param array<int,array{version:int, generic:bool}> $latest 取り込み元の id → いまの版番号と、汎用の定義か
      * @param array<int,list<int>> $copyIds 取り込み元の id → 見る人の写しの id
      * @return array<string,mixed>
      */
@@ -262,8 +262,10 @@ final class DefinitionController
             $source = [
                 'id' => $sid,
                 'version' => $remembered,
-                'latest_version' => $latest[$sid],
-                'has_update' => $latest[$sid] > $remembered,
+                'latest_version' => $latest[$sid]['version'],
+                'has_update' => $latest[$sid]['version'] > $remembered,
+                // 取り込み元が、アプリが用意する汎用の定義か（持ち主を示すものは増やさない）
+                'generic' => $latest[$sid]['generic'],
             ];
         }
         return [

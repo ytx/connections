@@ -250,6 +250,120 @@ final class AutoCableEndpointTest extends PlaceCase
         $this->assertSame($before, $this->ownDefinitions($this->a['id']));
     }
 
+    /**
+     * 1 本目の線で写しを作り、テレビの 2 個目の HDMI と新しいモニタの間に、2 本目を引く
+     *
+     * @return array{0:int, 1:\App\Http\Response} 1 本目の写しの id と、2 本目の応答
+     */
+    private function secondLineAfter(\Closure $changeCopy): array
+    {
+        [$a, $b] = $this->tvMonitor();
+        $this->assertSame(201, $this->auto($a, $b)->status);
+        [$copy] = $this->copiesOf($this->a['id'], $this->genericId('cable-hdmi'));
+        $changeCopy($copy);
+        $m2 = $this->item($this->a['cookies'], $this->place['id'], $this->monitor['id']);
+        $res = $this->auto([$this->t['id'], $this->tv['ports'][1]], [$m2['id'], $this->monitor['ports'][0]]);
+        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        return [$copy, $res];
+    }
+
+    /** @param array{connections:list<array<string,mixed>>} $body */
+    private function assertNoWarnings(array $body): void
+    {
+        $this->assertCount(2, $body['connections']);
+        $this->assertSame([null, null], array_column($body['connections'], 'warning'));
+    }
+
+    public function testCopyWithChangedPortShapeIsNotReused(): void
+    {
+        $this->syncGeneric();
+        $generic = $this->genericId('cable-hdmi');
+        [$old, $res] = $this->secondLineAfter(function (int $copy): void {
+            // 写しの片方を mini HDMI にした
+            $this->pdo->prepare("UPDATE definition_ports SET shape = 'hdmi-mini' WHERE id = ?")->execute([$this->portRowIds($copy)[1]]);
+        });
+        $copies = $this->copiesOf($this->a['id'], $generic);
+        $this->assertCount(2, $copies);
+        $this->assertSame($old, $copies[0]);
+        $this->assertSame($copies[1], $res->body['item']['definition_id']);
+        $this->assertNoWarnings($res->body);
+    }
+
+    public function testCopyWithChangedGenderIsNotReused(): void
+    {
+        $this->syncGeneric();
+        $generic = $this->genericId('cable-hdmi');
+        [, $res] = $this->secondLineAfter(function (int $copy): void {
+            $this->pdo->prepare("UPDATE definition_ports SET gender = 'female' WHERE id = ?")->execute([$this->portRowIds($copy)[0]]);
+        });
+        $copies = $this->copiesOf($this->a['id'], $generic);
+        $this->assertCount(2, $copies);
+        $this->assertSame($copies[1], $res->body['item']['definition_id']);
+        $this->assertNoWarnings($res->body);
+    }
+
+    public function testCopyOfAnOlderGenericIsNotReusedAfterSync(): void
+    {
+        // 一覧の古い版では、HDMI ケーブルの片方が mini HDMI だった。その写しを持っている
+        $entries = GenericCatalog::entries();
+        foreach ($entries as $i => $e) {
+            if ($e['key'] === 'cable-hdmi') {
+                $entries[$i]['input']['ports'][1]['shape'] = 'hdmi-mini';
+            }
+        }
+        (new GenericCatalog($this->pdo, $this->definitionsRepo(), fn (): array => $entries))->sync();
+        $generic = $this->genericId('cable-hdmi');
+        $old = $this->definitionsRepo()->createCopy($this->a['id'], $generic);
+
+        // 一覧が直され、汎用の定義の端子が両方 HDMI になった。写しには、まだ反映していない
+        $this->syncGeneric();
+        [$a, $b] = $this->tvMonitor();
+        $res = $this->auto($a, $b);
+        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $copies = $this->copiesOf($this->a['id'], $generic);
+        $this->assertCount(2, $copies);
+        $this->assertSame($old, $copies[0]);
+        $this->assertSame($copies[1], $res->body['item']['definition_id']);
+        $this->assertNoWarnings($res->body);
+    }
+
+    public function testCopyWithOnlyNameAndLengthChangedIsReused(): void
+    {
+        $this->syncGeneric();
+        $generic = $this->genericId('cable-hdmi');
+        [$copy, $res] = $this->secondLineAfter(function (int $copy): void {
+            $this->pdo->prepare("UPDATE definitions SET name = '居間の HDMI', cable_length_cm = 200 WHERE id = ?")->execute([$copy]);
+            $this->pdo->prepare("UPDATE definition_ports SET label = '片方', direction = 'out' WHERE id = ?")->execute([$this->portRowIds($copy)[0]]);
+        });
+        $this->assertSame([$copy], $this->copiesOf($this->a['id'], $generic));
+        $this->assertSame($copy, $res->body['item']['definition_id']);
+    }
+
+    public function testCopyWithSwappedPortsIsReused(): void
+    {
+        // 汎用のケーブルの両端が違う形のもの（USB-C と USB-A）で、写しのポートの並びを入れ替える
+        $this->syncGeneric();
+        $pc = $this->definitionWith($this->a['cookies'], 'device', [['usb-c', 'female']], 'PC');
+        $hub = $this->definitionWith($this->a['cookies'], 'device', [['usb-a', 'female']], 'ハブ');
+        $p = $this->item($this->a['cookies'], $this->place['id'], $pc['id']);
+        $h = $this->item($this->a['cookies'], $this->place['id'], $hub['id']);
+        $res = $this->auto([$p['id'], $pc['ports'][0]], [$h['id'], $hub['ports'][0]]);
+        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $copy = $res->body['item']['definition_id'];
+        $source = $this->definitionsRepo()->find($copy)['source_definition_id'] ?? null;
+        $this->assertIsInt($source);
+        [$first, $second] = $this->portRowIds($copy);
+        $this->pdo->prepare('UPDATE definition_ports SET position = ? WHERE id = ?')->execute([1, $first]);
+        $this->pdo->prepare('UPDATE definition_ports SET position = ? WHERE id = ?')->execute([0, $second]);
+
+        $p2 = $this->item($this->a['cookies'], $this->place['id'], $pc['id']);
+        $h2 = $this->item($this->a['cookies'], $this->place['id'], $hub['id']);
+        $res = $this->auto([$p2['id'], $pc['ports'][0]], [$h2['id'], $hub['ports'][0]]);
+        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame($copy, $res->body['item']['definition_id']);
+        $this->assertSame([$copy], $this->copiesOf($this->a['id'], $source));
+    }
+
     public function testTooManyDefinitions(): void
     {
         $this->syncGeneric();

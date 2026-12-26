@@ -192,7 +192,7 @@ final class CatalogEndpointTest extends ApiCase
         $byId = array_column($this->search()->body['definitions'], null, 'id');
         $this->assertSame([$copy], $byId[$theirs['id']]['my_copy_ids']);
         $this->assertSame([], $byId[$copy]['my_copy_ids']);
-        $this->assertSame(['id' => $theirs['id'], 'version' => 1, 'latest_version' => 1, 'has_update' => false], $byId[$copy]['source']);
+        $this->assertSame(['id' => $theirs['id'], 'version' => 1, 'latest_version' => 1, 'has_update' => false, 'generic' => false], $byId[$copy]['source']);
         // B から見ると、A の写しに系統は無い
         $fromB = array_column($this->call('GET', '/catalog', null, $this->b['cookies'])->body['definitions'], null, 'id');
         $this->assertNull($fromB[$copy]['source']);
@@ -304,8 +304,11 @@ final class CatalogEndpointTest extends ApiCase
         $copy = $res->body['definition'];
         $this->assertTrue($copy['mine']);
         $this->assertFalse($copy['generic']);
-        $this->assertSame(['id' => $id, 'version' => 1, 'latest_version' => 1, 'has_update' => false], $copy['source']);
-        $st = $this->pdo->prepare('SELECT generic_key FROM definitions WHERE id = ?');
+        $this->assertSame(['id' => $id, 'version' => 1, 'latest_version' => 1, 'has_update' => false, 'generic' => true], $copy['source']);
+        // 自分の定義の一覧（Summary）でも、取り込み元が汎用の定義だと分かる
+        $listed = array_column($this->call('GET', '/definitions', null, $this->a['cookies'])->body['definitions'], 'source', 'id');
+        $this->assertTrue($listed[$copy['id']]['generic']);
+        $st =$this->pdo->prepare('SELECT generic_key FROM definitions WHERE id = ?');
         $st->execute([$copy['id']]);
         $this->assertNull($st->fetchColumn());
         // 取り込まれた回数は、これまでどおり数える。写しを持っていることも分かる
@@ -322,7 +325,7 @@ final class CatalogEndpointTest extends ApiCase
         unset($e);
         $this->syncGeneric($entries);
         $mine = $this->call('GET', '/definitions/' . $copy['id'], null, $this->a['cookies'])->body['definition'];
-        $this->assertSame(['id' => $id, 'version' => 1, 'latest_version' => 2, 'has_update' => true], $mine['source']);
+        $this->assertSame(['id' => $id, 'version' => 1, 'latest_version' => 2, 'has_update' => true, 'generic' => true], $mine['source']);
         // 汎用の定義の側では、写しを見せない（持ち主でないため）
         $this->assertSame([], $this->call('GET', "/definitions/$id", null, $this->a['cookies'])->body['definition']['copies']);
     }

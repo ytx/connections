@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { messageFor } from '../../api/session'
 import { codeOf } from '../../app/queryClient'
 import { definitionKeys, listMine } from '../../definitions/api'
-import { kindLabel, titleOf } from '../../definitions/format'
+import { genericMark, kindLabel, titleOf } from '../../definitions/format'
 import type { Summary } from '../../definitions/types'
 import { unplacedText, type DiagramActions } from './useDiagramActions'
 
@@ -109,7 +109,10 @@ export default function AddItemDialog({ actions, position }: Props) {
             {shown.map((d) => (
               <label key={d.id} className="definition-choice">
                 <input type="radio" name={`${id}-definition`} checked={chosen === d.id} onChange={() => setChosen(d.id)} />
-                <span className={`kind kind-${d.kind}`}>{kindLabel(d.kind)}</span> <span>{titleOf(d)}</span>
+                <span className={`kind kind-${d.kind}`}>{kindLabel(d.kind)}</span> <span>
+                  {titleOf(d)}
+                  {genericMark(d)}
+                </span>
               </label>
             ))}
           </fieldset>

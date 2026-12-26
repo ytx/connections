@@ -17,7 +17,7 @@ function renderAt(route = '/definitions/1/merge?other=9') {
   )
 }
 
-const source = { id: 9, version: 4, latest_version: 5, has_update: true }
+const source = { id: 9, version: 4, latest_version: 5, has_update: true, generic: false }
 
 const emptyDiff = (): DiffResponse['diff'] => ({
   fields: [],
@@ -209,7 +209,7 @@ describe('MergePage', () => {
     const calls = stubApi({
       'GET /api/definitions/1': () => json({ definition: detailOf({ source }) }),
       'GET /api/definitions/1/diff?other=9': () => json(diffResponseOf({ diff: emptyDiff() })),
-      'POST /api/definitions/1/merge': () => json({ definition: detailOf({ source: { ...source, version: 5, has_update: false } }) }),
+      'POST /api/definitions/1/merge': () => json({ definition: detailOf({ source: { ...source, version: 5, has_update: false, generic: false } }) }),
     })
     const r = renderAt()
     expect(await screen.findByText('違いは、ありません')).toBeInTheDocument()
@@ -230,7 +230,7 @@ describe('MergePage', () => {
 
   test('差分が空でも、取り込み元でないか、更新の印が無ければ、「確認済みにする」は出ない', async () => {
     stubApi({
-      'GET /api/definitions/1': () => json({ definition: detailOf({ source: { ...source, has_update: false } }) }),
+      'GET /api/definitions/1': () => json({ definition: detailOf({ source: { ...source, has_update: false, generic: false } }) }),
       'GET /api/definitions/1/diff?other=9': () => json(diffResponseOf({ diff: emptyDiff() })),
     })
     renderAt()

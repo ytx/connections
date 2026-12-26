@@ -1,4 +1,4 @@
-import type { Kind } from './types'
+import type { Kind, Source } from './types'
 
 const KIND_LABELS: Record<Kind, string> = { device: '機器', cable: 'ケーブル', adapter: 'アダプタ' }
 const GENDER_LABELS: Record<string, string> = { male: 'オス', female: 'メス' }
@@ -18,6 +18,12 @@ export function titleOf({ maker, model, name }: { maker: string; model: string; 
     .map((s) => s.trim())
     .filter((s) => s !== '')
     .join(' ')
+}
+
+// 汎用の定義から取り込んだ定義の、題名の後に付ける印（同じ名前の、自分で登録した定義と見分けるため）。
+// 取り込み元が隠された・消されたときは、source が null なので付かない
+export function genericMark({ source }: { source: Source | null }): string {
+  return source?.generic ? '（汎用）' : ''
 }
 
 // 製品名だけを単独で出す所の名前。製品名が空なら、型番（メーカーは足さない。設計書 5.2）
