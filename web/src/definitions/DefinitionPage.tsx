@@ -1,5 +1,6 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLocation } from 'react-router'
 import { messageFor } from '../api/session'
 import ModalLink from '../app/ModalLink'
 import { codeOf } from '../app/queryClient'
@@ -204,6 +205,8 @@ export default function DefinitionModal({ id }: { id: number }) {
 function DefinitionView({ id }: { id: number }) {
   const client = useQueryClient()
   const { close } = useModal()
+  // 知らせを出す図の道（モーダルを閉じると、この道に戻る）
+  const { pathname } = useLocation()
   const [confirming, setConfirming] = useState(false)
   // 消し終えた（モーダルを閉じている途中）。取り直して「見つかりません」を出さないよう、問い合わせを止める
   const [deleted, setDeleted] = useState(false)
@@ -218,7 +221,7 @@ function DefinitionView({ id }: { id: number }) {
     onSuccess: (_, target) => {
       // モーダルを閉じて、知らせは後ろ（「足す」の一覧）に出す。消した定義の結果を捨て、一覧などを取り直す
       setDeleted(true)
-      tellBehind(detail.data ? `「${titleOf(detail.data)}」を消しました` : '定義を消しました')
+      tellBehind(detail.data ? `「${titleOf(detail.data)}」を消しました` : '定義を消しました', pathname)
       close()
       void afterDelete(client, target)
     },

@@ -7,6 +7,7 @@ import { usePlacePaths } from '../placePaths'
 import { unplacedText, type Outcome } from '../outcome'
 import type { Furniture, Graph, GraphDefinition, Item } from '../types'
 import type { PlanSelection } from './Plan'
+import ItemForm from '../diagram/ItemForm'
 import FurnitureForm from './FurnitureForm'
 import { HEIGHT_MESSAGE, MAX_HEIGHT, parseHeight } from './height'
 import { useDraft } from './useDraft'
@@ -141,6 +142,8 @@ function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; 
   const paths = usePlacePaths()
   return (
     <>
+      {/* 名前（結線図の「選択」と同じ欄。同じ定義から置いた実物を見分ける） */}
+      <ItemForm key={item.id} item={item} definition={def} withName actions={actions} />
       {size === null ? (
         <>
           <p>大きさの登録がありません</p>

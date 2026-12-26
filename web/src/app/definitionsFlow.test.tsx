@@ -69,4 +69,37 @@ describe('「足す」と定義のモーダル（通し）', () => {
     expect(await within(section).findByRole('link', { name: 'メーカー X-1 新しい名前' })).toBeInTheDocument()
     expect(await screen.findByText(/にせものの図：.*新しい名前/)).toBeInTheDocument()
   })
+
+  test('定義を消すと、モーダルが閉じ（#root の inert が外れ）てから、「足す」の知らせに文が入る（読み上げられるように）', async () => {
+    let gone = false
+    stubApi({
+      'GET /api/places/1/graph': () => json(graphOf({ rooms: [roomOf({ id: 4 })] })),
+      'GET /api/places': () => json({ places: [placeOf({ id: 1 })] }),
+      'GET /api/definitions': () => json({ definitions: gone ? [] : [summaryOf({ id: 5, name: '消す機器' })] }),
+      'GET /api/definitions/5': () => json({ definition: detailOf({ id: 5, name: '消す機器' }) }),
+      'DELETE /api/definitions/5': () => {
+        gone = true
+        return json({ ok: true })
+      },
+    })
+    const r = renderWithProviders(<AppRoutes />, { route: '/places/1/diagrams/1', me: signedIn, root: true })
+    await r.user.click(await screen.findByRole('tab', { name: '足す' }))
+    const section = await screen.findByRole('region', { name: '定義から置く' })
+    const status = within(section).getByRole('status')
+    // 知らせに文が入ったときの、#root の inert を記録する
+    const seen: boolean[] = []
+    const observer = new MutationObserver(() => {
+      if (status.textContent !== '') seen.push(document.getElementById('root')!.hasAttribute('inert'))
+    })
+    observer.observe(status, { childList: true, characterData: true, subtree: true })
+    await r.user.click(await within(section).findByRole('link', { name: 'メーカー X-1 消す機器' }))
+    const dialog = await screen.findByRole('dialog', { name: 'メーカー X-1 消す機器' })
+    await r.user.click(within(dialog).getByRole('button', { name: '削除する' }))
+    await r.user.click(within(dialog).getByRole('button', { name: '削除を確定する' }))
+    await waitFor(() => expect(status).toHaveTextContent('「メーカー X-1 消す機器」を消しました'))
+    observer.disconnect()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every((inert) => !inert)).toBe(true)
+  })
 })

@@ -58,6 +58,7 @@ function SearchForm({ initial, onSearch }: { initial: CatalogParams; onSearch: (
 // 取り込むと、自分の定義の一覧（「定義から置く」）に現れ、行の印が「取り込み済み」に変わる（問い合わせを取り直す）。
 // 条件とページは、この節の中に持つ（タブを替えても、パネルが残る間は保つ）
 export default function CatalogSection() {
+  const id = useId()
   const client = useQueryClient()
   const { open } = useModal()
   const [params, setParams] = useState<CatalogParams>({ q: '', kind: '', page: 1 })
@@ -117,15 +118,17 @@ export default function CatalogSection() {
           {found.map((d) => {
             const title = titleOf(d)
             const taken = !d.mine && d.my_copy_ids.length > 0
+            // 行のメタ（同じ題名の行を見分ける手がかり。取り込む・開くの説明に結び付ける）
+            const metaId = `${id}-meta-${d.id}`
             return (
               <li key={d.id}>
                 <KindIcon kind={d.kind} />
                 <span className="def-row-text">
-                  <ModalLink to={{ kind: 'def', id: d.id }} className="def-row-title" title={title}>
+                  <ModalLink to={{ kind: 'def', id: d.id }} className="def-row-title" title={title} aria-describedby={metaId}>
                     {title}
                   </ModalLink>
                   <span className="def-row-meta small">
-                    <span>
+                    <span id={metaId}>
                       ポート {d.port_count}・{formatDate(d.updated_at)}・取り込み {d.import_count} 回
                     </span>
                     {d.generic && <span className="badge">汎用</span>}
@@ -133,7 +136,7 @@ export default function CatalogSection() {
                     {taken && <span className="badge">取り込み済み</span>}
                   </span>
                 </span>
-                {!d.mine && !taken && <IconButton icon={IconImport} label={`${title}を取り込む`} busy={busy} onClick={() => take(d)} />}
+                {!d.mine && !taken && <IconButton icon={IconImport} label={`${title}を取り込む`} busy={busy} describedBy={metaId} onClick={() => take(d)} />}
               </li>
             )
           })}

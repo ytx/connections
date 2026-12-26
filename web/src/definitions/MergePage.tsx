@@ -157,87 +157,93 @@ function Merge({ id, otherId }: { id: number; otherId: number | null }) {
 
   return (
     <Frame guard={() => dirty} busy={merge.isPending}>
-    <article className="merge">
-      <dl className="merge-names">
-        <div>
-          <dt>自分の定義</dt>
-          <dd>
-            <ModalLink to={{ kind: 'def', id: mine.id }}>{titleOf(mine)}</ModalLink>
-          </dd>
-        </div>
-        <div>
-          <dt>相手の定義</dt>
-          <dd>
-            <ModalLink to={{ kind: 'def', id: r.other.id }}>{titleOf(r.other)}</ModalLink>
-          </dd>
-        </div>
-      </dl>
+      <article className="merge">
+        <dl className="merge-names">
+          <div>
+            <dt>自分の定義</dt>
+            <dd>
+              <ModalLink to={{ kind: 'def', id: mine.id }}>{titleOf(mine)}</ModalLink>
+            </dd>
+          </div>
+          <div>
+            <dt>相手の定義</dt>
+            <dd>
+              <ModalLink to={{ kind: 'def', id: r.other.id }}>{titleOf(r.other)}</ModalLink>
+            </dd>
+          </div>
+        </dl>
 
-      {code && code !== 'UNAUTHENTICATED' && (
-        <div role="alert" className="error">
-          <p>{messageFor(code)}</p>
-          {fieldMessages.map(([key, message]) => (
-            <p key={key}>{message}</p>
-          ))}
-          {RELOAD_CODES.has(code) && (
-            <button type="button" onClick={reload} disabled={diff.isFetching}>
-              差分を読み込み直す
-            </button>
-          )}
-        </div>
-      )}
+        {code && code !== 'UNAUTHENTICATED' && (
+          <div role="alert" className="error">
+            <p>{messageFor(code)}</p>
+            {fieldMessages.map(([key, message]) => (
+              <p key={key}>{message}</p>
+            ))}
+            {RELOAD_CODES.has(code) && (
+              <button type="button" onClick={reload} disabled={diff.isFetching}>
+                差分を読み込み直す
+              </button>
+            )}
+          </div>
+        )}
 
-      {r.diff.empty ? (
-        <div className="empty">
-          <p>違いは、ありません</p>
-          {canConfirm && (
+        {r.diff.empty ? (
+          <div className="empty">
+            <p>違いは、ありません</p>
+            {canConfirm && (
+              <div className="actions">
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => send(toMergeBody(r, emptySelection()))}
+                  disabled={reloading}
+                  aria-disabled={busy ? true : undefined}
+                >
+                  確認済みにする
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            {noMatch && (
+              <p className="notice">
+                ポートの対応が取れません。別の製品の定義かもしれません。ポートは、すべて『相手にだけあるポート』と『自分にだけあるポート』として出ます
+              </p>
+            )}
             <div className="actions">
+              <button type="button" onClick={() => setSelection(selectAll(r.diff))} disabled={reloading}>
+                すべて選ぶ
+              </button>
+              <button type="button" onClick={() => setSelection(emptySelection())} disabled={reloading}>
+                すべて外す
+              </button>
+            </div>
+
+            <MergeSections
+              diff={r.diff}
+              minePorts={mine.ports}
+              selection={selection}
+              disabled={reloading}
+              onToggle={(group, key) => setSelection((s) => toggle(s, group, key))}
+            />
+
+            {/* 長い差分の下で見失わないよう、流れる中身の下の端に付けておく（フォームの保存と同じ） */}
+            <div className="actions merge-submit">
               <button
                 type="button"
                 className="primary"
-                onClick={() => send(toMergeBody(r, emptySelection()))}
+                onClick={() => send(toMergeBody(r, selection))}
                 disabled={reloading}
                 aria-disabled={busy ? true : undefined}
               >
-                確認済みにする
+                選んだものを取り込む
               </button>
             </div>
-          )}
-        </div>
-      ) : (
-        <>
-          {noMatch && (
-            <p className="notice">
-              ポートの対応が取れません。別の製品の定義かもしれません。ポートは、すべて『相手にだけあるポート』と『自分にだけあるポート』として出ます
-            </p>
-          )}
-          <div className="actions">
-            <button type="button" onClick={() => setSelection(selectAll(r.diff))} disabled={reloading}>
-              すべて選ぶ
-            </button>
-            <button type="button" onClick={() => setSelection(emptySelection())} disabled={reloading}>
-              すべて外す
-            </button>
-          </div>
-
-          <MergeSections
-            diff={r.diff}
-            minePorts={mine.ports}
-            selection={selection}
-            disabled={reloading}
-            onToggle={(group, key) => setSelection((s) => toggle(s, group, key))}
-          />
-
-          <div className="actions">
-            <button type="button" className="primary" onClick={() => send(toMergeBody(r, selection))} disabled={reloading}
-                aria-disabled={busy ? true : undefined}>
-              選んだものを取り込む
-            </button>
-          </div>
-        </>
-      )}
-      <Cancel id={mine.id} />
-    </article>
+          </>
+        )}
+        <Cancel id={mine.id} />
+      </article>
     </Frame>
   )
 }

@@ -6,7 +6,8 @@ import { codeOf } from '../../app/queryClient'
 import { useBusy } from '../../app/useBusy'
 import { definitionKeys } from '../../definitions/api'
 import { CLOSED, NOT_FOUND_TEXT, ROOM_GONE_TEXT, SKIPPED, TOO_MANY_ITEMS_TEXT, type Outcome } from '../outcome'
-import type { FurnitureUpdate, Graph, Item, Room } from '../types'
+import { updateItem } from '../api'
+import type { FurnitureUpdate, Graph, Item, ItemUpdate, Room } from '../types'
 import { useRecheck } from '../workspace/useRecheck'
 import { placeKeys } from '../keys'
 import { createFurniture, createPlacedItem, deleteFurniture, placeItem, updateFurniture } from './editApi'
@@ -38,6 +39,8 @@ export type PlanActions = {
   rotateItem: (item: Item) => Promise<Outcome>
   // 床からの高さ（null は指定なし）。位置と向きは、いまの値で送る
   setItemHeight: (item: Item, height_cm: number | null) => Promise<Outcome>
+  // 実物の名前（と長さ）を変える（結線図の「選択」と同じ ItemForm から。取り直すと、結線図の箱の名前も新しくなる）
+  updateItem: (itemId: number, input: ItemUpdate) => Promise<Outcome>
   // 部屋から外す（実物は消えない）
   unplaceItem: (itemId: number) => Promise<Outcome>
   // 取り直して、部屋が無くなっていたら、理由の文を持って配置図の入口へ移る（部屋が別の画面で消されていたとき）。
@@ -208,6 +211,7 @@ export function usePlanActions(
         ),
       rotateItem: (item) => replace(item, { rotation: turned(item.rotation) }),
       setItemHeight: (item, height_cm) => replace(item, { height_cm }),
+      updateItem: (itemId, input) => perform(() => updateItem(itemId, input)),
       unplaceItem: (itemId) => perform(() => placeItem(itemId, { room_id: null })),
       recheck,
     }

@@ -33,6 +33,9 @@ describe('「探して取り込む」', () => {
     expect(items[0]).toHaveTextContent('2026/01/01')
     expect(items[0]).toHaveTextContent('取り込み 7 回')
     expect(within(items[0]).getByRole('button', { name: 'メーカー X-1 HDMI ケーブルを取り込む' })).toBeInTheDocument()
+    // 取り込む・題名のリンクには、行のメタを説明に結び付ける（同じ題名の行を見分けるため）
+    expect(within(items[0]).getByRole('button', { name: 'メーカー X-1 HDMI ケーブルを取り込む' })).toHaveAccessibleDescription('ポート 2・2026/01/01・取り込み 7 回')
+    expect(within(items[0]).getByRole('link', { name: 'メーカー X-1 HDMI ケーブル' })).toHaveAccessibleDescription('ポート 2・2026/01/01・取り込み 7 回')
     expect(calls.map((c) => c.key)).toContain('GET /api/catalog?page=1')
     expect(within(section()).getByRole('searchbox', { name: '探す言葉' })).toHaveValue('')
   })

@@ -9,6 +9,7 @@ type Props = {
   className?: string
   title?: string
   'aria-describedby'?: string
+  'aria-label'?: string
   children: ReactNode
 }
 

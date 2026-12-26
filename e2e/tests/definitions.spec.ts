@@ -1,5 +1,5 @@
 import { test, expect, createDefinition, createPlace, firstDiagram } from './fixtures'
-import { bar, defSection, dialog, openDefinition, openDefinitions, sidePanel } from './flow'
+import { bar, defSection, dialog, expectTouchHeight, openDefinition, openDefinitions, sidePanel } from './flow'
 
 // 定義は、結線図と配置図の左のパネルの「足す」から見る。内容・登録・変更は、図の上のモーダル（?m=def…）
 const EMPTY = 'まだ、定義がありません'
@@ -11,6 +11,9 @@ test('登録して、一覧に出る', async ({ page, signIn }) => {
   await page.goto(`/places/${placeId}`)
   const section = await openDefinitions(page)
   await expect(section.getByText(EMPTY)).toBeVisible()
+  // 0 件のときの案内の名前は、下の節の見出し（「探して取り込む」）と違える
+  await expect(section.getByRole('button', { name: 'ほかの人の定義を探す', exact: true })).toBeVisible()
+  await expect(section.getByRole('button', { name: '探して取り込む', exact: true })).toHaveCount(0)
 
   await section.getByRole('button', { name: '新しく登録する' }).click()
   const form = dialog(page, '定義を登録')
@@ -46,6 +49,7 @@ test('登録して、一覧に出る', async ({ page, signIn }) => {
     if (reload) await page.reload()
     const list = await openDefinitions(page)
     await expect(list.getByRole('link', { name: '通し ドック' })).toHaveCount(1)
+    await expectTouchHeight(list.getByRole('link', { name: '通し ドック' }))
     await expect(list.getByText(EMPTY)).toHaveCount(0)
   }
 })

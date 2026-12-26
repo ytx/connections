@@ -65,10 +65,25 @@ describe('「定義から置く」（自分の定義の一覧）', () => {
     expect(within(items[2]).getByRole('img', { name: 'ケーブル' })).toBeInTheDocument()
     expect(items[2]).toHaveTextContent('2026/03/04')
     expect(within(items[3]).getByRole('img', { name: 'アダプタ' })).toBeInTheDocument()
-    // 同じ名前のボタンが並ばない
-    const names = within(section()).getAllByRole('button').map((b) => b.textContent || b.getAttribute('aria-label'))
-    expect(new Set(names).size).toBe(names.length)
     expect(within(section()).getByRole('button', { name: '新しく登録する' })).toBeInTheDocument()
+    // 置く・題名のリンクには、行のメタ（ポートの数・日付）を説明に結び付ける（同じ題名の行を見分けるため）
+    expect(within(items[0]).getByRole('button', { name: 'メーカー PC-1 パソコンを置く' })).toHaveAccessibleDescription('ポート 4・2026/01/01')
+    expect(within(items[0]).getByRole('link', { name: 'メーカー PC-1 パソコン' })).toHaveAccessibleDescription('ポート 4・2026/01/01')
+  })
+
+  test('同じ名前の操作（ボタンとリンク）が並ばない。更新のある定義が 2 つでも、「更新があります」のリンクは定義ごとに名前が違い、見える文字を含む', async () => {
+    const updated = (id: number, name: string, other: number) =>
+      summaryOf({ id, kind: 'device', maker: '', model: '', name, source: { id: other, version: 1, latest_version: 2, has_update: true, generic: false } })
+    renderPanels({ 'GET /api/definitions': () => json({ definitions: [...mine, updated(7, 'ハブ A', 70), updated(8, 'ハブ B', 80)] }) })
+    await within(section()).findAllByRole('listitem')
+    const named = [...within(section()).getAllByRole('button'), ...within(section()).getAllByRole('link')].map(
+      (el) => el.getAttribute('aria-label') ?? el.textContent,
+    )
+    expect(named.filter((n, i) => named.indexOf(n) !== i)).toEqual([])
+    const a = within(section()).getByRole('link', { name: 'ハブ Aに更新があります。差分を確かめる' })
+    expect(a).toHaveTextContent('更新があります')
+    expect(a).toHaveAttribute('href', `${ROUTE}?m=def-merge:7&other=70`)
+    expect(within(section()).getByRole('link', { name: 'ハブ Bに更新があります。差分を確かめる' })).toHaveAttribute('href', `${ROUTE}?m=def-merge:8&other=80`)
   })
 
   test('取り込み元に更新があるものに「更新があります」（差分のモーダルへのリンク）。汎用から取り込んだものは、題名の後に「（汎用）」', async () => {
@@ -83,7 +98,7 @@ describe('「定義から置く」（自分の定義の一覧）', () => {
         }),
     })
     const items = await within(section()).findAllByRole('listitem')
-    expect(within(items[0]).getByRole('link', { name: '更新があります' })).toHaveAttribute('href', `${ROUTE}?m=def-merge:2&other=9`)
+    expect(within(items[0]).getByRole('link', { name: 'HDMI ケーブルに更新があります。差分を確かめる' })).toHaveAttribute('href', `${ROUTE}?m=def-merge:2&other=9`)
     expect(within(items[0]).getByRole('link', { name: 'HDMI ケーブル' })).toBeInTheDocument()
     expect(items[0]).not.toHaveTextContent('（汎用）')
     expect(within(items[1]).getByRole('link', { name: 'HDMI ケーブル（汎用）' })).toHaveAttribute('href', `${ROUTE}?m=def:3`)
@@ -169,7 +184,7 @@ describe('「定義から置く」（自分の定義の一覧）', () => {
     expect(items[0]).not.toHaveTextContent('部屋には置けません')
   })
 
-  test('0 件なら、文と、「新しく登録する」「探して取り込む」。「探して取り込む」は、その節を開いて焦点を移す', async () => {
+  test('0 件なら、文と、「新しく登録する」「ほかの人の定義を探す」。押すと「探して取り込む」の節を開いて焦点を移す（節の見出しと同じ名前にしない）', async () => {
     const r = renderPanels({
       'GET /api/definitions': () => json({ definitions: [] }),
       'GET /api/catalog?page=1': () => json({ definitions: [], page: 1, has_more: false }),
@@ -178,7 +193,8 @@ describe('「定義から置く」（自分の定義の一覧）', () => {
     expect(within(section()).queryByRole('list')).not.toBeInTheDocument()
     expect(within(section()).getAllByRole('button', { name: '新しく登録する' })).toHaveLength(1)
     const toggle = screen.getByRole('button', { name: '探して取り込む', expanded: false })
-    await r.user.click(within(section()).getByRole('button', { name: '探して取り込む' }))
+    expect(within(section()).queryByRole('button', { name: '探して取り込む' })).not.toBeInTheDocument()
+    await r.user.click(within(section()).getByRole('button', { name: 'ほかの人の定義を探す' }))
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(toggle).toHaveFocus()
     expect(screen.getByRole('searchbox', { name: '探す言葉' })).toBeInTheDocument()
@@ -203,10 +219,29 @@ describe('「定義から置く」（自分の定義の一覧）', () => {
     expect(await within(section()).findByText('エラーが起きました')).toBeInTheDocument()
   })
 
+  test('知らせは 1 度だけ出す。作り直しても（場所や図を替えたときなど）、古い知らせを出さない', async () => {
+    const r = renderPanels({ 'GET /api/definitions': () => json({ definitions: mine }) })
+    await within(section()).findAllByRole('listitem')
+    act(() => tellBehind('「メーカー X-1 USB ハブ」を消しました', ROUTE))
+    expect(within(section()).getByRole('status')).toHaveTextContent('「メーカー X-1 USB ハブ」を消しました')
+    r.unmount()
+    renderPanels({ 'GET /api/definitions': () => json({ definitions: mine }) })
+    await within(section()).findAllByRole('listitem')
+    expect(within(section()).getByRole('status')).toHaveTextContent('')
+  })
+
+  test('別の道（ほかの場所・図）で出した知らせは、出さない', async () => {
+    tellBehind('「メーカー X-1 USB ハブ」を消しました', '/places/9/diagrams/9')
+    const r = renderPanels({ 'GET /api/definitions': () => json({ definitions: mine }) })
+    await within(section()).findAllByRole('listitem')
+    expect(within(section()).getByRole('status')).toHaveTextContent('')
+    expect(r.path()).toBe(ROUTE)
+  })
+
   test('定義のモーダルが閉じた後の知らせ（定義を消しました）を、ここに出す。次に置くと消える', async () => {
     const r = renderPanels({ 'GET /api/definitions': () => json({ definitions: mine }) })
     await within(section()).findAllByRole('listitem')
-    act(() => tellBehind('「メーカー X-1 USB ハブ」を消しました'))
+    act(() => tellBehind('「メーカー X-1 USB ハブ」を消しました', ROUTE))
     expect(within(section()).getByRole('status')).toHaveTextContent('「メーカー X-1 USB ハブ」を消しました')
     await r.user.click(within(section()).getByRole('button', { name: 'メーカー PC-1 パソコンを置く' }))
     expect(await within(section()).findByRole('status')).toHaveTextContent('置きました：メーカー PC-1 パソコン')

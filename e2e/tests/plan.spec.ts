@@ -275,17 +275,33 @@ test('配置図の「足す」で、定義から実物を作って部屋の真�
   ])
   expect(graph.diagram_items).toEqual([])
 
-  // 結線図へ → 箱は無い。「足す」の「この図に無い実物」に PC。載せると、箱が出る
+  // 同じ定義から、もう 1 台置く → 名前は同じ（定義の題名）。「選択」の名前の欄で変えると、札の名前が変わる
+  await openDefinitions(page)
+  await defRow(page, 'PC').getByRole('button', { name: 'PCを置く', exact: true }).click()
+  await expect(plan(page).getByRole('group', { name: '実物: PC', exact: true })).toHaveCount(2)
+  const chosen = panel(page)
+  await expect(chosen.getByRole('heading', { name: '機器: PC' })).toBeVisible()
+  await chosen.getByRole('textbox', { name: '名前' }).fill('予備の PC')
+  await chosen.getByRole('button', { name: '保存する', exact: true }).click()
+  await expect(chosen.getByText('保存しました')).toBeVisible()
+  await expect(planBox(page, '実物: 予備の PC')).toBeVisible()
+  await expect(planBox(page, '実物: PC')).toHaveCount(1)
+  await expect.poll(async () => (await getGraph(page, placeId)).items.map((i) => i.name).sort()).toEqual(['予備の PC', null].sort())
+
+  // 結線図へ → 箱は無い。「足す」の「この図に無い実物」に 2 台（名前を変えた 1 台は、その名前）。載せると、箱が出る
   await bar(page).getByRole('link', { name: '結線図', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/\\d+$`))
   await expect(boxes(page)).toHaveCount(0)
   await openTab(page, '足す')
   const off = sidePanel(page).getByRole('region', { name: 'この図に無い実物' })
-  await expect(off.getByRole('listitem')).toHaveText([/PC/])
+  await expect(off.getByRole('listitem')).toHaveCount(2)
+  await off.getByRole('listitem').filter({ hasText: '予備の PC' }).getByRole('button', { name: '載せる', exact: true }).click()
+  await expect(box(page, '機器: 予備の PC')).toBeAttached()
+  await expect(off.getByRole('listitem')).toHaveCount(1)
   await off.getByRole('button', { name: '載せる', exact: true }).click()
   await expect(off.getByText('この図に無い実物はありません')).toBeVisible()
   await expect(box(page, '機器: PC')).toBeAttached()
-  expect((await getGraph(page, placeId)).diagram_items).toHaveLength(1)
+  expect((await getGraph(page, placeId)).diagram_items).toHaveLength(2)
 })
 
 test('家具を動かすと、上の実物も動き、床の実物は動かない', async ({ page, signIn }) => {

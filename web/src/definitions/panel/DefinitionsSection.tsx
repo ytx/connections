@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
+import { useLocation } from 'react-router'
 import { messageFor } from '../../api/session'
 import ModalLink from '../../app/ModalLink'
 import { codeOf } from '../../app/queryClient'
@@ -8,7 +9,7 @@ import { unplacedText, type Outcome } from '../../places/outcome'
 import IconButton from '../../ui/IconButton'
 import { IconAdapter, IconAdd, IconCable, IconDevice, IconList, type IconType } from '../../ui/icons'
 import { definitionKeys, listMine } from '../api'
-import { tellBehind, useBehindNotice } from '../behindNotice'
+import { dropShownBehind, showBehind, tellBehind, useBehindNotice, useShownBehind } from '../behindNotice'
 import { formatDate, genericMark, kindLabel, matchesQuery, titleOf } from '../format'
 import KindIcon from '../KindIcon'
 import { KINDS, type Kind, type Summary } from '../types'
@@ -33,15 +34,23 @@ const KIND_ICONS: Record<Kind, IconType> = { device: IconDevice, cable: IconCabl
 // 上に「新しく登録する」（登録のモーダル）。置いた後も、続けて置けるよう、絞り込みは残す
 export default function DefinitionsSection({ onPlace, busy, cannotPlace, onFindOthers }: Props) {
   const id = useId()
-  const { open } = useModal()
+  const { open, current } = useModal()
+  const { pathname } = useLocation()
   const mine = useQuery({ queryKey: definitionKeys.mine(), queryFn: listMine })
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState<Kind | ''>('')
   // 置いたことの知らせと、置けなかったときの文
   const [status, setStatus] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // 定義のモーダルが閉じた後の知らせ（定義を消しました）
-  const behind = useBehindNotice()
+  // 定義のモーダルが閉じた後の知らせ（定義を消しました）。モーダルが閉じて #root の inert が外れてから（この effect は、
+  // 閉じたモーダルの後片付けの後に走る）出す（inert の間に文を入れると、読み上げられない）。作り直すと消す（1 度だけ出す）
+  const pending = useBehindNotice()
+  const behind = useShownBehind()
+  const modalOpen = current !== null
+  useEffect(() => {
+    if (pending !== null && !modalOpen) showBehind(pathname)
+  }, [pending, modalOpen, pathname])
+  useEffect(() => dropShownBehind, [])
   const empty = mine.data?.length === 0
 
   const place = async (d: Summary) => {
@@ -68,7 +77,7 @@ export default function DefinitionsSection({ onPlace, busy, cannotPlace, onFindO
   return (
     <div className="def-panel">
       <p role="status" className="def-panel-status small">
-        {status ?? behind ?? ''}
+        {behind ?? status ?? ''}
       </p>
       {error && (
         <p role="alert" className="error">
@@ -90,7 +99,7 @@ export default function DefinitionsSection({ onPlace, busy, cannotPlace, onFindO
           <div className="actions">
             <IconButton icon={IconAdd} label="新しく登録する" showLabel onClick={() => open({ kind: 'def-new' })} />
             <button type="button" onClick={onFindOthers}>
-              探して取り込む
+              ほかの人の定義を探す
             </button>
           </div>
         </div>
@@ -115,27 +124,36 @@ export default function DefinitionsSection({ onPlace, busy, cannotPlace, onFindO
               {shown.map((d) => {
                 const title = `${titleOf(d)}${genericMark(d)}`
                 const reason = cannotPlace?.(d) ?? null
+                // 行のメタ（同じ題名の行を見分ける手がかり。置く・開くの説明に結び付ける）
+                const metaId = `${id}-meta-${d.id}`
                 return (
                   <li key={d.id}>
                     <KindIcon kind={d.kind} />
                     <span className="def-row-text">
-                      <ModalLink to={{ kind: 'def', id: d.id }} className="def-row-title" title={title}>
+                      <ModalLink to={{ kind: 'def', id: d.id }} className="def-row-title" title={title} aria-describedby={metaId}>
                         {title}
                       </ModalLink>
                       <span className="def-row-meta small">
-                        <span>
+                        <span id={metaId}>
                           ポート {d.port_count}・{formatDate(d.updated_at)}
                         </span>
-                        {/* 取り込み元との差分のモーダルへ */}
+                        {/* 取り込み元との差分のモーダルへ。名前は行ごとに違える（見える文字を含める。声で押す人のため） */}
                         {d.source?.has_update && (
-                          <ModalLink to={{ kind: 'def-merge', id: d.id }} extra={{ other: d.source.id }} className="badge">
+                          <ModalLink
+                            to={{ kind: 'def-merge', id: d.id }}
+                            extra={{ other: d.source.id }}
+                            className="badge def-row-update"
+                            aria-label={`${title}に更新があります。差分を確かめる`}
+                          >
                             更新があります
                           </ModalLink>
                         )}
                         {reason && <span>{reason}</span>}
                       </span>
                     </span>
-                    {reason === null && <IconButton icon={IconAdd} label={`${title}を置く`} busy={busy} onClick={() => void place(d)} />}
+                    {reason === null && (
+                      <IconButton icon={IconAdd} label={`${title}を置く`} busy={busy} describedBy={metaId} onClick={() => void place(d)} />
+                    )}
                   </li>
                 )
               })}

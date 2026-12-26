@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect, createDefinition, createPlace, deleteDefinition, firstDiagram, getDefinition, updateDefinition } from './fixtures'
-import { catalogSection, defSection, dialog, openCatalog, openDefinitions } from './flow'
+import { catalogSection, defSection, dialog, expectTouchHeight, openCatalog, openDefinitions } from './flow'
 
 // 探すと取り込むは、結線図の左のパネルの「足す」の「探して取り込む」。定義の内容は、図の上のモーダル（?m=def:{id}）
 
@@ -35,6 +35,7 @@ async function findAndOpen(page: Page, tag: string, title: string) {
   await section.getByRole('searchbox', { name: '探す言葉' }).fill(tag)
   await section.getByRole('button', { name: '探す', exact: true }).click()
   await expect(resultItems(page)).toHaveCount(1)
+  await expectTouchHeight(section.getByRole('link', { name: title }))
   await section.getByRole('link', { name: title }).click()
   await expect(dialog(page, title)).toBeVisible()
 }
@@ -140,7 +141,13 @@ test('更新を選んで取り込む', async ({ page, other, signIn }, testInfo)
 
   // 読み込み直して、「足す」の一覧の「更新があります」から、差分のモーダルへ
   await page.reload()
-  await (await openDefinitions(page)).getByRole('link', { name: '更新があります' }).click()
+  const list = await openDefinitions(page)
+  // 名前は定義ごとに違う（見える文字は「更新があります」）。幅 390 では、題名のリンクも、このリンクも、指で押せる高さ
+  const update = list.getByRole('link', { name: `${title}に更新があります。差分を確かめる`, exact: true })
+  await expect(update).toHaveText('更新があります')
+  await expectTouchHeight(update)
+  await expectTouchHeight(list.getByRole('link', { name: title, exact: true }))
+  await update.click()
   const merge = dialog(page, '取り込む')
   await expect(merge).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`\\?m=def-merge:${copyId}&other=${src.id}$`))
@@ -167,7 +174,7 @@ test('更新を選んで取り込む', async ({ page, other, signIn }, testInfo)
   // 一覧の「更新があります」が消えている（メモは取り込まなかったが、確認済みになる）
   await after.getByRole('button', { name: '閉じる' }).click()
   await expect(defSection(page).getByRole('link', { name: newTitle })).toBeVisible()
-  await expect(defSection(page).getByRole('link', { name: '更新があります' })).toHaveCount(0)
+  await expect(defSection(page).getByRole('link', { name: /に更新があります/ })).toHaveCount(0)
 })
 
 test('元が消えても、写しは残る', async ({ page, other, signIn }, testInfo) => {

@@ -99,7 +99,8 @@ function EditDefinition({ id }: { id: number }) {
   if (detail.isError && codeOf(detail.error) === 'NOT_FOUND') return <DefinitionNotFound />
   if (base === null || notMine) {
     return (
-      <Modal title="定義を変更" size="wide" onClose={close}>
+      // 読み込みの後は、フォームのモーダルを作り直す（開いたときと同じく、最初の欄へ焦点が入る）
+      <Modal key="loading" title="定義を変更" size="wide" onClose={close}>
         {detail.isError && codeOf(detail.error) !== 'UNAUTHENTICATED' ? (
           <div role="alert" className="error">
             <p>{messageFor(codeOf(detail.error))}</p>
@@ -115,7 +116,7 @@ function EditDefinition({ id }: { id: number }) {
   }
 
   return (
-    <Modal title="定義を変更" size="wide" guard={() => dirty} busy={update.isPending} onClose={close}>
+    <Modal key="form" title="定義を変更" size="wide" guard={() => dirty} busy={update.isPending} onClose={close}>
       {/* 読み込み直しに失敗したとき（入力はそのまま残す） */}
       {detail.isError && codeOf(detail.error) !== 'UNAUTHENTICATED' && (
         <p role="alert" className="error">

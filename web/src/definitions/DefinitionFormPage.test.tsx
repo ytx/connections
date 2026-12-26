@@ -34,6 +34,14 @@ describe('定義の登録・変更のモーダル', () => {
     expect(within(dialog).getByRole('radio', { name: '機器' })).toHaveFocus()
   })
 
+  test('変更のモーダルも、読み込んだ後に、最初の欄（種類）へ焦点（登録のモーダルと同じ）', async () => {
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf() }) })
+    renderDefModal('?m=def-edit:1')
+    await screen.findByLabelText('製品名')
+    const dialog = screen.getByRole('dialog', { name: '定義を変更' })
+    await waitFor(() => expect(within(dialog).getByRole('radio', { name: '機器' })).toHaveFocus())
+  })
+
   test('変更では、読んだときの version を送る。保存すると内容のモーダルへ', async () => {
     const calls = stubApi({
       'GET /api/definitions/1': () => json({ definition: detailOf({ version: 3 }) }),

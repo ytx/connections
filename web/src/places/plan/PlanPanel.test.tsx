@@ -9,7 +9,7 @@ import PlanPanel from './PlanPanel'
 import type { PlanSelection } from './Plan'
 
 // 書斎（部屋 4）。PC（定義 1、60 × 30 × 10）は (100, 80)、モニター（定義 2、大きさの登録なし）は (300, 200)。机（家具 8）
-function serverWith(pc: Partial<Item> = {}) {
+function serverWith(pc: Partial<Item> = {}, extra: Parameters<typeof stubApi>[0] = {}) {
   let items = [
     itemOf({ id: 1, name: 'PC', room_id: 4, plan_x_cm: 100, plan_y_cm: 80, ...pc }),
     itemOf({ id: 2, definition_id: 2, name: 'モニター', room_id: 4, plan_x_cm: 300, plan_y_cm: 200 }),
@@ -37,6 +37,7 @@ function serverWith(pc: Partial<Item> = {}) {
     'GET /api/places/1/graph': () => json(graph()),
     'PUT /api/items/1/placement': place(1),
     'PUT /api/items/2/placement': place(2),
+    ...extra,
   })
   // 別のタブで変えた、の代わり（次の取り直しで見える）
   const change = (id: number, over: Partial<Item>) => (items = items.map((i) => (i.id === id ? { ...i, ...over } : i)))
@@ -72,6 +73,46 @@ describe('PlanPanel（実物）', () => {
     renderPanel({ type: 'item', id: 1 }, vi.fn(), '/places/1/plan/4?only=power')
     const panel = await screen.findByRole('region', { name: '選んだもの' })
     expect(within(panel).getByRole('link', { name: '結線図で見る' })).toHaveAttribute('href', '/places/1?only=power')
+  })
+
+  test('実物の名前を変える（結線図の「選択」と同じ欄）。送ると取り直し、見出しが新しい名前になる。空にすると null（定義の名前）', async () => {
+    const server = serverWith(
+      {},
+      {
+        'PUT /api/items/1': (body: unknown) => {
+          const name = (body as { name: string | null }).name
+          server.change(1, { name })
+          return json({ item: itemOf({ id: 1, name, room_id: 4, plan_x_cm: 100, plan_y_cm: 80 }) })
+        },
+      },
+    )
+    const calls = server.calls
+    const r = renderPanel({ type: 'item', id: 1 })
+    const panel = await screen.findByRole('region', { name: '選んだもの' })
+    const field = within(panel).getByRole('textbox', { name: '名前' })
+    expect(field).toHaveValue('PC')
+    expect(field).toHaveAccessibleDescription('空にすると、定義の名前を出します')
+    await r.user.clear(field)
+    await r.user.type(field, '書斎の PC')
+    await r.user.click(within(panel).getByRole('button', { name: '保存する' }))
+    expect(await within(panel).findByText('保存しました')).toBeInTheDocument()
+    expect(calls.filter((c) => c.key === 'PUT /api/items/1').map((c) => c.body)).toEqual([{ name: '書斎の PC', cable_length_cm: null }])
+    expect(await within(panel).findByRole('heading', { name: '機器: 書斎の PC' })).toBeInTheDocument()
+    await r.user.clear(within(panel).getByRole('textbox', { name: '名前' }))
+    await r.user.click(within(panel).getByRole('button', { name: '保存する' }))
+    await waitFor(() => expect(calls.filter((c) => c.key === 'PUT /api/items/1')).toHaveLength(2))
+    expect(calls.filter((c) => c.key === 'PUT /api/items/1')[1].body).toEqual({ name: null, cable_length_cm: null })
+  })
+
+  test('実物の名前の誤り（422）は、欄の下に出す', async () => {
+    serverWith({}, { 'PUT /api/items/1': () => failure(422, 'VALIDATION', { name: '名前は 100 文字までです' }) })
+    const r = renderPanel({ type: 'item', id: 1 })
+    const panel = await screen.findByRole('region', { name: '選んだもの' })
+    await r.user.type(within(panel).getByRole('textbox', { name: '名前' }), '2')
+    await r.user.click(within(panel).getByRole('button', { name: '保存する' }))
+    const field = within(panel).getByRole('textbox', { name: '名前' })
+    await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'))
+    expect(field).toHaveAccessibleDescription(/名前は 100 文字までです/)
   })
 
   test('大きさの無い定義には「大きさの登録がありません」と、定義を直す画面へのリンク', async () => {

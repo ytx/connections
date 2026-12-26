@@ -211,7 +211,8 @@ describe('AppShell（1 つの枠）', () => {
       'GET /api/definitions/12/diff?other=3': () => failure(404, 'NOT_FOUND'),
     })
     await waitFor(() => expect(r.path()).toBe(to))
-    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    // 読み込みの枠から中身へ替わる（モーダルの要素が入れ替わる）ので、いま出ているものを見る
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument())
   })
 
   test.each(['/definitions/abc', '/definitions/0', '/definitions/1e3/edit', '/definitions/012/merge'])(

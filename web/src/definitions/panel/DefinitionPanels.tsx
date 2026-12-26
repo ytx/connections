@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import PanelFold from '../../places/workspace/PanelFold'
+import { preloadDefinitionModals } from '../preload'
 import CatalogSection from './CatalogSection'
 import DefinitionsSection, { type PlaceProps } from './DefinitionsSection'
 
@@ -9,6 +10,8 @@ export default function DefinitionPanels(props: PlaceProps) {
   const [mineOpen, setMineOpen] = useState(true)
   const [catalogOpen, setCatalogOpen] = useState(false)
   const catalogButton = useRef<HTMLButtonElement>(null)
+  // 定義のモーダルを最初に開くときに、中身を待たないよう、先に読んでおく
+  useEffect(() => preloadDefinitionModals(), [])
   // 定義が 0 件のときの案内から：「探して取り込む」を開いて、その見出しへ焦点
   const findOthers = () => {
     setCatalogOpen(true)

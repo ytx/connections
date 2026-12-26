@@ -275,3 +275,11 @@ export async function openDefinition(page: Page, title: string): Promise<Locator
   await expect(dialog(page, title)).toBeVisible()
   return dialog(page, title)
 }
+
+// 幅 768 px 未満では、押せる高さが 44 px 以上（指で押せる大きさ）。広い画面では確かめない
+export async function expectTouchHeight(l: Locator) {
+  if ((l.page().viewportSize()?.width ?? 0) >= 768) return
+  await expect(l).toBeVisible()
+  const box = await l.boundingBox()
+  expect(box?.height ?? 0, '押せる高さが 44 px 以上').toBeGreaterThanOrEqual(44)
+}
