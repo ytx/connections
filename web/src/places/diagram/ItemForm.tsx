@@ -11,6 +11,8 @@ type Props = {
   // 名前の欄を出すか（ケーブルの線では、長さだけ）
   withName: boolean
   actions: DiagramActions
+  // 書きかけ（いまの値と違う入力）があるか。入力のたび、保存できたときに知らせる
+  onDraft?: (dirty: boolean) => void
 }
 
 // サーバの上限（実物の名前）
@@ -18,13 +20,17 @@ const NAME_MAX = 100
 
 // 実物の名前と、ケーブルなら長さ（cm）を変える。サーバは両方のキーを求めるので、出していない欄は、いまの値で送る。
 // 長さの範囲（0.1〜999.9、小数 1 桁）は、サーバが確かめる（誤りは欄の下に出す）
-export default function ItemForm({ item, definition, withName, actions }: Props) {
+export default function ItemForm({ item, definition, withName, actions, onDraft }: Props) {
   const id = useId()
   const [name, setName] = useState(item.name ?? '')
   const [length, setLength] = useState(item.cable_length_cm === null ? '' : String(item.cable_length_cm))
   const [errors, setErrors] = useState<{ fields: Record<string, string>; top: string | null }>({ fields: {}, top: null })
   const [saved, setSaved] = useState(false)
   const isCable = definition.kind === 'cable'
+  const savedName = item.name ?? ''
+  const savedLength = item.cable_length_cm === null ? '' : String(item.cable_length_cm)
+  const report = (nextName: string, nextLength: string) =>
+    onDraft?.((withName && nextName !== savedName) || (isCable && nextLength !== savedLength))
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -42,6 +48,7 @@ export default function ItemForm({ item, definition, withName, actions }: Props)
     if (outcome.ok) {
       setErrors({ fields: {}, top: null })
       setSaved(true)
+      onDraft?.(false)
     } else if (!outcome.closed) {
       // 欄を出しているものは欄の下に、ほかは上にまとめて出す
       const placed = [withName ? 'name' : '', isCable ? 'cable_length_cm' : ''].filter((k) => k !== '')
@@ -78,7 +85,10 @@ export default function ItemForm({ item, definition, withName, actions }: Props)
             value={name}
             maxLength={NAME_MAX}
             placeholder={titleOf(definition)}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value)
+              report(e.target.value, length)
+            }}
             {...fieldProps('name', `${id}-name-hint`)}
           />
           <span id={`${id}-name-hint`} className="field-hint">
@@ -94,7 +104,10 @@ export default function ItemForm({ item, definition, withName, actions }: Props)
             id={`${id}-length`}
             inputMode="decimal"
             value={length}
-            onChange={(e) => setLength(e.target.value)}
+            onChange={(e) => {
+              setLength(e.target.value)
+              report(name, e.target.value)
+            }}
             {...fieldProps('cable_length_cm', `${id}-length-hint`)}
           />
           <span id={`${id}-length-hint`} className="field-hint">

@@ -1392,7 +1392,7 @@ input[type='checkbox'] {
   border-radius: 0.5rem;
 }
 
-/* 左のパネルのタブの中の欄（実物を置く、つなぎ方を選ぶ） */
+/* 左のパネルのタブの中の欄（実物を置く） */
 .panel-section:focus {
   outline: none;
 }
@@ -2189,12 +2189,14 @@ input[type='checkbox'] {
   white-space: nowrap;
 }
 
-/* 結線図の「選択」の「この図から外す」（実物は消えないことを、ボタンのそばに書く） */
-.take-off {
+/* 結線図の「選択」の「この図から外す」「直接つなぐに変える」（何が消え、何が残るかを、ボタンのそばに書く） */
+.take-off,
+.bypass {
   margin-top: 0.75rem;
 }
 
-.take-off .field-hint {
+.take-off .field-hint,
+.bypass .field-hint {
   margin: 0 0 0.25rem;
 }
 

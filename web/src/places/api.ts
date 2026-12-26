@@ -5,6 +5,7 @@ import { parse } from '../definitions/api'
 import { placeKeys } from './keys'
 import {
   AddedItem,
+  BypassResult,
   ConnectResult,
   Graph,
   Item,
@@ -16,6 +17,8 @@ import {
   type RoomLayout,
   type SwapWith,
   type Via,
+  type ViaItem,
+  type ViaNew,
 } from './types'
 
 // 問い合わせのキーは keys.ts（定義の API も使うので、別のファイルに置く）。これまでどおり、ここからも使える
@@ -62,11 +65,12 @@ export async function deleteItem(itemId: number): Promise<void> {
 function viaBody(via: Via) {
   if (via === null) return null
   if (via.item_id !== undefined) return { item_id: via.item_id }
+  if (via.auto) return { auto: true, x: via.x, y: via.y }
   return { definition_id: via.definition_id, x: via.x, y: via.y }
 }
 
 // 結線を作る。ケーブルをはさむと、結線は 2 つ（A → ケーブル、ケーブル → B）。
-// ケーブルの定義から新しく作るときは、作ったケーブルを、開いている結線図（diagramId）に載せる
+// ケーブルの定義から新しく作るとき（自動でケーブルが入ったときも）は、作ったケーブルを、開いている結線図（diagramId）に載せる
 export async function connect(placeId: number, { a, b, via }: ConnectInput, diagramId: number): Promise<ConnectResult> {
   const body = { diagram_id: diagramId, a: { item_id: a.item_id, port_id: a.port_id }, b: { item_id: b.item_id, port_id: b.port_id }, via: viaBody(via) }
   return parse(ConnectResult, await apiFetch<unknown>(`/places/${placeId}/connections`, { method: 'POST', body }))
@@ -80,6 +84,22 @@ export async function disconnect(connectionId: number): Promise<void> {
 export async function swapCable(itemId: number, withCable: SwapWith): Promise<ConnectResult> {
   const body = withCable.item_id !== undefined ? { item_id: withCable.item_id } : { definition_id: withCable.definition_id }
   return parse(ConnectResult, await apiFetch<unknown>(`/items/${itemId}/swap`, { method: 'POST', body }))
+}
+
+// ケーブルの線を、直接つなぐに変える（ケーブルの 2 つの結線を消し、両隣を直接つなぐ）。
+// 汎用のケーブルの写しで、名前も長さも入れていないケーブルは、一緒に消える（removed_item_id）。ほかは、つながっていない実物として残る
+export async function bypassCable(itemId: number): Promise<BypassResult> {
+  return parse(BypassResult, await apiFetch<unknown>(`/items/${itemId}/bypass`, { method: 'POST', body: {} }))
+}
+
+// 直接の線に、ケーブルをはさむ。元の結線は消え、元の a → ケーブル、ケーブル → 元の b の 2 つになる。
+// 定義から作るときは、作ったケーブルを、開いている結線図（diagramId）の x、y に載せる
+export async function insertCable(connectionId: number, via: ViaItem | ViaNew, diagramId: number): Promise<ConnectResult> {
+  const body =
+    via.item_id !== undefined
+      ? { item_id: via.item_id, diagram_id: diagramId }
+      : { definition_id: via.definition_id, x: via.x, y: via.y, diagram_id: diagramId }
+  return parse(ConnectResult, await apiFetch<unknown>(`/connections/${connectionId}/via`, { method: 'POST', body }))
 }
 
 // ---- 部屋（配置図）。サーバはキーの組がちょうど合うものだけを受けるので、決まったキーだけを書き出す。

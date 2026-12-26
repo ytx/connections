@@ -130,13 +130,15 @@ test('絞っている間に、仲間でない端子どうしをつなぐと「�
   await waitFitted(diagram(page))
   await expect(lines(page)).toHaveCount(1)
 
-  // 電源に絞ったまま、HDMI どうしを直接つなぐ → 線は出ず、知らせ
+  // 電源に絞ったまま、HDMI どうしを引く → すぐつながる（汎用の HDMI ケーブルが入る）。線は出ず、知らせ。見えない線は選ばない
   await closeSheet(page)
   await dragIn(page, diagram(page), freePort(box(page, '機器: PC'), 'HDMI 出力'), freePort(box(page, '機器: モニター'), 'HDMI 入力'))
-  await page.getByRole('region', { name: 'つなぎ方を選ぶ' }).getByRole('button', { name: '直接つなぐ' }).click()
   await expect(notices.getByText(hidden)).toBeVisible()
+  await expect(notices.getByText('HDMI ケーブル をはさんでつなぎました')).toBeVisible()
   await expect(diagram(page).getByRole('group', { name: hdmi })).toHaveCount(0)
-  expect((await getGraph(page, placeId)).connections).toHaveLength(2)
+  await expect(page.getByRole('region', { name: '選んだもの' })).toHaveCount(0)
+  // 電源の結線 1 本と、HDMI ケーブルをはさんだ 2 本
+  expect((await getGraph(page, placeId)).connections).toHaveLength(3)
 
   // 「すべて」に変える → 知らせは消え、HDMI の線が出る
   await choose(page, 'すべて')

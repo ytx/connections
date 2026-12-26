@@ -120,6 +120,15 @@ export async function openTab(page: Page, name: string) {
   await expect(panel.getByRole('tabpanel', { name, exact: true })).toBeVisible()
 }
 
+// 線を引くと、すぐつながる。合う汎用のケーブルがあれば、サーバが自動ではさみ、その線が「選択」に出る。
+// 直接の線にしたいときは、続けて、これを呼ぶ（「直接つなぐに変える」。汎用のケーブルで、名前も長さも無いものは、一緒に消える）
+export async function makeDirect(page: Page) {
+  const chosen = sidePanel(page).getByRole('region', { name: '選んだもの' })
+  await expect(chosen.getByRole('heading', { name: /^ケーブル: / })).toBeVisible()
+  await chosen.getByRole('button', { name: '直接つなぐに変える' }).click()
+  await expect(chosen).toHaveCount(0)
+}
+
 // 下から引き出したパネルを閉じる（幅 768 px 未満で、パネルが図の下半分を覆っているとき。図の中を押す前に使う）。
 // 横に置く形（広い画面）では、何もしない
 export async function closeSheet(page: Page) {

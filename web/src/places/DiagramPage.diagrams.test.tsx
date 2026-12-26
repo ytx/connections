@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { failure, json, signedIn, stubApi, summaryOf } from '../test/definitions'
-import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, onDiagram, roomOf } from '../test/places'
+import { connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, onDiagram, roomOf } from '../test/places'
 import { renderWithProviders } from '../test/render'
 import DiagramPage from './DiagramPage'
 import type { DiagramProps } from './diagram/Diagram'
@@ -235,21 +235,19 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     await waitFor(() => expect(boxTexts()).toHaveLength(2))
   })
 
-  test('ケーブルをはさんでつなぐときも、開いている図の diagram_id を送る。ケーブルの位置は、この図の両端の箱の中ほど', async () => {
-    const cable = cableDefinition()
+  test('線を引いてつなぐときも、開いている図の diagram_id を送る。ケーブルが入ったときの位置は、この図の両端の箱の中ほど', async () => {
     const calls = stubApi({
       'GET /api/places/1/graph': () => json(twoDiagrams()),
       'GET /api/places': () => json({ places: [] }),
-      'GET /api/definitions': () => json({ definitions: [summaryOf({ id: cable.id, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル' })] }),
+      'GET /api/definitions': () => json({ definitions: [] }),
       'POST /api/places/1/connections': () => json({ connections: [], item: null, definition: null }, 201),
     })
     const r = renderAt('/places/1/diagrams/1')
     await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
-    await r.user.click(await screen.findByRole('button', { name: 'HDMI ケーブル' }))
     await waitFor(() => expect(calls.map((c) => c.key)).toContain('POST /api/places/1/connections'))
     expect(calls.find((c) => c.key === 'POST /api/places/1/connections')?.body).toMatchObject({
       diagram_id: 1,
-      via: { definition_id: cable.id, x: 150, y: 0 },
+      via: { auto: true, x: 150, y: 0 },
     })
   })
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition } from '../../test/places'
 import type { ConnectResult } from '../types'
-import { connectNotices, GENDER_NOTICE } from './notices'
+import { cableInsertedText, connectNotices, GENDER_NOTICE, joinedNotices } from './notices'
 
 const graph = graphOf({
   definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()],
@@ -70,5 +70,31 @@ describe('connectNotices', () => {
     expect(connectNotices(r, { a: { item_id: 1, port_id: 11 }, b: { item_id: 2, port_id: 21 } }, graph)).toEqual([
       '形が合っていません（USB-C と HDMI）。つないだままにできます',
     ])
+  })
+})
+
+describe('joinedNotices（線を引いてつないだ後、ケーブルをはさんだ後）', () => {
+  const ends = { a: { item_id: 1, port_id: 11 }, b: { item_id: 2, port_id: 21 } }
+
+  test('ケーブルが入ったとき（応答に item がある）→「（題名） をはさんでつなぎました」を先に', () => {
+    expect(cableInsertedText('HDMI ケーブル')).toBe('HDMI ケーブル をはさんでつなぎました')
+    const r = result({
+      connections: [
+        connectionOf({ id: 5, a: { item_id: 1, port_id: 11 }, b: { item_id: 20, port_id: 31 } }),
+        connectionOf({ id: 6, a: { item_id: 20, port_id: 32 }, b: { item_id: 2, port_id: 21 }, warning: 'gender' }),
+      ],
+      item: itemOf({ id: 20, definition_id: 3 }),
+      definition: cableDefinition(),
+    })
+    expect(joinedNotices(r, ends, graph)).toEqual(['HDMI ケーブル をはさんでつなぎました', GENDER_NOTICE])
+  })
+
+  test('item が無く、警告も無い → 何も出さない', () => {
+    expect(joinedNotices(result({ connections: [connectionOf()] }), ends, graph)).toEqual([])
+  })
+
+  test('警告つきの直接 → これまでの文だけ', () => {
+    const c = connectionOf({ warning: 'gender' })
+    expect(joinedNotices(result({ connections: [c] }), ends, graph)).toEqual([GENDER_NOTICE])
   })
 })

@@ -1,4 +1,5 @@
 // つないだ後に出す知らせ（警告）の文を作る、純粋な関数
+import { titleOf } from '../../definitions/format'
 import { shapeLabel } from '../../definitions/portShapes'
 import type { ConnectResult, End, Graph, GraphPort } from '../types'
 import { directionClash } from './model'
@@ -32,4 +33,14 @@ export function connectNotices(result: ConnectResult, ends: { a: End; b: End }, 
   const clash = a && b ? directionClash(a.direction, a.shape, b.direction, b.shape) : null
   if (clash !== null) notices.push(`${clash}どうしがつながっています。つないだままにできます`)
   return notices
+}
+
+// ケーブルが入ったとき（線を引いて、サーバが合う汎用のケーブルをはさんだ。直接の線に、定義からケーブルをはさんだ）
+export const cableInsertedText = (title: string) => `${title} をはさんでつなぎました`
+
+// 線を引いてつないだ後、直接の線にケーブルをはさんだ後の知らせ。ケーブルの実物を作ったとき（応答に item と definition がある）は、
+// そのことを先に。続けて、警告の文（connectNotices）
+export function joinedNotices(result: ConnectResult, ends: { a: End; b: End }, graph: Graph): string[] {
+  const inserted = result.item && result.definition ? [cableInsertedText(titleOf(result.definition))] : []
+  return [...inserted, ...connectNotices(result, ends, graph)]
 }

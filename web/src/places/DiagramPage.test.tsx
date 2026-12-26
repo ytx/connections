@@ -187,30 +187,37 @@ describe('DiagramPage', () => {
     expect(screen.getByText('見せる なし')).toBeInTheDocument()
   })
 
-  test('ケーブルの定義から作った実物（線になる）は、見せるように頼まない', async () => {
+  test('線を引いて、汎用のケーブルが入る → 取り直した後、ケーブルの線を選ぶ。作ったケーブルの実物は、見せるように頼まない', async () => {
     const cable = cableDefinition()
-    stubApi({
-      'GET /api/places/1/graph': () => json(graphOf()),
+    const added = [
+      connectionOf({ id: 8, a: { item_id: 1, port_id: 12 }, b: { item_id: 5, port_id: 31 } }),
+      connectionOf({ id: 9, a: { item_id: 5, port_id: 32 }, b: { item_id: 2, port_id: 22 } }),
+    ]
+    let posted = false
+    const after = () =>
+      graphOf({
+        definitions: [graphDefinitionOf(), monitorDefinition(), cable],
+        items: [itemOf(), itemOf({ id: 2, definition_id: 2 }), itemOf({ id: 5, definition_id: cable.id })],
+        connections: added,
+      })
+    const calls = stubApi({
+      'GET /api/places/1/graph': () => json(posted ? after() : graphOf()),
       'GET /api/places': () => json({ places: [] }),
-      'GET /api/definitions': () => json({ definitions: [summaryOf({ id: cable.id, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル' })] }),
-      'POST /api/places/1/connections': () =>
-        json(
-          {
-            connections: [
-              connectionOf({ id: 8, a: { item_id: 1, port_id: 12 }, b: { item_id: 5, port_id: 31 } }),
-              connectionOf({ id: 9, a: { item_id: 5, port_id: 32 }, b: { item_id: 2, port_id: 22 } }),
-            ],
-            item: itemOf({ id: 5, definition_id: cable.id }),
-            definition: cable,
-          },
-          201,
-        ),
+      'GET /api/definitions': () => json({ definitions: [] }),
+      'POST /api/places/1/connections': () => {
+        posted = true
+        return json({ connections: added, item: itemOf({ id: 5, definition_id: cable.id }), definition: cable }, 201)
+      },
     })
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
-    await r.user.click(await screen.findByRole('button', { name: 'HDMI ケーブル' }))
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'つなぎ方を選ぶ' })).not.toBeInTheDocument())
+    expect(await screen.findByText('選択 {"type":"line","key":"k5"}')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'ケーブル: HDMI ケーブル（150 cm）' })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: '長さ（cm）' })).toBeInTheDocument()
+    const notices = within(screen.getByRole('group', { name: '結線図の知らせ' }))
+    expect(notices.getByText('HDMI ケーブル をはさんでつなぎました')).toBeInTheDocument()
     expect(screen.getByText('見せる なし')).toBeInTheDocument()
+    expect(calls.filter((c) => c.key === 'POST /api/places/1/connections')).toHaveLength(1)
   })
 
   test('つないだ結果に警告 → 消せる知らせ', async () => {
@@ -230,7 +237,6 @@ describe('DiagramPage', () => {
     })
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
-    await r.user.click(screen.getByRole('button', { name: '直接つなぐ' }))
     // 文が出るのを待つ（status は、文が出る前から空で置いてある）
     const notices = within(screen.getByRole('group', { name: '結線図の知らせ' }))
     expect(await notices.findByText('形が合っていません（LAN（RJ45） と USB-C）。つないだままにできます')).toBeInTheDocument()
@@ -239,7 +245,7 @@ describe('DiagramPage', () => {
     expect(screen.queryByText(/形が合っていません/)).not.toBeInTheDocument()
   })
 
-  test('409 PORT_TAKEN → 文を出し、graph を取り直す。つなぎ方を選ぶ欄は閉じる', async () => {
+  test('409 PORT_TAKEN → 文を出し、graph を取り直す。つなぎ方を選ぶ欄は出ない', async () => {
     const calls = stubApi({
       'GET /api/places/1/graph': () => json(graphOf()),
       'GET /api/definitions': () => json({ definitions: [] }),
@@ -247,7 +253,6 @@ describe('DiagramPage', () => {
     })
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
-    await r.user.click(screen.getByRole('button', { name: '直接つなぐ' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('そのポートは、すでにつながっています')
     expect(screen.queryByRole('region', { name: 'つなぎ方を選ぶ' })).not.toBeInTheDocument()
     await waitFor(() => expect(calls.filter((c) => c.key === 'GET /api/places/1/graph')).toHaveLength(2))
@@ -393,7 +398,6 @@ describe('DiagramPage', () => {
       })
       const r = renderAt('/places/1/diagrams/1?only=power')
       await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
-      await r.user.click(screen.getByRole('button', { name: '直接つなぐ' }))
       const notices = within(screen.getByRole('group', { name: '結線図の知らせ' }))
       expect(await notices.findByText('つなぎました。いまの絞り込み（電源）では表示されません')).toBeInTheDocument()
       expect(calls.filter((c) => c.key === 'POST /api/places/1/connections')).toHaveLength(1)
@@ -414,7 +418,6 @@ describe('DiagramPage', () => {
       })
       const r = renderAt('/places/1/diagrams/1?only=power')
       await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
-      await r.user.click(screen.getByRole('button', { name: '直接つなぐ' }))
       const notices = within(screen.getByRole('group', { name: '結線図の知らせ' }))
       expect(await notices.findByText('つなぎました。いまの絞り込み（電源）では表示されません')).toBeInTheDocument()
       await r.user.click(screen.getByRole('button', { name: /^種類で絞る/ }))
@@ -450,7 +453,6 @@ describe('DiagramPage', () => {
       const r = renderAt('/places/1/diagrams/1?only=usb')
       expect(await screen.findByText('線 1')).toBeInTheDocument()
       await r.user.click(screen.getByRole('button', { name: 'PC の HDMI 出力とケーブルの端 1 をつなぐ' }))
-      await r.user.click(screen.getByRole('button', { name: '直接つなぐ' }))
       // 取り直した後、ケーブルは線にまとまる（箱は PC とモニターの 2 つ、線 1 本）
       await waitFor(() => expect(boxTexts()).toHaveLength(2))
       expect(screen.getByText('線 1')).toBeInTheDocument()
@@ -468,7 +470,6 @@ describe('DiagramPage', () => {
       // LAN と USB-C は、USB の仲間に入る（両端で違えば両方）
       const r = renderAt('/places/1/diagrams/1?only=usb')
       await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
-      await r.user.click(screen.getByRole('button', { name: '直接つなぐ' }))
       const notices = within(screen.getByRole('group', { name: '結線図の知らせ' }))
       expect(await notices.findByText(/形が合っていません/)).toBeInTheDocument()
       expect(screen.queryByText(/いまの絞り込み/)).not.toBeInTheDocument()

@@ -38,7 +38,7 @@ export type DiagramProps = {
   onSelectionChange: Dispatch<SetStateAction<Selection | null>>
   // 端子から端子へ引いた（両端は、空いている別のポート）
   onConnect: (a: End, b: End) => void
-  // false の間は、引けない（ダイアログを開いている、送っている最中）
+  // false の間は、引けない（送っている最中）
   connectable: boolean
   viewRef: RefObject<DiagramView | null>
   // 置いたばかりの実物（見えている範囲の外なら、全体を収め直す）。箱を測ってから見せ、onRevealed を呼ぶ

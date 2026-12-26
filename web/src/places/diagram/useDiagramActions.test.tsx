@@ -1,0 +1,214 @@
+import { act, screen, waitFor } from '@testing-library/react'
+import { describe, expect, test, vi } from 'vitest'
+import { failure, json, signedIn, stubApi } from '../../test/definitions'
+import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition } from '../../test/places'
+import { renderWithProviders } from '../../test/render'
+import { definitionKeys } from '../../definitions/api'
+import type { Graph } from '../types'
+import { toDiagram } from './model'
+import { GENDER_NOTICE } from './notices'
+import { JOINED_KEPT_TEXT, useDiagramActions, type DiagramActions } from './useDiagramActions'
+
+// 1 PC、2 モニター、3 予備の PC、4 ケーブル（1 と 2 のあいだ。線 k4）、5 空いているケーブル。
+// 結線 1、2 はケーブル 4 をはさむ。結線 3 は直接（予備の PC の LAN − モニターの USB-C。線 c3）
+const graph = graphOf({
+  definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()],
+  items: [itemOf(), itemOf({ id: 2, definition_id: 2 }), itemOf({ id: 3 }), itemOf({ id: 4, definition_id: 3 }), itemOf({ id: 5, definition_id: 3 })],
+  connections: [
+    connectionOf({ id: 1, a: { item_id: 1, port_id: 11 }, b: { item_id: 4, port_id: 31 } }),
+    connectionOf({ id: 2, a: { item_id: 4, port_id: 32 }, b: { item_id: 2, port_id: 21 } }),
+    connectionOf({ id: 3, a: { item_id: 3, port_id: 12 }, b: { item_id: 2, port_id: 22 } }),
+  ],
+})
+const { lines } = toDiagram(graph, 1)
+const cableLine = () => lines.find((l) => l.key === 'k4')!
+const directLine = () => lines.find((l) => l.key === 'c3')!
+
+function renderActions(handlers: Record<string, (body: unknown) => Response | Promise<Response>>, g: Graph = graph) {
+  const calls = stubApi(handlers)
+  const refresh = vi.fn()
+  const ref: { current: DiagramActions | null } = { current: null }
+  function Harness() {
+    const actions = useDiagramActions(1, 1, g, refresh, vi.fn())
+    ref.current = actions
+    return (
+      <>
+        <output aria-label="知らせ">{actions.notice.join('\n')}</output>
+        <output aria-label="ページの誤り">{actions.message ?? ''}</output>
+        <output aria-label="つないだ">{JSON.stringify(actions.joined)}</output>
+      </>
+    )
+  }
+  const r = renderWithProviders(<Harness />, { me: signedIn })
+  const actions = () => {
+    if (!ref.current) throw new Error('描かれていません')
+    return ref.current
+  }
+  const sent = (key: string) => calls.filter((c) => c.key === key)
+  return { ...r, calls, sent, refresh, actions }
+}
+
+const notices = () => screen.getByRole('status', { name: '知らせ' })
+const pageError = () => screen.getByRole('status', { name: 'ページの誤り' })
+const joined = () => screen.getByRole('status', { name: 'つないだ' })
+const ends = { a: { item_id: 1, port_id: 12 }, b: { item_id: 3, port_id: 12 } }
+
+describe('useDiagramActions：つなぐ（いつも自動）', () => {
+  test('via は auto と、ケーブルを置く位置。図の id も送る。ケーブルが入ると「（題名） をはさんでつなぎました」。つないだ結線の id を持つ', async () => {
+    const r = renderActions({
+      'POST /api/places/1/connections': () =>
+        json(
+          {
+            connections: [
+              connectionOf({ id: 8, a: ends.a, b: { item_id: 9, port_id: 31 } }),
+              connectionOf({ id: 9, a: { item_id: 9, port_id: 32 }, b: ends.b }),
+            ],
+            item: itemOf({ id: 9, definition_id: 3 }),
+            definition: cableDefinition(),
+          },
+          201,
+        ),
+    })
+    const invalidate = vi.spyOn(r.client, 'invalidateQueries')
+    let outcome
+    await act(async () => {
+      outcome = await r.actions().connect(ends, { x: 150, y: 40 })
+    })
+    expect(outcome).toEqual({ ok: true })
+    expect(r.sent('POST /api/places/1/connections')[0].body).toEqual({
+      diagram_id: 1,
+      a: ends.a,
+      b: ends.b,
+      via: { auto: true, x: 150, y: 40 },
+    })
+    expect(notices()).toHaveTextContent('HDMI ケーブル をはさんでつなぎました')
+    expect(joined()).toHaveTextContent('[8,9]')
+    expect(r.refresh).toHaveBeenCalled()
+    // 汎用のケーブルの写しが、自分の定義に増えることがある（ケーブルを選ぶ一覧、定義の画面を古いままにしない）
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: definitionKeys.all })
+    act(() => r.actions().clearJoined())
+    expect(joined()).toHaveTextContent('null')
+  })
+
+  test('ケーブルが入らず、警告も無い → 知らせは出ない', async () => {
+    const r = renderActions({
+      'POST /api/places/1/connections': () => json({ connections: [connectionOf({ id: 8, ...ends })], item: null, definition: null }, 201),
+    })
+    await act(async () => {
+      await r.actions().connect(ends, { x: 0, y: 0 })
+    })
+    expect(notices()).toBeEmptyDOMElement()
+    expect(joined()).toHaveTextContent('[8]')
+  })
+
+  test('警告つきの直接 → これまでの文', async () => {
+    const r = renderActions({
+      'POST /api/places/1/connections': () =>
+        json({ connections: [connectionOf({ id: 8, ...ends, warning: 'gender' })], item: null, definition: null }, 201),
+    })
+    await act(async () => {
+      await r.actions().connect(ends, { x: 0, y: 0 })
+    })
+    expect(notices()).toHaveTextContent(GENDER_NOTICE)
+  })
+
+  test('同じ実物で合うケーブルが無い（422）→ サーバの文を、ページの知らせの場所に。つないだ id は持たない', async () => {
+    const text = '合う汎用のケーブルがありません。線を引かずに、自分のケーブルを置いてからつないでください'
+    const r = renderActions({ 'POST /api/places/1/connections': () => failure(422, 'VALIDATION', { b: text }) })
+    let outcome
+    await act(async () => {
+      outcome = await r.actions().connect({ a: { item_id: 1, port_id: 11 }, b: { item_id: 1, port_id: 12 } }, { x: 0, y: 0 })
+    })
+    expect(outcome).toMatchObject({ ok: false })
+    expect(pageError()).toHaveTextContent(text)
+    expect(joined()).toHaveTextContent('null')
+  })
+
+  test('409 TOO_MANY → 実物が上限でなければ「定義は 500 個までです」、上限なら実物の文', async () => {
+    const r = renderActions({ 'POST /api/places/1/connections': () => failure(409, 'TOO_MANY') })
+    await act(async () => {
+      await r.actions().connect(ends, { x: 0, y: 0 })
+    })
+    expect(pageError()).toHaveTextContent('定義は 500 個までです')
+    r.unmount()
+    const many = graphOf({ items: Array.from({ length: 300 }, (_, i) => itemOf({ id: i + 1 })) })
+    const r2 = renderActions({ 'POST /api/places/1/connections': () => failure(409, 'TOO_MANY') }, many)
+    await act(async () => {
+      await r2.actions().connect(ends, { x: 0, y: 0 })
+    })
+    expect(pageError()).toHaveTextContent('この場所の実物は 300 個までです')
+  })
+
+  test('409 PORT_TAKEN → これまでの文（取り直す）', async () => {
+    const r = renderActions({ 'POST /api/places/1/connections': () => failure(409, 'PORT_TAKEN') })
+    await act(async () => {
+      await r.actions().connect(ends, { x: 0, y: 0 })
+    })
+    expect(pageError()).toHaveTextContent('そのポートは、すでにつながっています')
+    expect(r.refresh).toHaveBeenCalled()
+  })
+
+  test('つないだ線を選ばなかったとき（書きかけがある）は、clearJoined(true) で、そのことを知らせる', async () => {
+    const r = renderActions({
+      'POST /api/places/1/connections': () => json({ connections: [connectionOf({ id: 8, ...ends })], item: null, definition: null }, 201),
+    })
+    await act(async () => {
+      await r.actions().connect(ends, { x: 0, y: 0 })
+    })
+    act(() => r.actions().clearJoined(true))
+    expect(joined()).toHaveTextContent('null')
+    expect(notices()).toHaveTextContent(JOINED_KEPT_TEXT)
+  })
+})
+
+describe('useDiagramActions：直接つなぐに変える、ケーブルをはさむ', () => {
+  test('bypass：ケーブルの実物の id で送る。警告があれば、これまでの文', async () => {
+    const r = renderActions({
+      'POST /api/items/4/bypass': () =>
+        json({ connections: [connectionOf({ id: 51, a: { item_id: 1, port_id: 11 }, b: { item_id: 2, port_id: 21 }, warning: 'gender' })], removed_item_id: 4 }),
+    })
+    let outcome
+    await act(async () => {
+      outcome = await r.actions().bypass(cableLine())
+    })
+    expect(outcome).toEqual({ ok: true })
+    expect(r.sent('POST /api/items/4/bypass')).toHaveLength(1)
+    expect(notices()).toHaveTextContent(GENDER_NOTICE)
+    expect(r.refresh).toHaveBeenCalled()
+  })
+
+  test('bypass：直接の線には送らない', async () => {
+    const r = renderActions({})
+    await act(async () => {
+      await r.actions().bypass(directLine())
+    })
+    expect(r.calls.filter((c) => c.key.startsWith('POST'))).toHaveLength(0)
+  })
+
+  test('insertCable：定義から作るときは、位置と図の id。置いてあるケーブルは、その id。ケーブルが入った知らせ', async () => {
+    const r = renderActions({
+      'POST /api/connections/3/via': () =>
+        json(
+          {
+            connections: [
+              connectionOf({ id: 61, a: { item_id: 3, port_id: 12 }, b: { item_id: 9, port_id: 31 } }),
+              connectionOf({ id: 62, a: { item_id: 9, port_id: 32 }, b: { item_id: 2, port_id: 22 } }),
+            ],
+            item: itemOf({ id: 9, definition_id: 3 }),
+            definition: cableDefinition(),
+          },
+          201,
+        ),
+    })
+    await act(async () => {
+      await r.actions().insertCable(directLine(), { definition_id: 3 }, { x: 150, y: 40 })
+    })
+    expect(r.sent('POST /api/connections/3/via')[0].body).toEqual({ definition_id: 3, x: 150, y: 40, diagram_id: 1 })
+    expect(notices()).toHaveTextContent('HDMI ケーブル をはさんでつなぎました')
+    await act(async () => {
+      await r.actions().insertCable(directLine(), { item_id: 5 }, { x: 150, y: 40 })
+    })
+    await waitFor(() => expect(r.sent('POST /api/connections/3/via')).toHaveLength(2))
+    expect(r.sent('POST /api/connections/3/via')[1].body).toEqual({ item_id: 5, diagram_id: 1 })
+  })
+})
