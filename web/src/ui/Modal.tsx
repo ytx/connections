@@ -1,0 +1,134 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import IconButton from './IconButton'
+import { IconClose } from './icons'
+
+type Props = {
+  title: string
+  onClose: () => void
+  // narrow：設定など。wide：定義のフォームなど
+  size?: 'narrow' | 'wide'
+  // 閉じる前に呼ぶ。真を返す間（書きかけがある間）は、閉じる前に確かめる
+  guard?: () => boolean
+  children: ReactNode
+}
+
+const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
+
+function focusables(box: HTMLElement): HTMLElement[] {
+  return [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.matches(':disabled') && !el.closest('[inert], [hidden]'))
+}
+
+// 閉じたとき、開いたものが無ければ、ページの本文へ焦点を戻す
+function focusFallback() {
+  const main = document.querySelector<HTMLElement>('#root main')
+  if (!main) return
+  if (!main.hasAttribute('tabindex')) main.tabIndex = -1
+  main.focus()
+}
+
+// 図のページの上に開くモーダル（設計書 5.14）。
+// アプリの根（#root）の外（body の直下）に出し、開いている間は #root を inert にする（後ろは押せない、焦点も入らない）。
+// 背景を押しても閉じない。Esc と閉じるボタンで閉じる。中の部品が Esc を受けて preventDefault したら、閉じない
+// （モーダルの中の確かめ（退会の確かめなど）は、Esc でそれだけを閉じるときに preventDefault する）
+export default function Modal({ title, onClose, size = 'narrow', guard, children }: Props) {
+  const titleId = useId()
+  const box = useRef<HTMLDivElement>(null)
+  const closeButton = useRef<HTMLDivElement>(null)
+  // 書きかけがあるときの、閉じる前の確かめ
+  const [asking, setAsking] = useState(false)
+  const keep = useRef(false)
+  const cancelButton = useRef<HTMLButtonElement>(null)
+
+  const requestClose = () => {
+    if (guard?.()) setAsking(true)
+    else onClose()
+  }
+  // 文書の keydown（下の effect）から、いまの値を読む
+  const latest = useRef({ requestClose, asking })
+  useLayoutEffect(() => {
+    latest.current = { requestClose, asking }
+  })
+
+  // 開いたとき：#root を inert にし、焦点を中へ（最初の欄、無ければ閉じるボタン）。
+  // 閉じたとき：inert を外し、開いたもの（無ければページの本文）へ焦点を戻す
+  useLayoutEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
+    const root = document.getElementById('root')
+    root?.setAttribute('inert', '')
+    const field = box.current?.querySelector<HTMLElement>('.modal-body :is(input, select, textarea):not(:disabled)')
+    ;(field ?? closeButton.current?.querySelector<HTMLElement>('button'))?.focus()
+    return () => {
+      root?.removeAttribute('inert')
+      if (opener?.isConnected) opener.focus()
+      else focusFallback()
+    }
+  }, [])
+
+  // 確かめが出たら「やめる」へ、やめたら閉じるボタンへ焦点
+  useEffect(() => {
+    if (asking) cancelButton.current?.focus()
+    else if (keep.current) closeButton.current?.querySelector<HTMLElement>('button')?.focus()
+    keep.current = asking
+  }, [asking])
+
+  // Esc で閉じる（確かめが出ていれば、確かめだけを閉じる）。Tab は中で回す
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = box.current
+      if (!el || e.defaultPrevented) return
+      if (e.key === 'Escape' && !e.isComposing) {
+        e.preventDefault()
+        if (latest.current.asking) setAsking(false)
+        else latest.current.requestClose()
+        return
+      }
+      if (e.key !== 'Tab') return
+      const items = focusables(el)
+      if (items.length === 0) return
+      const first = items[0]
+      const last = items[items.length - 1]
+      const active = document.activeElement
+      const inside = active instanceof Node && el.contains(active)
+      if (e.shiftKey && (!inside || active === first)) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && (!inside || active === last)) {
+        e.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [])
+
+  return createPortal(
+    <div className="modal-backdrop">
+      <div ref={box} className={`modal modal-${size}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <div className="modal-header">
+          <h2 id={titleId}>{title}</h2>
+          <div ref={closeButton}>
+            <IconButton icon={IconClose} label="閉じる" onClick={requestClose} />
+          </div>
+        </div>
+        <div className="modal-body">
+          {asking && (
+            <div className="confirm">
+              <p>書きかけがあります。閉じますか</p>
+              <div className="actions">
+                <button type="button" className="danger" onClick={onClose}>
+                  書きかけを捨てて閉じる
+                </button>
+                <button type="button" ref={cancelButton} onClick={() => setAsking(false)}>
+                  やめる
+                </button>
+              </div>
+            </div>
+          )}
+          {children}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}

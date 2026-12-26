@@ -1,6 +1,25 @@
 import { useQuery } from '@tanstack/react-query'
+import { lazy, Suspense } from 'react'
 import { Link, NavLink, Outlet } from 'react-router'
 import { fetchHealth } from '../api/health'
+import LoadBoundary from './LoadBoundary'
+import { useModal } from './useModal'
+
+// 設定のモーダルは、開いたときに読み込む（最初に読み込む JavaScript を小さくする）
+const SettingsModal = lazy(() => import('./SettingsModal'))
+
+// ?m= のモーダル（いまは設定だけ。開く入口と、ほかのモーダルは、枠を作り直すときに足す）
+function Modals() {
+  const { current } = useModal()
+  if (current?.kind !== 'settings') return null
+  return (
+    <LoadBoundary key="settings" message="設定を表示できませんでした">
+      <Suspense fallback={null}>
+        <SettingsModal />
+      </Suspense>
+    </LoadBoundary>
+  )
+}
 
 // 下に出す、いま動いている版
 export function Release() {
@@ -27,6 +46,7 @@ export default function Layout() {
         <Outlet />
       </main>
       <Release />
+      <Modals />
     </div>
   )
 }

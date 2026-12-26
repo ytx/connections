@@ -12,6 +12,8 @@ type Options = {
   route?: string
   // 渡すと、/api/me を問い合わせずに、この値を使う
   me?: Me
+  // 真なら、本物と同じく <div id="root"> の中に描く（モーダルが、#root を inert にするのを確かめる）
+  root?: boolean
 }
 
 type Rendered = RenderResult & {
@@ -31,7 +33,7 @@ function LocationProbe({ onChange }: { onChange: (path: string) => void }) {
 }
 
 // テスト用に、本物と同じ QueryClient（createQueryClient）と、メモリの上のルーターで包んで描く
-export function renderWithProviders(ui: ReactElement, { route = '/', me }: Options = {}): Rendered {
+export function renderWithProviders(ui: ReactElement, { route = '/', me, root = false }: Options = {}): Rendered {
   const client = createQueryClient()
   // 取り直しの判定（NETWORK のときだけ 1 回）は本物のまま。待ち時間だけ 0 にする
   const defaults = client.getDefaultOptions()
@@ -41,6 +43,12 @@ export function renderWithProviders(ui: ReactElement, { route = '/', me }: Optio
     client.setQueryData(meKey, me)
   }
   let current = route
+  let container: HTMLElement | undefined
+  if (root) {
+    container = document.createElement('div')
+    container.id = 'root'
+    document.body.appendChild(container)
+  }
   const result = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[route]}>
@@ -48,6 +56,7 @@ export function renderWithProviders(ui: ReactElement, { route = '/', me }: Optio
         <LocationProbe onChange={(p) => (current = p)} />
       </MemoryRouter>
     </QueryClientProvider>,
+    { container },
   )
   return { ...result, client, user: userEvent.setup(), path: () => current }
 }

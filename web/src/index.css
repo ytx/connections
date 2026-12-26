@@ -2337,3 +2337,69 @@ input[type='checkbox'] {
   width: 1.1em;
   height: 1.1em;
 }
+
+/* 図のページの上に開くモーダル（設計書 5.14）。body の直下に出る。背景を押しても閉じない */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 3rem 1rem;
+  overflow-y: auto;
+  background: rgb(0 0 0 / 0.45);
+}
+
+.modal {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.75rem 1.25rem 1.25rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  box-shadow: 0 0.5rem 2rem rgb(0 0 0 / 0.35);
+}
+
+.modal-narrow {
+  max-width: 28rem;
+}
+
+.modal-wide {
+  max-width: 48rem;
+}
+
+.modal-header {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.5rem;
+}
+
+.modal-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.modal-body > .confirm:first-child {
+  margin-top: 0;
+  margin-bottom: 1rem;
+}
+
+/* 狭い画面では、画面いっぱい */
+@media (max-width: 767.98px) {
+  .modal-backdrop {
+    padding: 0;
+  }
+
+  .modal {
+    min-height: 100dvh;
+    max-width: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}

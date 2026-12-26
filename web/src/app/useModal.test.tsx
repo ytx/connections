@@ -1,0 +1,125 @@
+import { act, render } from '@testing-library/react'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router'
+import { describe, expect, test } from 'vitest'
+import { formatModal, parseModal, useModal, type ModalState } from './useModal'
+
+describe('parseModal', () => {
+  test.each<[string, ModalState]>([
+    ['places', { kind: 'places' }],
+    ['settings', { kind: 'settings' }],
+    ['def-new', { kind: 'def-new' }],
+    ['def:12', { kind: 'def', id: 12 }],
+    ['def-edit:3', { kind: 'def-edit', id: 3 }],
+    ['def-merge:45', { kind: 'def-merge', id: 45 }],
+  ])('%s を読む', (value, state) => {
+    expect(parseModal(value)).toEqual(state)
+    expect(formatModal(state)).toBe(value)
+  })
+
+  test.each([
+    null,
+    '',
+    'xyz',
+    'def',
+    'def:',
+    'def:abc',
+    'def:0',
+    'def:-1',
+    'def:1e3',
+    'def:1.5',
+    'def:012',
+    'def: 1',
+    'def:99999999999999999999',
+    'settings:1',
+    'def-new:1',
+    'Settings',
+  ])('%s は知らない値（null）', (value) => {
+    expect(parseModal(value)).toBeNull()
+  })
+})
+
+type Probe = { modal: ReturnType<typeof useModal>; path: string; navigate: ReturnType<typeof useNavigate> }
+
+function setup(entries: string[]) {
+  const probe = {} as Probe
+  function Harness() {
+    probe.modal = useModal()
+    const loc = useLocation()
+    probe.path = loc.pathname + loc.search
+    probe.navigate = useNavigate()
+    return null
+  }
+  render(
+    <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
+      <Harness />
+    </MemoryRouter>,
+  )
+  return probe
+}
+
+describe('useModal', () => {
+  test('?m=def:12 → { kind: def, id: 12 }。ほかの値は残る', () => {
+    const p = setup(['/places/1?only=usb&m=def:12'])
+    expect(p.modal.current).toEqual({ kind: 'def', id: 12 })
+    expect(p.path).toBe('/places/1?only=usb&m=def:12')
+  })
+
+  test.each(['def:abc', 'xyz', 'def:-1'])('?m=%s は null で、?m= が外れる（?only= は残る。履歴は足さない）', (m) => {
+    const p = setup(['/before', `/places/1?only=usb&m=${m}`])
+    expect(p.modal.current).toBeNull()
+    expect(p.path).toBe('/places/1?only=usb')
+    act(() => void p.navigate(-1))
+    expect(p.path).toBe('/before')
+  })
+
+  test('?m= が無ければ null', () => {
+    const p = setup(['/places/1?only=usb'])
+    expect(p.modal.current).toBeNull()
+    expect(p.path).toBe('/places/1?only=usb')
+  })
+
+  test('hrefFor は、いまの道に ?m= を足す（ほかの値は残す。: はそのまま）', () => {
+    const p = setup(['/places/1?only=usb'])
+    expect(p.modal.hrefFor({ kind: 'def-edit', id: 7 })).toBe('/places/1?only=usb&m=def-edit:7')
+    expect(p.modal.hrefFor({ kind: 'settings' })).toBe('/places/1?only=usb&m=settings')
+  })
+
+  test('open は履歴を 1 つ足す（戻ると閉じる）。?only= は残る', () => {
+    const p = setup(['/places/1?only=usb'])
+    act(() => p.modal.open({ kind: 'settings' }))
+    expect(p.path).toBe('/places/1?only=usb&m=settings')
+    expect(p.modal.current).toEqual({ kind: 'settings' })
+    act(() => void p.navigate(-1))
+    expect(p.path).toBe('/places/1?only=usb')
+    expect(p.modal.current).toBeNull()
+  })
+
+  test('open で開いたものを close すると、開く前に戻る（履歴を足さない）', () => {
+    const p = setup(['/before', '/places/1?only=usb'])
+    act(() => p.modal.open({ kind: 'settings' }))
+    act(() => p.modal.close())
+    expect(p.path).toBe('/places/1?only=usb')
+    expect(p.modal.current).toBeNull()
+    act(() => void p.navigate(-1))
+    expect(p.path).toBe('/before')
+  })
+
+  test('URL で直接開いたものを close すると、?m= を外した URL に replace（前の頁へ戻らない）', () => {
+    const p = setup(['/before', '/places/1?only=usb&m=settings'])
+    act(() => p.modal.close())
+    expect(p.path).toBe('/places/1?only=usb')
+    act(() => void p.navigate(-1))
+    expect(p.path).toBe('/before')
+  })
+
+  test('開いているときの open は、置き換える（2 つ重ねない）。閉じると、最初に開く前に戻る', () => {
+    const p = setup(['/before', '/places/1'])
+    act(() => p.modal.open({ kind: 'def', id: 3 }))
+    act(() => p.modal.open({ kind: 'def-edit', id: 3 }))
+    expect(p.path).toBe('/places/1?m=def-edit:3')
+    act(() => p.modal.close())
+    expect(p.path).toBe('/places/1')
+    act(() => void p.navigate(-1))
+    expect(p.path).toBe('/before')
+  })
+})
