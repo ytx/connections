@@ -39,6 +39,16 @@ describe('PortsEditor', () => {
       expect(input).toHaveAccessibleDescription('空なら、形と向きから名前を作ります')
   })
 
+  test('名前の無い行を複製すると、2 行とも名前は空のまま。手がかりが「HDMI 入力 1」「HDMI 入力 2」', async () => {
+    const user = userEvent.setup()
+    render(<Harness initial={[row({ shape: 'hdmi', gender: 'female', direction: 'in' })]} />)
+    expect(screen.getByLabelText('ポート 1 の表示名')).toHaveAttribute('placeholder', 'HDMI 入力')
+    await user.click(screen.getByRole('button', { name: 'ポート 1 を複製' }))
+    const inputs = screen.getAllByLabelText(/^ポート \d+ の表示名$/) as HTMLInputElement[]
+    expect(inputs.map((e) => e.value)).toEqual(['', ''])
+    expect(inputs.map((e) => e.getAttribute('placeholder'))).toEqual(['HDMI 入力 1', 'HDMI 入力 2'])
+  })
+
   test('形を変えると、向きの選びの項目が形に合った言葉になる。値は none、in、out のまま', async () => {
     const user = userEvent.setup()
     render(<Harness initial={[row({})]} />)

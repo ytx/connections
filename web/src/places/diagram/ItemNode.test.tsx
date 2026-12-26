@@ -26,8 +26,8 @@ const boxOf = (over: Partial<Box> = {}): Box => ({
   x: 0,
   y: 0,
   ports: [
-    { portId: 11, label: 'HDMI', shape: 'hdmi', gender: 'female', direction: 'out', connectionId: null },
-    { portId: 12, label: 'LAN', shape: 'rj45', gender: 'female', direction: 'none', connectionId: null },
+    { portId: 11, label: 'HDMI', named: true, shape: 'hdmi', gender: 'female', direction: 'out', connectionId: null },
+    { portId: 12, label: 'LAN', named: true, shape: 'rj45', gender: 'female', direction: 'none', connectionId: null },
   ],
   ...over,
 })
@@ -35,6 +35,19 @@ const boxOf = (over: Partial<Box> = {}): Box => ({
 const propsOf = (box: Box, stubs: Stub[] = []) => ({ id: 'item-1', data: { box, stubs } }) as unknown as NodeProps<ItemNodeType>
 
 describe('ItemNode', () => {
+  test('名前を作った端子には、横の形の文字を出さない（形が 2 回出るため）。利用者が名前を付けた端子には出す', () => {
+    const box = boxOf({
+      ports: [
+        { portId: 11, label: 'HDMI 入力 1', named: false, shape: 'hdmi', gender: 'female', direction: 'in', connectionId: null },
+        { portId: 12, label: '上流', named: true, shape: 'usb-a', gender: 'male', direction: 'out', connectionId: null },
+      ],
+    })
+    const { container } = render(<ItemNode {...propsOf(box)} />)
+    const items = Array.from(container.querySelectorAll('.item-node-port'))
+    expect(items.map((li) => li.querySelector('.item-node-port-label')?.textContent)).toEqual(['HDMI 入力 1', '上流'])
+    expect(items.map((li) => li.querySelector('.item-node-port-shape')?.textContent ?? null)).toEqual([null, 'USB-A'])
+  })
+
   test('種類で絞っているとき：仲間の端子を持たない箱と、仲間でない端子に data-dim。絞っていなければ付けない', () => {
     const dimmed = boxOf({ dim: false, ports: boxOf().ports.map((p) => ({ ...p, dim: p.portId === 12 })) })
     const { container, rerender } = render(<ItemNode {...propsOf(dimmed)} />)

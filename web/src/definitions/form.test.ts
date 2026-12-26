@@ -144,7 +144,9 @@ describe('ポートの操作', () => {
     expect(once[1].key).not.toBe(once[0].key)
     expect(duplicatePort(ports, 1).map((p) => p.label)).toEqual(['HDMI 1', 'LAN', 'LAN 2'])
     expect(duplicatePort([row('USB 09')], 0)[1].label).toBe('USB 10')
-    expect(duplicatePort([row('')], 0)[1].label).toBe('2')
+    // 名前の無い行（空白だけも）は、名前を空のまま複製する（番号は portNames が付ける）
+    expect(duplicatePort([row('')], 0)[1].label).toBe('')
+    expect(duplicatePort([row('  ')], 0)[1].label).toBe('')
     // 元の配列は変えない
     expect(ports).toHaveLength(2)
   })
@@ -179,9 +181,9 @@ describe('bindPortErrors', () => {
     expect(
       bindPortErrors(
         {
-          name: '名前を入れてください',
+          name: '型番か製品名の、どちらかを入れてください',
           ports: 'ポートは 100 個までです',
-          'ports.1.label': 'ポートの名前を入れてください',
+          'ports.1.label': 'ポートの名前は 60 文字以内で入れてください',
           'ports.0': 'ポートの形が正しくありません',
           'ports.1.port_key': 'ポートの識別子が正しくありません',
           'ports.7.shape': '形を選んでください',
@@ -189,9 +191,9 @@ describe('bindPortErrors', () => {
         ports,
       ),
     ).toEqual({
-      name: '名前を入れてください',
+      name: '型番か製品名の、どちらかを入れてください',
       ports: 'ポートは 100 個までです',
-      [rowErrorKey(ports[1].key, 'label')]: 'ポートの名前を入れてください',
+      [rowErrorKey(ports[1].key, 'label')]: 'ポートの名前は 60 文字以内で入れてください',
       [rowErrorKey(ports[0].key)]: 'ポートの形が正しくありません',
       [rowErrorKey(ports[1].key)]: 'ポートの識別子が正しくありません',
       'ports.7.shape': '形を選んでください',

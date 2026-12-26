@@ -10,6 +10,8 @@ export type BoxPort = {
   portId: number
   // 表示する名前（名前の無いポートは、形と向きから作った名前。definitions/portNames.ts）
   label: string
+  // 利用者が名前を付けたポートか（false なら label は作った名前。箱では、横の形の文字を重ねて出さない）
+  named: boolean
   shape: string
   gender: string
   direction: Direction
@@ -171,6 +173,7 @@ export function toDiagram(graph: Graph, diagramId: number): { boxes: Box[]; line
       ports: definition.ports.map((p, i) => ({
         portId: p.id,
         label: names[i],
+        named: p.label.trim() !== '',
         shape: p.shape,
         gender: p.gender,
         direction: p.direction,

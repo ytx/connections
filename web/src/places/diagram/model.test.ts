@@ -191,8 +191,8 @@ describe('toDiagram の箱と線', () => {
       x: 0,
       y: 0,
       ports: [
-        { portId: 11, label: 'HDMI 出力', shape: 'hdmi', gender: 'female', direction: 'out', connectionId: 5 },
-        { portId: 12, label: 'LAN', shape: 'rj45', gender: 'female', direction: 'none', connectionId: null },
+        { portId: 11, label: 'HDMI 出力', named: true, shape: 'hdmi', gender: 'female', direction: 'out', connectionId: 5 },
+        { portId: 12, label: 'LAN', named: true, shape: 'rj45', gender: 'female', direction: 'none', connectionId: null },
       ],
     })
     expect(boxes[1]).toMatchObject({ title: 'メーカー MON-27 モニター', x: 300, y: 0 })
@@ -210,6 +210,8 @@ describe('toDiagram の箱と線', () => {
     })
     const { boxes } = toDiagram(graphOf({ definitions: [noNames], items: [pc1] }))
     expect(boxes[0].ports.map((p) => p.label)).toEqual(['HDMI 入力 1', 'HDMI 入力 2', 'USB-A ホスト', '背面 LAN'])
+    // 名前を作ったポートか（元の名前が空なら false）
+    expect(boxes[0].ports.map((p) => p.named)).toEqual([false, false, false, true])
   })
 
   test('実物が 0 個 → 箱も線も無い', () => {

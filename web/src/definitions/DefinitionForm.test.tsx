@@ -121,7 +121,7 @@ describe('DefinitionForm', () => {
     const direction = screen.getByLabelText('ポート 1 の向き')
     expect(direction).toHaveValue('none')
     expect(direction).toHaveAccessibleDescription(
-      '映像や音声のように、流れる向きが決まっている端子で選びます。USB や LAN は、指定なしのままで構いません',
+      '映像や音声のように、流れる向きが決まっている端子で選びます。USB は、ホスト（PC の側）かデバイス（つなぐ機器の側）かが決まっていれば選びます。LAN のように決まらないものは、指定なしのままで構いません',
     )
     expect(within(direction).getAllByRole('option').map((o) => o.textContent)).toEqual(['指定なし', '入力', '出力'])
     await r.user.selectOptions(direction, '出力')

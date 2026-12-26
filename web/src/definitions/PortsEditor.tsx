@@ -16,7 +16,8 @@ const FIELDS = ['label', 'shape', 'gender', 'direction', 'standard'] as const
 type Field = (typeof FIELDS)[number]
 
 const LABEL_HELP = '空なら、形と向きから名前を作ります'
-const DIRECTION_HELP = '映像や音声のように、流れる向きが決まっている端子で選びます。USB や LAN は、指定なしのままで構いません'
+const DIRECTION_HELP =
+  '映像や音声のように、流れる向きが決まっている端子で選びます。USB は、ホスト（PC の側）かデバイス（つなぐ機器の側）かが決まっていれば選びます。LAN のように決まらないものは、指定なしのままで構いません'
 
 // ポートの一覧の編集。行ごとに、表示名、形、オスとメス、向き、規格と、上へ・下へ・複製・消す
 export default function PortsEditor({ ports, errors, onChange }: Props) {
