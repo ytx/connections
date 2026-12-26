@@ -52,6 +52,7 @@ if [ -f scripts/build-dist.sh ] && [ -f scripts/smoke.sh ]; then
   dc="docker compose --env-file .env.dev --profile dist"
   {
     scripts/build-dist.sh \
+      && scripts/check-bundle.sh \
       && $dc up -d --build dist \
       && $dc restart dist \
       && $dc up -d --wait dist \

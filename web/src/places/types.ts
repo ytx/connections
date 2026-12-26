@@ -4,14 +4,8 @@ import { Direction, Kind } from '../definitions/types'
 // 場所、実物、結線の API の応答の形（サーバの api/src/Places のコントローラと同じ）。
 // スキーマと型を同じ名前で書き出す（`Graph.safeParse(...)` と `type Graph`）
 
-export const Place = z.object({
-  id: z.int(),
-  name: z.string(),
-  // その場所の実物の数
-  item_count: z.int(),
-  updated_at: z.string(),
-})
-export type Place = z.infer<typeof Place>
+// 場所の型は placeTypes.ts（場所の一覧が、図のスキーマを読み込まないように分けてある）。これまでどおり、ここからも使える
+export { Place } from './placeTypes'
 
 // graph の定義のポート。id はポートの行の id（結線の port_id に使う）
 export const GraphPort = z.object({
