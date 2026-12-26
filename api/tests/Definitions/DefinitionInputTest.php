@@ -113,6 +113,9 @@ final class DefinitionInputTest extends TestCase
             '名前が空白だけ' => [['name' => " \u{3000} "] + $ok, 'name'],
             '名前が配列' => [['name' => ['a']] + $ok, 'name'],
             '名前が無い' => [['kind' => 'device'], 'name'],
+            '型番も名前も空' => [['kind' => 'device', 'model' => '', 'name' => ''], 'name'],
+            '型番も名前も空白だけ' => [['kind' => 'device', 'model' => " \u{3000} ", 'name' => ' '], 'name'],
+            '型番はあるが名前が 201 文字' => [['kind' => 'device', 'model' => 'ABC-1', 'name' => str_repeat('a', 201)], 'name'],
             'kind が無い' => [['name' => 'x'], 'kind'],
             'maker が 101 文字' => [$ok + ['maker' => str_repeat('a', 101)], 'maker'],
             'model が 101 文字' => [$ok + ['model' => str_repeat('a', 101)], 'model'],
@@ -141,7 +144,6 @@ final class DefinitionInputTest extends TestCase
             'ports が文字列' => [$ok + ['ports' => 'x'], 'ports'],
             'ポートが 101 個' => [$ok + ['ports' => array_fill(0, 101, $port)], 'ports'],
             'ポートが文字列' => [$ok + ['ports' => ['x']], 'ports.0'],
-            'label が空' => [$ok + ['ports' => [['label' => ''] + $port]], 'ports.0.label'],
             'label が 61 文字' => [$ok + ['ports' => [$port, ['label' => str_repeat('a', 61)] + $port]], 'ports.1.label'],
             'shape が無い' => [$ok + ['ports' => [['label' => 'a', 'gender' => 'male']]], 'ports.0.shape'],
             'gender が none' => [$ok + ['ports' => [['gender' => 'none'] + $port]], 'ports.0.gender'],
@@ -209,7 +211,7 @@ final class DefinitionInputTest extends TestCase
     {
         $port = ['label' => 'a', 'shape' => 'usb-c', 'gender' => 'male'];
         $f = $this->fieldsOf(['kind' => 'device', 'name' => 'x', 'ports' => [
-            ['label' => ''] + $port,
+            ['label' => 'ok'] + $port,
             ['label' => str_repeat('a', 61)] + $port,
             ['label' => 5] + $port,
             ['label' => "a\x07"] + $port,
@@ -218,7 +220,6 @@ final class DefinitionInputTest extends TestCase
             ['standard' => "a\x07"] + $port,
         ]]);
         $this->assertSame([
-            'ports.0.label' => 'ポートの名前を入れてください',
             'ports.1.label' => 'ポートの名前は 60 文字以内で入れてください',
             'ports.2.label' => 'ポートの名前は文字で入れてください',
             'ports.3.label' => 'ポートの名前に使えない文字が入っています',
@@ -226,6 +227,41 @@ final class DefinitionInputTest extends TestCase
             'ports.5.standard' => '規格は文字で入れてください',
             'ports.6.standard' => '規格に使えない文字が入っています',
         ], $f);
+    }
+
+    public function testNameMayBeEmptyWhenModelIsGiven(): void
+    {
+        $r = DefinitionInput::parse(['kind' => 'device', 'model' => ' ABC-1 ', 'name' => '']);
+        $this->assertSame('', $r['name']);
+        $this->assertSame('ABC-1', $r['model']);
+        // 名前の欄が無くても、null でも、空として通る
+        $this->assertSame('', DefinitionInput::parse(['kind' => 'device', 'model' => 'ABC-1'])['name']);
+        $this->assertSame('', DefinitionInput::parse(['kind' => 'device', 'model' => 'ABC-1', 'name' => null])['name']);
+        // 型番が空でも、名前があれば通る（これまでどおり）
+        $this->assertSame('Dock', DefinitionInput::parse(['kind' => 'device', 'model' => '', 'name' => 'Dock'])['name']);
+    }
+
+    public function testModelOrNameIsRequired(): void
+    {
+        $message = '型番か製品名の、どちらかを入れてください';
+        $this->assertSame(['name' => $message], $this->fieldsOf(['kind' => 'device', 'model' => '', 'name' => '']));
+        $this->assertSame(['name' => $message], $this->fieldsOf(['kind' => 'device', 'model' => " \u{3000} ", 'name' => " \u{3000} "]));
+        $this->assertSame(['name' => $message], $this->fieldsOf(['kind' => 'device']));
+        // 名前の長さの誤りは、これまでの文
+        $this->assertSame(['name' => '名前は 200 文字以内で入れてください'], $this->fieldsOf(['kind' => 'device', 'model' => 'ABC-1', 'name' => str_repeat('a', 201)]));
+        // 型番の誤りがあるときは、型番の誤りだけを出す（両方が空とは言わない）
+        $this->assertSame(['model' => '型番は 100 文字以内で入れてください'], $this->fieldsOf(['kind' => 'device', 'model' => str_repeat('a', 101), 'name' => '']));
+    }
+
+    public function testPortLabelMayBeEmpty(): void
+    {
+        $port = ['shape' => 'hdmi', 'gender' => 'female', 'direction' => 'in'];
+        $r = DefinitionInput::parse(['kind' => 'device', 'name' => 'x', 'ports' => [
+            ['label' => ''] + $port, ['label' => " \u{3000} "] + $port, $port, ['label' => null] + $port,
+        ]]);
+        $this->assertSame(['', '', '', ''], array_column($r['ports'], 'label'));
+        $f = $this->fieldsOf(['kind' => 'device', 'name' => 'x', 'ports' => [['label' => str_repeat('a', 61)] + $port]]);
+        $this->assertSame(['ports.0.label' => 'ポートの名前は 60 文字以内で入れてください'], $f);
     }
 
     public function testDirection(): void
@@ -249,10 +285,9 @@ final class DefinitionInputTest extends TestCase
             ['direction' => 'both'] + $port,
         ]]);
         $this->assertSame([
-            'name' => '名前を入れてください',
+            'name' => '型番か製品名の、どちらかを入れてください',
             'ports.0.direction' => '向きを選んでください',
             'ports.1.shape' => '形を選んでください',
-            'ports.2.label' => 'ポートの名前を入れてください',
             'ports.2.direction' => '向きを選んでください',
             'ports.3.direction' => '向きを選んでください',
             'ports.4.direction' => '向きを選んでください',

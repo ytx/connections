@@ -91,6 +91,8 @@ final class DefinitionController
             $updated = $this->definitions->replace($row['id'], $version, $input);
         } catch (VersionConflict) {
             throw self::versionConflict();
+        } catch (KindInUse) {
+            throw self::kindInUse();
         } catch (PortInUse $e) {
             throw self::portInUse($e);
         } catch (\OutOfBoundsException) {
@@ -304,13 +306,25 @@ final class DefinitionController
         return new HttpError(409, 'VERSION_CONFLICT', 'ほかの画面で変更されています。読み込み直してください');
     }
 
+    /** 実物がある定義の種類を、ケーブルへ、またはケーブルから変えようとした */
+    public static function kindInUse(): HttpError
+    {
+        return new HttpError(409, 'KIND_IN_USE', 'この定義の実物があるので、ケーブルと、ほかの種類の間では変えられません');
+    }
+
     /**
      * 消そうとしたポートが使われている。message に、そのポートの表示名を入れる
-     * （自分の定義のポートの名前なので、応答に入れてよい。ログには書かない）
+     * （自分の定義のポートの名前なので、応答に入れてよい。ログには書かない）。
+     * 名前の無いポートは「名前のないポート N 個」とまとめる（名前を作る処理は、画面だけが持つ）
      */
     public static function portInUse(PortInUse $e): HttpError
     {
-        return new HttpError(409, 'PORT_IN_USE', '結線で使っているポートは消せません（' . implode('、', $e->labels) . '）');
+        $named = array_values(array_filter($e->labels, static fn (string $l): bool => $l !== ''));
+        $unnamed = count($e->labels) - count($named);
+        if ($unnamed > 0) {
+            $named[] = "名前のないポート {$unnamed} 個";
+        }
+        return new HttpError(409, 'PORT_IN_USE', '結線で使っているポートは消せません（' . implode('、', $named) . '）');
     }
 
     public static function notFound(): HttpError

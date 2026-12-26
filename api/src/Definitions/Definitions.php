@@ -12,7 +12,8 @@ use App\Places\Items;
  * 消せないものの決まり（外部キーは CASCADE のまま。退会が、利用者の行を消して連鎖で全部を消せるように、アプリで守る）
  * - 結線で使っているポートは、保存でも取り込みでも消せない（writeContent が PortInUse を投げる）。
  * - 実物がある定義は消せない（delete が DefinitionInUse を投げる）。
- * - どちらも、トランザクションの最初の文で定義の行を FOR UPDATE で押さえ（保存では、続けてポートの行も FOR UPDATE）、
+ * - 実物がある定義は、ケーブルへ、またはケーブルから種類を変えられない（replace が KindInUse を投げる）。
+ * - いずれも、トランザクションの最初の文で定義の行を FOR UPDATE で押さえ（保存では、続けてポートの行も FOR UPDATE）、
  *   その後に、使っているかを読む。その前に、トランザクションの中でロックなしで読まない
  *   （REPEATABLE READ では、最初のロックなしの読みの時点で、見える内容が決まる）。
  *   結線を作る処理はポートの行を、実物を作る処理は定義の行を FOR SHARE で押さえるので、ここで順に並ぶ。
@@ -134,6 +135,7 @@ final class Definitions
      * @param Input $input
      * @return Row
      * @throws VersionConflict 版番号が違う
+     * @throws KindInUse 実物がある定義の種類を、ケーブルへ、またはケーブルから変える（何も書き換えない）
      * @throws PortInUse 消すポートが、結線で使われている（何も書き換えない）
      * @throws \OutOfBoundsException 定義が無い
      */
@@ -144,6 +146,12 @@ final class Definitions
             $current = $this->load($id, true) ?? throw new \OutOfBoundsException('定義がありません');
             if ($current['version'] !== $expectedVersion) {
                 throw new VersionConflict('版番号が違います');
+            }
+            // ケーブルの実物は配置図に置かないので、実物がある定義は、ケーブルとほかの種類の間では変えない。
+            // 実物の数は、定義の行のロックの後に読む（実物を作る処理は、定義の行を FOR SHARE で押さえる）。場所の行はロックしない
+            if ($current['kind'] !== $input['kind'] && in_array('cable', [$current['kind'], $input['kind']], true)
+                && $this->items->countOfDefinition($id) > 0) {
+                throw new KindInUse('実物があります');
             }
             if (self::content($current) !== self::content($input)) {
                 $this->writeContent($id, $current, $input);

@@ -106,6 +106,61 @@ final class DefinitionEndpointTest extends ApiCase
         $this->assertSame($d, $get->body['definition']);
     }
 
+    /** 製品名が空（型番だけ）の定義。応答、一覧、探す、差分、写し、取り込みが、どれも通る */
+    public function testDefinitionWithoutName(): void
+    {
+        $unnamedPorts = [
+            ['label' => '', 'shape' => 'hdmi', 'gender' => 'female', 'standard' => '', 'direction' => 'in'],
+            ['label' => ' ', 'shape' => 'hdmi', 'gender' => 'female', 'standard' => '', 'direction' => 'in'],
+        ];
+        $d = $this->create($this->a['cookies'], ['maker' => 'Acme', 'model' => 'ABC-1', 'name' => '', 'ports' => $unnamedPorts]);
+        $this->assertSame('', $d['name']);
+        $this->assertSame('ABC-1', $d['model']);
+        $this->assertSame(['', ''], array_column($d['ports'], 'label'));
+
+        $get = $this->call('GET', "/definitions/{$d['id']}", null, $this->a['cookies']);
+        $this->assertSame(200, $get->status);
+        $this->assertSame('', $get->body['definition']['name']);
+
+        $list = $this->call('GET', '/definitions', null, $this->a['cookies']);
+        $this->assertSame(200, $list->status);
+        $this->assertSame('', $list->body['definitions'][0]['name']);
+
+        $found = $this->call('GET', '/catalog', null, $this->b['cookies'], ['q' => 'ABC-1']);
+        $this->assertSame(200, $found->status);
+        $this->assertSame([$d['id']], array_column($found->body['definitions'], 'id'));
+        $this->assertSame('', $found->body['definitions'][0]['name']);
+
+        // 写しを作り、名前のある自分の定義との差分を見て、取り込む
+        $copy = $this->call('POST', "/definitions/{$d['id']}/copy", null, $this->b['cookies']);
+        $this->assertSame(201, $copy->status, json_encode($copy->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame('', $copy->body['definition']['name']);
+        $named = $this->create($this->b['cookies'], ['model' => '', 'name' => '名前あり']);
+        $diff = $this->call('GET', "/definitions/{$named['id']}/diff", null, $this->b['cookies'], ['other' => (string) $d['id']]);
+        $this->assertSame(200, $diff->status, json_encode($diff->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $fields = array_column($diff->body['diff']['fields'], null, 'field');
+        $this->assertSame(['field' => 'name', 'mine' => '名前あり', 'other' => ''], $fields['name']);
+        // 型番を取らずに名前（空）だけを取り込むと、両方が空になるので 422（何も変えない）
+        $merge = fn (array $fields): \App\Http\Response => $this->call('POST', "/definitions/{$named['id']}/merge", [
+            'version' => 1, 'other_id' => $d['id'], 'other_version' => 1,
+            'fields' => $fields, 'add_ports' => [], 'update_ports' => [], 'remove_ports' => [],
+        ], $this->b['cookies']);
+        $res = $merge(['name']);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertSame('型番か製品名の、どちらかを入れてください', $res->body['error']['fields']['name']);
+        $res = $merge(['model', 'name']);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame(['ABC-1', ''], [$res->body['definition']['model'], $res->body['definition']['name']]);
+    }
+
+    public function testCreateWithoutModelAndName(): void
+    {
+        $res = $this->call('POST', '/definitions', $this->sample(['model' => '', 'name' => ' ']), $this->a['cookies']);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertSame(['name' => '型番か製品名の、どちらかを入れてください'], $res->body['error']['fields']);
+        $this->assertSame(0, $this->rows('definitions'));
+    }
+
     public function testCreateWithDirectionOut(): void
     {
         $d = $this->create($this->a['cookies'], ['ports' => [
@@ -144,7 +199,7 @@ final class DefinitionEndpointTest extends ApiCase
 
     public function testCreateValidationError(): void
     {
-        $res = $this->call('POST', '/definitions', $this->sample(['name' => '']), $this->a['cookies']);
+        $res = $this->call('POST', '/definitions', $this->sample(['model' => '', 'name' => '']), $this->a['cookies']);
         $this->assertError($res, 422, 'VALIDATION');
         $this->assertArrayHasKey('name', $res->body['error']['fields']);
         $this->assertSame(0, $this->rows('definitions'));
@@ -283,7 +338,7 @@ final class DefinitionEndpointTest extends ApiCase
             $this->assertArrayHasKey('version', $res->body['error']['fields']);
         }
         // 入力の誤りと一緒に返す
-        $res = $this->call('PUT', '/definitions/' . $d['id'], ['name' => ''] + $body, $this->a['cookies']);
+        $res = $this->call('PUT', '/definitions/' . $d['id'], ['model' => '', 'name' => ''] + $body, $this->a['cookies']);
         $this->assertEqualsCanonicalizing(['name', 'version'], array_keys($res->body['error']['fields']));
     }
 

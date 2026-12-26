@@ -118,6 +118,8 @@ final class ImportController
             $updated = $this->definitions->replace($mine['id'], $numbers['version'], $input, $isSource ? $other['version'] : null);
         } catch (VersionConflict) {
             throw DefinitionController::versionConflict();
+        } catch (KindInUse) {
+            throw DefinitionController::kindInUse();
         } catch (PortInUse $e) {
             throw DefinitionController::portInUse($e);
         } catch (\OutOfBoundsException) {

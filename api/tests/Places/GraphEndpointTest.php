@@ -119,6 +119,21 @@ final class GraphEndpointTest extends PlaceCase
         $this->assertSame(array_column($before, 'id'), array_column($after, 'id'));
     }
 
+    /** 製品名もポートの名前も空の定義の実物が、図の応答に、そのまま（空のまま）出る */
+    public function testDefinitionWithoutNameAppears(): void
+    {
+        $c = $this->a['cookies'];
+        $place = $this->place($c);
+        $def = $this->create($c, ['kind' => 'device', 'model' => 'ABC-1', 'name' => '', 'width_cm' => null, 'depth_cm' => null, 'ports' => [
+            ['label' => '', 'shape' => 'hdmi', 'gender' => 'female', 'standard' => '', 'direction' => 'in'],
+        ]]);
+        $this->item($c, $place['id'], $def['id']);
+        $graph = $this->graph($c, $place['id']);
+        $this->assertCount(1, $graph['definitions']);
+        $this->assertSame(['ABC-1', ''], [$graph['definitions'][0]['model'], $graph['definitions'][0]['name']]);
+        $this->assertSame([''], array_column($graph['definitions'][0]['ports'], 'label'));
+    }
+
     public function testOthersPlaceIsNotFound(): void
     {
         $place = $this->place($this->a['cookies']);
