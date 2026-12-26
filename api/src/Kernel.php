@@ -134,6 +134,8 @@ final class Kernel
         $this->router->add('POST', '/places/{id}/connections', $this->authed($connections, fn (ConnectionController $c, Request $r, array $p): Response => $c->create($r, $p['id'])));
         $this->router->add('DELETE', '/connections/{id}', $this->authed($connections, fn (ConnectionController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
         $this->router->add('POST', '/items/{id}/swap', $this->authed($connections, fn (ConnectionController $c, Request $r, array $p): Response => $c->swap($r, $p['id'])));
+        $this->router->add('POST', '/items/{id}/bypass', $this->authed($connections, fn (ConnectionController $c, Request $r, array $p): Response => $c->bypass($r, $p['id'])));
+        $this->router->add('POST', '/connections/{id}/via', $this->authed($connections, fn (ConnectionController $c, Request $r, array $p): Response => $c->insertCable($r, $p['id'])));
         $this->router->add('POST', '/places/{id}/diagrams', $this->authed($diagrams, fn (DiagramController $c, Request $r, array $p): Response => $c->create($r, $p['id'])));
         $this->router->add('PUT', '/diagrams/{id}', $this->authed($diagrams, fn (DiagramController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
         $this->router->add('DELETE', '/diagrams/{id}', $this->authed($diagrams, fn (DiagramController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));

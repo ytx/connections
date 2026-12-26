@@ -33,6 +33,7 @@ final class Connections
     public const VIA_BUSY_MESSAGE = 'つながっていないケーブルを選んでください';
     public const SAME_CABLE_MESSAGE = '同じケーブルには替えられません';
     public const SWAP_ITEM_MESSAGE = 'ポートが 2 個で、つながっているケーブルを選んでください';
+    public const DIRECT_ONLY_MESSAGE = 'ケーブルをはさめるのは、直接の線だけです';
 
     private const SELECT = 'SELECT c.id, c.a_item_id, c.a_port_id, c.b_item_id, c.b_port_id,
             pa.shape AS a_shape, pa.gender AS a_gender, pb.shape AS b_shape, pb.gender AS b_gender
@@ -136,66 +137,7 @@ final class Connections
             if ($this->places->ownedBy($placeId, $ownerId, true) === null) {
                 throw new \OutOfBoundsException('場所がありません');
             }
-            $viaItemId = $via['item_id'] ?? null;
-            $viaDefinitionId = $via['definition_id'] ?? null;
-            $cableDefinitionOk = $viaDefinitionId === null || $this->isOwnCable($viaDefinitionId, $ownerId);
-            $items = $this->itemsIn($placeId, array_values(array_filter([$a['item_id'], $b['item_id'], $viaItemId])));
-            $ports = $this->portsById([$a['port_id'], $b['port_id']]);
-
-            $e = [];
-            $portA = self::end($a, $items, $ports);
-            $portB = self::end($b, $items, $ports);
-            if ($portA === null) {
-                $e['a'] = self::END_MESSAGE;
-            }
-            if ($portB === null) {
-                $e['b'] = self::END_MESSAGE;
-            }
-            if ($diagramId !== null && !$this->diagramItems()->diagramInLockedPlace($diagramId, $placeId)) {
-                $e['diagram_id'] = ItemInput::DIAGRAM_MESSAGE;
-            }
-            $cablePorts = null;
-            if ($viaItemId !== null) {
-                $cable = $items[$viaItemId] ?? null;
-                $cablePorts = $cable === null ? null : $this->cablePorts($cable);
-                if ($cablePorts === null) {
-                    $e['via'] = self::VIA_MESSAGE;
-                } elseif ($this->touching($placeId, $viaItemId) !== []) {
-                    $e['via'] = self::VIA_BUSY_MESSAGE;
-                }
-            } elseif ($viaDefinitionId !== null) {
-                $cablePorts = $cableDefinitionOk ? $this->twoPorts($viaDefinitionId) : null;
-                if ($cablePorts === null) {
-                    $e['via'] = self::VIA_MESSAGE;
-                }
-            }
-            if ($e !== [] || $portA === null || $portB === null) {
-                throw new InvalidConnection($e);
-            }
-            if ($this->isTaken($a) || $this->isTaken($b)) {
-                throw new PortTaken('ポートに結線があります');
-            }
-
-            if ($via === null || $cablePorts === null) {
-                return ['connections' => [$this->insert($placeId, $a, $b)], 'item_id' => null];
-            }
-            $createdId = null;
-            if ($viaDefinitionId !== null) {
-                $createdId = $this->createCable($placeId, $ownerId, $viaDefinitionId);
-                if ($diagramId !== null) {
-                    // 図は、上でこの場所のものだと確かめてある
-                    $this->diagramItems()->addInLockedPlace($diagramId, $placeId, $createdId, (int) $via['x'], (int) $via['y']);
-                }
-            }
-            $cableId = $createdId ?? (int) $viaItemId;
-            [$forA, $forB] = PortMatch::cableEnds($portA, $portB, $cablePorts);
-            return [
-                'connections' => [
-                    $this->insert($placeId, $a, ['item_id' => $cableId, 'port_id' => $forA]),
-                    $this->insert($placeId, ['item_id' => $cableId, 'port_id' => $forB], $b),
-                ],
-                'item_id' => $createdId,
-            ];
+            return $this->connectInLockedPlace($placeId, $ownerId, $a, $b, $via, $diagramId, null);
         });
     }
 
@@ -207,18 +149,16 @@ final class Connections
      */
     public function delete(int $connectionId, int $ownerId): bool
     {
-        $st = $this->pdo->prepare('SELECT place_id FROM connections WHERE id = ?');
-        $st->execute([$connectionId]);
-        $placeId = $st->fetchColumn();
-        if ($placeId === false) {
+        $placeId = $this->placeIdOf($connectionId);
+        if ($placeId === null) {
             return false;
         }
         return $this->transaction(function () use ($connectionId, $ownerId, $placeId): bool {
-            if ($this->places->ownedBy((int) $placeId, $ownerId, true) === null) {
+            if ($this->places->ownedBy($placeId, $ownerId, true) === null) {
                 return false;
             }
             $st = $this->pdo->prepare('DELETE FROM connections WHERE id = ? AND place_id = ?');
-            $st->execute([$connectionId, (int) $placeId]);
+            $st->execute([$connectionId, $placeId]);
             return $st->rowCount() > 0;
         });
     }
@@ -305,6 +245,207 @@ final class Connections
             }
             return ['connections' => $moved, 'item_id' => $createdId];
         });
+    }
+
+    /**
+     * 結線の場所の id。無ければ null。持ち主は確かめない。
+     * トランザクションの外で呼ぶ（結線の id しか分からない書き込みが、トランザクションの前に場所の id を知るため。
+     * 呼ぶ側は、場所の行を押さえた後に、結線がまだその場所のものかを確かめる）
+     */
+    public function placeIdOf(int $connectionId): ?int
+    {
+        $st = $this->pdo->prepare('SELECT place_id FROM connections WHERE id = ?');
+        $st->execute([$connectionId]);
+        $placeId = $st->fetchColumn();
+        return $placeId === false ? null : (int) $placeId;
+    }
+
+    /**
+     * 直接つなぐに変える。両端がつながった、ポートが 2 個のケーブルの、2 つの結線を消し、両隣を直接つなぐ
+     * （ケーブルの 1 つ目の結線の相手を a、2 つ目の相手を b に。結線は id の順）。
+     * ケーブルが汎用の定義の写しから作った実物で、名前も長さの上書きも入っていなければ、ケーブルの実物も消す
+     * （図に載せた行は、外部キーで一緒に消える）。それ以外は、つながっていない実物として残す（図からも外さない）。
+     * 「汎用の写し」は、実物の定義の取り込み元（source_definition_id）の generic_key が NULL でないもの（隠された汎用の定義でも）。
+     * 実物の place_id はトランザクションの前に読み、場所の行を押さえた後に、実物がまだその場所のものかを読み直す。
+     * ロックの順は、場所 → 定義（FOR SHARE）→ ポート（FOR SHARE）
+     *
+     * @return array{connection:int, removed_item_id:?int} 作った直接の結線の id と、消したケーブルの実物の id
+     * @throws \OutOfBoundsException その人の実物が無い
+     * @throws InvalidConnection 両端がつながった 2 ポートのケーブルでない・両隣が同じ実物（item の欄）
+     */
+    public function bypass(int $itemId, int $ownerId): array
+    {
+        $placeId = $this->items->placeIdOf($itemId) ?? throw new \OutOfBoundsException('実物がありません');
+        return $this->transaction(function () use ($itemId, $ownerId, $placeId): array {
+            if ($this->places->ownedBy($placeId, $ownerId, true) === null) {
+                throw new \OutOfBoundsException('実物がありません');
+            }
+            $cable = $this->itemsIn($placeId, [$itemId])[$itemId] ?? throw new \OutOfBoundsException('実物がありません');
+            $removable = $cable['kind'] === 'cable' && $this->isPlainGenericCopy($placeId, $cable);
+            $cablePorts = $this->cablePorts($cable);
+            $through = $this->touching($placeId, $itemId);
+            if ($cablePorts === null || count($through) !== 2) {
+                throw new InvalidConnection(['item' => self::SWAP_ITEM_MESSAGE]);
+            }
+            // 両隣の端（ケーブルの側でないほう）
+            [$a, $b] = array_map(static fn (array $c): array => $c['a_item_id'] === $itemId
+                ? ['item_id' => $c['b_item_id'], 'port_id' => $c['b_port_id']]
+                : ['item_id' => $c['a_item_id'], 'port_id' => $c['a_port_id']], $through);
+            if ($a['item_id'] === $b['item_id']) {
+                throw new InvalidConnection(['item' => ConnectionController::SAME_ITEM_MESSAGE]);
+            }
+            // 両隣のポートを押さえる（connect と同じ。作る結線が、定義の保存で消えるポートを指さないように）
+            $this->portsById([$a['port_id'], $b['port_id']]);
+
+            $this->pdo->prepare('DELETE FROM connections WHERE id IN (?, ?) AND place_id = ?')
+                ->execute([$through[0]['id'], $through[1]['id'], $placeId]);
+            $connectionId = $this->insert($placeId, $a, $b);
+            if ($removable) {
+                $this->pdo->prepare('DELETE FROM items WHERE id = ? AND place_id = ?')->execute([$itemId, $placeId]);
+            }
+            return ['connection' => $connectionId, 'removed_item_id' => $removable ? $itemId : null];
+        });
+    }
+
+    /**
+     * 直接の線に、ケーブルをはさむ。その結線を消し、ケーブルをはさんだ 2 つ（元の a → ケーブル、ケーブル → 元の b）を作る。
+     * ケーブルの検査、作り方、図への載せ方は connect の via と同じ（定義から作るケーブルは、$diagramId の図にだけ載せる）。
+     * 結線の place_id はトランザクションの前に読み、場所の行を押さえた後に、結線がまだその場所のものかを読み直す。
+     * 途中で失敗したら、元の結線は残る
+     *
+     * @param array{item_id:int}|array{definition_id:int, x:int, y:int} $via
+     * @return Written
+     * @throws \OutOfBoundsException その人の結線が無い
+     * @throws InvalidConnection 結線の端にケーブルがある（connection の欄）。ケーブルや図が条件に合わない（connect と同じ欄）
+     * @throws PortTaken
+     * @throws TooManyItems
+     */
+    public function insertCable(int $connectionId, int $ownerId, array $via, ?int $diagramId): array
+    {
+        if (isset($via['definition_id']) && $diagramId === null) {
+            throw new \LogicException('定義からケーブルを作るときは、diagram_id が要ります');
+        }
+        $placeId = $this->placeIdOf($connectionId) ?? throw new \OutOfBoundsException('結線がありません');
+        return $this->transaction(function () use ($connectionId, $ownerId, $via, $diagramId, $placeId): array {
+            if ($this->places->ownedBy($placeId, $ownerId, true) === null) {
+                throw new \OutOfBoundsException('結線がありません');
+            }
+            // ロックの後の読み直し。読んだ後に、結線が消えていれば、見つからない扱い
+            $st = $this->pdo->prepare('SELECT a_item_id, a_port_id, b_item_id, b_port_id FROM connections WHERE id = ? AND place_id = ?');
+            $st->execute([$connectionId, $placeId]);
+            $r = $st->fetch(\PDO::FETCH_ASSOC);
+            if (!is_array($r)) {
+                throw new \OutOfBoundsException('結線がありません');
+            }
+            $a = ['item_id' => (int) $r['a_item_id'], 'port_id' => (int) $r['a_port_id']];
+            $b = ['item_id' => (int) $r['b_item_id'], 'port_id' => (int) $r['b_port_id']];
+            foreach ($this->itemsIn($placeId, [$a['item_id'], $b['item_id']]) as $end) {
+                if ($end['kind'] === 'cable') {
+                    throw new InvalidConnection(['connection' => self::DIRECT_ONLY_MESSAGE]);
+                }
+            }
+            if (isset($via['item_id']) && in_array($via['item_id'], [$a['item_id'], $b['item_id']], true)) {
+                throw new InvalidConnection(['via' => ConnectionController::VIA_IS_END_MESSAGE]);
+            }
+            return $this->connectInLockedPlace($placeId, $ownerId, $a, $b, $via, $diagramId, $connectionId);
+        });
+    }
+
+    /**
+     * 結線を作る処理のうち、場所の行を押さえた後の部分（検査と、作る部分）。connect と insertCable が使う。
+     * $replacing を渡すと、その結線（両端が $a と $b のもの）のポートは空いているとみなし、検査がすべて通った後で、
+     * 新しい結線を作る直前に消す（ロックする読みを、書き込みより先に済ませるため）
+     *
+     * @param End $a
+     * @param End $b
+     * @param array{item_id:int}|array{definition_id:int, x:int, y:int}|null $via
+     * @return Written
+     */
+    private function connectInLockedPlace(int $placeId, int $ownerId, array $a, array $b, ?array $via, ?int $diagramId, ?int $replacing): array
+    {
+        $viaItemId = $via['item_id'] ?? null;
+        $viaDefinitionId = $via['definition_id'] ?? null;
+        $cableDefinitionOk = $viaDefinitionId === null || $this->isOwnCable($viaDefinitionId, $ownerId);
+        $items = $this->itemsIn($placeId, array_values(array_filter([$a['item_id'], $b['item_id'], $viaItemId])));
+        $ports = $this->portsById([$a['port_id'], $b['port_id']]);
+
+        $e = [];
+        $portA = self::end($a, $items, $ports);
+        $portB = self::end($b, $items, $ports);
+        if ($portA === null) {
+            $e['a'] = self::END_MESSAGE;
+        }
+        if ($portB === null) {
+            $e['b'] = self::END_MESSAGE;
+        }
+        if ($diagramId !== null && !$this->diagramItems()->diagramInLockedPlace($diagramId, $placeId)) {
+            $e['diagram_id'] = ItemInput::DIAGRAM_MESSAGE;
+        }
+        $cablePorts = null;
+        if ($viaItemId !== null) {
+            $cable = $items[$viaItemId] ?? null;
+            $cablePorts = $cable === null ? null : $this->cablePorts($cable);
+            if ($cablePorts === null) {
+                $e['via'] = self::VIA_MESSAGE;
+            } elseif ($this->touching($placeId, $viaItemId) !== []) {
+                $e['via'] = self::VIA_BUSY_MESSAGE;
+            }
+        } elseif ($viaDefinitionId !== null) {
+            $cablePorts = $cableDefinitionOk ? $this->twoPorts($viaDefinitionId) : null;
+            if ($cablePorts === null) {
+                $e['via'] = self::VIA_MESSAGE;
+            }
+        }
+        if ($e !== [] || $portA === null || $portB === null) {
+            throw new InvalidConnection($e);
+        }
+        if ($this->isTaken($a, $replacing) || $this->isTaken($b, $replacing)) {
+            throw new PortTaken('ポートに結線があります');
+        }
+
+        if ($replacing !== null) {
+            $this->pdo->prepare('DELETE FROM connections WHERE id = ? AND place_id = ?')->execute([$replacing, $placeId]);
+        }
+        if ($via === null || $cablePorts === null) {
+            return ['connections' => [$this->insert($placeId, $a, $b)], 'item_id' => null];
+        }
+        $createdId = null;
+        if ($viaDefinitionId !== null) {
+            $createdId = $this->createCable($placeId, $ownerId, $viaDefinitionId);
+            if ($diagramId !== null) {
+                // 図は、上でこの場所のものだと確かめてある
+                $this->diagramItems()->addInLockedPlace($diagramId, $placeId, $createdId, (int) $via['x'], (int) $via['y']);
+            }
+        }
+        $cableId = $createdId ?? (int) $viaItemId;
+        [$forA, $forB] = PortMatch::cableEnds($portA, $portB, $cablePorts);
+        return [
+            'connections' => [
+                $this->insert($placeId, $a, ['item_id' => $cableId, 'port_id' => $forA]),
+                $this->insert($placeId, ['item_id' => $cableId, 'port_id' => $forB], $b),
+            ],
+            'item_id' => $createdId,
+        ];
+    }
+
+    /**
+     * 汎用の定義の写しから作った実物で、名前も長さの上書きも入っていないか。
+     * 実物の行は、ロックなしで読む（場所の行のロックの後なので、最新の内容。実物の書き換えは、場所の行のロックの後に行われる）。
+     * 定義の行（実物の定義と、その取り込み元）は FOR SHARE で押さえて読む
+     *
+     * @param PlacedItem $item
+     */
+    private function isPlainGenericCopy(int $placeId, array $item): bool
+    {
+        $st = $this->pdo->prepare('SELECT 1 FROM items WHERE id = ? AND place_id = ? AND name IS NULL AND cable_length_cm IS NULL');
+        $st->execute([$item['id'], $placeId]);
+        $plain = $st->fetchColumn() !== false;
+        $st = $this->pdo->prepare(
+            'SELECT g.generic_key FROM definitions d JOIN definitions g ON g.id = d.source_definition_id WHERE d.id = ? FOR SHARE'
+        );
+        $st->execute([$item['definition_id']]);
+        $key = $st->fetchColumn();
+        return $plain && $key !== false && $key !== null;
     }
 
     /** 自分の、種類がケーブルの定義か（隠したものも使える）。定義の行を FOR SHARE で押さえる */
@@ -397,13 +538,13 @@ final class Connections
         ], $st->fetchAll(\PDO::FETCH_ASSOC));
     }
 
-    /** そのポートが、a_* の列か b_* の列に、すでに現れるか @param End $end */
-    private function isTaken(array $end): bool
+    /** そのポートが、a_* の列か b_* の列に、すでに現れるか（$except の結線は数えない） @param End $end */
+    private function isTaken(array $end, ?int $except): bool
     {
         $st = $this->pdo->prepare(
-            'SELECT 1 FROM connections WHERE (a_item_id = ? AND a_port_id = ?) OR (b_item_id = ? AND b_port_id = ?) LIMIT 1'
+            'SELECT 1 FROM connections WHERE ((a_item_id = ? AND a_port_id = ?) OR (b_item_id = ? AND b_port_id = ?)) AND id <> ? LIMIT 1'
         );
-        $st->execute([$end['item_id'], $end['port_id'], $end['item_id'], $end['port_id']]);
+        $st->execute([$end['item_id'], $end['port_id'], $end['item_id'], $end['port_id'], $except ?? 0]);
         return $st->fetchColumn() !== false;
     }
 

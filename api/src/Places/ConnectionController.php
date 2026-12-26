@@ -13,7 +13,7 @@ use App\Http\Request;
 use App\Http\Response;
 
 /**
- * 結線の API（つなぐ、外す、ケーブルを替える）。
+ * 結線の API（つなぐ、外す、ケーブルを替える、直接つなぐに変える、直接の線にケーブルをはさむ）。
  * ほかの人の場所、実物、結線は、あることも教えない（無いものと同じ 404）。持ち主を確かめてから本文を読む。
  * 本文の中の実物、ポート、ケーブルの定義が、この場所・自分のものでないときは、どれも同じ 422（あるかどうかを教えない）。
  *
@@ -128,11 +128,74 @@ final class ConnectionController
         return Response::json($this->result($written, $with['definition_id'] ?? null));
     }
 
+    /** 直接つなぐに変える。本文は無し（空か {}） */
+    public function bypass(Request $request, string $itemId): Response
+    {
+        $viewerId = $this->viewer($request);
+        $item = $this->items->find(Ids::path($itemId));
+        if ($item === null || $this->places->ownedBy($item['place_id'], $viewerId) === null) {
+            throw self::notFound();
+        }
+        $body = trim($request->body) === '' ? [] : $request->json();
+        if ($body !== []) {
+            throw ItemInput::invalid(['body' => self::UNKNOWN_KEY_MESSAGE]);
+        }
+        $done = $this->write(fn (): array => $this->connections->bypass($item['id'], $viewerId));
+        return Response::json([
+            'connections' => $this->connections->byIds([$done['connection']]),
+            'removed_item_id' => $done['removed_item_id'],
+        ]);
+    }
+
+    /**
+     * 直接の線に、ケーブルをはさむ。本文は {"item_id"} か {"definition_id","x","y"} と、diagram_id
+     * （definition_id のときは必須。item_id のときは任意で、送られたら確かめる）。応答は、つなぐ API と同じ形
+     */
+    public function insertCable(Request $request, string $connectionId): Response
+    {
+        $viewerId = $this->viewer($request);
+        $id = Ids::path($connectionId);
+        $placeId = $this->connections->placeIdOf($id);
+        if ($placeId === null || $this->places->ownedBy($placeId, $viewerId) === null) {
+            throw self::notFound();
+        }
+        $body = $request->json();
+
+        $e = [];
+        $keys = array_map('strval', array_keys($body));
+        $via = null;
+        if (array_diff($keys, ['item_id', 'definition_id', 'x', 'y', 'diagram_id']) !== []) {
+            $e['body'] = self::UNKNOWN_KEY_MESSAGE;
+        } else {
+            // diagram_id を除いた残りが、つなぐ API の via と同じ形（auto は上で知らない項目になる）
+            try {
+                $via = self::via(array_diff_key($body, ['diagram_id' => true]));
+            } catch (\InvalidArgumentException $ex) {
+                $e['via'] = $ex->getMessage();
+            }
+        }
+        $diagramId = null;
+        try {
+            $diagramId = ItemInput::diagramId($body['diagram_id'] ?? null);
+            if ($diagramId === null && isset($via['definition_id'])) {
+                $e['diagram_id'] = ItemInput::DIAGRAM_MESSAGE;
+            }
+        } catch (\InvalidArgumentException $ex) {
+            $e['diagram_id'] = $ex->getMessage();
+        }
+        if ($e !== [] || $via === null || isset($via['auto'])) {
+            throw ItemInput::invalid($e);
+        }
+        $written = $this->write(fn (): array => $this->connections->insertCable($id, $viewerId, $via, $diagramId));
+        return Response::json($this->result($written, $via['definition_id'] ?? null), 201);
+    }
+
     /**
      * 書き込みの例外を、応答の誤りにする
      *
-     * @param \Closure(): Written $fn
-     * @return Written
+     * @template T
+     * @param \Closure(): T $fn
+     * @return T
      */
     private function write(\Closure $fn): array
     {

@@ -142,6 +142,70 @@ final class ConnectionLockOrderTest extends PlaceCase
         });
     }
 
+    public function testBypassLocksPlaceFirst(): void
+    {
+        $this->assertLocksPlaceFirst(static function (Connections $c, array $f): void {
+            $c->bypass($f['cable'], $f['owner']);
+        });
+    }
+
+    public function testInsertCableLocksPlaceFirst(): void
+    {
+        $whole = $this->wholeOf($this->f['place']);
+        $this->assertLocksPlaceFirst(static function (Connections $c, array $f) use ($whole): void {
+            $c->insertCable($f['connection'], $f['owner'], ['definition_id' => $f['cableDef'], 'x' => 0, 'y' => 0], $whole);
+        });
+    }
+
+    public function testBypassReadsAfterThePlaceLock(): void
+    {
+        // ケーブルのもう一方の端を、スティックにつなぐ（両端がつながる）
+        $this->connections($this->pdo)->connect(
+            $this->f['place'],
+            $this->f['owner'],
+            ['item_id' => $this->f['stick'], 'port_id' => $this->f['stickPort']],
+            ['item_id' => $this->f['cable'], 'port_id' => $this->portRowIds($this->f['cableDef'])[1]],
+            null,
+        );
+        $second = RecordingPdo::open();
+        $this->connections($second)->bypass($this->f['cable'], $this->f['owner']);
+        $this->assertReadsAfterPlaceLock($second->sqls, '/FROM items i JOIN definitions d ON d\.id = i\.definition_id/');
+    }
+
+    public function testInsertCableReadsAfterThePlaceLock(): void
+    {
+        $direct = $this->connections($this->pdo)->connect(
+            $this->f['place'],
+            $this->f['owner'],
+            ['item_id' => $this->f['tv'], 'port_id' => $this->f['tvPort']],
+            ['item_id' => $this->f['stick'], 'port_id' => $this->f['stickPort']],
+            null,
+        )['connections'][0];
+        $second = RecordingPdo::open();
+        $this->connections($second)->insertCable($direct, $this->f['owner'], ['definition_id' => $this->f['cableDef'], 'x' => 0, 'y' => 0], $this->wholeOf($this->f['place']));
+        $this->assertReadsAfterPlaceLock($second->sqls, '/FROM connections WHERE id = \? AND place_id = \?/');
+    }
+
+    /**
+     * トランザクションの最初の文が場所の行の FOR UPDATE で、対象の読み直しと、定義の FOR SHARE の読みは、その後にある
+     *
+     * @param list<string> $sqls
+     */
+    private function assertReadsAfterPlaceLock(array $sqls, string $reread): void
+    {
+        $all = implode("\n", $sqls);
+        $begin = array_search('BEGIN', $sqls, true);
+        $this->assertIsInt($begin, $all);
+        $in = array_slice($sqls, $begin + 1);
+        $this->assertMatchesRegularExpression('/FROM places p WHERE p\.id = \? AND p\.owner_id = \? FOR UPDATE/', $in[0], $all);
+        $rereads = array_keys(array_filter($in, static fn (string $s): bool => preg_match($reread, $s) === 1));
+        $this->assertNotSame([], $rereads, $all);
+        $this->assertGreaterThan(0, min($rereads), $all);
+        $shares = array_keys(array_filter($in, static fn (string $s): bool => preg_match('/FROM definitions .*FOR SHARE/s', $s) === 1));
+        $this->assertNotSame([], $shares, $all);
+        $this->assertGreaterThan(0, min($shares), $all);
+    }
+
     /** @return array{0:list<array<string,mixed>>, 1:list<array<string,mixed>>} */
     private function snapshot(): array
     {
