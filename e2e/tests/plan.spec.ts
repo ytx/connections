@@ -698,7 +698,7 @@ test('幅 390：家具や実物をタップして選ぶと、パネルが開き�
 
   for (const [name, heading] of [
     ['家具: 棚', '家具: 棚'],
-    ['実物: PC', '機器: PC'],
+    ['実物: PC', '機器 PC'],
   ] as const) {
     // パネルを閉じて、全体を収め直す（前の回で、選んだものを見せるために図が動いている）
     await closeSheet(page)
@@ -761,7 +761,7 @@ test('家具や実物を引いて動かすだけでは、パネルを開かな�
 
   for (const [name, heading] of [
     ['家具: 棚', '家具: 棚'],
-    ['実物: PC', '機器: PC'],
+    ['実物: PC', '機器 PC'],
   ] as const) {
     const b = planBox(page, name)
     const before = await boxAt(b)

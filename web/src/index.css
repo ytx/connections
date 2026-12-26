@@ -2132,6 +2132,14 @@ input[type='checkbox'] {
   box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.25);
 }
 
+/* 広い幅の帯では、ボタンの右の端にそろえる（帯の右寄りにあるので、左にそろえると、画面の右の端からはみ出すことがある） */
+@media (min-width: 768px) {
+  .app-bar-tools .pick-menu-popup {
+    right: 0;
+    left: auto;
+  }
+}
+
 .pick-menu-popup ul {
   margin: 0;
   padding: 0;

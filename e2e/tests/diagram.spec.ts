@@ -721,7 +721,7 @@ test('箱を引いて動かすだけでは、パネルを開かない。同じ�
       await expect.poll(async () => (await boxAt(pc)).y).toBeGreaterThan(0)
     },
     empty: '図の中の箱か線を選んでください',
-    heading: '機器: PC',
+    heading: '機器 PC',
   })
   // 選んだまま「一覧」へ移る（幅 390 では、たたむ）→ 同じ箱を押し直す → また「選択」に切り替わって開く
   if (narrow) await closeSheet(page)
