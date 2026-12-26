@@ -509,7 +509,7 @@ API の規模が小さく、FTP でのデプロイではファイルが少ない
   - 「足す」に、自分の定義の一覧（言葉と種類で絞る。置く、開く）、「新しく登録する」、「探して取り込む」（汎用の定義が先頭。ほかの人の定義）を出す。
   - 定義の登録・編集・内容・取り込みの差分は、図の上のモーダルに出す（決定）。狭い画面では、画面いっぱい。閉じると、元の図とパネルに戻る。書きかけがあるときは、閉じる前に確かめる。
   - 配置図の「足す」にも、定義の一覧・登録・探すを出す。配置図でも、定義から新しい実物を作れる（決定。2026-12-26）。作った実物は、いま見ている部屋に置かれる。結線図には載らない（後から、結線図の「足す」で載せる）。ケーブルの定義は、配置図では置けない（ケーブルは、部屋に置くものではないため。5.7 節）。
-  - 配置図から作るときの API（私の判断）：`POST /places/{id}/items` の本文で、`diagram_id`（と `x`、`y`）の代わりに、`placement`（`PUT /items/{id}/placement` の本文と同じ形。`room_id`、`x_cm`、`y_cm`、`rotation`、`height_cm`）を送れる。`diagram_id` と `placement` は、どちらか 1 つ（両方・どちらも無い → 422 `fields.body`）。実物を作り、同じトランザクションで、部屋に置く。どの結線図にも載せない。ケーブルの定義は 422（`fields.definition_id`、文「ケーブルは、部屋には置けません」）。部屋と位置の検査は、`PUT /items/{id}/placement` と同じ処理を使い（判定を 2 か所に持たない）、誤りの欄と文も同じ。置くのに失敗したときは、実物も作らない。
+  - 配置図から作るときの API（私の判断）：`POST /places/{id}/items` の本文で、`diagram_id`（と `x`、`y`）の代わりに、`placement`（`PUT /items/{id}/placement` の本文と同じ形。`room_id`、`x_cm`、`y_cm`、`rotation`、`height_cm`）を送れる。`diagram_id` と `placement` は、どちらか 1 つ（両方・どちらも無い → 422 `fields.body`。どちらも無いときは、`diagram_id` の欄も付く（区切り 7 からの応答を保つため））。実物を作り、同じトランザクションで、部屋に置く。どの結線図にも載せない。ケーブルの定義は 422（`fields.definition_id`、文「ケーブルは、部屋には置けません」）。部屋と位置の検査は、`PUT /items/{id}/placement` と同じ処理を使い（判定を 2 か所に持たない）、誤りの欄と文も同じ。置くのに失敗したときは、実物も作らない。
   - 定義のフォームと取り込みの画面は、開いたときに読み込む（区切り 8 の作りのまま）。
 - **古い URL（私の判断）**：`/places`、`/definitions…`、`/catalog`、`/account` は、図のページへ送る。定義を開く URL（`/definitions/{id}`）は、図のページで、その定義のモーダルを開いた形にする。
   - 送り先は、`/` も含めて、最後に開いていた図（`cx.last`）。そのうえで、`/account` は `?m=settings`、`/places` は `?m=places`、`/definitions/new` は `?m=def-new`、`/definitions/{id}` は `?m=def:{id}`、`/definitions/{id}/edit` は `?m=def-edit:{id}`、`/definitions/{id}/merge` は `?m=def-merge:{id}` を付ける。`/definitions` と `/catalog` は、パネルの「足す」のタブを開いた形にする。
@@ -613,7 +613,7 @@ MySQL。主なテーブルは次のとおり。列の細部は計画の段階で
   - 図に載せるは `POST /diagrams/{id}/items`、本文は `{"items":[{"id":1,"x":0,"y":0}]}`（1〜300 件）。すでに載っているものは、位置を変えずに、そのまま通す（部屋からまとめて載せるとき、重なりを気にしなくてよいように）。別の場所の実物、ほかの人の実物は、422（`fields.items`）で全部を取り消す。外すは `DELETE /diagrams/{id}/items/{itemId}`。載っていなければ 404。
   - 実物を作る `POST /places/{id}/items` と、ケーブルをはさんでつなぐ `POST /places/{id}/connections`（`via` に `definition_id` があるとき）は、本文の一番上に `diagram_id` を取り、作った実物を、その図に載せる。区切り 7 の途中までは任意（無ければ、これまでどおり）で、`items` の結線図の位置の列を消すときに必須にする。別の場所の図、ほかの人の図は、422（`fields.diagram_id`）。
   - 区切り 7 の Task 6 で、`items` の結線図での位置の列（`diagram_x`、`diagram_y`）を消した（`0017`）。結線図での位置は `diagram_items` だけが持つ。実物の応答と graph の実物は、`x`、`y` を持たない。場所ごとの位置の保存 `PUT /places/{id}/layout` は無くした（404。位置の保存は `PUT /diagrams/{id}/layout`）。
-  - `POST /places/{id}/items` は、`diagram_id`、`x`、`y`（その図の上の位置）が必須。一番上の段の知らないキーは 422（`fields.body`）。`POST /places/{id}/connections` は、`via` に `definition_id` があるとき `diagram_id` が必須（無い・`null` は 422 `fields.diagram_id`）。ケーブルを作らないとき（`via` が `null` か `{item_id}`）は任意で、送られたときは、場所の行のロックの後に、この場所の図かを確かめる（誤りは同じ 422）（私の判断）。
+  - `POST /places/{id}/items` は、`diagram_id`、`x`、`y`（その図の上の位置）が必須（区切り 9 から、`placement` を代わりに送れる（5.14 節））。一番上の段の知らないキーは 422（`fields.body`）。`POST /places/{id}/connections` は、`via` に `definition_id` があるとき `diagram_id` が必須（無い・`null` は 422 `fields.diagram_id`）。ケーブルを作らないとき（`via` が `null` か `{item_id}`）は任意で、送られたときは、場所の行のロックの後に、この場所の図かを確かめる（誤りは同じ 422）（私の判断）。
   - ケーブルを替える `POST /items/{id}/swap` で、定義から作った替わりのケーブルは、同じトランザクションの中で、元のケーブルが載っている図の全部に載せる（位置は 5.6 節）。画面は、載せる要求を別に送らない（私の判断）。
 - 更新の API は PUT を使う。確認用の環境で、PUT、PATCH、DELETE がアプリまで届くことを確かめた（2026-12-23。モジュール版）（私の判断）。
 - 実物が指すのは、必ず自分の定義。ほかの人の定義を使うときは、先に取り込む。
