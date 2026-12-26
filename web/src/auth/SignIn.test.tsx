@@ -24,6 +24,13 @@ beforeEach(() => {
 })
 
 describe('SignIn', () => {
+  test('ロゴは飾りの画像（アプリの名前を、見出しに続けて 2 度読み上げない）', () => {
+    load.mockReturnValue(new Promise(() => {}))
+    const { container } = render(<SignIn clientId="cid" busy={false} onCredential={() => {}} />)
+    expect(screen.queryByRole('img')).toBeNull()
+    expect(container.querySelector('img.logo-full')).toHaveAttribute('alt', '')
+  })
+
   test('スクリプトを読めないと、文と「もう一度試す」が出る。押すと読み込みをやり直し、ボタンが出る', async () => {
     load.mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce(undefined)
     const user = userEvent.setup()

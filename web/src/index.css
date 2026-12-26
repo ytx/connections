@@ -2260,3 +2260,8 @@ input[type='checkbox'] {
   margin: 0;
   padding-left: 1.25rem;
 }
+
+/* 図のライブラリの表示（右下の「React Flow」）。黄色の --accent では浮くので、薄い文字の色にする */
+.react-flow__attribution a {
+  color: var(--muted);
+}

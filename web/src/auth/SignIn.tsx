@@ -50,7 +50,7 @@ export default function SignIn({ clientId, busy, onCredential }: Props) {
 
   return (
     <section className="sign-in">
-      <Logo size="full" />
+      <Logo size="full" alt="" />
       <p>家電・PC の結線を管理します。</p>
       {!clientId ? (
         <p className="notice">このサーバでは、Google ログインが設定されていません</p>
