@@ -1,9 +1,13 @@
-import { screen } from '@testing-library/react'
-import { Route, Routes } from 'react-router'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { failure, json, signedIn, stubApi } from '../test/definitions'
 import { placeOf } from '../test/places'
 import { renderWithProviders } from '../test/render'
+import { createQueryClient } from './queryClient'
+import { meKey } from './useMe'
 import Landing from './Landing'
 import { writeLast } from './lastOpened'
 import { useModal } from './useModal'
@@ -153,5 +157,37 @@ describe('Landing（最後に開いていた図へ送る）', () => {
     expect(await screen.findByText('モーダル settings')).toBeInTheDocument()
     expect(r.path()).toBe('/?m=settings')
     expect(screen.getByText('場所がありません')).toBeInTheDocument()
+  })
+
+  test('置き換えで移る：「戻る」で / に戻らず、その前のページへ戻る', async () => {
+    stubApi({ 'GET /api/places': () => json({ places }) })
+    const client = createQueryClient()
+    client.setQueryDefaults(meKey, { staleTime: Infinity })
+    client.setQueryData(meKey, signedIn)
+    function Back() {
+      const navigate = useNavigate()
+      const { pathname } = useLocation()
+      return (
+        <button type="button" onClick={() => void navigate(-1)}>
+          {`戻る ${pathname}`}
+        </button>
+      )
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/before', '/']} initialIndex={1}>
+          <Routes>
+            <Route path="/" element={<Landing />} />
+            <Route path="/before" element={<p>前のページ</p>} />
+            <Route path="/places/:id/*" element={<Arrived />} />
+          </Routes>
+          <Back />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    await screen.findByText('着いた')
+    expect(screen.getByRole('button', { name: '戻る /places/2' })).toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: '戻る /places/2' }))
+    expect(await screen.findByText('前のページ')).toBeInTheDocument()
   })
 })

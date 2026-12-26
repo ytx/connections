@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react'
+import { useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { failure, json, signedIn, stubApi } from '../test/definitions'
 import { graphOf, placeOf, roomOf } from '../test/places'
@@ -111,6 +112,39 @@ describe('AppShell（1 つの枠）', () => {
     const r = renderApp('/')
     await screen.findByText('にせものの図 2')
     expect(r.path()).toBe('/places/1/diagrams/1')
+  })
+
+  test('最後の部屋が消えていたら（Landing から来たとき）、その場所の配置図の入口へ移る', async () => {
+    writeLast({ place: 1, view: 'plan', id: 99 })
+    const r = renderApp('/')
+    await screen.findByText('にせものの配置図')
+    expect(r.path()).toBe('/places/1/plan/4')
+  })
+
+  test('Landing の印は、図が開けたら外す（後でその図が消えても、黙って入口へ移らない）。?m= とモーダルの印は残す', async () => {
+    writeLast({ place: 1, view: 'diagram', id: 2 })
+    stubApi({
+      'GET /api/places/1/graph': () => json(graphOf({ diagrams: [{ id: 1, name: '全体' }, { id: 2, name: '机' }] })),
+      'GET /api/places': () => json({ places: [placeOf({ id: 1 })] }),
+    })
+    const states: unknown[] = []
+    function StateProbe() {
+      states.push(useLocation().state)
+      return null
+    }
+    const r = renderWithProviders(
+      <>
+        <AppRoutes />
+        <StateProbe />
+      </>,
+      { route: '/account', me: signedIn, root: true },
+    )
+    expect(await screen.findByRole('dialog', { name: '設定' })).toBeInTheDocument()
+    // 送られた直後は印がある
+    await waitFor(() => expect(states).toContainEqual({ cxLanding: true }))
+    await waitFor(() => expect(states.at(-1)).toBeNull())
+    expect(r.path()).toBe('/places/1/diagrams/2?m=settings')
+    expect(screen.getByRole('dialog', { name: '設定' })).toBeInTheDocument()
   })
 
   test('直接開いた URL の無い図は、これまでどおり「結線図が見つかりません」', async () => {

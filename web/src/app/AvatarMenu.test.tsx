@@ -29,7 +29,11 @@ function rolesOf(menu: HTMLElement): string[] {
     const role = el.getAttribute('role')!
     if (role === 'separator') out.push('---')
     else if (role === 'group') out.push(`group:${el.getAttribute('aria-label')}`)
-    else out.push(el.textContent!.trim())
+    // 項目は、支援技術に読まれる名前で（「準備中」は説明なので、名前に入らない）
+    else {
+      const by = el.getAttribute('aria-labelledby')
+      out.push((by ? document.getElementById(by)! : el).textContent!.trim())
+    }
   }
   return out
 }
@@ -103,6 +107,9 @@ describe('AvatarMenu', () => {
       expect(item).toHaveAttribute('aria-disabled', 'true')
       expect(item).toHaveAttribute('title', '準備中')
       expect(item).toHaveAccessibleDescription('準備中')
+      // 「準備中」は、項目の中に見える文字で出す（名前には混ざらない）
+      expect(within(item).getByText('準備中')).toBeVisible()
+      expect(item).toHaveAccessibleName(name)
       await r.user.click(item)
       expect(screen.getByRole('menu')).toBeInTheDocument()
       item.focus()
@@ -131,6 +138,18 @@ describe('AvatarMenu', () => {
     expect(screen.getByRole('menuitem', { name: '日本語 / English' })).toHaveFocus()
     await r.user.keyboard('{End}')
     expect(screen.getByRole('menuitem', { name: 'ログアウト' })).toHaveFocus()
+  })
+
+  test('Tab を押すと、メニューの外へ出て閉じる。その後の Esc でも落ちない', async () => {
+    const r = renderMenu()
+    await r.user.click(r.button)
+    expect(screen.getByRole('menuitem', { name: '日本語 / English' })).toHaveFocus()
+    await r.user.keyboard('{Tab}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '外のボタン' })).toHaveFocus()
+    await r.user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(r.button).toHaveAttribute('aria-expanded', 'false')
   })
 
   test('Esc で閉じて、ボタンへ焦点。外を押しても閉じる', async () => {
@@ -240,6 +259,11 @@ describe('AvatarMenu', () => {
       unmount()
       const again = renderMenu({ me: withUser({ name: '', email: '' }) })
       expect(again.button).toHaveTextContent('?')
+    })
+
+    test('名前が空白だけなら、メールアドレスの頭の 1 文字（丸を空にしない）', () => {
+      const r = renderMenu({ me: withUser({ name: ' \u3000 ' }) })
+      expect(r.button.textContent).toBe('u')
     })
 
     test('頭の 1 文字は、サロゲートペアの文字を割らない', () => {

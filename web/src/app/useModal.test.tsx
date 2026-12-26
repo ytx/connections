@@ -69,6 +69,11 @@ describe('carryModal', () => {
     expect(carryModal('/places/1', '?m=nothing')).toBe('/places/1')
   })
 
+  test('行き先の # は残す', () => {
+    expect(carryModal('/places/1#x', '?m=settings')).toBe('/places/1?m=settings#x')
+    expect(carryModal('/places/1?only=usb#x', '?m=places')).toBe('/places/1?only=usb&m=places#x')
+  })
+
   test('行き先に ?m= があれば、そちらを残す', () => {
     expect(carryModal('/places/1?m=places', '?m=settings')).toBe('/places/1?m=places')
   })

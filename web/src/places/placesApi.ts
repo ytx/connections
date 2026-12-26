@@ -1,7 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { z } from 'zod/mini'
-import { apiFetch } from '../api/client'
-import { parse } from '../definitions/api'
+import { apiFetch, parse } from '../api/client'
 import { placeKeys } from './keys'
 import { Place } from './placeTypes'
 

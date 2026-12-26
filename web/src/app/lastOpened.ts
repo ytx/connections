@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import { diagramPath } from '../places/diagram/paths'
 import { planPath } from '../places/plan/paths'
 
@@ -47,4 +48,19 @@ export function useRememberLast(l: Last | null): void {
   useEffect(() => {
     if (place !== null && view !== null) writeLast({ place, view, id })
   }, [place, view, id])
+}
+
+// 送られた図・部屋が開けたら、Landing の印（FROM_LANDING）を、いまの履歴の項目から外す
+// （残すと、後でその図が消えたとき、「見つかりません」を出さずに、黙って入口へ移ってしまう）。
+// 同じ URL（検索の値、# を含む）へ置き換える。ほかの state（モーダルの印など）は残す
+export function useDropLandingMark(opened: boolean): void {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const state = location.state as Record<string, unknown> | null
+  const marked = opened && state?.[FROM_LANDING] === true
+  useEffect(() => {
+    if (!marked) return
+    const rest = Object.fromEntries(Object.entries(state ?? {}).filter(([k]) => k !== FROM_LANDING))
+    void navigate(location.pathname + location.search + location.hash, { replace: true, state: Object.keys(rest).length > 0 ? rest : null })
+  }, [marked, state, navigate, location.pathname, location.search, location.hash])
 }

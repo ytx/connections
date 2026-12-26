@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
-import { FROM_LANDING, useRememberLast } from '../../app/lastOpened'
+import { FROM_LANDING, useDropLandingMark, useRememberLast } from '../../app/lastOpened'
 import { codeOf } from '../../app/queryClient'
 import { carryModal } from '../../app/useModal'
 import { idFromParam } from '../../definitions/api'
@@ -78,6 +78,8 @@ export default function PlanPage() {
   const forwarding = params.roomId === undefined && (graph.data?.rooms.length ?? 0) > 0
   const shownId = graph.data?.rooms.find((r) => r.id === roomId)?.id ?? null
   useRememberLast(opened && !forwarding ? { place: id, view: 'plan', id: shownId } : null)
+  // 送られた図・部屋が開けたら、Landing の印を外す
+  useDropLandingMark(opened && shownId !== null)
 
   if (id === null || (graph.isError && codeOf(graph.error) === 'NOT_FOUND')) return <PlaceNotFound />
   if (graph.isError && !graph.data) {

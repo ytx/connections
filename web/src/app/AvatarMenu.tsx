@@ -19,8 +19,8 @@ const THEMES: { value: Theme; label: string }[] = [
 // アカウント名（名前が空なら、メールアドレス）
 const accountName = (user: User) => user.name || user.email
 
-// 丸の中に出す頭の 1 文字（名前、無ければメールアドレス、どちらも無ければ「?」）。サロゲートペアの文字を割らない
-const initialOf = (user: User) => Array.from(user.name || user.email)[0] ?? '?'
+// 丸の中に出す頭の 1 文字（前後の空白を除いた名前、無ければメールアドレス、どちらも無ければ「?」）。サロゲートペアの文字を割らない
+const initialOf = (user: User) => Array.from(user.name.trim() || user.email.trim())[0] ?? '?'
 
 // バージョンの短い形（release の先頭 7 文字。dev のときは dev）
 const versionText = (release: string | undefined) => `v ${release === undefined ? '…' : release.slice(0, 7)}`
@@ -43,14 +43,16 @@ type ItemProps = {
   icon?: IconType
   children: ReactNode
   onSelect?: () => void
-  // 押せない項目（説明は describedBy の要素）。焦点は入るが、押しても何も起きない
-  soonId?: string
+  // 押せない項目（準備中）。焦点は入る（説明を読めるように）が、押しても何も起きない。右の端に「準備中」を見える文字で出す
+  soon?: boolean
   busy?: boolean
 }
 
-// メニューの 1 項目（role="menuitem"）。焦点は矢印のキーで移す（Tab の順には入れない）
-function Item({ icon: Icon, children, onSelect, soonId, busy = false }: ItemProps) {
-  const inert = soonId !== undefined || busy
+// メニューの 1 項目（role="menuitem"）。焦点は矢印のキーで移す（Tab の順には入れない）。
+// 押せない項目の「準備中」は、説明（aria-describedby）として読ませ、名前（aria-labelledby）には混ぜない
+function Item({ icon: Icon, children, onSelect, soon = false, busy = false }: ItemProps) {
+  const id = useId()
+  const inert = soon || busy
   return (
     <button
       type="button"
@@ -58,14 +60,20 @@ function Item({ icon: Icon, children, onSelect, soonId, busy = false }: ItemProp
       tabIndex={-1}
       className="avatar-menu-item"
       aria-disabled={inert ? true : undefined}
-      aria-describedby={soonId}
-      title={soonId ? '準備中' : undefined}
+      aria-labelledby={soon ? `${id}-name` : undefined}
+      aria-describedby={soon ? `${id}-soon` : undefined}
+      title={soon ? '準備中' : undefined}
       onClick={() => {
         if (!inert) onSelect?.()
       }}
     >
       {Icon ? <Icon aria-hidden="true" focusable="false" /> : <span className="avatar-menu-icon" aria-hidden="true" />}
-      <span>{children}</span>
+      <span id={`${id}-name`}>{children}</span>
+      {soon && (
+        <span id={`${id}-soon`} className="avatar-menu-soon">
+          準備中
+        </span>
+      )}
     </button>
   )
 }
@@ -73,7 +81,6 @@ function Item({ icon: Icon, children, onSelect, soonId, busy = false }: ItemProp
 // 開いたメニューの中身（設計書 5.14 の並び）
 function MenuContent({ user, close }: { user: User; close: () => void }) {
   const headId = useId()
-  const soonId = useId()
   const release = useRelease()
   const [theme, setTheme] = useTheme()
   const modal = useModal()
@@ -87,7 +94,7 @@ function MenuContent({ user, close }: { user: User; close: () => void }) {
         <p className="small">{versionText(release)}</p>
       </div>
       <div role="menu" aria-label="アカウントのメニュー" aria-describedby={headId}>
-        <Item icon={IconLanguage} soonId={soonId}>
+        <Item icon={IconLanguage} soon>
           日本語 / English
         </Item>
         <div role="group" aria-label="配色" className="avatar-menu-group">
@@ -122,10 +129,10 @@ function MenuContent({ user, close }: { user: User; close: () => void }) {
           設定
         </Item>
         <div role="separator" />
-        <Item icon={IconManual} soonId={soonId}>
+        <Item icon={IconManual} soon>
           マニュアル
         </Item>
-        <Item icon={IconNotes} soonId={soonId}>
+        <Item icon={IconNotes} soon>
           リリースノート
         </Item>
         <div role="separator" />
@@ -133,9 +140,6 @@ function MenuContent({ user, close }: { user: User; close: () => void }) {
           ログアウト
         </Item>
       </div>
-      <span id={soonId} hidden>
-        準備中
-      </span>
       {failed && (
         <p role="alert" className="error">
           {messageFor(codeOf(leave.error))}

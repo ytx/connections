@@ -1,7 +1,6 @@
 import { lazy, Suspense, type ComponentType } from 'react'
 import { Link, Route, Routes, useParams } from 'react-router'
 import AppShell, { PlainFrame } from './AppShell'
-import Landing from './Landing'
 import LoadBoundary from './LoadBoundary'
 
 // 結線図のページ（React Flow を含む）は、開いたときに読み込む（最初に読み込む JavaScript を小さくする）
@@ -16,6 +15,19 @@ const CatalogPage = lazy(() => import('../definitions/CatalogPage'))
 const NewDefinitionPage = lazy(() => import('../definitions/DefinitionFormPage').then((m) => ({ default: m.NewDefinitionPage })))
 const EditDefinitionPage = lazy(() => import('../definitions/DefinitionFormPage').then((m) => ({ default: m.EditDefinitionPage })))
 const MergePage = lazy(() => import('../definitions/MergePage'))
+// 入口（最後の図へ送る）も、開いたときに読み込む（場所の一覧を待つので、読み込みの間の 1 回が増えても、待ち時間はほぼ同じ）
+const Landing = lazy(() => import('./Landing'))
+
+// 入口。道ごとに、受け止めの状態を分ける
+function LazyLanding({ modal }: { modal?: 'settings' | 'places' }) {
+  return (
+    <LoadBoundary key={`landing:${modal ?? ''}`} message="ページを表示できませんでした">
+      <Suspense fallback={<p>読み込み中…</p>}>
+        <Landing modal={modal} />
+      </Suspense>
+    </LoadBoundary>
+  )
+}
 
 // 場所の id と、結線図か配置図かごとに、受け止めの状態を分ける
 // （場所 1 で誤りになった後に、場所 2 へ、または配置図へ移ると、誤りの表示が消える。部屋や結線図を替えても分けない）
@@ -61,15 +73,15 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route element={<AppShell />}>
-        <Route index element={<Landing />} />
+        <Route index element={<LazyLanding />} />
         <Route path="places">
-          <Route index element={<Landing modal="places" />} />
+          <Route index element={<LazyLanding modal="places" />} />
           <Route path=":id" element={<LazyPlacePage page={DiagramPage} name="diagram" />} />
           <Route path=":id/diagrams/:diagramId" element={<LazyPlacePage page={DiagramPage} name="diagram" />} />
           <Route path=":id/plan" element={<LazyPlacePage page={PlanPage} name="plan" />} />
           <Route path=":id/plan/:roomId" element={<LazyPlacePage page={PlanPage} name="plan" />} />
         </Route>
-        <Route path="account" element={<Landing modal="settings" />} />
+        <Route path="account" element={<LazyLanding modal="settings" />} />
         <Route element={<PlainFrame />}>
           <Route path="definitions">
             <Route index element={<LazyDefinitionPage page={MyDefinitionsPage} name="list" />} />

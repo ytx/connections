@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
-import { FROM_LANDING, useRememberLast } from '../app/lastOpened'
+import { FROM_LANDING, useDropLandingMark, useRememberLast } from '../app/lastOpened'
 import { codeOf } from '../app/queryClient'
 import { carryModal } from '../app/useModal'
 import { idFromParam } from '../definitions/api'
@@ -108,6 +108,8 @@ export default function DiagramPage() {
   const forwarding = params.diagramId === undefined && (graph.data?.diagrams.length ?? 0) > 0
   const shownId = graph.data?.diagrams.find((d) => d.id === diagramId)?.id ?? null
   useRememberLast(opened && !forwarding ? { place: id, view: 'diagram', id: shownId } : null)
+  // 送られた図・部屋が開けたら、Landing の印を外す
+  useDropLandingMark(opened && shownId !== null)
 
   // 位置の保存の失敗も、図が消されていないかを確かめる（recheck は、保存の取り直しを待つ refresh を使うので、後で作る）
   const recheckRef = useRef(() => {})

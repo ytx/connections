@@ -281,6 +281,14 @@ main {
   opacity: 1;
 }
 
+/* 押せない項目の右の端の「準備中」（小さな薄い文字） */
+.avatar-menu-soon {
+  flex: none;
+  margin-left: auto;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
 .avatar-menu-item[aria-checked='true'] {
   font-weight: 600;
 }

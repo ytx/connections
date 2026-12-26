@@ -1,6 +1,5 @@
 import { z } from 'zod/mini'
-import { apiFetch } from '../../api/client'
-import { parse } from '../../definitions/api'
+import { apiFetch, parse } from '../../api/client'
 import { Furniture, Item, type FurnitureUpdate, type NewFurniture, type PlacementInput } from '../types'
 
 // 配置図の編集の API（家具を足す・変える・消す、実物を置く・外す）。配置図の編集と一緒に、後から読み込む

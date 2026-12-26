@@ -56,7 +56,19 @@ test('アバターのメニュー：アカウント名とバージョン。押�
   const box = (await menu.boundingBox())!
   expect(box.x).toBeGreaterThanOrEqual(0)
   expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
-  for (const item of await menu.getByRole('menuitem').all()) expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  const items = [...(await menu.getByRole('menuitem').all()), ...(await menu.getByRole('menuitemradio').all())]
+  expect(items).toHaveLength(8)
+  for (const item of items) expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  // 押せない 3 つは、右の端に「準備中」を見える文字で出し、名前と同じ 1 行に収める
+  for (const name of ['日本語 / English', 'マニュアル', 'リリースノート']) {
+    const item = menu.getByRole('menuitem', { name, exact: true })
+    await expect(item).toHaveAccessibleDescription('準備中')
+    const soon = item.getByText('準備中', { exact: true })
+    await expect(soon).toBeVisible()
+    const [ib, sb] = [(await item.boundingBox())!, (await soon.boundingBox())!]
+    expect(ib.height).toBeLessThan(52)
+    expect(ib.x + ib.width - (sb.x + sb.width)).toBeLessThan(24)
+  }
 
   await menu.getByRole('menuitemradio', { name: 'ダーク' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
