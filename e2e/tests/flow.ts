@@ -276,10 +276,41 @@ export async function openDefinition(page: Page, title: string): Promise<Locator
   return dialog(page, title)
 }
 
-// 幅 768 px 未満では、押せる高さが 44 px 以上（指で押せる大きさ）。広い画面では確かめない
+// 押せる範囲の縦の長さ（px）。要素の横の真ん中で、上下に 1 px ずつ、その点の一番上の要素（elementFromPoint）が、
+// この要素か、その中のもの（::after などの疑似要素も、この要素として返る）かを調べて数える
+export async function pressableHeight(l: Locator): Promise<number> {
+  return l.evaluate((el) => {
+    // 押せる範囲は、要素の上下にはみ出す。画面の端で切れないよう、真ん中へ
+    el.scrollIntoView({ block: 'center' })
+    const r = el.getBoundingClientRect()
+    const x = r.left + Math.min(r.width / 2, 20)
+    let n = 0
+    for (let y = Math.floor(r.top - 40); y <= Math.ceil(r.bottom + 40); y++) {
+      const hit = document.elementFromPoint(x, y)
+      if (hit !== null && el.contains(hit)) n++
+    }
+    return n
+  })
+}
+
+// その点（要素の左上からの位置。負や、幅・高さを超えてもよい）で押したときに反応するもの（elementFromPoint）が、target か、その中のものか
+export async function hitsAt(base: Locator, at: { x: number; y: number }, target: Locator): Promise<boolean> {
+  await base.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  const box = await base.boundingBox()
+  if (!box) throw new Error('要素が描かれていません')
+  const handle = await target.elementHandle()
+  return base.page().evaluate(
+    ({ x, y, el }) => {
+      const hit = document.elementFromPoint(x, y)
+      return hit !== null && el !== null && el.contains(hit)
+    },
+    { x: box.x + at.x, y: box.y + at.y, el: handle },
+  )
+}
+
+// 幅 768 px 未満では、押せる範囲の縦の長さが 44 px 以上（指で押せる大きさ）。広い画面では確かめない
 export async function expectTouchHeight(l: Locator) {
   if ((l.page().viewportSize()?.width ?? 0) >= 768) return
   await expect(l).toBeVisible()
-  const box = await l.boundingBox()
-  expect(box?.height ?? 0, '押せる高さが 44 px 以上').toBeGreaterThanOrEqual(44)
+  expect(await pressableHeight(l), '押せる範囲の高さが 44 px 以上').toBeGreaterThanOrEqual(44)
 }

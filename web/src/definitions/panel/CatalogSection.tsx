@@ -125,7 +125,7 @@ export default function CatalogSection() {
                 <KindIcon kind={d.kind} />
                 <span className="def-row-text">
                   <ModalLink to={{ kind: 'def', id: d.id }} className="def-row-title" title={title} aria-describedby={metaId}>
-                    {title}
+                    <span className="def-row-title-text">{title}</span>
                   </ModalLink>
                   <span className="def-row-meta small">
                     <span id={metaId}>

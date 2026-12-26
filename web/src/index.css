@@ -2653,8 +2653,14 @@ input[type='checkbox'] {
   min-width: 0;
 }
 
-/* 長い題名は 2 行で切る（全文は title と、押して開く内容のモーダル） */
+/* 長い題名は 2 行で切る（全文は title と、押して開く内容のモーダル）。切るのは中の span（リンクの ::after で、
+   押せる範囲を広げるため。リンクに overflow:hidden を掛けると、::after も切られる） */
 .def-row-title {
+  display: block;
+  justify-self: start;
+}
+
+.def-row-title-text {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
@@ -2714,16 +2720,38 @@ input[type='checkbox'] {
   }
 }
 
-/* 「足す」の行の、開くリンク（題名）と「更新があります」は、狭い画面では指で押せる高さ（44px）にする */
+/* 「足す」の行の、開くリンク（題名）と「更新があります」は、狭い画面では、押せる範囲だけを 44px の高さに広げる
+   （見た目の大きさと、題名を 2 行で切る形は変えない。::after は、そのリンクとして押される）。
+   ::after は、リンクの縦の真ん中に、高さ max(リンクの高さ, 44px) で置く（上下に (44px − 高さ) ÷ 2 ずつはみ出す）。
+   押せる範囲どうしが重ならないよう、行の上下の余白（12px）と、札のある行の題名と札の間（22px）を空ける
+   （題名 1 行は約 26px で、はみ出しは約 9px。札は約 25px で、約 10px） */
 @media (max-width: 767.98px) {
-  .def-row-title {
-    min-height: 44px;
-    padding-block: 0.6rem;
+  .def-rows li {
+    padding-block: 0.75rem;
   }
 
+  .def-row-title,
   a.def-row-update {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
+    position: relative;
+  }
+
+  .def-row-title::after,
+  a.def-row-update::after {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: max(100%, 44px);
+    content: '';
+    transform: translateY(-50%);
+  }
+
+  a.def-row-update::after {
+    right: -4px;
+    left: -4px;
+  }
+
+  .def-row-text:has(.def-row-update) {
+    row-gap: 22px;
   }
 }

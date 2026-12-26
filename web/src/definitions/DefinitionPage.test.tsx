@@ -1,8 +1,8 @@
 import { fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { detailOf, failure, json, stubApi } from '../test/definitions'
 import { BASE, renderDefModal } from '../test/defModals'
-import { tellBehind, useBehindNotice } from './behindNotice'
+import { registerBehindPresenter, tellBehind, useBehindNotice } from './behindNotice'
 
 // 後ろ（「足す」の一覧）に出す知らせの、いまの値
 function getBehind() {
@@ -12,6 +12,13 @@ function getBehind() {
   tellBehind(null)
   return v
 }
+
+// 後ろに出す側（「足す」の一覧）がある形にする（無ければ、知らせは捨てられる）
+let unregister = () => {}
+beforeEach(() => {
+  unregister = registerBehindPresenter()
+})
+afterEach(() => unregister())
 
 function renderPage(search = '?m=def:1') {
   return renderDefModal(search)

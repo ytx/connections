@@ -9,7 +9,7 @@ import { unplacedText, type Outcome } from '../../places/outcome'
 import IconButton from '../../ui/IconButton'
 import { IconAdapter, IconAdd, IconCable, IconDevice, IconList, type IconType } from '../../ui/icons'
 import { definitionKeys, listMine } from '../api'
-import { dropShownBehind, showBehind, tellBehind, useBehindNotice, useShownBehind } from '../behindNotice'
+import { registerBehindPresenter, showBehind, tellBehind, useBehindNotice, useShownBehind } from '../behindNotice'
 import { formatDate, genericMark, kindLabel, matchesQuery, titleOf } from '../format'
 import KindIcon from '../KindIcon'
 import { KINDS, type Kind, type Summary } from '../types'
@@ -50,7 +50,7 @@ export default function DefinitionsSection({ onPlace, busy, cannotPlace, onFindO
   useEffect(() => {
     if (pending !== null && !modalOpen) showBehind(pathname)
   }, [pending, modalOpen, pathname])
-  useEffect(() => dropShownBehind, [])
+  useEffect(() => registerBehindPresenter(), [])
   const empty = mine.data?.length === 0
 
   const place = async (d: Summary) => {
@@ -131,7 +131,7 @@ export default function DefinitionsSection({ onPlace, busy, cannotPlace, onFindO
                     <KindIcon kind={d.kind} />
                     <span className="def-row-text">
                       <ModalLink to={{ kind: 'def', id: d.id }} className="def-row-title" title={title} aria-describedby={metaId}>
-                        {title}
+                        <span className="def-row-title-text">{title}</span>
                       </ModalLink>
                       <span className="def-row-meta small">
                         <span id={metaId}>

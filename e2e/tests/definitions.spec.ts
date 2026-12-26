@@ -1,5 +1,5 @@
-import { test, expect, createDefinition, createPlace, firstDiagram } from './fixtures'
-import { bar, defSection, dialog, expectTouchHeight, openDefinition, openDefinitions, sidePanel } from './flow'
+import { test, expect, HEADERS, createDefinition, createPlace, firstDiagram, getDefinition, updateDefinition } from './fixtures'
+import { bar, catalogSection, defRow, defSection, dialog, expectTouchHeight, hitsAt, openCatalog, openDefinition, openDefinitions, sidePanel } from './flow'
 
 // 定義は、結線図と配置図の左のパネルの「足す」から見る。内容・登録・変更は、図の上のモーダル（?m=def…）
 const EMPTY = 'まだ、定義がありません'
@@ -207,4 +207,55 @@ test('古い URL（/definitions/{id}）を直接開くと、最後の図の上�
   await expect(page.getByText('このサーバでは、Google ログインが設定されていません')).toBeVisible()
   await expect(dialog(page, '直接開く機器')).toHaveCount(0)
   expect(new URL(page.url()).pathname).toBe(path)
+})
+
+test('幅 390：「足す」の行は、題名を 2 行で切り（3 行目は見えない）、題名・「更新があります」・置くボタンの押せる範囲は 44 px 以上で、重ならない', async ({ page, other, signIn }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', '幅 390 だけ')
+  await signIn(page)
+  const long = `とても長い名前の多機能ドッキングステーション 前面 USB 付き 縦置きスタンド対応 壁掛け金具付き 予備の電源アダプタ同梱 ${testInfo.line}`
+  await createDefinition(page, { name: long })
+  // 更新のある写し（ほかの人の定義を取り込み、相手が直す）
+  await other.signIn()
+  const hub = `更新のあるハブ ${testInfo.line}`
+  const src = await createDefinition(other.page, { name: hub })
+  expect((await page.request.post(`/api/definitions/${src.id}/copy`, { headers: HEADERS })).status()).toBe(201)
+  const before = await getDefinition(other.page, src.id)
+  await updateDefinition(other.page, src.id, before.version, { name: `${hub} 新` })
+  const placeId = await createPlace(page, '居間')
+  await page.goto(`/places/${placeId}`)
+  await openDefinitions(page)
+
+  // 長い題名は 2 行で切る：リンクの中身の高さは、2 行ぶん（余白で 3 行目が覗かない）
+  const longLink = defRow(page, long).getByRole('link', { name: long, exact: true })
+  const lines = await longLink.evaluate((el) => el.clientHeight / parseFloat(getComputedStyle(el).lineHeight))
+  expect(lines).toBeGreaterThan(1.9)
+  expect(lines).toBeLessThan(2.1)
+  await expectTouchHeight(longLink)
+
+  // 更新のある行：題名、札、置くボタンの押せる範囲
+  const row = defRow(page, hub)
+  const title = row.getByRole('link', { name: hub, exact: true })
+  const update = row.getByRole('link', { name: `${hub}に更新があります。差分を確かめる`, exact: true })
+  const place = row.getByRole('button', { name: `${hub}を置く`, exact: true })
+  await expectTouchHeight(title)
+  await expectTouchHeight(update)
+  await expectTouchHeight(place)
+  const t = (await title.boundingBox())!
+  const u = (await update.boundingBox())!
+  const p = (await place.boundingBox())!
+  // 題名の真ん中 → 題名。札の上下の端から 4 px 外 → 札。置くボタンの真ん中 → 置くボタン
+  expect(await hitsAt(title, { x: Math.min(t.width / 2, 20), y: t.height / 2 }, title)).toBe(true)
+  expect(await hitsAt(update, { x: u.width / 2, y: -4 }, update)).toBe(true)
+  expect(await hitsAt(update, { x: u.width / 2, y: u.height + 4 }, update)).toBe(true)
+  expect(await hitsAt(place, { x: p.width / 2, y: p.height / 2 }, place)).toBe(true)
+  // 題名のすぐ下（札の押せる範囲との間）は、札でなく題名か、どちらでもない。札の真ん中は札
+  expect(await hitsAt(title, { x: Math.min(t.width / 2, 20), y: t.height + 2 }, update)).toBe(false)
+  expect(await hitsAt(update, { x: u.width / 2, y: u.height / 2 }, title)).toBe(false)
+
+  // 探すの行の題名も、押せる範囲が 44 px 以上
+  const section = await openCatalog(page)
+  await section.getByRole('searchbox', { name: '探す言葉' }).fill(hub)
+  await section.getByRole('button', { name: '探す', exact: true }).click()
+  await expectTouchHeight(catalogSection(page).getByRole('link', { name: `${hub} 新`, exact: true }))
+  await expect(defSection(page)).toBeAttached()
 })

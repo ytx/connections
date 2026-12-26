@@ -231,11 +231,19 @@ describe('「定義から置く」（自分の定義の一覧）', () => {
   })
 
   test('別の道（ほかの場所・図）で出した知らせは、出さない', async () => {
-    tellBehind('「メーカー X-1 USB ハブ」を消しました', '/places/9/diagrams/9')
     const r = renderPanels({ 'GET /api/definitions': () => json({ definitions: mine }) })
     await within(section()).findAllByRole('listitem')
+    act(() => tellBehind('「メーカー X-1 USB ハブ」を消しました', '/places/9/diagrams/9'))
     expect(within(section()).getByRole('status')).toHaveTextContent('')
     expect(r.path()).toBe(ROUTE)
+  })
+
+  test('知らせを書いたときに出す所（「足す」の一覧）が無ければ、捨てる（後から「足す」を開いても、古い知らせを出さない）', async () => {
+    // 例：「選択」のタブのリンクから開いた定義を消した
+    tellBehind('「メーカー X-1 USB ハブ」を消しました', ROUTE)
+    renderPanels({ 'GET /api/definitions': () => json({ definitions: mine }) })
+    await within(section()).findAllByRole('listitem')
+    expect(within(section()).getByRole('status')).toHaveTextContent('')
   })
 
   test('定義のモーダルが閉じた後の知らせ（定義を消しました）を、ここに出す。次に置くと消える', async () => {
