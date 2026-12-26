@@ -176,7 +176,8 @@ export async function openTab(page: Page, name: string) {
 // 幅 768 px 未満で、パネルが閉じている（選んだタブは保ったまま、aria-expanded="false"。中身は見えない）
 export async function expectSheetClosed(page: Page) {
   await expect(panelTabs(page).getByRole('tab', { selected: true })).toHaveAttribute('aria-expanded', 'false')
-  await expect(sidePanel(page).getByRole('tabpanel')).toHaveCount(0)
+  // 閉じたパネル（aside）は display:none（役目では探せない）。要素そのものが見えないことを確かめる
+  await expect(page.locator('aside.side-panel')).toBeHidden()
 }
 
 // 線を引くと、すぐつながる。合う汎用のケーブルがあれば、サーバが自動ではさみ、その線が「選択」に出る。

@@ -162,7 +162,7 @@ main {
   min-height: 0;
   max-width: none;
   margin: 0;
-  padding: 1.5rem max(1rem, calc((100% - 46rem) / 2)) 2rem;
+  padding: 1.5rem max(1rem, calc((100% - 46rem) / 2)) calc(2rem + env(safe-area-inset-bottom, 0px));
   overflow: auto;
 }
 
@@ -220,7 +220,7 @@ main {
   box-sizing: border-box;
   width: 16rem;
   max-width: calc(100vw - 1rem);
-  max-height: calc(100dvh - var(--bar-height) - 1rem);
+  max-height: calc(100dvh - var(--bar-top) - var(--bar-height) - 1rem);
   padding: 0.5rem;
   overflow-y: auto;
   white-space: normal;
@@ -2511,10 +2511,6 @@ input[type='checkbox'] {
   color: var(--accent);
   font-weight: 700;
   border-top-color: var(--accent);
-}
-
-.bottom-bar .side-panel-tabs [role='tab'][aria-expanded='false'] {
-  border-top-color: transparent;
 }
 
 /* 結線図の「選択」の「この図から外す」「直接つなぐに変える」（何が消え、何が残るかを、ボタンのそばに書く） */

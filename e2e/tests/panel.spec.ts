@@ -108,7 +108,7 @@ test('広い画面：図の枠は、帯とパネルを除いた残りの全部�
   // たたむ → 枠が画面の幅いっぱいに広がる。覚える（cx.panel）
   await closer(page).click()
   await expect(opener(page)).toBeVisible()
-  await expect(sidePanel(page).getByRole('tab')).toHaveCount(0)
+  await expect(page.locator('aside [role=tab]')).toHaveCount(0)
   await expect.poll(async () => (await rect(diagram(page))).width).toBeGreaterThan(open.width)
   await fills(diagram(page), 0)
   expect(await page.evaluate(() => localStorage.getItem('cx.panel'))).toBe('closed')
@@ -208,7 +208,7 @@ test('狭い画面：パネルは、下の帯の上に、下から出る。閉�
   // 図の枠は、上の帯の下から、下の帯の上まで、画面の幅いっぱい
   await expectSheetClosed(page)
   await expect(panelTab(page, '選択')).toBeVisible()
-  await expect(sidePanel(page).getByRole('tab')).toHaveCount(0)
+  await expect(page.locator('aside [role=tab]')).toHaveCount(0)
   const bb = await rect(bottomBar(page))
   near(bb.height, 56, '下の帯の高さ')
   near(bb.y + bb.height, viewport.height, '下の帯の下の端')
