@@ -27,6 +27,14 @@ final class DiagramEndpointTest extends PlaceCase
         return $this->pdo->query('SELECT * FROM diagrams ORDER BY id')->fetchAll(\PDO::FETCH_ASSOC);
     }
 
+    /** その場所の結線図の行（ログインのときにできた、ほかの場所の「全体」を除く） @return list<array<string,mixed>> */
+    private function diagramRowsIn(int $placeId): array
+    {
+        $st = $this->pdo->prepare('SELECT * FROM diagrams WHERE place_id = ? ORDER BY id');
+        $st->execute([$placeId]);
+        return $st->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
     /** @return list<array<string,mixed>> */
     private function diagramItemRows(): array
     {
@@ -48,7 +56,7 @@ final class DiagramEndpointTest extends PlaceCase
         $this->assertSame(['id', 'name'], array_keys($graph['diagrams'][0]));
         $this->assertSame('全体', $graph['diagrams'][0]['name']);
         $this->assertSame([], $graph['diagram_items']);
-        $rows = $this->diagramRows();
+        $rows = $this->diagramRowsIn($place['id']);
         $this->assertCount(1, $rows);
         $this->assertSame($place['id'], (int) $rows[0]['place_id']);
         $this->assertSame(['2026-01-01 01:00:00', '2026-01-01 01:00:00'], [$rows[0]['created_at'], $rows[0]['updated_at']]);
@@ -75,7 +83,7 @@ final class DiagramEndpointTest extends PlaceCase
         $graph = $this->graph($this->a['cookies'], $place['id']);
         // id の順
         $this->assertSame([['id' => $whole, 'name' => '全体'], $res->body['diagram'], $same->body['diagram'], $long->body['diagram']], $graph['diagrams']);
-        $row = $this->diagramRows()[1];
+        $row = $this->diagramRowsIn($place['id'])[1];
         $this->assertSame(['2026-01-02 00:00:00', '2026-01-02 00:00:00'], [$row['created_at'], $row['updated_at']]);
     }
 
@@ -115,7 +123,7 @@ final class DiagramEndpointTest extends PlaceCase
         $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
         $this->assertSame(['diagram' => ['id' => $id, 'name' => '配線']], $res->body);
         $this->assertSame([$res->body['diagram']], $this->graph($this->a['cookies'], $place['id'])['diagrams']);
-        $row = $this->diagramRows()[0];
+        $row = $this->diagramRowsIn($place['id'])[0];
         $this->assertSame(['2026-01-01 00:00:00', '2026-01-02 00:00:00'], [$row['created_at'], $row['updated_at']]);
         // 同じ内容でもう一度送っても 200
         $again = $this->call('PUT', "/diagrams/$id", ['name' => '配線'], $this->a['cookies']);
@@ -279,7 +287,11 @@ final class DiagramEndpointTest extends PlaceCase
         $this->onDiagram($this->diagram($place['id']), $item['id']);
         $this->onDiagram($this->wholeOf($keep['id']), $kept['id']);
         $this->assertSame(200, $this->call('DELETE', "/places/{$place['id']}", null, $this->a['cookies'])->status);
-        $this->assertSame([$keep['id']], array_map('intval', array_column($this->diagramRows(), 'place_id')));
+        // 残るのは、ログインのときにできた 2 人の「自宅」の図と、残した場所の図
+        $this->assertSame(
+            [$this->firstPlaceOf($this->a['id']), $this->firstPlaceOf($this->b['id']), $keep['id']],
+            array_map('intval', array_column($this->diagramRows(), 'place_id')),
+        );
         $this->assertSame([$kept['id']], array_map('intval', array_column($this->diagramItemRows(), 'item_id')));
     }
 
@@ -295,9 +307,10 @@ final class DiagramEndpointTest extends PlaceCase
         $otherItem = $this->bareItem($this->b['cookies'], $other['id'], $otherDef['id']);
         $this->onDiagram($this->wholeOf($other['id']), $otherItem['id']);
 
+        $bFirst = $this->firstPlaceOf($this->b['id']);
         $this->assertSame(200, $this->call('DELETE', '/me', null, $this->a['cookies'])->status);
-        // 連鎖で、図と、図に載せた行も消える。ほかの人のものは残る
-        $this->assertSame([$other['id']], array_map('intval', array_column($this->diagramRows(), 'place_id')));
+        // 連鎖で、図と、図に載せた行も消える（ログインのときにできた「自宅」の図も）。ほかの人のものは残る
+        $this->assertSame([$bFirst, $other['id']], array_map('intval', array_column($this->diagramRows(), 'place_id')));
         $this->assertSame([$otherItem['id']], array_map('intval', array_column($this->diagramItemRows(), 'item_id')));
     }
 
@@ -313,7 +326,9 @@ final class DiagramEndpointTest extends PlaceCase
         }
         $this->assertSame(200, $this->call('DELETE', "/items/{$gone['id']}", null, $this->a['cookies'])->status);
         $this->assertSame([$kept['id'], $kept['id']], array_map('intval', array_column($this->diagramItemRows(), 'item_id')));
-        $this->assertSame(2, $this->rows('diagrams'));
+        // 図は消えない（この場所の 2 枚と、ログインのときにできた 2 人の「自宅」の図）
+        $this->assertCount(2, $this->diagramRowsIn($place['id']));
+        $this->assertSame(4, $this->rows('diagrams'));
     }
 
     // ---- ロックの順（RoomLockOrderTest と同じ形） ----

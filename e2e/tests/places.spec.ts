@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { test, expect, addItem, createDefinition, createPlace } from './fixtures'
+import { test, expect, addItem, createDefinition, createPlace, HEADERS } from './fixtures'
 import { barMenu } from './flow'
 
 const EMPTY = '場所を作ると、機器を置いて、つなげます'
@@ -12,7 +12,10 @@ test('場所を作り、結線図へ進み、一覧に戻る', async ({ page, si
   await signIn(page)
   await page.goto('/places')
   await expect(page.getByRole('heading', { name: '場所', level: 1 })).toBeVisible()
-  await expect(page.getByText(EMPTY)).toBeVisible()
+  // ログインのときに、場所「自宅」が 1 つできている（場所が無い状態は、もう起きない）
+  await expect(row(page, '自宅')).toHaveCount(1)
+  await expect(row(page, '自宅')).toContainText('実物 0 個')
+  await expect(page.getByText(EMPTY)).toHaveCount(0)
 
   await page.getByRole('textbox', { name: '場所の名前' }).fill('居間')
   await page.getByRole('button', { name: '場所を作る' }).click()
@@ -27,6 +30,7 @@ test('場所を作り、結線図へ進み、一覧に戻る', async ({ page, si
   await expect(page).toHaveURL(/\/places$/)
   await expect(row(page, '居間')).toHaveCount(1)
   await expect(row(page, '居間')).toContainText('実物 0 個')
+  await expect(row(page, '自宅')).toHaveCount(1)
   await expect(page.getByText(EMPTY)).toHaveCount(0)
 })
 
@@ -55,9 +59,28 @@ test('名前を変える。消す', async ({ page, signIn }) => {
   await expect(page.getByText('この場所の実物 2 個と、その結線も消えます')).toBeVisible()
   await page.getByRole('button', { name: '削除を確定する' }).click()
   await expect(row(page, '書斎')).toHaveCount(0)
-  await expect(page.getByText(EMPTY)).toBeVisible()
+  await expect(row(page, '自宅')).toHaveCount(1)
+  await expect(page.getByText(EMPTY)).toHaveCount(0)
   const res = await page.request.get(`/api/places/${placeId}/graph`)
   expect(res.status()).toBe(404)
+})
+
+test('最後の場所は、消せない', async ({ page, signIn }) => {
+  await signIn(page)
+  await page.goto('/places')
+  await expect(row(page, '自宅')).toHaveCount(1)
+  const home = row(page, '自宅')
+  await home.getByRole('button', { name: '削除する' }).click()
+  await page.getByRole('button', { name: '削除を確定する' }).click()
+  // サーバが 409 LAST_PLACE で断る。画面は誤りを出し、場所は残る（画面の文は区切り 9 の後の Task で決める）
+  await expect(home.getByRole('alert')).toBeVisible()
+  await page.reload()
+  await expect(row(page, '自宅')).toHaveCount(1)
+  const list = await (await page.request.get('/api/places')).json()
+  expect(list.places.map((p: { name: string }) => p.name)).toEqual(['自宅'])
+  const res = await page.request.delete(`/api/places/${list.places[0].id}`, { headers: HEADERS })
+  expect(res.status()).toBe(409)
+  expect((await res.json()).error.code).toBe('LAST_PLACE')
 })
 
 test('ほかの人の場所は、見つからない', async ({ page, other, signIn }) => {

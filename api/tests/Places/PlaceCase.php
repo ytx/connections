@@ -16,6 +16,14 @@ abstract class PlaceCase extends ApiCase
         return $res->body['place'];
     }
 
+    /** ログインのときにできた、その人の最初の場所（「自宅」）の id。無ければ 0 */
+    protected function firstPlaceOf(int $ownerId): int
+    {
+        $st = $this->pdo->prepare('SELECT MIN(id) FROM places WHERE owner_id = ?');
+        $st->execute([$ownerId]);
+        return (int) $st->fetchColumn();
+    }
+
     /** 場所の最初の結線図（場所を作るとできる「全体」）の id。図が無ければ 0 */
     protected function wholeOf(int $placeId): int
     {

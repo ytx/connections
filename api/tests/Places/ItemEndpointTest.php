@@ -69,7 +69,9 @@ final class ItemEndpointTest extends PlaceCase
         $this->assertSame([['diagram_id' => $whole, 'item_id' => $item['id'], 'x' => 120, 'y' => -40]], $graph['diagram_items']);
         $row = $this->itemRows()[0];
         $this->assertSame([(string) $place['id'], '2026-01-01 00:01:00', '2026-01-01 00:01:00'], [(string) $row['place_id'], $row['created_at'], $row['updated_at']]);
-        $this->assertSame(1, $this->call('GET', '/places', null, $this->a['cookies'])->body['places'][0]['item_count']);
+        // 一覧の、この場所の実物の数（ログインのときにできた「自宅」は 0 のまま）
+        $counts = array_column($this->call('GET', '/places', null, $this->a['cookies'])->body['places'], 'item_count', 'id');
+        $this->assertSame([$this->firstPlaceOf($this->a['id']) => 0, $place['id'] => 1], $counts);
     }
 
     public function testSameDefinitionTwice(): void
@@ -321,14 +323,18 @@ final class ItemEndpointTest extends PlaceCase
 
     public function testCreateRequiresDiagram(): void
     {
-        // 結線図での位置は、図の行にしか無いので、載せる図は必須（無い・null は 422。実物は作られない）
+        // 結線図での位置は、図の行にしか無いので、載せる図は必須（無い・null は 422。実物は作られない）。
+        // 区切り 9 から、diagram_id も placement も無いときは、どちらか 1 つを求める文（body）も付く
         $place = $this->place($this->a['cookies']);
         $def = $this->create($this->a['cookies']);
         $body = ['definition_id' => $def['id'], 'name' => null, 'x' => 0, 'y' => 0, 'cable_length_cm' => null];
-        foreach (['無い' => $body, 'null' => $body + ['diagram_id' => null]] as $label => $sent) {
+        foreach ([
+            '無い' => [$body, ['diagram_id' => 'この場所の結線図を選んでください', 'body' => self::ONE_OF_MESSAGE]],
+            'null' => [$body + ['diagram_id' => null], ['diagram_id' => 'この場所の結線図を選んでください']],
+        ] as $label => [$sent, $fields]) {
             $res = $this->call('POST', "/places/{$place['id']}/items", $sent, $this->a['cookies']);
             $this->assertError($res, 422, 'VALIDATION');
-            $this->assertSame(['diagram_id' => 'この場所の結線図を選んでください'], $res->body['error']['fields'], $label);
+            $this->assertSame($fields, $res->body['error']['fields'], $label);
         }
         $this->assertSame(0, $this->rows('items'));
         $this->assertSame([], $this->diagramItemRows());
@@ -384,5 +390,221 @@ final class ItemEndpointTest extends PlaceCase
         // 実物は作られない
         $this->assertSame(0, $this->rows('items'));
         $this->assertSame([], $this->diagramItemRows());
+    }
+
+    // ---- 配置図から作る（placement つき。区切り 9） ----
+
+    private const ONE_OF_MESSAGE = '載せる結線図（diagram_id）か、置く部屋（placement）の、どちらか 1 つを送ってください';
+
+    /** @param array<string,mixed> $over placement の値 @return array<string,mixed> placement つきの本文 */
+    private static function inRoom(int $definitionId, int $roomId, array $over = []): array
+    {
+        return [
+            'definition_id' => $definitionId,
+            'name' => null,
+            'placement' => array_replace(['room_id' => $roomId, 'x_cm' => 120, 'y_cm' => 80, 'rotation' => 90, 'height_cm' => 72.5], $over),
+        ];
+    }
+
+    public function testCreateInRoom(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $room = $this->room($this->a['cookies'], $place['id']);
+        $def = $this->create($this->a['cookies']);
+        $this->clock->advance(60);
+        $body = self::inRoom($def['id'], $room['id']);
+        $body['name'] = ' 机のハブ ';
+        $body['cable_length_cm'] = null;
+        $res = $this->call('POST', "/places/{$place['id']}/items", $body, $this->a['cookies']);
+        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $item = $res->body['item'];
+        // 応答は、これまでの形（item と definition）。item に、置いた位置が入る
+        $this->assertSame(
+            ['id' => $item['id'], 'definition_id' => $def['id'], 'name' => '机のハブ', 'cable_length_cm' => null,
+                'room_id' => $room['id'], 'plan_x_cm' => 120, 'plan_y_cm' => 80, 'rotation' => 90, 'height_cm' => 72.5],
+            $item,
+        );
+        $this->assertSame($def['id'], $res->body['definition']['id']);
+        $this->assertSame(['入力', '出力 1'], array_column($res->body['definition']['ports'], 'label'));
+        // どの結線図にも載らない
+        $this->assertSame([], $this->diagramItemRows());
+        $graph = $this->graph($this->a['cookies'], $place['id']);
+        $this->assertSame([$item], $graph['items']);
+        $this->assertSame([], $graph['diagram_items']);
+        $row = $this->itemRows()[0];
+        $this->assertSame([(string) $place['id'], '2026-01-01 00:01:00', '2026-01-01 00:01:00'], [(string) $row['place_id'], $row['created_at'], $row['updated_at']]);
+        // 後から、結線図に載せられる
+        $whole = $this->wholeOf($place['id']);
+        $res = $this->call('POST', "/diagrams/$whole/items", ['items' => [['id' => $item['id'], 'x' => 10, 'y' => 20]]], $this->a['cookies']);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame([[$whole, $item['id'], 10, 20]], $this->diagramItemRows());
+    }
+
+    public function testCreateInRoomAdapterAndOmittedKeys(): void
+    {
+        // アダプタも置ける。name と cable_length_cm は省いてもよい
+        $place = $this->place($this->a['cookies']);
+        $room = $this->room($this->a['cookies'], $place['id']);
+        $adapter = $this->create($this->a['cookies'], ['kind' => 'adapter', 'name' => '変換']);
+        $res = $this->call('POST', "/places/{$place['id']}/items", ['definition_id' => $adapter['id'], 'placement' => self::inRoom(0, $room['id'], ['height_cm' => null])['placement']], $this->a['cookies']);
+        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame([$room['id'], null], [$res->body['item']['room_id'], $res->body['item']['height_cm']]);
+    }
+
+    public function testCreateNeedsDiagramOrPlacementButNotBoth(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $room = $this->room($this->a['cookies'], $place['id']);
+        $def = $this->create($this->a['cookies']);
+        $both = self::inRoom($def['id'], $room['id']) + ['diagram_id' => $this->wholeOf($place['id']), 'x' => 0, 'y' => 0];
+        $res = $this->call('POST', "/places/{$place['id']}/items", $both, $this->a['cookies']);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertSame(['body' => self::ONE_OF_MESSAGE], $res->body['error']['fields']);
+        $res = $this->call('POST', "/places/{$place['id']}/items", ['definition_id' => $def['id'], 'name' => null], $this->a['cookies']);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertSame(self::ONE_OF_MESSAGE, $res->body['error']['fields']['body'] ?? null);
+        $this->assertSame(0, $this->rows('items'));
+    }
+
+    public function testCableCannotBeCreatedInRoom(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $room = $this->room($this->a['cookies'], $place['id']);
+        $cable = $this->cable($this->a['cookies']);
+        $res = $this->call('POST', "/places/{$place['id']}/items", self::inRoom($cable['id'], $room['id']), $this->a['cookies']);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertSame(['definition_id' => 'ケーブルは、部屋には置けません'], $res->body['error']['fields']);
+        $this->assertSame(0, $this->rows('items'));
+    }
+
+    public function testCreateInRoomNeedsMyDefinition(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $room = $this->room($this->a['cookies'], $place['id']);
+        $theirs = $this->create($this->b['cookies']);
+        foreach ([$theirs['id'], 999999, '1', null] as $definitionId) {
+            $body = self::inRoom(0, $room['id']);
+            $body['definition_id'] = $definitionId;
+            $res = $this->call('POST', "/places/{$place['id']}/items", $body, $this->a['cookies']);
+            $this->assertError($res, 422, 'VALIDATION');
+            $this->assertSame(['definition_id' => '自分の定義を選んでください'], $res->body['error']['fields']);
+        }
+        $this->assertSame(0, $this->rows('items'));
+    }
+
+    public function testCreateInRoomOfAnotherPlaceOrPersonIsTheSame422(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $other = $this->place($this->a['cookies'], '実家');
+        $theirs = $this->place($this->b['cookies']);
+        $def = $this->create($this->a['cookies']);
+        $responses = [];
+        foreach ([
+            '別の場所の部屋' => $this->room($this->a['cookies'], $other['id'])['id'],
+            'ほかの人の部屋' => $this->room($this->b['cookies'], $theirs['id'])['id'],
+            '無い部屋' => 999999,
+        ] as $label => $roomId) {
+            $res = $this->call('POST', "/places/{$place['id']}/items", self::inRoom($def['id'], $roomId), $this->a['cookies']);
+            $this->assertError($res, 422, 'VALIDATION');
+            $responses[$label] = $res->body;
+        }
+        $this->assertSame(['error' => ['code' => 'VALIDATION', 'message' => '入力を確かめてください', 'fields' => ['room_id' => 'この場所の部屋を選んでください']]], $responses['無い部屋']);
+        foreach ($responses as $label => $body) {
+            $this->assertSame($responses['無い部屋'], $body, $label);
+        }
+        // 実物は残らない
+        $this->assertSame(0, $this->rows('items'));
+    }
+
+    public function testCreateOutsideRoomIsRejectedLikePlacement(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $room = $this->room($this->a['cookies'], $place['id']);   // 400 × 300
+        $def = $this->create($this->a['cookies']);
+        $existing = $this->item($this->a['cookies'], $place['id'], $def['id']);
+        $before = $this->itemRows();
+        foreach ([[401, 100], [100, 301], [401, 301]] as [$x, $y]) {
+            $spot = ['room_id' => $room['id'], 'x_cm' => $x, 'y_cm' => $y, 'rotation' => 0, 'height_cm' => null];
+            $put = $this->call('PUT', "/items/{$existing['id']}/placement", $spot, $this->a['cookies']);
+            $this->assertError($put, 422, 'VALIDATION');
+            $res = $this->call('POST', "/places/{$place['id']}/items", ['definition_id' => $def['id'], 'placement' => $spot], $this->a['cookies']);
+            $this->assertError($res, 422, 'VALIDATION');
+            // PUT /items/{id}/placement と同じ欄と文
+            $this->assertSame($put->body, $res->body);
+        }
+        $this->assertSame(['x_cm' => '部屋の外に出ます'], $res->body['error']['fields']);
+        $this->assertSame($before, $this->itemRows());
+        $this->assertCount(1, $this->diagramItemRows());
+    }
+
+    /** @return array<string, array{0:mixed, 1:array<string,string>}> placement の値と、誤りの欄と文 */
+    public static function badPlacements(): array
+    {
+        $ok = ['room_id' => 0, 'x_cm' => 100, 'y_cm' => 100, 'rotation' => 0, 'height_cm' => null];
+        return [
+            '配列でない' => ['居間', ['placement' => '部屋に置く位置を送ってください']],
+            'null' => [null, ['placement' => '部屋に置く位置を送ってください']],
+            '並び' => [[1, 2], ['placement' => '部屋に置く位置を送ってください']],
+            '部屋が null' => [['room_id' => null], ['room_id' => 'この場所の部屋を選んでください']],
+            '高さが無い' => [array_diff_key($ok, ['height_cm' => 0]), ['height_cm' => 'この欄を送ってください']],
+            '向きが 45' => [['rotation' => 45] + $ok, ['rotation' => '向きは 0、90、180、270 のどれかで送ってください']],
+            '中の余計なキー' => [$ok + ['furniture_id' => 1], ['placement' => '知らない項目があります']],
+        ];
+    }
+
+    /** @param array<string,string> $fields */
+    #[\PHPUnit\Framework\Attributes\DataProvider('badPlacements')]
+    public function testCreateInRoomValidatesPlacement(mixed $placement, array $fields): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $room = $this->room($this->a['cookies'], $place['id']);
+        $def = $this->create($this->a['cookies']);
+        if (is_array($placement) && ($placement['room_id'] ?? null) === 0) {
+            $placement['room_id'] = $room['id'];
+        }
+        $res = $this->call('POST', "/places/{$place['id']}/items", ['definition_id' => $def['id'], 'placement' => $placement], $this->a['cookies']);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertSame($fields, $res->body['error']['fields']);
+        $this->assertSame(0, $this->rows('items'));
+    }
+
+    public function testCreateInRoomRejectsDiagramPosition(): void
+    {
+        // placement と一緒に、結線図の位置（x、y）は送れない
+        $place = $this->place($this->a['cookies']);
+        $room = $this->room($this->a['cookies'], $place['id']);
+        $def = $this->create($this->a['cookies']);
+        $res = $this->call('POST', "/places/{$place['id']}/items", self::inRoom($def['id'], $room['id']) + ['x' => 0, 'y' => 0], $this->a['cookies']);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertSame(['body' => '知らない項目があります'], $res->body['error']['fields']);
+        $this->assertSame(0, $this->rows('items'));
+    }
+
+    public function testCreateInRoomLimit(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $room = $this->room($this->a['cookies'], $place['id']);
+        $def = $this->create($this->a['cookies']);
+        $st = $this->pdo->prepare(
+            'INSERT INTO items (place_id, definition_id, name, cable_length_cm, created_at, updated_at)
+             VALUES (?, ?, NULL, NULL, ?, ?)'
+        );
+        for ($i = 0; $i < Items::MAX_PER_PLACE; $i++) {
+            $st->execute([$place['id'], $def['id'], '2026-01-01 00:00:00', '2026-01-01 00:00:00']);
+        }
+        $before = $this->itemRows();
+        $res = $this->call('POST', "/places/{$place['id']}/items", self::inRoom($def['id'], $room['id']), $this->a['cookies']);
+        $this->assertError($res, 409, 'TOO_MANY');
+        $this->assertSame('1 つの場所に置ける実物は 300 個までです', $res->body['error']['message']);
+        $this->assertSame($before, $this->itemRows());
+    }
+
+    public function testCreateInRoomOfOthersPlaceIsNotFound(): void
+    {
+        $theirs = $this->place($this->b['cookies']);
+        $room = $this->room($this->b['cookies'], $theirs['id']);
+        $def = $this->create($this->a['cookies']);
+        $this->assertError($this->call('POST', "/places/{$theirs['id']}/items", self::inRoom($def['id'], $room['id']), $this->a['cookies']), 404, 'NOT_FOUND');
+        $this->assertSame(0, $this->rows('items'));
     }
 }
