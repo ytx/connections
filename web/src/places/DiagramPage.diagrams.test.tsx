@@ -4,6 +4,7 @@ import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { failure, json, signedIn, stubApi, summaryOf } from '../test/definitions'
 import { connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, onDiagram, roomOf } from '../test/places'
+import { expectUniqueNames } from '../test/names'
 import { renderWithProviders } from '../test/render'
 import DiagramPage from './DiagramPage'
 import type { DiagramProps } from './diagram/Diagram'
@@ -248,6 +249,20 @@ describe('DiagramPage（結線図が何枚でも）', () => {
       diagram_id: 1,
       via: { auto: true, x: 150, y: 0 },
     })
+  })
+
+  test('「この図に無い実物」の一覧に、同じ名前のボタンが 2 つ無い（「（題名）を載せる」）。種類は印', async () => {
+    stubApi({
+      'GET /api/places/1/graph': () => json(twoDiagrams({ diagram_items: [onDiagram(1, 0, 0), onDiagram(2, 300, 0)] })),
+      'GET /api/places': () => json({ places: [] }),
+      'GET /api/definitions': () => json({ definitions: [] }),
+    })
+    const r = renderAt('/places/1/diagrams/2')
+    await r.user.click(await screen.findByRole('tab', { name: '足す' }))
+    const list = within(within(panel()).getByRole('region', { name: 'この図に無い実物' })).getAllByRole('list')[0]
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(list).getAllByRole('img', { name: '機器' })).toHaveLength(2)
+    expectUniqueNames(list)
   })
 
   test('「足す」に、この図に無い実物。1 つ載せると、見えている範囲の空いている所に置き、取り直す', async () => {

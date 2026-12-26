@@ -190,6 +190,19 @@ describe('TopBar', () => {
     ])
   })
 
+  test('結線図のメニューに、同じ名前の項目が 2 つ無い', async () => {
+    const r = renderBar({
+      diagrams: [
+        { id: 7, name: '全体' },
+        { id: 8, name: '書斎' },
+      ],
+      diagramId: 7,
+      route: '/places/3/diagrams/7',
+    })
+    await r.user.click(screen.getByRole('button', { name: /^結線図を選ぶ/ }))
+    expectUniqueNames(screen.getByRole('list', { name: '結線図を選ぶ' }))
+  })
+
   test('結線図のメニューの項目にも引き継ぐ', async () => {
     const r = renderBar({
       diagrams: [

@@ -141,9 +141,9 @@ type RowProps = {
 function PlaceRow({ place, current, only, mode, draft, setDraft, locked, onSelect, onOpen, onClose, onRenamed, onDeleted, onGone }: RowProps) {
   const client = useQueryClient()
   const id = useId()
-  // IconButton は ref を受けないので、包む要素から、焦点を戻すボタンを探す
-  const renameButton = useRef<HTMLSpanElement>(null)
-  const removeButton = useRef<HTMLSpanElement>(null)
+  // 焦点を戻すボタン
+  const renameButton = useRef<HTMLButtonElement>(null)
+  const removeButton = useRef<HTMLButtonElement>(null)
   const nameInput = useRef<HTMLInputElement>(null)
   const cancelRemove = useRef<HTMLButtonElement>(null)
   // 欄や確かめから戻ったとき、フォーカスを、開いたボタンに戻す
@@ -183,8 +183,8 @@ function PlaceRow({ place, current, only, mode, draft, setDraft, locked, onSelec
   useEffect(() => {
     if (mode === 'rename') nameInput.current?.focus()
     else if (mode === 'confirm') cancelRemove.current?.focus()
-    else if (returnTo.current === 'rename') renameButton.current?.querySelector('button')?.focus()
-    else if (returnTo.current === 'confirm') removeButton.current?.querySelector('button')?.focus()
+    else if (returnTo.current === 'rename') renameButton.current?.focus()
+    else if (returnTo.current === 'confirm') removeButton.current?.focus()
     returnTo.current = null
   }, [mode])
 
@@ -273,20 +273,17 @@ function PlaceRow({ place, current, only, mode, draft, setDraft, locked, onSelec
       </span>
       <span className="small">実物 {place.item_count} 個</span>
       <span className="place-actions">
-        <span ref={renameButton}>
-          <IconButton icon={IconEdit} label={`${place.name}の名前を変える`} busy={locked} onClick={() => open('rename')} />
-        </span>
-        <span ref={removeButton}>
-          <IconButton
-            icon={IconDelete}
-            label={`${place.name}を消す`}
-            danger
-            busy={locked}
-            disabled={only}
-            describedBy={only ? `${id}-only` : undefined}
-            onClick={() => open('confirm')}
-          />
-        </span>
+        <IconButton ref={renameButton} icon={IconEdit} label={`${place.name}の名前を変える`} busy={locked} onClick={() => open('rename')} />
+        <IconButton
+          ref={removeButton}
+          icon={IconDelete}
+          label={`${place.name}を消す`}
+          danger
+          busy={locked}
+          disabled={only}
+          describedBy={only ? `${id}-only` : undefined}
+          onClick={() => open('confirm')}
+        />
       </span>
       {only && (
         <span id={`${id}-only`} className="small place-row-wide place-only">

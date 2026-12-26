@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import ModalLink from '../../app/ModalLink'
 import KindIcon from '../../definitions/KindIcon'
 import IconButton from '../../ui/IconButton'
-import { IconClose, IconRotate } from '../../ui/icons'
+import { IconClose, IconFurniture, IconRotate } from '../../ui/icons'
 import DeleteButton from '../diagram/DeleteButton'
 import { usePlacePaths } from '../placePaths'
 import { unplacedText, type Outcome } from '../outcome'
@@ -120,7 +120,8 @@ function RotateFurniture({ furniture, plan, actions }: { furniture: Furniture; p
   return (
     <>
       <div className="actions">
-        <IconButton icon={IconRotate} label="90 度回す" busy={actions.busy} describedBy={described || undefined} onClick={() => void rotate()} />
+        {/* アイコンと文字（↻ だけでは「読み込み直す」とも読める。家具には向きの値が無い＝回すと幅と奥行きが入れ替わるので、「向き」は出さない） */}
+        <IconButton icon={IconRotate} label="90 度回す" showLabel busy={actions.busy} describedBy={described || undefined} onClick={() => void rotate()} />
         {riders > 0 && (
           <span id={`${id}-riders`} className="field-hint">
             上に載っている実物（{riders} 個）も、一緒に回ります
@@ -156,7 +157,7 @@ function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; 
       )}
       <div className="actions">
         <span>向き：{item.rotation} 度</span>
-        <IconButton icon={IconRotate} label="90 度回す" busy={actions.busy} onClick={() => void actions.rotateItem(item).then((o) => finish(o, false))} />
+        <IconButton icon={IconRotate} label="90 度回す" showLabel busy={actions.busy} onClick={() => void actions.rotateItem(item).then((o) => finish(o, false))} />
       </div>
       <HeightForm key={item.id} item={item} actions={actions} />
       <p className="field-hint">外しても、実物は消えません。結線図と結線は、そのまま残ります</p>
@@ -183,7 +184,7 @@ export default function PlanPanel({ graph, plan, selection, actions, onClose, pa
     else setError(outcome.ok ? null : unplacedText(outcome))
   }
 
-  // 見出し：実物は、種類の印（読み上げでは「機器」など）と名前。家具は「家具: 名前」（家具の印は無い）
+  // 見出し：印（読み上げでは「機器」「家具」など）と名前
   let heading: ReactNode
   let body
   if (selection.type === 'item') {
@@ -199,7 +200,14 @@ export default function PlanPanel({ graph, plan, selection, actions, onClose, pa
   } else {
     const furniture = plan.furniture.find((f) => f.id === selection.id)
     if (!furniture) return null
-    heading = `家具: ${furniture.name}`
+    heading = (
+      <>
+        <span className="kind-icon" role="img" aria-label="家具" title="家具">
+          <IconFurniture aria-hidden="true" focusable="false" />
+        </span>{' '}
+        {furniture.name}
+      </>
+    )
     body = (
       <>
         <FurnitureForm key={furniture.id} room={plan.room} furniture={furniture} actions={actions} />

@@ -29,6 +29,7 @@ export {
   Check as IconCheck,
   ArrowUp as IconUp,
   ArrowDown as IconDown,
+  Armchair as IconFurniture,
 } from 'lucide-react'
 
 export type { LucideIcon as IconType } from 'lucide-react'

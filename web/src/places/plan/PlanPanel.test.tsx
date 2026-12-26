@@ -66,10 +66,11 @@ describe('PlanPanel（実物）', () => {
     expect(within(panel).queryByText('大きさの登録がありません')).not.toBeInTheDocument()
     expect(within(panel).getByText('向き：0 度')).toBeInTheDocument()
     expect(within(panel).getByRole('link', { name: '結線図で見る' })).toHaveAttribute('href', '/places/1')
-    // 「90 度回す」はアイコンだけ（名前と title）
+    // 「90 度回す」は、↻ と文字。「向き：0 度」と同じ行
     const rotate = within(panel).getByRole('button', { name: '90 度回す' })
-    expect(rotate).toHaveAttribute('title', '90 度回す')
-    expect(rotate.textContent).toBe('')
+    expect(rotate).toHaveTextContent('90 度回す')
+    expect(rotate.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    expect(rotate.parentElement).toHaveTextContent('向き：0 度')
   })
 
   test('種類で絞っているとき、「結線図で見る」は ?only= を引き継ぐ', async () => {
@@ -231,7 +232,10 @@ describe('PlanPanel（家具）', () => {
     })
     const r = renderPanel({ type: 'furniture', id: 8 })
     const panel = await screen.findByRole('region', { name: '選んだもの' })
-    expect(within(panel).getByRole('heading', { name: '家具: 机' })).toBeInTheDocument()
+    expect(within(panel).getByRole('heading', { name: '家具 机' })).toBeInTheDocument()
+    // 見出しは、家具の印（読み上げ「家具」）と名前。「90 度回す」は ↻ と文字（↻ だけでは「読み込み直す」とも読めるため）
+    expect(within(within(panel).getByRole('heading')).getByRole('img', { name: '家具' })).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: '90 度回す' })).toHaveTextContent('90 度回す')
     expect(within(panel).getByLabelText('家具の名前')).toHaveValue('机')
     await r.user.click(within(panel).getByRole('button', { name: '家具を消す' }))
     expect(within(panel).getByText('この家具を消します。上の実物は、その場所に残ります')).toBeInTheDocument()

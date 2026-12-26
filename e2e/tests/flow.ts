@@ -176,7 +176,8 @@ export async function openTab(page: Page, name: string) {
 // 幅 768 px 未満で、パネルが閉じている（選んだタブは保ったまま、aria-expanded="false"。中身は見えない）
 export async function expectSheetClosed(page: Page) {
   await expect(panelTabs(page).getByRole('tab', { selected: true })).toHaveAttribute('aria-expanded', 'false')
-  // 閉じたパネル（aside）は display:none（役目では探せない）。要素そのものが見えないことを確かめる
+  // 閉じたパネル（aside）は display:none（役目では探せない）。要素はあって（toBeHidden は 0 個でも通るので、先に数を）、見えないことを確かめる
+  await expect(page.locator('aside.side-panel')).toHaveCount(1)
   await expect(page.locator('aside.side-panel')).toBeHidden()
 }
 

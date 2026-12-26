@@ -2843,8 +2843,14 @@ input[type='checkbox'] {
 }
 
 .def-kinds .icon-button.icon-button-labeled {
-  min-height: 36px;
   padding: 0 0.5rem;
+}
+
+/* 広い幅では、種類の切り替えの「すべて」を、アイコンだけのボタン（36 px）と同じ高さに（幅 768 px 未満は 44 px のまま） */
+@media (min-width: 768px) {
+  .def-kinds .icon-button.icon-button-labeled {
+    min-height: 36px;
+  }
 }
 
 /* 選んでいる種類は、地の色に加えて、下の太い線と太字（色だけで伝えない） */

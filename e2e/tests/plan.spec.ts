@@ -124,14 +124,14 @@ async function selectItem(page: Page, title: string) {
   await expect(panel(page).getByRole('heading', { name: `機器 ${title}` })).toBeVisible()
 }
 
-// 家具の箱を押して選ぶ（selectItem と同じ。見出しは「家具: 名前」）
+// 家具の箱を押して選ぶ（selectItem と同じ。見出しは「家具 名前」（家具の印と名前））
 async function selectFurniture(page: Page, name: string) {
   await closeSheet(page)
   await showFrame(plan(page))
   const b = planBox(page, `家具: ${name}`)
   await centerIn(plan(page), b)
   await b.click()
-  await expect(panel(page).getByRole('heading', { name: `家具: ${name}` })).toBeVisible()
+  await expect(panel(page).getByRole('heading', { name: `家具 ${name}` })).toBeVisible()
 }
 
 // 選んだ家具の「90 度回す」を押し、位置の保存（PUT /rooms/{id}/layout、1 回）の応答を待つ。送った本文を返す
@@ -202,7 +202,7 @@ test('部屋を作り、家具を足し、機器を置く。読み込み直し�
   await form.getByRole('button', { name: '家具を足す' }).click()
   expect((await added).status()).toBe(201)
   await expect(planBox(page, '家具: 机')).toBeVisible()
-  await expect(panel(page).getByRole('heading', { name: '家具: 机' })).toBeVisible()
+  await expect(panel(page).getByRole('heading', { name: '家具 机' })).toBeVisible()
 
   // 機器を 2 台置く（部屋の真ん中。机の上になる）
   for (const [title, added] of [
@@ -466,7 +466,7 @@ test('家具を回すと、大きさが入れ替わり、上の実物も中心�
   expect(at(monitor.item.id)).toEqual([300, 250, 0])
 
   // 図も、読み込み直した後も、その位置と大きさ（PC は 45 × 20 を入れ替えた 20 × 45）。家具は選ばれたまま
-  await expect(panel(page).getByRole('heading', { name: '家具: 机' })).toBeVisible()
+  await expect(panel(page).getByRole('heading', { name: '家具 机' })).toBeVisible()
   for (const reload of [false, true]) {
     if (reload) await page.reload()
     await expectFurnitureBox(page, '机', 130, 70, 60, 120)
@@ -697,7 +697,7 @@ test('幅 390：家具や実物をタップして選ぶと、パネルが開き�
   await openPlan(page, placeId, roomId, 1)
 
   for (const [name, heading] of [
-    ['家具: 棚', '家具: 棚'],
+    ['家具: 棚', '家具 棚'],
     ['実物: PC', '機器 PC'],
   ] as const) {
     // パネルを閉じて、全体を収め直す（前の回で、選んだものを見せるために図が動いている）
@@ -728,7 +728,7 @@ test('幅 390：家具を選んで「90 度回す」をタップできる。回�
   // 机をタップ → パネルが開き、机は縮んだ枠の中で押せる
   await centerIn(plan(page), desk)
   await desk.tap({ position: { x: 10, y: 10 } })
-  await expect(panel(page).getByRole('heading', { name: '家具: 机' })).toBeVisible()
+  await expect(panel(page).getByRole('heading', { name: '家具 机' })).toBeVisible()
   await expect(sidePanelOpen(page)).toBeVisible()
   await expect.poll(() => pressable(plan(page), desk), '机が、縮んだ図の枠の中に見えて、押せる').toBe(true)
 
@@ -760,7 +760,7 @@ test('家具や実物を引いて動かすだけでは、パネルを開かな�
   await openPlan(page, placeId, roomId, 1)
 
   for (const [name, heading] of [
-    ['家具: 棚', '家具: 棚'],
+    ['家具: 棚', '家具 棚'],
     ['実物: PC', '機器 PC'],
   ] as const) {
     const b = planBox(page, name)
