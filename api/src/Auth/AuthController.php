@@ -65,6 +65,11 @@ final class AuthController
         } catch (KeysUnavailable) {
             throw self::unavailable();
         }
+        // app: と dev: で始まる識別子は、アプリが自分で使う（汎用の定義の持ち主 app:generic、開発用の入口 dev:）。
+        // Google の識別子の形は決めつけず、この 2 つだけを、ほかのトークンの誤りと同じに断る
+        if (str_starts_with($claims['sub'], 'app:') || str_starts_with($claims['sub'], 'dev:')) {
+            throw new HttpError(401, 'INVALID_CREDENTIAL', 'ログインできませんでした');
+        }
         return $this->finishLogin($request, $claims['sub'], $claims['email'], $claims['name'], $claims['picture']);
     }
 

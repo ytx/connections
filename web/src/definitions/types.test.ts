@@ -15,6 +15,7 @@ const summary = {
   updated_at: '2026-01-01T00:00:00Z',
   import_count: 0,
   mine: true,
+  generic: false,
   hidden: false,
   source: null,
   my_copy_ids: [],
@@ -30,6 +31,7 @@ const detail = {
   updated_at: '2026-01-01T00:00:00Z',
   import_count: 2,
   mine: true,
+  generic: false,
   hidden: false,
   source: null,
   my_copy_ids: [],
@@ -51,6 +53,16 @@ describe('types', () => {
   test('Summary は、source が null でも、オブジェクトでも通る', () => {
     expect(Summary.safeParse(summary).success).toBe(true)
     expect(Summary.safeParse({ ...summary, source, mine: false, my_copy_ids: [3, 4] }).success).toBe(true)
+  })
+
+  test('generic は、Summary にも Detail にも必須の真偽', () => {
+    expect(Summary.safeParse({ ...summary, generic: true, mine: false }).success).toBe(true)
+    expect(Detail.safeParse({ ...detail, generic: true, mine: false }).success).toBe(true)
+    const { generic: _s, ...summaryWithout } = summary
+    const { generic: _d, ...detailWithout } = detail
+    expect(Summary.safeParse(summaryWithout).success).toBe(false)
+    expect(Detail.safeParse(detailWithout).success).toBe(false)
+    expect(Summary.safeParse({ ...summary, generic: 'yes' }).success).toBe(false)
   })
 
   test('Detail の item_count は、数か null。キーは必須', () => {

@@ -108,6 +108,14 @@ done
 if ! grep -Eq '^migrate: "applied":\[\]$' .rehearse-run2.log; then
   echo "2 回目の migrate が、何かを適用しました（何も適用しないはず）" >&2; rm -f .rehearse-run*.log; exit 1
 fi
+# 汎用の定義は、1 回目に一覧の件数だけ作られ、2 回目は何も変わらない
+generic_count="$(grep -cE "^[[:space:]]*'key' => '" api/src/Definitions/generic_definitions.php || true)"
+if ! grep -Fxq "generic: \"generic\":{\"created\":${generic_count},\"updated\":0,\"hidden\":0}" .rehearse-run1.log; then
+  echo "1 回目の migrate で、汎用の定義が ${generic_count} 件作られていません" >&2; rm -f .rehearse-run*.log; exit 1
+fi
+if ! grep -Fxq 'generic: "generic":{"created":0,"updated":0,"hidden":0}' .rehearse-run2.log; then
+  echo "2 回目の migrate で、汎用の定義が変わりました（何も変わらないはず）" >&2; rm -f .rehearse-run*.log; exit 1
+fi
 rm -f .rehearse-run*.log
 
 echo "== 設定ファイルの権限 =="

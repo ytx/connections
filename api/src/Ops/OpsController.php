@@ -24,6 +24,8 @@ final class OpsController
         private readonly \Closure $httpGet,
         /** @var array{default:string,ini:string} アプリが変える前の、ホストのタイムゾーン */
         private readonly array $serverTimezone,
+        /** @var \Closure(): array{created:int, updated:int, hidden:int} 汎用の定義を一覧に合わせる（GenericCatalog::sync） */
+        private readonly \Closure $genericSync,
     ) {
     }
 
@@ -38,7 +40,16 @@ final class OpsController
         } catch (MigrationError $e) {
             throw new HttpError(500, 'MIGRATION_FAILED', $e->migrationFile !== '' ? $e->migrationFile : $e->getMessage());
         }
-        return Response::json(['applied' => $applied, 'version' => $migrator->currentVersion()]);
+        $version = $migrator->currentVersion();
+        // テーブルの変更の後に、毎回、汎用の定義を合わせる。失敗しても、流し直せば同じ結果になる
+        try {
+            $generic = ($this->genericSync)();
+        } catch (\Throwable $e) {
+            // 汎用の定義の内容は利用者の情報ではないが、例外の種類と文だけを残す（スタックトレースは残さない）
+            error_log(preg_replace('/[\r\n]+/', ' ', sprintf('generic sync failed: %s: %s', $e::class, $e->getMessage())) ?? 'generic sync failed');
+            throw new HttpError(500, 'GENERIC_SYNC_FAILED', '汎用の定義を合わせられませんでした');
+        }
+        return Response::json(['applied' => $applied, 'version' => $version, 'generic' => $generic]);
     }
 
     /** 共用サーバの実際の設定を、外から調べる。設定の値や、サーバ上のパスは返さない */

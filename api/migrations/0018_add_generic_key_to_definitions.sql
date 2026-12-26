@@ -1,0 +1,1 @@
+ALTER TABLE definitions ADD COLUMN generic_key VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin NULL AFTER hidden_at, ADD UNIQUE KEY uq_definitions_generic_key (generic_key)

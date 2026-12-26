@@ -12,6 +12,7 @@ use App\Http\Response;
 /**
  * 定義の API（登録、表示、直す、消す、探す）。
  * ほかの人の定義についての応答には、持ち主を示すもの（owner_id など）と系統（source、copies）を入れない。
+ * 汎用の定義（GenericCatalog）は、generic の印だけを出す。
  *
  * @phpstan-import-type Row from Definitions
  * @phpstan-import-type ListRow from Definitions
@@ -201,13 +202,17 @@ final class DefinitionController
     }
 
     /**
-     * 直してよい定義。visible に加えて、持ち主でない → 403
+     * 直してよい定義。visible に加えて、汎用の定義 → 404、持ち主でない → 403
+     * （汎用の定義は、だれも直せない。直す相手として、無いものと同じに扱う）
      *
      * @return Row
      */
     public function owned(int $id, int $viewerId): array
     {
         $row = $this->visible($id, $viewerId);
+        if ($row['generic']) {
+            throw self::notFound();
+        }
         if ($row['owner_id'] !== $viewerId) {
             throw new HttpError(403, 'FORBIDDEN', 'この定義は直せません');
         }
@@ -271,6 +276,8 @@ final class DefinitionController
             'updated_at' => $r['updated_at'],
             'import_count' => $r['import_count'],
             'mine' => $mine,
+            // アプリが用意する汎用の定義か。持ち主を示すものは、これだけ（持ち主の id や名前は出さない）
+            'generic' => $r['generic'],
             'hidden' => $mine && $r['hidden'],
             'source' => $source,
             'my_copy_ids' => $mine ? [] : ($copyIds[$r['id']] ?? []),

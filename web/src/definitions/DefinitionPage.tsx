@@ -240,6 +240,11 @@ function DefinitionView({ raw }: { raw: string | undefined }) {
   return (
     <article>
       <h1 className="def-heading">{titleOf(d)}</h1>
+      {d.generic && (
+        <p className="def-badges">
+          <span className="badge">汎用</span>
+        </p>
+      )}
       {d.mine && (
         <div className="actions">
           <Link to={`/definitions/${d.id}/edit`} className="button-link">

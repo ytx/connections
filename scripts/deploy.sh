@@ -136,6 +136,8 @@ fetch() { # fetch <メソッド> <パス> [合言葉]: 状態コードを出力�
 code="$(fetch POST /api/_ops/migrate "$DEPLOY_TOKEN")"
 [ "$code" = 200 ] || post_fail "migrate（状態コード ${code:-000}）" "データベースは更新されていない（または途中までしか更新されていない）可能性があります。"
 echo "migrate: $(grep -o '"applied":\[[^]]*\]' "$out" || echo '適用した一覧を読み取れませんでした')"
+# 汎用の定義を合わせた件数（作った、直した、隠した）。応答のほかのキーは見ない
+echo "generic: $(grep -o '"generic":{[^}]*}' "$out" || echo '汎用の定義の件数を読み取れませんでした')"
 
 # 11. 外からの確認
 SMOKE_TOKEN="$DEPLOY_TOKEN" SMOKE_DEV_LOGIN=absent scripts/smoke.sh "$APP_URL" || post_fail "外からの確認（smoke）" "migrate は成功しています。"

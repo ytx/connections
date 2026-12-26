@@ -73,6 +73,25 @@ describe('DefinitionPage', () => {
     expect(screen.queryByRole('button', { name: '削除する' })).not.toBeInTheDocument()
   })
 
+  test('汎用の定義なら、見出しの下に「汎用」の印と「取り込む」。ほかの人の定義には印を出さない', async () => {
+    stubApi({
+      'GET /api/definitions/1': () =>
+        json({ definition: detailOf({ mine: false, generic: true, maker: '', model: '', name: 'HDMI ケーブル', item_count: null }) }),
+    })
+    renderPage()
+    await screen.findByRole('heading', { level: 1, name: 'HDMI ケーブル' })
+    expect(screen.getByText('汎用', { exact: true })).toHaveClass('badge')
+    expect(screen.getByRole('button', { name: '取り込む' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '変更する' })).not.toBeInTheDocument()
+  })
+
+  test('ふつうの定義には「汎用」の印を出さない', async () => {
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false }) }) })
+    renderPage()
+    await screen.findByRole('heading', { level: 1, name: 'メーカー X-1 USB ハブ' })
+    expect(screen.queryByText('汎用', { exact: true })).not.toBeInTheDocument()
+  })
+
   test('http(s) で始まらないリンクは、リンクにせず文字で出す。メモのタグも文字で出す', async () => {
     stubApi({
       'GET /api/definitions/1': () =>

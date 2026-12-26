@@ -183,3 +183,30 @@ test('取り込み済みの定義', async ({ page, other, signIn }, testInfo) =>
   await expect(page).toHaveURL(new RegExp(`/definitions/${copyId}$`))
   await expect(page.getByRole('link', { name: '変更する' })).toBeVisible()
 })
+
+test('汎用の定義を探して、取り込む', async ({ page, signIn }) => {
+  await signIn(page)
+  await page.goto('/catalog')
+  await page.getByRole('searchbox', { name: '探す言葉' }).fill('HDMI ケーブル')
+  await page.getByRole('button', { name: '探す' }).click()
+  // ほかのテストが同じ名前の定義を作っても、「汎用」の印のある行は 1 つ。汎用の定義は先頭に並ぶ
+  const generic = resultItems(page)
+    .filter({ has: page.getByText('汎用', { exact: true }) })
+    .filter({ has: page.getByRole('link', { name: 'HDMI ケーブル', exact: true }) })
+  await expect(generic).toHaveCount(1)
+  await expect(resultItems(page).first()).toContainText('汎用')
+  await generic.getByRole('link', { name: 'HDMI ケーブル', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'HDMI ケーブル' })).toBeVisible()
+  await expect(page.getByText('汎用', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: '変更する' })).toHaveCount(0)
+
+  const copyId = await importOpened(page)
+  await expect(page.getByRole('heading', { level: 1, name: 'HDMI ケーブル' })).toBeVisible()
+  // 写しは自分の定義。「汎用」の印は付かない
+  await expect(page.getByText('汎用', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('table').getByRole('row')).toHaveCount(3)
+
+  await page.goto('/definitions')
+  await expect(page.getByRole('link', { name: 'HDMI ケーブル', exact: true })).toHaveCount(1)
+  await expect(page.getByRole('link', { name: 'HDMI ケーブル', exact: true })).toHaveAttribute('href', `/definitions/${copyId}`)
+})

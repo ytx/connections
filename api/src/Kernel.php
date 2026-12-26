@@ -6,6 +6,7 @@ namespace App;
 use App\Auth\AuthController;
 use App\Definitions\DefinitionController;
 use App\Definitions\Definitions;
+use App\Definitions\GenericCatalog;
 use App\Definitions\ImportController;
 use App\Http\Guard;
 use App\Http\HttpError;
@@ -50,20 +51,10 @@ final class Kernel
         ?array $serverTimezone = null,
         ?\Closure $httpFetch = null,
         ?\Closure $clock = null,
+        /** @var ?\Closure(): list<array{key:string, input:array<string,mixed>}> 汎用の定義の一覧（テストで差し替える）。null ならファイルの一覧 */
+        ?\Closure $genericEntries = null,
     ) {
         $this->router = new Router();
-        $ops = new OpsController(
-            $config,
-            $pdoFactory,
-            $privateDir,
-            $httpGet ?? HttpGet::create(),
-            $serverTimezone ?? ['default' => date_default_timezone_get(), 'ini' => (string) ini_get('date.timezone')],
-        );
-        $this->router->add('POST', '/_ops/migrate', fn (Request $r, array $p): Response => $ops->migrate($r));
-        $this->router->add('GET', '/_ops/probe', fn (Request $r, array $p): Response => $ops->probe($r));
-        $this->router->add('POST', '/_ops/echo', fn (Request $r, array $p): Response => $ops->echo($r));
-        $this->router->add('GET', '/health', fn (Request $r, array $p): Response => $this->health());
-
         $clock ??= static fn (): \DateTimeImmutable => new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
         $this->sharedPdo = fn (): \PDO => $this->pdo ??= ($pdoFactory)();
         $auth = $this->auth = new AuthController($config, $this->sharedPdo, $privateDir, $clock, $httpFetch);
@@ -86,6 +77,21 @@ final class Kernel
         $repo = self::lazy(fn (): Definitions => new Definitions(($this->sharedPdo)(), $clock, $connectionRepo(), $itemRepo()));
         $definitions = self::lazy(fn (): DefinitionController => new DefinitionController($repo(), $auth));
         $imports = self::lazy(fn (): ImportController => new ImportController($repo(), $auth, $definitions(), $connectionRepo()));
+
+        // 運用の API。migrate は、テーブルの変更と、汎用の定義を合わせる処理を、同じ接続で行う
+        $ops = new OpsController(
+            $config,
+            $this->sharedPdo,
+            $privateDir,
+            $httpGet ?? HttpGet::create(),
+            $serverTimezone ?? ['default' => date_default_timezone_get(), 'ini' => (string) ini_get('date.timezone')],
+            fn (): array => (new GenericCatalog(($this->sharedPdo)(), $repo(), $genericEntries))->sync(),
+        );
+        $this->router->add('POST', '/_ops/migrate', fn (Request $r, array $p): Response => $ops->migrate($r));
+        $this->router->add('GET', '/_ops/probe', fn (Request $r, array $p): Response => $ops->probe($r));
+        $this->router->add('POST', '/_ops/echo', fn (Request $r, array $p): Response => $ops->echo($r));
+        $this->router->add('GET', '/health', fn (Request $r, array $p): Response => $this->health());
+
         $this->router->add('GET', '/definitions', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->list($r)));
         $this->router->add('POST', '/definitions', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->create($r)));
         $this->router->add('GET', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->show($r, $p['id'])));

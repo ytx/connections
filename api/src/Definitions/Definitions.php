@@ -21,8 +21,8 @@ use App\Places\Items;
  *
  * @phpstan-import-type Input from DefinitionInput
  * @phpstan-type RowPort array{id:int, port_key:string, label:string, shape:string, gender:string, standard:string, direction:string}
- * @phpstan-type Row array{id:int, owner_id:int, kind:string, maker:string, model:string, name:string, purchase_url:?string, manual_url:?string, memo:string, width_cm:?float, depth_cm:?float, height_cm:?float, cable_length_cm:?float, version:int, source_definition_id:?int, source_version:?int, import_count:int, hidden:bool, updated_at:string, ports:list<RowPort>}
- * @phpstan-type ListRow array{id:int, owner_id:int, kind:string, maker:string, model:string, name:string, version:int, source_definition_id:?int, source_version:?int, import_count:int, hidden:bool, updated_at:string, port_count:int}
+ * @phpstan-type Row array{id:int, owner_id:int, kind:string, maker:string, model:string, name:string, purchase_url:?string, manual_url:?string, memo:string, width_cm:?float, depth_cm:?float, height_cm:?float, cable_length_cm:?float, version:int, source_definition_id:?int, source_version:?int, import_count:int, hidden:bool, generic:bool, updated_at:string, ports:list<RowPort>}
+ * @phpstan-type ListRow array{id:int, owner_id:int, kind:string, maker:string, model:string, name:string, version:int, source_definition_id:?int, source_version:?int, import_count:int, hidden:bool, generic:bool, updated_at:string, port_count:int}
  */
 final class Definitions
 {
@@ -32,7 +32,7 @@ final class Definitions
 
     /** 一覧に使う列（ポートの数を含む） */
     private const LIST_COLUMNS = 'd.id, d.owner_id, d.kind, d.maker, d.model, d.name, d.version, d.source_definition_id, d.source_version,
-        d.import_count, d.hidden_at, d.updated_at,
+        d.import_count, d.hidden_at, d.generic_key, d.updated_at,
         (SELECT COUNT(*) FROM definition_ports p WHERE p.definition_id = d.id) AS port_count';
 
     /**
@@ -69,6 +69,71 @@ final class Definitions
             $this->lockOwnerUnderLimit($ownerId);
             return $this->insert($ownerId, $input, null, null);
         });
+    }
+
+    /**
+     * 汎用の定義を作る（GenericCatalog だけが使う）。持ち主は汎用の持ち主。上限の検査は create と同じ
+     *
+     * @param Input $input ポートは port_key を持つ（一覧のファイルの固定の値）
+     * @return int 新しい定義の id
+     * @throws TooManyDefinitions
+     */
+    public function createGeneric(int $ownerId, string $genericKey, array $input): int
+    {
+        return $this->transaction(function () use ($ownerId, $genericKey, $input): int {
+            $this->lockOwnerUnderLimit($ownerId);
+            return $this->insert($ownerId, $input, null, null, $genericKey);
+        });
+    }
+
+    /**
+     * 汎用の定義を、隠す、または隠すのをやめる。版番号と updated_at は変えない。
+     * 隠しても消さないので、写しと、その実物は壊れない（写しからは、取り込み元が見えなくなるだけ）
+     */
+    public function setGenericHidden(int $id, bool $hidden): void
+    {
+        $this->pdo->prepare('UPDATE definitions SET hidden_at = ? WHERE id = ? AND generic_key IS NOT NULL')
+            ->execute([$hidden ? $this->now() : null, $id]);
+    }
+
+    /**
+     * 汎用の定義の持ち主（users の google_sub = 'app:generic' の行。0019 が入れる）の id
+     *
+     * @throws \RuntimeException 行が無い
+     */
+    public function genericOwnerId(): int
+    {
+        $st = $this->pdo->prepare('SELECT id FROM users WHERE google_sub = ?');
+        $st->execute([GenericCatalog::OWNER_SUB]);
+        $id = $st->fetchColumn();
+        if ($id === false) {
+            throw new \RuntimeException('汎用の定義の持ち主の行がありません');
+        }
+        return (int) $id;
+    }
+
+    /**
+     * 自動ではさむ候補の、汎用のケーブル。隠されていない、種類がケーブル、ポートが 2 個のもの。generic_key の順。
+     * ポートは並びの順（position、id）
+     *
+     * @return list<array{id:int, generic_key:string, ports:array{0:array{shape:string, gender:string}, 1:array{shape:string, gender:string}}}>
+     */
+    public function genericCables(): array
+    {
+        $st = $this->pdo->query(
+            "SELECT d.id, d.generic_key, p.shape, p.gender FROM definitions d JOIN definition_ports p ON p.definition_id = d.id
+             WHERE d.generic_key IS NOT NULL AND d.hidden_at IS NULL AND d.kind = 'cable'
+               AND (SELECT COUNT(*) FROM definition_ports c WHERE c.definition_id = d.id) = 2
+             ORDER BY d.generic_key, p.position, p.id"
+        );
+        $out = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+            $key = (string) $r['generic_key'];
+            $out[$key] ??= ['id' => (int) $r['id'], 'generic_key' => $key, 'ports' => []];
+            $out[$key]['ports'][] = ['shape' => (string) $r['shape'], 'gender' => (string) $r['gender']];
+        }
+        /** @var list<array{id:int, generic_key:string, ports:array{0:array{shape:string, gender:string}, 1:array{shape:string, gender:string}}}> */
+        return array_values($out);
     }
 
     /**
@@ -110,11 +175,11 @@ final class Definitions
     }
 
     /** @param Input $input @return int 新しい定義の id */
-    private function insert(int $ownerId, array $input, ?int $sourceId, ?int $sourceVersion): int
+    private function insert(int $ownerId, array $input, ?int $sourceId, ?int $sourceVersion, ?string $genericKey = null): int
     {
         $now = $this->now();
-        $cols = ['owner_id', ...DefinitionInput::FIELDS, 'source_definition_id', 'source_version', 'created_at', 'updated_at'];
-        $values = [$ownerId, ...self::fieldValues($input), $sourceId, $sourceVersion, $now, $now];
+        $cols = ['owner_id', ...DefinitionInput::FIELDS, 'source_definition_id', 'source_version', 'generic_key', 'created_at', 'updated_at'];
+        $values = [$ownerId, ...self::fieldValues($input), $sourceId, $sourceVersion, $genericKey, $now, $now];
         $this->pdo->prepare(sprintf(
             'INSERT INTO definitions (%s) VALUES (%s)',
             implode(', ', $cols),
@@ -213,6 +278,7 @@ final class Definitions
 
     /**
      * 隠されていない定義を探す。語は、すべて「メーカー 型番 名前」に含まれること。
+     * 並びは、汎用の定義が先。その後は、取り込まれた回数の多い順、新しい順。
      *
      * @param list<string> $words
      * @return array{rows:list<ListRow>, has_more:bool}
@@ -234,7 +300,7 @@ final class Definitions
         $offset = (max(1, $page) - 1) * self::CATALOG_PAGE_SIZE;
         $st = $this->pdo->prepare(
             'SELECT ' . self::LIST_COLUMNS . ' FROM definitions d WHERE ' . implode(' AND ', $where)
-            . ' ORDER BY d.import_count DESC, d.updated_at DESC, d.id DESC LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset
+            . ' ORDER BY (d.generic_key IS NULL), d.import_count DESC, d.updated_at DESC, d.id DESC LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset
         );
         $st->execute($params);
         $rows = array_map(self::listRow(...), $st->fetchAll(\PDO::FETCH_ASSOC));
@@ -353,6 +419,7 @@ final class Definitions
             'source_version' => $r['source_version'] === null ? null : (int) $r['source_version'],
             'import_count' => (int) $r['import_count'],
             'hidden' => $r['hidden_at'] !== null,
+            'generic' => $r['generic_key'] !== null,
             'updated_at' => self::isoTime((string) $r['updated_at']),
             'ports' => $ports,
         ];
@@ -487,6 +554,7 @@ final class Definitions
             'source_version' => $r['source_version'] === null ? null : (int) $r['source_version'],
             'import_count' => (int) $r['import_count'],
             'hidden' => $r['hidden_at'] !== null,
+            'generic' => $r['generic_key'] !== null,
             'updated_at' => self::isoTime((string) $r['updated_at']),
             'port_count' => (int) $r['port_count'],
         ];

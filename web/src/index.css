@@ -478,6 +478,15 @@ input[type='radio'] {
   overflow-wrap: anywhere;
 }
 
+/* 見出しの下の印（「汎用」など） */
+.def-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: -0.25rem 0 0.75rem;
+}
+
 .def-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));

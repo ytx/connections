@@ -46,6 +46,8 @@ export const Summary = z.object({
   updated_at: z.string(),
   import_count: z.int(),
   mine: z.boolean(),
+  // アプリが用意する汎用の定義か（持ち主は出さない）
+  generic: z.boolean(),
   hidden: z.boolean(),
   source: z.nullable(Source),
   my_copy_ids: z.array(z.int()),

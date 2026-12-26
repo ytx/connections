@@ -1,0 +1,1 @@
+INSERT INTO users (google_sub, email, name, picture_url, suspended_at, created_at, last_login_at) SELECT 'app:generic', '', 'アプリ', NULL, NULL, '2026-12-26 00:00:00', '2026-12-26 00:00:00' FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM users WHERE google_sub = 'app:generic')

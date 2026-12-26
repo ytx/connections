@@ -74,7 +74,7 @@ final class DefinitionEndpointTest extends ApiCase
         $this->assertSame(201, $res->status);
         $d = $res->body['definition'];
         $this->assertSame([
-            'id', 'kind', 'maker', 'model', 'name', 'version', 'updated_at', 'import_count', 'mine', 'hidden', 'source', 'my_copy_ids',
+            'id', 'kind', 'maker', 'model', 'name', 'version', 'updated_at', 'import_count', 'mine', 'generic', 'hidden', 'source', 'my_copy_ids',
             'purchase_url', 'manual_url', 'memo', 'width_cm', 'depth_cm', 'height_cm', 'cable_length_cm', 'ports', 'copies',
             'item_count',
         ], array_keys($d));
@@ -219,7 +219,7 @@ final class DefinitionEndpointTest extends ApiCase
         $this->assertSame(['新しい', '古い'], array_column($list, 'name'));
         $this->assertSame([0, 2], array_column($list, 'port_count'));
         $this->assertSame([
-            'id', 'kind', 'maker', 'model', 'name', 'port_count', 'version', 'updated_at', 'import_count', 'mine', 'hidden', 'source', 'my_copy_ids',
+            'id', 'kind', 'maker', 'model', 'name', 'port_count', 'version', 'updated_at', 'import_count', 'mine', 'generic', 'hidden', 'source', 'my_copy_ids',
         ], array_keys($list[1]));
         $this->assertSame($first['id'], $list[1]['id']);
         $this->assertTrue($list[1]['mine']);
