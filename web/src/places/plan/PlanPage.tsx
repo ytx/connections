@@ -81,7 +81,7 @@ export default function PlanPage() {
   // 送られた図・部屋が開けたら、Landing の印を外す
   useDropLandingMark(opened && shownId !== null)
 
-  if (id === null || (graph.isError && codeOf(graph.error) === 'NOT_FOUND')) return <PlaceNotFound />
+  if (id === null || (graph.isError && codeOf(graph.error) === 'NOT_FOUND')) return <PlaceNotFound placeId={id} />
   if (graph.isError && !graph.data) {
     if (codeOf(graph.error) === 'UNAUTHENTICATED') return null
     return <GraphLoadFailed code={codeOf(graph.error)} onRetry={() => void graph.refetch()} retrying={graph.isFetching} />

@@ -123,15 +123,15 @@ describe('Modal', () => {
     expect(s.onClose).not.toHaveBeenCalled()
   })
 
-  test('guard が真なら、閉じる前に確かめる。「やめる」なら閉じない。Esc も確かめだけを閉じる', async () => {
+  test('guard が真なら、閉じる前に確かめる。「書き続ける」なら閉じない。Esc も確かめだけを閉じる', async () => {
     const s = setup({ guard: () => true })
     const dialog = await openIt(s)
     await s.user.click(within(dialog).getByRole('button', { name: '閉じる' }))
     expect(within(dialog).getByText('書きかけがあります。閉じますか')).toBeInTheDocument()
     expect(s.onClose).not.toHaveBeenCalled()
-    // 確かめが出たら、焦点は「やめる」
-    expect(within(dialog).getByRole('button', { name: 'やめる' })).toHaveFocus()
-    await s.user.click(within(dialog).getByRole('button', { name: 'やめる' }))
+    // 確かめが出たら、焦点は「書き続ける」（中の欄の「やめる」と、同じ名前にしない）
+    expect(within(dialog).getByRole('button', { name: '書き続ける' })).toHaveFocus()
+    await s.user.click(within(dialog).getByRole('button', { name: '書き続ける' }))
     expect(s.onClose).not.toHaveBeenCalled()
     expect(within(dialog).queryByText('書きかけがあります。閉じますか')).not.toBeInTheDocument()
 

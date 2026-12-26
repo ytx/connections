@@ -128,6 +128,8 @@ export function useModal() {
   const moveBehind = useCallback(
     (to: string) => {
       if (closingAt === location) return
+      // 移り終わる前（古い location）の close・leaveTo を無視する（close が 1 つ戻って、消えた頁へ着かないように）
+      closingAt = location
       void navigate(carryModal(to, location.search), { replace: true })
     },
     [navigate, location],

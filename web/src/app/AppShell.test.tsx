@@ -186,7 +186,7 @@ describe('AppShell（1 つの枠）', () => {
   test('場所のモーダルの中で、名前を変える欄の Esc は、欄だけを閉じる（モーダルは残る）', async () => {
     const r = renderApp('/places/1/diagrams/1?m=places')
     const dialog = await screen.findByRole('dialog', { name: '場所' })
-    await r.user.click(await within(dialog).findByRole('button', { name: '名前を変える' }))
+    await r.user.click(await within(dialog).findByRole('button', { name: '自宅の名前を変える' }))
     expect(within(dialog).getByRole('textbox', { name: '新しい名前' })).toHaveFocus()
     await r.user.keyboard('{Escape}')
     expect(within(dialog).queryByRole('textbox', { name: '新しい名前' })).not.toBeInTheDocument()

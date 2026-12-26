@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, test } from 'vitest'
-import { readLast, writeLast } from '../app/lastOpened'
+import { readLast, wasDeletedHere, writeLast } from '../app/lastOpened'
 import { useModal } from '../app/useModal'
 import { failure, json, signedIn, stubApi } from '../test/definitions'
 import { graphOf, placeOf } from '../test/places'
@@ -56,7 +56,8 @@ describe('PlacesModal', () => {
     expect(items[1]).not.toHaveTextContent('いまの場所')
     expect(items[1]).toHaveTextContent('実物 0 個')
     // 行ごとの、名前を変える・消す（どの場所かが分かる名前）
-    expect(within(items[0]).getByRole('button', { name: '名前を変える' })).toBeInTheDocument()
+    expect(within(items[0]).getByRole('button', { name: '自宅の名前を変える' })).toBeInTheDocument()
+    expect(within(items[1]).getByRole('button', { name: '事務所の名前を変える' })).toBeInTheDocument()
     expect(within(items[0]).getByRole('button', { name: '自宅を消す' })).toBeInTheDocument()
     expect(within(items[1]).getByRole('button', { name: '事務所を消す' })).toBeInTheDocument()
     expect(within(dialog()).getByRole('textbox', { name: '場所の名前' })).toBeInTheDocument()
@@ -104,13 +105,18 @@ describe('PlacesModal', () => {
 
   // ---- 選ぶ
 
-  test('ほかの場所を選ぶと、一覧を確かめてから、その場所の結線図の入口へ移り、モーダルを閉じる', async () => {
-    const calls = stubApi({ 'GET /api/places': () => json({ places: two() }) })
+  test('ほかの場所を選ぶと、その場所の内容（graph）を読んでから、結線図の入口へ移り、モーダルを閉じる。移った先は、読んだものから描ける', async () => {
+    const calls = stubApi({
+      'GET /api/places': () => json({ places: two() }),
+      'GET /api/places/2/graph': () => json(graphOf({ place: { id: 2, name: '事務所' } })),
+    })
     const r = open()
     await r.user.click(within(await rowOf('事務所')).getByRole('button', { name: '事務所' }))
     await waitFor(() => expect(r.path()).toBe('/places/2'))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(calls.filter((c) => c.key === 'GET /api/places')).toHaveLength(2)
+    // 一覧は取り直さない（往復は graph の 1 回）
+    expect(calls.map((c) => c.key)).toEqual(['GET /api/places', 'GET /api/places/2/graph'])
+    expect(r.client.getQueryData(placeKeys.graph(2))).toBeDefined()
   })
 
   test('いまの場所を選ぶと、移らずに、モーダルを閉じるだけ', async () => {
@@ -119,39 +125,91 @@ describe('PlacesModal', () => {
     await r.user.click(within(await rowOf('自宅')).getByRole('button', { name: '自宅' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(r.path()).toBe('/places/1/diagrams/3')
-    expect(calls.filter((c) => c.key === 'GET /api/places')).toHaveLength(1)
+    expect(calls.map((c) => c.key)).toEqual(['GET /api/places'])
   })
 
-  test('選んだ場所が、別のタブで消されていたら、文を出し、一覧を取り直す。移らない', async () => {
+  test('いまの場所を選んでも、書きかけがあれば、閉じる前に確かめる', async () => {
+    stubApi({ 'GET /api/places': () => json({ places: two() }) })
+    const r = open()
+    await r.user.type(await within(await screen.findByRole('dialog')).findByRole('textbox', { name: '場所の名前' }), '倉')
+    await r.user.click(within(await rowOf('自宅')).getByRole('button', { name: '自宅' }))
+    expect(within(dialog()).getByText('書きかけがあります。閉じますか')).toBeInTheDocument()
+    expect(r.path()).toBe(HERE)
+  })
+
+  test('選んだ場所が、別のタブで消されていたら（404）、文を出して焦点を移し、一覧を取り直す。移らない', async () => {
     let lists = 0
     stubApi({
       'GET /api/places': () => {
         lists++
         return json({ places: lists === 1 ? two() : [two()[0]] })
       },
+      'GET /api/places/2/graph': () => failure(404, 'NOT_FOUND'),
     })
     const r = open()
     await r.user.click(within(await rowOf('事務所')).getByRole('button', { name: '事務所' }))
-    expect(await within(dialog()).findByRole('alert')).toHaveTextContent('その場所は見つかりません。ほかの画面で消された可能性があります')
+    const alert = await within(dialog()).findByRole('alert')
+    expect(alert).toHaveTextContent('その場所は見つかりません。ほかの画面で消された可能性があります')
+    await waitFor(() => expect(alert).toHaveFocus())
     await waitFor(() => expect(within(dialog()).getAllByRole('listitem')).toHaveLength(1))
     expect(r.path()).toBe(HERE)
   })
 
-  test('選ぶときに、一覧の確かめが失敗したら、文を出す。移らない', async () => {
-    let lists = 0
+  test('選ぶときに、内容の読み込みが失敗したら（404 でない）、文を出す。移らない。一覧は残る', async () => {
     stubApi({
-      'GET /api/places': () => {
-        lists++
-        if (lists > 1) throw new TypeError('network')
-        return json({ places: two() })
+      'GET /api/places': () => json({ places: two() }),
+      'GET /api/places/2/graph': () => {
+        throw new TypeError('network')
       },
     })
     const r = open()
     await r.user.click(within(await rowOf('事務所')).getByRole('button', { name: '事務所' }))
     expect(await within(dialog()).findByRole('alert')).toHaveTextContent('サーバにつながりません')
     expect(r.path()).toBe(HERE)
-    // 一覧は残る
     expect(within(dialog()).getAllByRole('listitem')).toHaveLength(2)
+  })
+
+  test('選んで読み込んでいる間は、閉じられず、ほかの操作もできない（aria-disabled）', async () => {
+    let finish!: (r: Response) => void
+    const calls = stubApi({
+      'GET /api/places': () => json({ places: two() }),
+      'GET /api/places/2/graph': () => new Promise<Response>((res) => (finish = res)),
+    })
+    const r = open()
+    const office = await rowOf('事務所')
+    await r.user.click(within(office).getByRole('button', { name: '事務所' }))
+    const close = within(dialog()).getByRole('button', { name: '閉じる' })
+    await waitFor(() => expect(close).toHaveAttribute('aria-disabled', 'true'))
+    await r.user.keyboard('{Escape}')
+    expect(dialog()).toBeInTheDocument()
+    const home = await rowOf('自宅')
+    expect(within(home).getByRole('button', { name: '自宅' })).toHaveAttribute('aria-disabled', 'true')
+    expect(within(home).getByRole('button', { name: '自宅の名前を変える' })).toHaveAttribute('aria-disabled', 'true')
+    await r.user.click(within(home).getByRole('button', { name: '自宅の名前を変える' }))
+    expect(within(home).queryByRole('textbox')).not.toBeInTheDocument()
+    expect(calls.filter((c) => c.key.endsWith('/graph'))).toHaveLength(1)
+    await act(async () => finish(json(graphOf({ place: { id: 2, name: '事務所' } }))))
+    await waitFor(() => expect(r.path()).toBe('/places/2'))
+  })
+
+  test('消すのを送っている間に、ほかの場所の名前を押しても、移らず、モーダルが残る', async () => {
+    let finish!: (r: Response) => void
+    const calls = stubApi({
+      'GET /api/places': () => json({ places: three() }),
+      'DELETE /api/places/3': () => new Promise<Response>((res) => (finish = res)),
+    })
+    const r = open()
+    const row = await rowOf('実家')
+    await r.user.click(within(row).getByRole('button', { name: '実家を消す' }))
+    await r.user.click(within(row).getByRole('button', { name: '削除を確定する' }))
+    const office = within(await rowOf('事務所')).getByRole('button', { name: '事務所' })
+    await waitFor(() => expect(office).toHaveAttribute('aria-disabled', 'true'))
+    await r.user.click(office)
+    expect(calls.some((c) => c.key.endsWith('/graph'))).toBe(false)
+    await act(async () => finish(json({ ok: true })))
+    await waitFor(() => expect(within(dialog()).getByRole('status')).toHaveTextContent('「実家」を消しました'))
+    expect(r.path()).toBe(HERE)
+    expect(dialog()).toBeInTheDocument()
   })
 
   // ---- 作る
@@ -243,10 +301,10 @@ describe('PlacesModal', () => {
     await r.user.type(input, '倉')
     await r.user.keyboard('{Escape}')
     expect(within(dialog()).getByText('書きかけがあります。閉じますか')).toBeInTheDocument()
-    await r.user.click(within(dialog()).getByRole('button', { name: 'やめる' }))
+    await r.user.click(within(dialog()).getByRole('button', { name: '書き続ける' }))
     await r.user.click(within(dialog()).getByRole('button', { name: '閉じる' }))
     expect(within(dialog()).getByText('書きかけがあります。閉じますか')).toBeInTheDocument()
-    await r.user.click(within(dialog()).getByRole('button', { name: 'やめる' }))
+    await r.user.click(within(dialog()).getByRole('button', { name: '書き続ける' }))
     await r.user.clear(input)
     await r.user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -257,7 +315,7 @@ describe('PlacesModal', () => {
     stubApi({ 'GET /api/places': () => json({ places: two() }) })
     const r = open()
     const row = await rowOf('自宅')
-    await r.user.click(within(row).getByRole('button', { name: '名前を変える' }))
+    await r.user.click(within(row).getByRole('button', { name: /の名前を変える$/ }))
     await r.user.type(within(row).getByRole('textbox', { name: '新しい名前' }), 'の')
     await r.user.click(within(dialog()).getByRole('button', { name: '閉じる' }))
     expect(within(dialog()).getByText('書きかけがあります。閉じますか')).toBeInTheDocument()
@@ -268,13 +326,16 @@ describe('PlacesModal', () => {
   test('名前を変える欄を開いただけ（元の名前のまま）なら、確かめずに閉じる', async () => {
     stubApi({ 'GET /api/places': () => json({ places: two() }) })
     const r = open()
-    await r.user.click(within(await rowOf('自宅')).getByRole('button', { name: '名前を変える' }))
+    await r.user.click(within(await rowOf('自宅')).getByRole('button', { name: /の名前を変える$/ }))
     await r.user.click(within(dialog()).getByRole('button', { name: '閉じる' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
   test('書きかけがあっても、場所を選んで移るときは、尋ねない', async () => {
-    stubApi({ 'GET /api/places': () => json({ places: two() }) })
+    stubApi({
+      'GET /api/places': () => json({ places: two() }),
+      'GET /api/places/2/graph': () => json(graphOf({ place: { id: 2, name: '事務所' } })),
+    })
     const r = open()
     await r.user.type(await within(await screen.findByRole('dialog')).findByRole('textbox', { name: '場所の名前' }), '倉')
     await r.user.click(within(await rowOf('事務所')).getByRole('button', { name: '事務所' }))
@@ -295,7 +356,7 @@ describe('PlacesModal', () => {
     const r = open()
     const row = await rowOf('自宅')
     const status = within(dialog()).getByRole('status')
-    await r.user.click(within(row).getByRole('button', { name: '名前を変える' }))
+    await r.user.click(within(row).getByRole('button', { name: /の名前を変える$/ }))
     const input = within(row).getByRole('textbox', { name: '新しい名前' })
     expect(input).toHaveValue('自宅')
     expect(input).toHaveFocus()
@@ -309,7 +370,7 @@ describe('PlacesModal', () => {
     expect(calls.find((c) => c.key === 'PUT /api/places/1')?.body).toEqual({ name: '実家' })
     expect(status).toHaveTextContent('名前を「実家」に変えました')
     // 焦点は、名前を変えるボタンへ戻る
-    expect(within(await rowOf('実家')).getByRole('button', { name: '名前を変える' })).toHaveFocus()
+    expect(within(await rowOf('実家')).getByRole('button', { name: /の名前を変える$/ })).toHaveFocus()
   })
 
   test('名前を変えるのが 422 なら、その欄に文を出し、欄のまま', async () => {
@@ -320,7 +381,7 @@ describe('PlacesModal', () => {
     })
     const r = open()
     const row = await rowOf('自宅')
-    await r.user.click(within(row).getByRole('button', { name: '名前を変える' }))
+    await r.user.click(within(row).getByRole('button', { name: /の名前を変える$/ }))
     await r.user.click(within(row).getByRole('button', { name: '保存する' }))
     const input = within(row).getByRole('textbox', { name: '新しい名前' })
     await waitFor(() => expect(input).toHaveAccessibleDescription('名前は 60 文字以内で入れてください'))
@@ -336,7 +397,7 @@ describe('PlacesModal', () => {
     })
     const r = open()
     const row = await rowOf('自宅')
-    await r.user.click(within(row).getByRole('button', { name: '名前を変える' }))
+    await r.user.click(within(row).getByRole('button', { name: /の名前を変える$/ }))
     await r.user.click(within(row).getByRole('button', { name: '保存する' }))
     expect(await within(row).findByRole('alert')).toHaveTextContent('言い回しを変えて試してください')
   })
@@ -352,7 +413,7 @@ describe('PlacesModal', () => {
     })
     const r = open()
     const row = await rowOf('事務所')
-    await r.user.click(within(row).getByRole('button', { name: '名前を変える' }))
+    await r.user.click(within(row).getByRole('button', { name: /の名前を変える$/ }))
     await r.user.click(within(row).getByRole('button', { name: '保存する' }))
     expect(await within(dialog()).findByRole('alert')).toHaveTextContent('その場所は見つかりません。ほかの画面で消された可能性があります')
     await waitFor(() => expect(within(dialog()).getAllByRole('listitem')).toHaveLength(1))
@@ -362,18 +423,37 @@ describe('PlacesModal', () => {
     const calls = stubApi({ 'GET /api/places': () => json({ places: two() }) })
     const r = open()
     const row = await rowOf('自宅')
-    await r.user.click(within(row).getByRole('button', { name: '名前を変える' }))
+    await r.user.click(within(row).getByRole('button', { name: /の名前を変える$/ }))
     await r.user.type(within(row).getByRole('textbox', { name: '新しい名前' }), 'あ')
     await r.user.click(within(row).getByRole('button', { name: 'やめる' }))
     expect(within(row).getByRole('button', { name: '自宅' })).toBeInTheDocument()
-    expect(within(row).getByRole('button', { name: '名前を変える' })).toHaveFocus()
-    await r.user.click(within(row).getByRole('button', { name: '名前を変える' }))
+    expect(within(row).getByRole('button', { name: /の名前を変える$/ })).toHaveFocus()
+    await r.user.click(within(row).getByRole('button', { name: /の名前を変える$/ }))
     await r.user.type(within(row).getByRole('textbox', { name: '新しい名前' }), 'あ')
     await r.user.keyboard('{Escape}')
     expect(within(row).queryByRole('textbox', { name: '新しい名前' })).not.toBeInTheDocument()
     expect(dialog()).toBeInTheDocument()
     expect(screen.queryByText('書きかけがあります。閉じますか')).not.toBeInTheDocument()
     expect(calls.map((c) => c.key)).toEqual(['GET /api/places'])
+  })
+
+  test('名前を変える欄に書きかけがあるまま、別の行を開こうとしても、切り替えず、欄へ焦点を戻す。書きかけが無ければ切り替える', async () => {
+    stubApi({ 'GET /api/places': () => json({ places: two() }) })
+    const r = open()
+    const home = await rowOf('自宅')
+    await r.user.click(within(home).getByRole('button', { name: '自宅の名前を変える' }))
+    const input = within(home).getByRole('textbox', { name: '新しい名前' })
+    await r.user.type(input, 'の')
+    await r.user.click(within(await rowOf('事務所')).getByRole('button', { name: '事務所の名前を変える' }))
+    expect(input).toHaveFocus()
+    expect(input).toHaveValue('自宅の')
+    expect(screen.getAllByRole('textbox', { name: '新しい名前' })).toHaveLength(1)
+    // 元の名前に戻すと、書きかけではないので、切り替わる
+    await r.user.clear(input)
+    await r.user.type(input, '自宅')
+    await r.user.click(within(await rowOf('事務所')).getByRole('button', { name: '事務所を消す' }))
+    expect(within(await rowOf('事務所')).getByText('この場所を消します')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: '新しい名前' })).not.toBeInTheDocument()
   })
 
   test('名前を変える送信中は、モーダルを閉じられない（閉じるボタンが aria-disabled）', async () => {
@@ -384,7 +464,7 @@ describe('PlacesModal', () => {
     })
     const r = open()
     const row = await rowOf('自宅')
-    await r.user.click(within(row).getByRole('button', { name: '名前を変える' }))
+    await r.user.click(within(row).getByRole('button', { name: /の名前を変える$/ }))
     await r.user.click(within(row).getByRole('button', { name: '保存する' }))
     const close = within(dialog()).getByRole('button', { name: '閉じる' })
     await waitFor(() => expect(close).toHaveAttribute('aria-disabled', 'true'))
@@ -481,6 +561,8 @@ describe('PlacesModal', () => {
     await waitFor(() => expect(r.path()).toBe('/places/3?m=places'))
     expect(dialog()).toBeInTheDocument()
     expect(readLast()).toBeNull()
+    // 消した場所の頁へ「戻る」で着いたとき、入口へ送るために覚える
+    expect(wasDeletedHere(1)).toBe(true)
     // 移った先が、いまの場所
     await waitFor(() => expect(within(dialog()).getByRole('button', { name: '実家' })).toHaveAttribute('aria-current', 'true'))
     expect(within(dialog()).getByRole('status')).toHaveTextContent('「自宅」を消しました')
@@ -518,16 +600,23 @@ describe('PlacesModal', () => {
     stubApi({
       'GET /api/places': () => {
         lists++
-        return json({ places: lists === 1 ? two() : [two()[1]] })
+        // 事務所の id は、ほかの test で消していない 9（消した場所は、モジュールに覚えるため）
+        const office = placeOf({ id: 9, name: '事務所' })
+        return json({ places: lists === 1 ? [two()[0], office] : [office] })
       },
-      'DELETE /api/places/2': () => failure(409, 'LAST_PLACE'),
+      'DELETE /api/places/9': () => failure(409, 'LAST_PLACE'),
     })
     const r = open()
     const row = await rowOf('事務所')
     await r.user.click(within(row).getByRole('button', { name: '事務所を消す' }))
     await r.user.click(within(row).getByRole('button', { name: '削除を確定する' }))
-    expect(await within(dialog()).findByRole('alert')).toHaveTextContent('場所は、1 つ以上が要ります。最後の場所は消せません')
+    const alert = await within(dialog()).findByRole('alert')
+    expect(alert).toHaveTextContent('場所は、1 つ以上が要ります。最後の場所は消せません')
+    // 確かめが閉じても、焦点は body に落ちず、文へ
+    await waitFor(() => expect(alert).toHaveFocus())
     await waitFor(() => expect(within(dialog()).getAllByRole('listitem')).toHaveLength(1))
     expect(within(await rowOf('事務所')).getByRole('button', { name: '事務所を消す' })).toHaveAttribute('aria-disabled', 'true')
+    // 消せなかった場所は、消した場所として覚えない
+    expect(wasDeletedHere(9)).toBe(false)
   })
 })

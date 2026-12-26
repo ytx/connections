@@ -210,6 +210,22 @@ describe('useModal', () => {
   })
 })
 
+describe('useModal（moveBehind の直後）', () => {
+  test('moveBehind の後、移り終わる前（古い location）の close は無視する（1 つ戻って、消えた頁へ着かない）', () => {
+    const p = setup(['/before', '/places/1/diagrams/3'])
+    act(() => p.modal.open({ kind: 'places' }))
+    const { moveBehind, close } = p.modal
+    act(() => {
+      moveBehind('/places/2')
+      close()
+    })
+    expect(p.path).toBe('/places/2?m=places')
+    // 移り終わった後の close は効く
+    act(() => p.modal.close())
+    expect(p.path).toBe('/places/2')
+  })
+})
+
 describe('withoutModal', () => {
   test('?m= だけを外す（ほかの値と # は残す）', () => {
     expect(withoutModal({ pathname: '/places/1', search: '?only=usb&m=settings', hash: '#x' })).toBe('/places/1?only=usb#x')

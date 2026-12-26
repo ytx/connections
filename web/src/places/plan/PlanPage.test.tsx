@@ -6,6 +6,7 @@ import { cableDefinition, connectionOf, furnitureOf, graphDefinitionOf, graphOf,
 import { renderWithProviders } from '../../test/render'
 import type { Graph } from '../types'
 import PlanPage from './PlanPage'
+import { rememberDeleted } from '../../app/lastOpened'
 
 beforeAll(() => {
   // jsdom には ResizeObserver が無い（配置図の React Flow が、箱の大きさを測るのに使う）
@@ -229,6 +230,26 @@ describe('PlanPage', () => {
     await waitFor(() => expect(r.path()).toBe('/places/1/plan'))
     expect(await screen.findByText('部屋がありません')).toBeInTheDocument()
     expect(within(shownTab()).getByRole('button', { name: '部屋を作る' })).toBeVisible()
+  })
+
+  test('この画面で消した場所の 404 は、「見つかりません」を出さずに、入口（/）へ置き換えで移る。ほかの 404 は、これまでどおり', async () => {
+    stubApi({
+      'GET /api/places/87/graph': () => failure(404, 'NOT_FOUND'),
+      'GET /api/places/88/graph': () => failure(404, 'NOT_FOUND'),
+    })
+    rememberDeleted(87)
+    const r = renderWithProviders(
+      <Routes>
+        <Route path="/" element={<p>入口</p>} />
+        <Route path="/places/:id/plan" element={<PlanPage />} />
+      </Routes>,
+      { route: '/places/87/plan', me: signedIn },
+    )
+    expect(await screen.findByText('入口')).toBeInTheDocument()
+    expect(r.path()).toBe('/')
+    r.unmount()
+    renderAt('/places/88/plan')
+    expect(await screen.findByRole('heading', { name: '場所が見つかりません' })).toBeInTheDocument()
   })
 
   test('部屋を作る途中で、場所が別の画面で消されていた（404）→ 取り直して「場所が見つかりません」', async () => {

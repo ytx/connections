@@ -132,7 +132,7 @@ export default function DiagramPage() {
     dismissFailure()
   }, [diagramId, dismissFailure])
 
-  if (id === null || (graph.isError && codeOf(graph.error) === 'NOT_FOUND')) return <PlaceNotFound />
+  if (id === null || (graph.isError && codeOf(graph.error) === 'NOT_FOUND')) return <PlaceNotFound placeId={id} />
   if (graph.isError && !graph.data) {
     if (codeOf(graph.error) === 'UNAUTHENTICATED') return null
     return <GraphLoadFailed code={codeOf(graph.error)} onRetry={() => void graph.refetch()} retrying={graph.isFetching} />

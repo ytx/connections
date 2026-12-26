@@ -6,6 +6,7 @@ import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, moni
 import { renderWithProviders } from '../test/render'
 import DiagramPage from './DiagramPage'
 import { placeKeys } from './keys'
+import { rememberDeleted } from '../app/lastOpened'
 import type { DiagramProps } from './diagram/Diagram'
 
 // jsdom では React Flow の大きさを測れないので、図はにせものに替える。
@@ -77,6 +78,27 @@ describe('DiagramPage', () => {
     renderAt('/places/9')
     expect(await screen.findByRole('heading', { name: '場所が見つかりません' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '場所の一覧へ' })).toHaveAttribute('href', '/places')
+  })
+
+  test('この画面で消した場所の 404 は、「見つかりません」を出さずに、入口（/）へ置き換えで移る。ほかの 404 は、これまでどおり', async () => {
+    stubApi({
+      'GET /api/places/77/graph': () => failure(404, 'NOT_FOUND'),
+      'GET /api/places/78/graph': () => failure(404, 'NOT_FOUND'),
+    })
+    rememberDeleted(77)
+    const r = renderWithProviders(
+      <Routes>
+        <Route path="/" element={<p>入口</p>} />
+        <Route path="/places/:id" element={<DiagramPage />} />
+      </Routes>,
+      { route: '/places/77', me: signedIn },
+    )
+    expect(await screen.findByText('入口')).toBeInTheDocument()
+    expect(r.path()).toBe('/')
+    expect(screen.queryByRole('heading', { name: '場所が見つかりません' })).not.toBeInTheDocument()
+    r.unmount()
+    renderAt('/places/78')
+    expect(await screen.findByRole('heading', { name: '場所が見つかりません' })).toBeInTheDocument()
   })
 
   test('数でない id は、問い合わせずに「場所が見つかりません」', async () => {

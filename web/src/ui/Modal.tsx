@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { createPortal } from 'react-dom'
 import IconButton from './IconButton'
 import { IconClose } from './icons'
+import { ModalClose } from './modalClose'
 
 type Props = {
   title: string
@@ -38,6 +39,7 @@ function focusFallback() {
 //   （この部品の Esc は document の keydown で受け、defaultPrevented なら何もしない）
 // - 開いている間、#root の中の知らせ（role="status" など）は読み上げられない。モーダルの中の操作の知らせは、モーダルの中に出す
 // - 送信中は busy を真にする（閉じると、送った結果を見る所が無くなるため）
+// - 中身から閉じるときに、書きかけの確かめと busy を通したいなら、useRequestClose（modalClose.ts）を使う
 export default function Modal({ title, onClose, size = 'narrow', guard, busy = false, children }: Props) {
   const titleId = useId()
   const box = useRef<HTMLDivElement>(null)
@@ -73,7 +75,7 @@ export default function Modal({ title, onClose, size = 'narrow', guard, busy = f
     }
   }, [])
 
-  // 確かめが出たら「やめる」へ、やめたら閉じるボタンへ焦点
+  // 確かめが出たら「書き続ける」へ、やめたら閉じるボタンへ焦点
   useEffect(() => {
     if (asking) cancelButton.current?.focus()
     else if (keep.current) closeButton.current?.querySelector<HTMLElement>('button')?.focus()
@@ -136,13 +138,14 @@ export default function Modal({ title, onClose, size = 'narrow', guard, busy = f
                 >
                   書きかけを捨てて閉じる
                 </button>
+                {/* 中の欄の「やめる」と、同じ名前を並べない */}
                 <button type="button" ref={cancelButton} onClick={() => setAsking(false)}>
-                  やめる
+                  書き続ける
                 </button>
               </div>
             </div>
           )}
-          {children}
+          <ModalClose.Provider value={requestClose}>{children}</ModalClose.Provider>
         </div>
       </div>
     </div>,

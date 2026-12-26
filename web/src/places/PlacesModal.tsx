@@ -4,13 +4,15 @@ import { useLocation } from 'react-router'
 import { ApiFailure } from '../api/client'
 import { messageFor } from '../api/session'
 import { TempLinks } from '../app/AppShell'
-import { forgetLast } from '../app/lastOpened'
+import { forgetLast, rememberDeleted } from '../app/lastOpened'
 import { codeOf } from '../app/queryClient'
 import { useBusy } from '../app/useBusy'
 import { useModal } from '../app/useModal'
 import IconButton from '../ui/IconButton'
 import { IconCheck, IconDelete, IconEdit } from '../ui/icons'
 import Modal from '../ui/Modal'
+import { useRequestClose } from '../ui/modalClose'
+import { getGraph } from './api'
 import { diagramPath } from './diagram/paths'
 import { placeKeys } from './keys'
 import { afterPlaceDeleted, afterPlaceSaved, createPlace, deletePlace, listPlaces, newestPlace, renamePlace } from './placesApi'
@@ -125,8 +127,10 @@ type RowProps = {
   setDraft: (v: string) => void
   // どれかを送っている間
   locked: boolean
+  // ほかの場所へ移る（いまの場所は、行の中で閉じる）
   onSelect: () => void
-  onOpen: (mode: 'rename' | 'confirm') => void
+  // 欄・確かめを開く。開けなかった（別の行の欄に書きかけがある）ときは偽
+  onOpen: (mode: 'rename' | 'confirm') => boolean
   onClose: () => void
   onRenamed: (saved: Place) => void
   onDeleted: () => void
@@ -167,6 +171,7 @@ function PlaceRow({ place, current, only, mode, draft, setDraft, locked, onSelec
     onSuccess: () => {
       client.setQueryData<Place[]>(placeKeys.list(), (list) => list?.filter((p) => p.id !== place.id))
       forgetLast(place.id)
+      rememberDeleted(place.id)
       onDeleted()
       void afterPlaceDeleted(client, place.id)
     },
@@ -174,6 +179,7 @@ function PlaceRow({ place, current, only, mode, draft, setDraft, locked, onSelec
   })
   const { busy, run } = useBusy()
   const blocked = busy || locked
+  const requestClose = useRequestClose()
 
   useEffect(() => {
     if (mode === 'rename') nameInput.current?.focus()
@@ -184,9 +190,9 @@ function PlaceRow({ place, current, only, mode, draft, setDraft, locked, onSelec
   }, [mode])
 
   const open = (next: 'rename' | 'confirm') => {
+    if (!onOpen(next)) return
     rename.reset()
     remove.reset()
-    onOpen(next)
   }
   const close = () => {
     if (blocked) return
@@ -245,7 +251,18 @@ function PlaceRow({ place, current, only, mode, draft, setDraft, locked, onSelec
   return (
     <li>
       <span className="place-main">
-        <button type="button" className="place-name" aria-current={current ? 'true' : undefined} onClick={onSelect}>
+        <button
+          type="button"
+          className="place-name"
+          aria-current={current ? 'true' : undefined}
+          {...lockedProps(locked)}
+          onClick={() => {
+            if (locked) return
+            // いまの場所は、閉じるだけ（閉じるボタンと同じ道。書きかけがあれば確かめる）
+            if (current) requestClose?.()
+            else onSelect()
+          }}
+        >
           {place.name}
         </button>
         {current && (
@@ -258,7 +275,7 @@ function PlaceRow({ place, current, only, mode, draft, setDraft, locked, onSelec
       <span className="small">実物 {place.item_count} 個</span>
       <span className="place-actions">
         <span ref={renameButton}>
-          <IconButton icon={IconEdit} label="名前を変える" busy={locked} onClick={() => open('rename')} />
+          <IconButton icon={IconEdit} label={`${place.name}の名前を変える`} busy={locked} onClick={() => open('rename')} />
         </span>
         <span ref={removeButton}>
           <IconButton
@@ -307,8 +324,9 @@ function PlaceRow({ place, current, only, mode, draft, setDraft, locked, onSelec
 }
 
 // 場所のモーダル（?m=places。設計書 5.14）。場所の一覧（いまの場所に印）、選ぶ、作る、名前を変える、消す。
-// - 選ぶ：一覧を取り直して、まだあることを確かめてから、その場所の結線図の入口へ移り、モーダルを閉じる（1 度の移動）。
-//   いまの場所なら、閉じるだけ。場所ごとの最後の図は覚えていないので、入口（最初の図へ送る）へ移る
+// - 選ぶ：その場所の内容（graph。移った先が使う）を読んで、まだあることを確かめてから、結線図の入口へ移り、モーダルを閉じる
+//   （1 度の移動）。読んでいる間は、閉じない・ほかの操作をしない（busy）。404 なら文を出し、一覧を取り直す。
+//   いまの場所なら、閉じるだけ（書きかけがあれば確かめる）。場所ごとの最後の図は覚えていないので、入口（最初の図へ送る）へ移る
 // - 作る：作った場所の入口へ移り、モーダルを閉じる
 // - いまの場所を消す：残りのうち、いちばん新しく変えた場所の入口へ、置き換えで移る。モーダルは開いたまま（続けて作る・消すができる）
 // - 書きかけ（新しい場所の名前、名前を変える欄）は、Esc・閉じるボタンで確かめる。送信中は閉じない
@@ -325,9 +343,19 @@ export default function PlacesModal() {
   const [newName, setNewName] = useState('')
   // 終わった操作の知らせ（role="status"。いつも置いておき、中身だけを替える）と、一覧の外に出す誤り
   const [status, setStatus] = useState('')
-  const [alert, setAlert] = useState<string | null>(null)
+  // 一覧の外の誤り。出すたびに seq を増やし、焦点を文へ移す（確かめや行が消えて、焦点が body に落ちないように）
+  const [alert, setAlertState] = useState<{ text: string; seq: number } | null>(null)
+  const setAlert = (text: string | null) => setAlertState((a) => (text === null ? null : { text, seq: (a?.seq ?? 0) + 1 }))
+  const alertRef = useRef<HTMLParagraphElement>(null)
+  const alertSeq = alert?.seq
+  useEffect(() => {
+    if (alertSeq !== undefined) alertRef.current?.focus()
+  }, [alertSeq])
   const listRef = useRef<HTMLUListElement>(null)
-  const { run: runSelect } = useBusy()
+  // 選んで、移る先の内容を読んでいる間
+  const { busy: selecting, run: runSelect } = useBusy()
+  // どれかを送っている間と、選んで読んでいる間は、閉じない・ほかの操作をしない
+  const blocked = locked || selecting
 
   const places = list.data
   const renaming = editing?.mode === 'rename' ? places?.find((p) => p.id === editing.id) : undefined
@@ -343,25 +371,30 @@ export default function PlacesModal() {
     void client.invalidateQueries({ queryKey: placeKeys.list() })
   }
   const select = (place: Place) => {
-    if (place.id === currentId) {
-      close()
-      return
-    }
+    if (blocked) return
     begin()
     void runSelect(async () => {
-      const fresh = await list.refetch()
-      if (fresh.isError) {
-        const code = codeOf(fresh.error)
-        if (code !== 'UNAUTHENTICATED') setAlert(messageFor(code))
-        return
-      }
-      if (!fresh.data?.some((p) => p.id === place.id)) {
-        setEditing(null)
-        setAlert(GONE)
+      try {
+        await client.fetchQuery({ queryKey: placeKeys.graph(place.id), queryFn: () => getGraph(place.id) })
+      } catch (e) {
+        const code = codeOf(e)
+        if (code === 'NOT_FOUND') onGone(GONE)
+        else if (code !== 'UNAUTHENTICATED') setAlert(messageFor(code))
         return
       }
       leaveTo(diagramPath(place.id))
     })
+  }
+  // 欄・確かめを開く。別の行の名前を変える欄に書きかけ（元の名前と違う）があれば、切り替えずに、その欄へ焦点を戻す
+  const openRow = (place: Place, mode: 'rename' | 'confirm'): boolean => {
+    if (renaming !== undefined && renaming.id !== place.id && draft !== renaming.name) {
+      listRef.current?.querySelector<HTMLInputElement>('.place-rename input')?.focus()
+      return false
+    }
+    begin()
+    setDraft(place.name)
+    setEditing({ id: place.id, mode })
+    return true
   }
   const onDeleted = (place: Place) => {
     setEditing(null)
@@ -373,7 +406,7 @@ export default function PlacesModal() {
   }
 
   return (
-    <Modal title="場所" guard={dirty} busy={locked} onClose={close}>
+    <Modal title="場所" guard={dirty} busy={blocked} onClose={close}>
       {/* 幅 768 px 未満では、帯に入りきらない、定義のページへの仮の入口を、ここに出す（広い画面では帯にあるので隠す）。区切り 9 の Task 7 で消す */}
       <nav className="places-modal-temp" aria-label="定義のページ">
         <TempLinks />
@@ -382,8 +415,8 @@ export default function PlacesModal() {
         {status}
       </p>
       {alert && (
-        <p role="alert" className="error">
-          {alert}
+        <p role="alert" className="error" ref={alertRef} tabIndex={-1}>
+          {alert.text}
         </p>
       )}
       {list.isPending && list.fetchStatus !== 'idle' && <p>読み込み中…</p>}
@@ -398,7 +431,7 @@ export default function PlacesModal() {
       {places?.length === 0 && (
         <div className="empty">
           <p>場所を作ると、機器を置いて、つなげます</p>
-          <CreatePlaceForm name={newName} setName={setNewName} locked={locked} onCreated={(p) => leaveTo(diagramPath(p.id))} />
+          <CreatePlaceForm name={newName} setName={setNewName} locked={blocked} onCreated={(p) => leaveTo(diagramPath(p.id))} />
         </div>
       )}
       {places && places.length > 0 && (
@@ -413,13 +446,9 @@ export default function PlacesModal() {
                 mode={editing?.id === p.id ? editing.mode : 'view'}
                 draft={draft}
                 setDraft={setDraft}
-                locked={locked}
+                locked={blocked}
                 onSelect={() => select(p)}
-                onOpen={(mode) => {
-                  begin()
-                  setDraft(p.name)
-                  setEditing({ id: p.id, mode })
-                }}
+                onOpen={(mode) => openRow(p, mode)}
                 onClose={() => setEditing(null)}
                 onRenamed={(saved) => {
                   setEditing(null)
@@ -432,7 +461,7 @@ export default function PlacesModal() {
           </ul>
           <section className="place-new" aria-labelledby="place-new-heading">
             <h3 id="place-new-heading">新しい場所</h3>
-            <CreatePlaceForm name={newName} setName={setNewName} locked={locked} onCreated={(p) => leaveTo(diagramPath(p.id))} />
+            <CreatePlaceForm name={newName} setName={setNewName} locked={blocked} onCreated={(p) => leaveTo(diagramPath(p.id))} />
           </section>
         </>
       )}

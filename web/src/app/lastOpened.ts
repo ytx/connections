@@ -44,6 +44,19 @@ export function forgetLast(placeId: number): void {
   }
 }
 
+// この画面（タブ）で、自分が消すのに成功した場所の id。localStorage には書かない（読み込み直すと忘れる）。
+// 消した場所の図へ、ブラウザの「戻る」で着いたとき、「場所が見つかりません」ではなく、入口へ送るために使う。
+// ほかの 404（ほかの人の場所、無い id）は、これまでどおり「場所が見つかりません」（見分けが付かない形を保つ）
+const deletedHere = new Set<number>()
+
+export function rememberDeleted(placeId: number): void {
+  deletedHere.add(placeId)
+}
+
+export function wasDeletedHere(placeId: number): boolean {
+  return deletedHere.has(placeId)
+}
+
 // 覚えた図の行き先（id が null なら、その見方の入口）
 export function lastPath(l: Last): string {
   return l.view === 'diagram' ? diagramPath(l.place, l.id ?? undefined) : planPath(l.place, l.id ?? undefined)

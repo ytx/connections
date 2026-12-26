@@ -76,15 +76,15 @@ test('名前を変える。ほかの場所を消す。いまの場所を消す�
   await expect(nameButton(page, '物置')).toHaveAttribute('aria-current', 'true')
 
   // 名前を変える
-  await row(page, '仕事部屋').getByRole('button', { name: '名前を変える' }).click()
+  await row(page, '仕事部屋').getByRole('button', { name: '仕事部屋の名前を変える' }).click()
   const input = placesDialog(page).getByRole('textbox', { name: '新しい名前' })
   await expect(input).toBeFocused()
   // 欄の Esc は、欄だけを閉じる（モーダルは残る）。焦点は、名前を変えるボタンへ
   await page.keyboard.press('Escape')
   await expect(input).toHaveCount(0)
   await expect(placesDialog(page)).toBeVisible()
-  await expect(row(page, '仕事部屋').getByRole('button', { name: '名前を変える' })).toBeFocused()
-  await row(page, '仕事部屋').getByRole('button', { name: '名前を変える' }).click()
+  await expect(row(page, '仕事部屋').getByRole('button', { name: '仕事部屋の名前を変える' })).toBeFocused()
+  await row(page, '仕事部屋').getByRole('button', { name: '仕事部屋の名前を変える' }).click()
   await input.fill('書斎')
   // 書きかけがあれば、閉じるボタンで確かめる（確かめの Esc は、確かめだけを閉じる。欄は残る）
   await placesDialog(page).getByRole('button', { name: '閉じる' }).click()
@@ -131,6 +131,25 @@ test('名前を変える。ほかの場所を消す。いまの場所を消す�
   const last = await page.evaluate(() => localStorage.getItem('cx.last'))
   expect(last).not.toContain(`"place":${storeId}`)
   expect((await page.request.get(`/api/places/${storeId}/graph`)).status()).toBe(404)
+})
+
+test('いまの場所を消した後、ブラウザの「戻る」で、消した場所の「見つかりません」に着かず、残った場所の図にいる', async ({ page, signIn }) => {
+  await signIn(page)
+  const storeId = await createPlace(page, '物置')
+  // 入口は、いちばん新しく変えた場所（物置）の図。帯から場所のモーダルを開く（履歴を 1 つ足す）
+  await page.goto('/')
+  await expect(heading(page, '物置')).toBeVisible()
+  await openPlacesModal(page)
+  await row(page, '物置').getByRole('button', { name: '物置を消す' }).click()
+  await placesDialog(page).getByRole('button', { name: '削除を確定する' }).click()
+  await expect(nameButton(page, '自宅')).toHaveAttribute('aria-current', 'true')
+  await expect(page).toHaveURL(/\/places\/\d+\/diagrams\/\d+\?m=places$/)
+
+  // 「戻る」の 1 回目は、モーダルを開く前の履歴（消した物置の図）。入口へ送られ、残った自宅の図にいる
+  await page.goBack()
+  await expect(heading(page, '自宅')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '場所が見つかりません' })).toHaveCount(0)
+  expect(page.url()).not.toContain(`/places/${storeId}`)
 })
 
 test('最後の場所は、消せない', async ({ page, signIn }) => {
@@ -192,7 +211,7 @@ test('幅 768 px 未満では、行の押せる所が 44 px 以上', async ({ pa
   await createPlace(page, '物置')
   await page.goto('/places')
   const r = row(page, '自宅')
-  for (const b of [nameButton(page, '自宅'), r.getByRole('button', { name: '名前を変える' }), r.getByRole('button', { name: '自宅を消す' })]) {
+  for (const b of [nameButton(page, '自宅'), r.getByRole('button', { name: '自宅の名前を変える' }), r.getByRole('button', { name: '自宅を消す' })]) {
     const box = await b.boundingBox()
     expect(box?.height).toBeGreaterThanOrEqual(44)
     expect(box?.width).toBeGreaterThanOrEqual(44)
