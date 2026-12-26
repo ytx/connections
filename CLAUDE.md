@@ -11,6 +11,7 @@
 - 計画（区切り 5、実物と結線図）: `docs/superpowers/plans/2026-12-23-wiring-diagram.md`
 - 計画（区切り 6、配置図とケーブルの長さ）: `docs/superpowers/plans/2026-12-24-floor-plan.md`
 - 計画（区切り 7、図の単位と画面の構成）: `docs/superpowers/plans/2026-12-25-diagrams-and-layout.md`
+- 計画（区切り 8、定義を楽にする）: `docs/superpowers/plans/2026-12-26-easy-definitions.md`
 - 記録: `docs/journal/`（区切りごと。公開される。実名を書かない）
 - デプロイの手引き: `docs/setup-lolipop.md`
 
@@ -43,5 +44,5 @@
 - 画面と API は同じドメイン。API は `/api/` の下。
 - 公開されないファイルは `_private/` に置く。
 - Composer で入れる実行時のライブラリは `firebase/php-jwt` の 1 個だけ。開発用は PHPUnit だけ。
-- コミットは、実行中の計画に書かれたブランチに行う（区切り 7 の計画なら `feat/diagrams-and-layout`）。main へのマージと push は、利用者の指示を受けてから行う。
+- コミットは、実行中の計画に書かれたブランチに行う（区切り 8 の計画なら `feat/easy-definitions`）。main へのマージと push は、利用者の指示を受けてから行う。
 - `articles/` は Git の管理外。下書きはそこに書くが、コミットしない。
