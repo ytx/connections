@@ -1,4 +1,5 @@
-import type { Diff, DiffResponse, MergeBody } from './types'
+import { portNames } from './portNames'
+import type { Diff, DiffResponse, MergeBody, Port } from './types'
 
 // 差分の画面の選択。組ごとに、選んだ欄の名前かポートのキーを持つ（送る本文の 4 つのリストと同じ名前）
 export type Group = 'fields' | 'add_ports' | 'update_ports' | 'remove_ports'
@@ -60,4 +61,15 @@ const FIELD_LABELS: Record<string, string> = {
 // 欄の名前（画面に出す日本語）。知らない名前は、そのまま
 export function fieldLabel(field: string): string {
   return Object.hasOwn(FIELD_LABELS, field) ? FIELD_LABELS[field] : field
+}
+
+// 差分の画面の、ポートの表示名。名前の無いポートの名前は、そのポートが属する定義の並びの中で作る。
+// 自分の側は、自分の定義の全部のポート（minePorts）の並びで作る（番号まで、定義の画面や図と同じ）。
+// 相手の側は、差分の応答が相手の全部のポートを持たないので、そのポートだけで作る（番号は付かない）。
+// 自分の並びに無いポート（読み直しの途中など）も、そのポートだけで作る
+export function diffPortNamer(minePorts: readonly Port[]): { mine: (p: Port) => string; other: (p: Port) => string } {
+  const names = portNames(minePorts)
+  const byKey = new Map(minePorts.map((p, i) => [p.port_key, names[i]]))
+  const alone = (p: Port) => portNames([p])[0]
+  return { mine: (p) => byKey.get(p.port_key) ?? alone(p), other: alone }
 }

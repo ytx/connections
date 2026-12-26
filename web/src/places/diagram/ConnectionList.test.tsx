@@ -40,6 +40,27 @@ describe('ConnectionList', () => {
     expect(rows[1]).not.toHaveTextContent('ケーブル:')
   })
 
+  test('名前の無いポートは、作った名前で出す。USB のホストどうしの線は「ホストどうしをつないでいます」', () => {
+    const usbOut = graphDefinitionOf({
+      id: 7,
+      ports: [
+        { id: 71, port_key: '7100000000000000', label: '', shape: 'usb-a', gender: 'female', standard: '', direction: 'out' },
+        { id: 72, port_key: '7200000000000000', label: '', shape: 'usb-a', gender: 'male', standard: '', direction: 'out' },
+      ],
+    })
+    const g = graphOf({
+      definitions: [usbOut],
+      items: [itemOf({ id: 8, definition_id: 7, name: 'A' }), itemOf({ id: 9, definition_id: 7, name: 'B' })],
+      connections: [connectionOf({ id: 1, a: { item_id: 8, port_id: 71 }, b: { item_id: 9, port_id: 72 } })],
+    })
+    renderList(g)
+    const rows = within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toHaveTextContent('A — USB-A ホスト 1')
+    expect(rows[0]).toHaveTextContent('相手: B — USB-A ホスト 2')
+    expect(rows[0]).toHaveTextContent('ホストどうしをつないでいます')
+  })
+
   test('実物の一覧（種類つき。ケーブルは長さつき）', () => {
     renderList(graph)
     const rows = within(screen.getByRole('region', { name: '実物' })).getAllByRole('listitem')

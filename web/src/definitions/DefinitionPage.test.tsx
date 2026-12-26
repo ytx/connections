@@ -36,11 +36,33 @@ describe('DefinitionPage', () => {
     expect(rows[1]).toHaveTextContent('USB-C')
     expect(rows[1]).toHaveTextContent('メス')
     expect(rows[1]).toHaveTextContent('USB 3.2 Gen 2')
-    // 向き（指定なしは「—」）
+    // 向き（形に合った言葉。USB-C の in は「デバイス」。指定なしは「—」）
     const cellsOf = (row: HTMLElement) => within(row).getAllByRole('cell').map((c) => c.textContent)
     expect(within(rows[0]).getAllByRole('columnheader').map((c) => c.textContent)).toEqual(['表示名', '形', 'オスとメス', '向き', '規格'])
-    expect(cellsOf(rows[1])).toEqual(['入力', 'USB-C', 'メス', '入力', 'USB 3.2 Gen 2'])
+    expect(cellsOf(rows[1])).toEqual(['入力', 'USB-C', 'メス', 'デバイス', 'USB 3.2 Gen 2'])
     expect(cellsOf(rows[2])).toEqual(['出力 1', 'USB-A', 'メス', '—', '—'])
+  })
+
+  test('製品名が空なら、見出しは「メーカー 型番」、製品名の欄は型番。名前の無いポートは、作った名前。向きは形に合った言葉', async () => {
+    const ports = [
+      { port_key: '1111111111111111', label: '', shape: 'hdmi', gender: 'female', standard: '', direction: 'in' as const },
+      { port_key: '2222222222222222', label: '', shape: 'hdmi', gender: 'female', standard: '', direction: 'in' as const },
+      { port_key: '3333333333333333', label: '', shape: 'ac', gender: 'male', standard: '', direction: 'in' as const },
+      { port_key: '4444444444444444', label: '', shape: 'usb-a', gender: 'female', standard: '', direction: 'out' as const },
+    ]
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ name: '', ports }) }) })
+    renderPage()
+    expect(await screen.findByRole('heading', { level: 1, name: 'メーカー X-1' })).toBeInTheDocument()
+    const nameRow = screen.getByText('製品名', { selector: 'dt' }).parentElement as HTMLElement
+    expect(within(nameRow).getByRole('definition')).toHaveTextContent('X-1')
+    const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1)
+    const cells = rows.map((row) => within(row).getAllByRole('cell').map((c) => c.textContent))
+    expect(cells.map((c) => [c[0], c[3]])).toEqual([
+      ['HDMI 入力 1', '入力'],
+      ['HDMI 入力 2', '入力'],
+      ['AC（コンセント） 受電', '受電'],
+      ['USB-A ホスト', 'ホスト'],
+    ])
   })
 
   test('ほかの人の定義なら、「変更する」も「削除する」も出ない', async () => {

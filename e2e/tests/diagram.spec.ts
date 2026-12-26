@@ -71,7 +71,7 @@ const cable = (name: string, cm: number): DefinitionOver => ({
 })
 
 // 画面の文（web/src/places/diagram/notices.ts、labels.ts、web/src/api/session.ts の定数と同じ）
-const DIRECTION_NOTICE = '出力と出力（または、入力と入力）がつながっています。つないだままにできます'
+const DIRECTION_NOTICE = '出力どうしがつながっています。つないだままにできます'
 const SHAPE_WARNING = '端子の形が合いません'
 const PORT_TAKEN = 'そのポートは、すでにつながっています'
 

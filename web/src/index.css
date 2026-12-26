@@ -395,11 +395,6 @@ button.primary {
   font-size: 0.9rem;
 }
 
-.required-mark {
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-
 .field-error {
   display: block;
   color: var(--danger);

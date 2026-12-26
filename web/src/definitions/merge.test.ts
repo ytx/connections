@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { diffResponseOf, portOf } from '../test/definitions'
-import { emptySelection, fieldLabel, selectAll, toggle, toMergeBody } from './merge'
+import { diffPortNamer, emptySelection, fieldLabel, selectAll, toggle, toMergeBody } from './merge'
 
 // サーバの DefinitionInput::FIELDS と同じ 11 個
 const FIELDS = ['kind', 'maker', 'model', 'name', 'purchase_url', 'manual_url', 'memo', 'width_cm', 'depth_cm', 'height_cm', 'cable_length_cm']
@@ -66,5 +66,27 @@ describe('merge', () => {
     expect(fieldLabel('name')).toBe('製品名')
     expect(fieldLabel('maker')).toBe('メーカー')
     expect(fieldLabel('width_cm')).toBe('幅')
+  })
+})
+
+describe('diffPortNamer', () => {
+  const minePorts = [
+    portOf('1111111111111111', '', { shape: 'hdmi', direction: 'in' }),
+    portOf('2222222222222222', 'HDMI 2', { shape: 'hdmi', direction: 'in' }),
+    portOf('3333333333333333', '', { shape: 'hdmi', direction: 'in' }),
+  ]
+  const names = diffPortNamer(minePorts)
+
+  test('自分の側は、自分の定義の並びの中で作る（番号まで）', () => {
+    expect(names.mine(minePorts[0])).toBe('HDMI 入力 1')
+    expect(names.mine(minePorts[1])).toBe('HDMI 2')
+    expect(names.mine(minePorts[2])).toBe('HDMI 入力 2')
+  })
+
+  test('自分の定義の並びに無いポートと、相手の側は、そのポートだけで作る（番号なし）', () => {
+    const stray = portOf('9999999999999999', '', { shape: 'hdmi', direction: 'in' })
+    expect(names.mine(stray)).toBe('HDMI 入力')
+    expect(names.other(minePorts[0])).toBe('HDMI 入力')
+    expect(names.other(minePorts[1])).toBe('HDMI 2')
   })
 })

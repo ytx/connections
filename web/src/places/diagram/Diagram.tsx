@@ -104,7 +104,7 @@ export default function Diagram(props: DiagramProps) {
         target: nodeId(line.to.item_id),
         targetHandle: handleId(line.to.port_id),
         data: { line },
-        className: line.warning !== null || line.directionWarning ? 'line-edge line-edge-warning' : 'line-edge',
+        className: line.warning !== null || line.directionWarning !== null ? 'line-edge line-edge-warning' : 'line-edge',
         ariaLabel: lineText(line, boxes),
         selected: line.key === selectedEdgeId(selection),
       })),

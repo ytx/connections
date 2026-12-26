@@ -1,10 +1,9 @@
 // つないだ後に出す知らせ（警告）の文を作る、純粋な関数
 import { shapeLabel } from '../../definitions/portShapes'
 import type { ConnectResult, End, Graph, GraphPort } from '../types'
-import { clashes } from './model'
+import { directionClash } from './model'
 
 export const GENDER_NOTICE = 'オスとメスの組み合わせが合っていません。つないだままにできます'
-export const DIRECTION_NOTICE = '出力と出力（または、入力と入力）がつながっています。つないだままにできます'
 const shapeNotice = (a: GraphPort | undefined, b: GraphPort | undefined) =>
   a && b ? `形が合っていません（${shapeLabel(a.shape)} と ${shapeLabel(b.shape)}）。つないだままにできます` : '形が合っていません。つないだままにできます'
 
@@ -30,6 +29,7 @@ export function connectNotices(result: ConnectResult, ends: { a: End; b: End }, 
   if (warned?.warning === 'gender') notices.push(GENDER_NOTICE)
   const a = port(ends.a)
   const b = port(ends.b)
-  if (a && b && clashes(a.direction, b.direction)) notices.push(DIRECTION_NOTICE)
+  const clash = a && b ? directionClash(a.direction, a.shape, b.direction, b.shape) : null
+  if (clash !== null) notices.push(`${clash}どうしがつながっています。つないだままにできます`)
   return notices
 }

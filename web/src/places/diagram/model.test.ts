@@ -35,32 +35,48 @@ function graphWith(connections: Connection[], items = [pc1, monitor, pc3, cable4
 }
 
 describe('toDiagram の向きの警告', () => {
-  test('出力と出力を直接つなぐ → directionWarning', () => {
+  test('出力と出力を直接つなぐ → directionWarning は「出力」', () => {
     const { lines } = toDiagram(graphWith([conn(1, [1, 11], [3, 11])]))
     expect(lines).toHaveLength(1)
-    expect(lines[0].directionWarning).toBe(true)
+    expect(lines[0].directionWarning).toBe('出力')
   })
 
   test('出力と出力を、2 ポートのケーブルでつなぐ → directionWarning', () => {
     const { lines } = toDiagram(graphWith([conn(1, [1, 11], [4, 31]), conn(2, [4, 32], [3, 11])]))
     expect(lines).toHaveLength(1)
-    expect(lines[0].directionWarning).toBe(true)
+    expect(lines[0].directionWarning).toBe('出力')
   })
 
-  test('入力と入力も directionWarning', () => {
+  test('入力と入力は「入力」', () => {
     const monitor2 = itemOf({ id: 6, definition_id: 2 })
     const { lines } = toDiagram(graphWith([conn(1, [2, 21], [6, 21])], [pc1, monitor, monitor2]))
-    expect(lines[0].directionWarning).toBe(true)
+    expect(lines[0].directionWarning).toBe('入力')
   })
 
-  test('出力と入力、出力と指定なし → false', () => {
+  test('USB の出力どうしは「ホスト」。USB の出力と HDMI の出力は「出力」', () => {
+    const usbOut = graphDefinitionOf({
+      id: 7,
+      ports: [
+        { id: 71, port_key: '7100000000000000', label: '', shape: 'usb-a', gender: 'female', standard: '', direction: 'out' },
+        { id: 72, port_key: '7200000000000000', label: '', shape: 'usb-c', gender: 'female', standard: '', direction: 'out' },
+      ],
+    })
+    const a = itemOf({ id: 8, definition_id: 7 })
+    const b = itemOf({ id: 9, definition_id: 7 })
+    const graph = graphWith([conn(1, [8, 71], [9, 72]), conn(2, [8, 72], [1, 11])], [pc1, a, b], {
+      definitions: [graphDefinitionOf(), usbOut],
+    })
+    expect(toDiagram(graph).lines.map((l) => l.directionWarning)).toEqual(['ホスト', '出力'])
+  })
+
+  test('出力と入力、出力と指定なし → null', () => {
     const { lines } = toDiagram(graphWith([conn(1, [1, 11], [2, 21]), conn(2, [3, 11], [2, 22])]))
-    expect(lines.map((l) => l.directionWarning)).toEqual([false, false])
+    expect(lines.map((l) => l.directionWarning)).toEqual([null, null])
   })
 
-  test('片方だけつながったケーブル（箱のまま）の線 → false', () => {
+  test('片方だけつながったケーブル（箱のまま）の線 → null', () => {
     const { lines } = toDiagram(graphWith([conn(1, [1, 11], [4, 31])]))
-    expect(lines[0].directionWarning).toBe(false)
+    expect(lines[0].directionWarning).toBeNull()
   })
 })
 
@@ -77,7 +93,7 @@ describe('toDiagram の箱と線', () => {
         connectionIds: [7],
         label: '',
         warning: null,
-        directionWarning: false,
+        directionWarning: null,
         families: ['video'],
       },
     ])
@@ -97,7 +113,7 @@ describe('toDiagram の箱と線', () => {
         connectionIds: [1, 2],
         label: 'HDMI ケーブル（150 cm）',
         warning: null,
-        directionWarning: false,
+        directionWarning: null,
         families: ['video'],
       },
     ])
@@ -181,6 +197,19 @@ describe('toDiagram の箱と線', () => {
     })
     expect(boxes[1]).toMatchObject({ title: 'メーカー MON-27 モニター', x: 300, y: 0 })
     expect(boxes[1].ports.map((p) => p.connectionId)).toEqual([5, null])
+  })
+
+  test('箱の端子の label は、名前の無いポートなら、形と向きから作った名前（同じ定義の中で番号）', () => {
+    const noNames = graphDefinitionOf({
+      ports: [
+        { id: 11, port_key: '1100000000000000', label: '', shape: 'hdmi', gender: 'female', standard: '', direction: 'in' },
+        { id: 12, port_key: '1200000000000000', label: '', shape: 'hdmi', gender: 'female', standard: '', direction: 'in' },
+        { id: 13, port_key: '1300000000000000', label: '', shape: 'usb-a', gender: 'female', standard: '', direction: 'out' },
+        { id: 14, port_key: '1400000000000000', label: '背面 LAN', shape: 'rj45', gender: 'female', standard: '', direction: 'none' },
+      ],
+    })
+    const { boxes } = toDiagram(graphOf({ definitions: [noNames], items: [pc1] }))
+    expect(boxes[0].ports.map((p) => p.label)).toEqual(['HDMI 入力 1', 'HDMI 入力 2', 'USB-A ホスト', '背面 LAN'])
   })
 
   test('実物が 0 個 → 箱も線も無い', () => {

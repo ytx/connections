@@ -37,7 +37,7 @@ const PLACED = new Set([
 
 type TextKey = 'maker' | 'model' | 'name' | 'purchase_url' | 'manual_url' | 'width_cm' | 'depth_cm' | 'height_cm' | 'cable_length_cm'
 
-// 定義の登録と変更のフォーム。送る前に画面で確かめるのは、製品名が空と、数値でない大きさだけ
+// 定義の登録と変更のフォーム。送る前に画面で確かめるのは、型番と製品名の両方が空と、数値でない大きさだけ
 export default function DefinitionForm({ initial, submitLabel, error, onSubmit, onReload }: Props) {
   const id = useId()
   const { busy, run } = useBusy()
@@ -95,9 +95,10 @@ export default function DefinitionForm({ initial, submitLabel, error, onSubmit, 
   }
 
   const errId = (key: string) => `${id}-${key}-error`
-  const fieldProps = (key: string) => ({
+  // 説明は、誤りの文、手がかりの文の順（hintId は、手がかりの文があるときだけ）
+  const fieldProps = (key: string, hintId?: string) => ({
     'aria-invalid': errors[key] ? true : undefined,
-    'aria-describedby': errors[key] ? errId(key) : undefined,
+    'aria-describedby': [errors[key] ? errId(key) : null, hintId ?? null].filter((x) => x !== null).join(' ') || undefined,
   })
   const fieldError = (key: string): ReactNode =>
     errors[key] && (
@@ -106,25 +107,31 @@ export default function DefinitionForm({ initial, submitLabel, error, onSubmit, 
       </span>
     )
 
-  // ラベルは文字だけにする（誤りの文と「必須」の印は、名前に入れない）
-  const text = (key: TextKey, label: string, extra: { required?: boolean; type?: string; decimal?: boolean } = {}) => (
-    <div className="field">
-      <span className="field-label">
-        <label htmlFor={`${id}-${key}`}>{label}</label>
-        {extra.required && <span className="required-mark">（必須）</span>}
-      </span>
-      <input
-        id={`${id}-${key}`}
-        type={extra.type ?? 'text'}
-        inputMode={extra.decimal ? 'decimal' : undefined}
-        value={state[key]}
-        onChange={(e) => set(key, e.target.value)}
-        aria-required={extra.required || undefined}
-        {...fieldProps(key)}
-      />
-      {fieldError(key)}
-    </div>
-  )
+  // ラベルは文字だけにする（誤りの文と手がかりの文は、名前に入れない）
+  const text = (key: TextKey, label: string, extra: { hint?: string; type?: string; decimal?: boolean } = {}) => {
+    const hintId = extra.hint ? `${id}-${key}-hint` : undefined
+    return (
+      <div className="field">
+        <span className="field-label">
+          <label htmlFor={`${id}-${key}`}>{label}</label>
+        </span>
+        <input
+          id={`${id}-${key}`}
+          type={extra.type ?? 'text'}
+          inputMode={extra.decimal ? 'decimal' : undefined}
+          value={state[key]}
+          onChange={(e) => set(key, e.target.value)}
+          {...fieldProps(key, hintId)}
+        />
+        {extra.hint && (
+          <span id={hintId} className="field-hint">
+            {extra.hint}
+          </span>
+        )}
+        {fieldError(key)}
+      </div>
+    )
+  }
 
   return (
     <form ref={formRef} className="definition-form" onSubmit={submit} noValidate>
@@ -164,7 +171,7 @@ export default function DefinitionForm({ initial, submitLabel, error, onSubmit, 
 
       {text('maker', 'メーカー')}
       {text('model', '型番')}
-      {text('name', '製品名', { required: true })}
+      {text('name', '製品名', { hint: '空なら、型番を名前として使います' })}
       {text('purchase_url', '購入のリンク', { type: 'url' })}
       {text('manual_url', 'マニュアルのリンク', { type: 'url' })}
       <div className="field">

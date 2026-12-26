@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { directionLabel, formatCm, formatDate, genderLabel, kindLabel, titleOf } from './format'
+import { definitionName, formatCm, formatDate, genderLabel, kindLabel, titleOf } from './format'
 import { shapeLabel } from './portShapes'
 
 describe('format', () => {
@@ -23,10 +23,14 @@ describe('format', () => {
     expect(genderLabel('female')).toBe('メス')
   })
 
-  test('directionLabel', () => {
-    expect(directionLabel('in')).toBe('入力')
-    expect(directionLabel('out')).toBe('出力')
-    expect(directionLabel('none')).toBe('指定なし')
+  test('titleOf は、製品名が空なら「メーカー 型番」', () => {
+    expect(titleOf({ maker: 'メーカー', model: 'X-1', name: '' })).toBe('メーカー X-1')
+  })
+
+  test('definitionName は、製品名。空（空白だけを含む）なら型番。メーカーは足さない', () => {
+    expect(definitionName({ model: 'X-1', name: 'USB ハブ' })).toBe('USB ハブ')
+    expect(definitionName({ model: 'X-1', name: '' })).toBe('X-1')
+    expect(definitionName({ model: ' X-1 ', name: '  ' })).toBe('X-1')
   })
 
   test('知らない形のコードは、コードのまま', () => {

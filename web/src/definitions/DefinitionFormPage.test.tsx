@@ -49,7 +49,7 @@ describe('DefinitionFormPage', () => {
     // 読み込んだ向きが選ばれている
     expect(screen.getByLabelText('ポート 1 の向き')).toHaveValue('in')
     expect(screen.getByLabelText('ポート 2 の向き')).toHaveValue('none')
-    await r.user.selectOptions(screen.getByLabelText('ポート 2 の向き'), '出力')
+    await r.user.selectOptions(screen.getByLabelText('ポート 2 の向き'), 'ホスト')
     await r.user.clear(name)
     await r.user.type(name, '新しい名前')
     await r.user.click(screen.getByRole('button', { name: '保存する' }))

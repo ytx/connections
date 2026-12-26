@@ -15,6 +15,9 @@ function setup(initial: FormState = emptyForm()) {
   return { ...r, user: userEvent.setup(), onSubmit, onReload, rerenderWith }
 }
 
+const NAME_HINT = '空なら、型番を名前として使います'
+const LABEL_HINT = '空なら、形と向きから名前を作ります'
+
 const failure = (status: number, code: string, fields: Record<string, string> = {}) =>
   new ApiFailure({ status, code, message: 'x', fields })
 
@@ -35,14 +38,44 @@ describe('DefinitionForm', () => {
     expect(r.onSubmit).toHaveBeenCalledTimes(2)
   })
 
-  test('製品名を空のまま保存すると、「名前を入れてください」が欄の下に出て、送らない。その欄にフォーカス', async () => {
+  test('型番と製品名を空のまま保存すると、「型番か製品名の、どちらかを入れてください」が製品名の欄の下に出て、送らない。その欄にフォーカス', async () => {
     const r = setup()
     await r.user.click(screen.getByRole('button', { name: '登録する' }))
     const name = screen.getByLabelText('製品名')
-    expect(name).toHaveAccessibleDescription('名前を入れてください')
+    expect(name).toHaveAccessibleDescription(`型番か製品名の、どちらかを入れてください ${NAME_HINT}`)
+    expect(screen.getByText('型番か製品名の、どちらかを入れてください')).toBeInTheDocument()
     expect(name).toHaveAttribute('aria-invalid', 'true')
     expect(name).toHaveFocus()
     expect(r.onSubmit).not.toHaveBeenCalled()
+  })
+
+  test('製品名は任意。「必須」の印は無く、手がかりの文が付く。型番だけで送れる', async () => {
+    const r = setup()
+    const name = screen.getByLabelText('製品名')
+    expect(screen.queryByText('（必須）')).not.toBeInTheDocument()
+    expect(name).not.toHaveAttribute('aria-required')
+    expect(name).toHaveAccessibleDescription(NAME_HINT)
+    expect(screen.getByText(NAME_HINT)).toBeInTheDocument()
+    await r.user.type(screen.getByLabelText('型番'), 'X-1')
+    await r.user.click(screen.getByRole('button', { name: '登録する' }))
+    expect(r.onSubmit).toHaveBeenCalledTimes(1)
+    expect(r.onSubmit.mock.calls[0][0]).toMatchObject({ model: 'X-1', name: '' })
+  })
+
+  test('ポートの名前は任意。空の行には、作られる名前が手がかりとして出て、空のまま送る', async () => {
+    const r = setup({ ...emptyForm(), model: 'X-1' })
+    await r.user.click(screen.getByRole('button', { name: 'ポートを足す' }))
+    await r.user.selectOptions(screen.getByLabelText('ポート 1 の形'), 'HDMI')
+    await r.user.selectOptions(screen.getByLabelText('ポート 1 のオスとメス'), 'メス')
+    await r.user.selectOptions(screen.getByLabelText('ポート 1 の向き'), '入力')
+    expect(screen.getByLabelText('ポート 1 の表示名')).toHaveAttribute('placeholder', 'HDMI 入力')
+    await r.user.click(screen.getByRole('button', { name: '登録する' }))
+    expect(r.onSubmit.mock.calls[0][0].ports).toEqual([{ label: '', shape: 'hdmi', gender: 'female', standard: '', direction: 'in' }])
+  })
+
+  test('409 KIND_IN_USE なら、読める文をフォームの上に出す', () => {
+    setup({ ...emptyForm(), name: 'ハブ' }).rerenderWith({ error: failure(409, 'KIND_IN_USE') })
+    expect(screen.getByRole('alert')).toHaveTextContent('この定義の実物があるので、ケーブルと、ほかの種類の間では変えられません')
   })
 
   test('数字でない大きさは、その欄の下に「数字で入れてください」。送らない', async () => {
@@ -134,15 +167,15 @@ describe('DefinitionForm', () => {
   test('サーバの 422（ports.1.label）を渡すと、2 行目の表示名の下に文が出て、その欄にフォーカス', async () => {
     const ports = [{ ...newPort(), label: 'A' }, { ...newPort(), label: '' }]
     const r = setup({ ...emptyForm(), name: 'モニタ', ports })
-    r.rerenderWith({ error: failure(422, 'VALIDATION', { 'ports.1.label': 'ポートの名前を入れてください' }) })
+    r.rerenderWith({ error: failure(422, 'VALIDATION', { 'ports.1.label': 'ポートの名前は 60 文字以内で入れてください' }) })
     const label = screen.getByLabelText('ポート 2 の表示名')
-    expect(label).toHaveAccessibleDescription('ポートの名前を入れてください')
+    expect(label).toHaveAccessibleDescription(`ポートの名前は 60 文字以内で入れてください ${LABEL_HINT}`)
     expect(label).toHaveFocus()
-    expect(screen.getByLabelText('ポート 1 の表示名')).not.toHaveAccessibleDescription()
+    expect(screen.getByLabelText('ポート 1 の表示名')).toHaveAccessibleDescription(LABEL_HINT)
   })
 
   describe('サーバの 422 のポートの誤りは、番号ではなく行に付いたまま', () => {
-    const message = 'ポートの名前を入れてください'
+    const message = 'ポートの名前は 60 文字以内で入れてください'
     function setupWithError() {
       const ports = [
         { ...newPort(), label: 'A' },
@@ -151,7 +184,7 @@ describe('DefinitionForm', () => {
       ]
       const r = setup({ ...emptyForm(), name: 'モニタ', ports })
       r.rerenderWith({ error: failure(422, 'VALIDATION', { 'ports.1.label': message }) })
-      expect(screen.getByLabelText('ポート 2 の表示名')).toHaveAccessibleDescription(message)
+      expect(screen.getByLabelText('ポート 2 の表示名')).toHaveAccessibleDescription(`${message} ${LABEL_HINT}`)
       return r
     }
     const labelInputs = () => screen.getAllByLabelText(/^ポート \d+ の表示名$/) as HTMLInputElement[]
@@ -161,7 +194,7 @@ describe('DefinitionForm', () => {
       await r.user.click(screen.getByRole('button', { name: 'ポート 2 を消す' }))
       expect(labelInputs().map((e) => e.value)).toEqual(['A', 'C'])
       for (const input of labelInputs()) {
-        expect(input).not.toHaveAccessibleDescription()
+        expect(input).toHaveAccessibleDescription(LABEL_HINT)
         expect(input).not.toHaveAttribute('aria-invalid')
       }
       expect(screen.queryByText(message)).not.toBeInTheDocument()
@@ -171,9 +204,9 @@ describe('DefinitionForm', () => {
       const r = setupWithError()
       await r.user.click(screen.getByRole('button', { name: 'ポート 2 を上へ' }))
       expect(labelInputs().map((e) => e.value)).toEqual(['', 'A', 'C'])
-      expect(screen.getByLabelText('ポート 1 の表示名')).toHaveAccessibleDescription(message)
+      expect(screen.getByLabelText('ポート 1 の表示名')).toHaveAccessibleDescription(`${message} ${LABEL_HINT}`)
       expect(screen.getByLabelText('ポート 1 の表示名')).toHaveAttribute('aria-invalid', 'true')
-      expect(screen.getByLabelText('ポート 2 の表示名')).not.toHaveAccessibleDescription()
+      expect(screen.getByLabelText('ポート 2 の表示名')).toHaveAccessibleDescription(LABEL_HINT)
       expect(screen.getByLabelText('ポート 2 の表示名')).not.toHaveAttribute('aria-invalid')
     })
 
@@ -181,8 +214,8 @@ describe('DefinitionForm', () => {
       const r = setupWithError()
       await r.user.click(screen.getByRole('button', { name: 'ポート 1 を消す' }))
       expect(labelInputs().map((e) => e.value)).toEqual(['', 'C'])
-      expect(screen.getByLabelText('ポート 1 の表示名')).toHaveAccessibleDescription(message)
-      expect(screen.getByLabelText('ポート 2 の表示名')).not.toHaveAccessibleDescription()
+      expect(screen.getByLabelText('ポート 1 の表示名')).toHaveAccessibleDescription(`${message} ${LABEL_HINT}`)
+      expect(screen.getByLabelText('ポート 2 の表示名')).toHaveAccessibleDescription(LABEL_HINT)
       expect(screen.getByLabelText('ポート 2 の表示名')).not.toHaveAttribute('aria-invalid')
     })
 
@@ -193,7 +226,7 @@ describe('DefinitionForm', () => {
       await r.user.click(screen.getByRole('button', { name: 'ポート 1 を複製' }))
       await r.user.click(screen.getByRole('button', { name: 'ポートを足す' }))
       expect(labelInputs().map((e) => e.value)).toEqual(['A', 'A 2', 'B', ''])
-      expect(screen.getByLabelText('ポート 3 の表示名')).toHaveAccessibleDescription('ポートの形が正しくありません')
+      expect(screen.getByLabelText('ポート 3 の表示名')).toHaveAccessibleDescription(`ポートの形が正しくありません ${LABEL_HINT}`)
       expect(screen.getAllByText('ポートの形が正しくありません')).toHaveLength(1)
     })
 
@@ -201,7 +234,7 @@ describe('DefinitionForm', () => {
       const r = setup({ ...emptyForm(), name: 'モニタ', ports: [{ ...newPort(), label: 'A' }] })
       r.rerenderWith({ error: failure(422, 'VALIDATION', { 'ports.5.label': message }) })
       expect(screen.getByRole('alert')).toHaveTextContent(message)
-      expect(screen.getByLabelText('ポート 1 の表示名')).not.toHaveAccessibleDescription()
+      expect(screen.getByLabelText('ポート 1 の表示名')).toHaveAccessibleDescription(LABEL_HINT)
     })
   })
 

@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react'
-import { directionLabel, formatCm, genderLabel, kindLabel } from './format'
-import { fieldLabel, type Group, type Selection } from './merge'
+import { directionWord } from './directionWords'
+import { formatCm, genderLabel, kindLabel } from './format'
+import { diffPortNamer, fieldLabel, type Group, type Selection } from './merge'
 import { shapeLabel } from './portShapes'
 import { KINDS, type Diff, type Kind, type Port } from './types'
 
@@ -21,23 +22,25 @@ const PORT_ATTRS = [
   ['standard', '規格'],
 ] as const
 
-// ポートの属性の表示。向きの指定なしは「—」
-function attrText(port: Port, key: (typeof PORT_ATTRS)[number][0]): string {
+// ポートの属性の表示。表示名は name（名前の無いポートは、作った名前）。向きは形に合った言葉で、指定なしは「—」
+function attrText(port: Port, name: string, key: (typeof PORT_ATTRS)[number][0]): string {
   switch (key) {
+    case 'label':
+      return name || '—'
     case 'shape':
       return shapeLabel(port.shape)
     case 'gender':
       return genderLabel(port.gender)
     case 'direction':
-      return port.direction === 'none' ? '—' : directionLabel(port.direction)
+      return port.direction === 'none' ? '—' : directionWord(port.shape, port.direction)
     default:
       return port[key] || '—'
   }
 }
 
 // ポートの 5 つの属性。changed に入っている属性は強調する
-function PortAttrs({ port, changed = [] }: { port: Port; changed?: readonly string[] }) {
-  const text = (key: (typeof PORT_ATTRS)[number][0]) => attrText(port, key)
+function PortAttrs({ port, name, changed = [] }: { port: Port; name: string; changed?: readonly string[] }) {
+  const text = (key: (typeof PORT_ATTRS)[number][0]) => attrText(port, name, key)
   return (
     <dl className="port-attrs">
       {PORT_ATTRS.map(([key, label]) => (
@@ -112,14 +115,17 @@ function Row(props: {
 
 type Props = {
   diff: Diff
+  // 自分の定義の全部のポート（名前の無いポートの名前を、自分の並びの中で作るため）
+  minePorts: readonly Port[]
   selection: Selection
   // true の間は、どのチェックボックスも押せない（差分の取り直しの間）
   disabled: boolean
   onToggle: (group: Group, key: string) => void
 }
 
-export default function MergeSections({ diff, selection, disabled, onToggle }: Props) {
+export default function MergeSections({ diff, minePorts, selection, disabled, onToggle }: Props) {
   const { fields, ports } = diff
+  const nameOf = diffPortNamer(minePorts)
   const has = (group: Group, key: string) => selection[group].includes(key)
   const flip = (group: Group, key: string) => () => onToggle(group, key)
   return (
@@ -144,12 +150,12 @@ export default function MergeSections({ diff, selection, disabled, onToggle }: P
           {ports.added.map((p) => (
             <Row
               key={p.port_key}
-              label={p.label}
+              label={nameOf.other(p)}
               checked={has('add_ports', p.port_key)}
               disabled={disabled}
               onToggle={flip('add_ports', p.port_key)}
             >
-              <PortAttrs port={p} />
+              <PortAttrs port={p} name={nameOf.other(p)} />
             </Row>
           ))}
         </Section>
@@ -161,12 +167,15 @@ export default function MergeSections({ diff, selection, disabled, onToggle }: P
             return (
               <Row
                 key={c.port_key}
-                label={c.mine.label}
+                label={nameOf.mine(c.mine)}
                 checked={has('update_ports', c.port_key)}
                 disabled={disabled}
                 onToggle={flip('update_ports', c.port_key)}
               >
-                <Sides mine={<PortAttrs port={c.mine} changed={differs} />} other={<PortAttrs port={c.other} changed={differs} />} />
+                <Sides
+                  mine={<PortAttrs port={c.mine} name={nameOf.mine(c.mine)} changed={differs} />}
+                  other={<PortAttrs port={c.other} name={nameOf.other(c.other)} changed={differs} />}
+                />
               </Row>
             )
           })}
@@ -177,13 +186,13 @@ export default function MergeSections({ diff, selection, disabled, onToggle }: P
           {ports.missing.map((m) => (
             <Row
               key={m.port.port_key}
-              label={m.port.label}
+              label={nameOf.mine(m.port)}
               checked={has('remove_ports', m.port.port_key)}
               disabled={disabled || m.in_use}
               note={m.in_use ? '結線で使っています' : undefined}
               onToggle={flip('remove_ports', m.port.port_key)}
             >
-              <PortAttrs port={m.port} />
+              <PortAttrs port={m.port} name={nameOf.mine(m.port)} />
             </Row>
           ))}
         </Section>

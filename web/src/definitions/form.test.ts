@@ -44,12 +44,20 @@ describe('toInput', () => {
     expect(r.errors).toEqual({ width_cm: '数字で入れてください', depth_cm: '数字で入れてください' })
   })
 
-  test('製品名が空（空白だけを含む）なら誤り（サーバと同じ文）', () => {
-    for (const name of ['', '  ', '\u3000']) {
-      const r = toInput({ ...base, name })
+  test('製品名が空でも、型番があれば誤りなし', () => {
+    expect(input({ ...base, model: 'X-1', name: '' }).name).toBe('')
+  })
+
+  test('型番と製品名の両方が空（空白だけを含む）なら、製品名の欄の誤り（サーバと同じ文）', () => {
+    for (const blank of ['', '  ', '\u3000']) {
+      const r = toInput({ ...base, model: blank, name: blank })
       expect(r.ok).toBe(false)
-      if (!r.ok) expect(r.errors).toEqual({ name: '名前を入れてください' })
+      if (!r.ok) expect(r.errors).toEqual({ name: '型番か製品名の、どちらかを入れてください' })
     }
+  })
+
+  test('ポートの名前が空でも、誤りなし', () => {
+    expect(input({ ...base, ports: [row('', { shape: 'hdmi', gender: 'female', direction: 'in' })] }).ports[0].label).toBe('')
   })
 
   test('ケーブルの長さは、種類がケーブルのときだけ送る。ほかは null で、確かめない', () => {
