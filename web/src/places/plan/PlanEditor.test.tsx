@@ -1,8 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
 import { beforeAll, describe, expect, test } from 'vitest'
-import { failure, json, signedIn, stubApi } from '../../test/definitions'
-import { furnitureOf, graphOf, itemOf, roomOf } from '../../test/places'
+import { failure, json, signedIn, stubApi, summaryOf } from '../../test/definitions'
+import { furnitureOf, graphOf, itemOf, monitorDefinition, roomOf } from '../../test/places'
 import { renderWithProviders } from '../../test/render'
 import type { Graph } from '../types'
 import PlanPage from './PlanPage'
@@ -287,6 +287,87 @@ describe('PlanEditor', () => {
     expect(await within(screen.getByRole('region', { name: '選んだもの' })).findByRole('heading', { name: '機器: モニター' })).toBeInTheDocument()
     await openTab(r, '足す')
     expect(await screen.findByText('置けるものは、ありません')).toBeInTheDocument()
+  })
+
+  test('「足す」の並び：家具を足す、定義から置く、探して取り込む、置けるもの', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(full()), 'GET /api/definitions': () => json({ definitions: [] }) })
+    const r = renderAt('/places/1/plan/4')
+    await screen.findByRole('region', { name: '配置図' })
+    await openTab(r, '足す')
+    const names = within(shownTab())
+      .getAllByRole('region')
+      .map((el) => document.getElementById(el.getAttribute('aria-labelledby') ?? '')?.textContent)
+    expect(names).toEqual(['家具を足す', '定義から置く', '探して取り込む', '置けるもの'])
+  })
+
+  test('「定義から置く」→ placement つきで作り（いまの部屋の真ん中、向き 0、高さなし。結線図には載せない）、取り直す。図に箱が現れ、選ばれて「選択」に切り替わる', async () => {
+    let created = false
+    const made = itemOf({ id: 7, definition_id: 2, room_id: 4, plan_x_cm: 200, plan_y_cm: 150 })
+    const calls = stubApi({
+      'GET /api/places/1/graph': () => json(created ? { ...full(), items: [...full().items, made] } : full()),
+      'GET /api/definitions': () =>
+        json({
+          definitions: [
+            summaryOf({ id: 2, maker: 'メーカー', model: 'MON-27', name: 'モニター' }),
+            summaryOf({ id: 3, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル' }),
+          ],
+        }),
+      'GET /api/places': () => json({ places: [] }),
+      'POST /api/places/1/items': () => {
+        created = true
+        return json({ item: made, definition: monitorDefinition() }, 201)
+      },
+    })
+    const r = renderAt('/places/1/plan/4')
+    await screen.findByRole('region', { name: '配置図' })
+    await openTab(r, '足す')
+    const section = screen.getByRole('region', { name: '定義から置く' })
+    // ケーブルには、置くボタンを出さない（理由の文）
+    expect(await within(section).findByText('ケーブルは、部屋には置けません')).toBeInTheDocument()
+    expect(within(section).queryByRole('button', { name: 'HDMI ケーブルを置く' })).not.toBeInTheDocument()
+    await r.user.click(within(section).getByRole('button', { name: 'メーカー MON-27 モニターを置く' }))
+    await waitFor(() => expect(calls.map((c) => c.key)).toContain('POST /api/places/1/items'))
+    // 書斎は 400 × 300。真ん中は (200, 150)
+    expect(calls.find((c) => c.key === 'POST /api/places/1/items')?.body).toEqual({
+      definition_id: 2,
+      name: null,
+      placement: { room_id: 4, x_cm: 200, y_cm: 150, rotation: 0, height_cm: null },
+    })
+    await waitFor(() => expect(nodeOf(r.container, 'item-7')).not.toBeNull())
+    await waitFor(() => expect(tab('選択')).toHaveAttribute('aria-selected', 'true'))
+    expect(await within(screen.getByRole('region', { name: '選んだもの' })).findByRole('heading', { name: '機器: メーカー MON-27 モニター' })).toBeInTheDocument()
+  })
+
+  test('「定義から置く」が 409 TOO_MANY → 「この場所の実物は 300 個までです」（家具の文ではない）', async () => {
+    stubApi({
+      'GET /api/places/1/graph': () => json(full()),
+      'GET /api/definitions': () => json({ definitions: [summaryOf({ id: 2, maker: 'メーカー', model: 'MON-27', name: 'モニター' })] }),
+      'POST /api/places/1/items': () => failure(409, 'TOO_MANY'),
+    })
+    const r = renderAt('/places/1/plan/4')
+    await screen.findByRole('region', { name: '配置図' })
+    await openTab(r, '足す')
+    const section = screen.getByRole('region', { name: '定義から置く' })
+    await r.user.click(await within(section).findByRole('button', { name: 'メーカー MON-27 モニターを置く' }))
+    expect(await within(section).findByRole('alert')).toHaveTextContent('この場所の実物は 300 個までです')
+  })
+
+  test('「定義から置く」で部屋が消されていた（422 room_id）→ 取り直して、入口へ移り、理由の文', async () => {
+    let gone = false
+    stubApi({
+      'GET /api/places/1/graph': () => json(gone ? { ...full(), rooms: [full().rooms[1]], furniture: [], items: [itemOf({ id: 1, name: 'PC' }), full().items[1]] } : full()),
+      'GET /api/definitions': () => json({ definitions: [summaryOf({ id: 2, maker: 'メーカー', model: 'MON-27', name: 'モニター' })] }),
+      'POST /api/places/1/items': () => {
+        gone = true
+        return failure(422, 'VALIDATION', { room_id: 'この場所の部屋を選んでください' })
+      },
+    })
+    const r = renderAt('/places/1/plan/4')
+    await screen.findByRole('region', { name: '配置図' })
+    await openTab(r, '足す')
+    await r.user.click(await within(screen.getByRole('region', { name: '定義から置く' })).findByRole('button', { name: 'メーカー MON-27 モニターを置く' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'))
+    expect(await planNotice().findByText(ROOM_GONE)).toBeInTheDocument()
   })
 
   test('位置の保存のときに部屋が消されていた（404）→ 入口へ移り、理由の文', async () => {

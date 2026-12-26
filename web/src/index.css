@@ -121,20 +121,6 @@ main {
   text-overflow: ellipsis;
 }
 
-/* 定義のページへの仮の入口（Task 7 で無くなる）。場所のモーダルの中の分は、幅 768 px 未満でだけ出す */
-.app-bar-temp {
-  display: inline-flex;
-  flex: none;
-  gap: 0.25rem;
-}
-
-.places-modal-temp {
-  display: none;
-  gap: 0.5rem;
-  align-items: center;
-  margin: 0 0 1rem;
-}
-
 .app-bar-tools {
   display: flex;
   flex: 0 1 auto;
@@ -337,8 +323,7 @@ main {
   }
 
   .app-bar-nav,
-  .app-bar-tools,
-  .app-bar-temp {
+  .app-bar-tools {
     gap: 0.125rem;
   }
 
@@ -349,29 +334,6 @@ main {
 
   .app-bar-place > button > [aria-hidden='true'] {
     display: none;
-  }
-
-  /* 図の画面では、仮の入口を帯に出さない（9 個を 44 px で 1 行に並べると、幅 390 に収まらない）。場所のモーダルの中に出す */
-  .app-bar-nav-place .app-bar-temp {
-    display: none;
-  }
-
-  .places-modal-temp {
-    display: flex;
-  }
-
-  .app-bar .app-bar-temp .icon-button.icon-button-labeled {
-    width: 44px;
-    padding: 0;
-  }
-
-  .app-bar .app-bar-temp .icon-button-labeled > span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 
   .app-bar-view {
@@ -2573,5 +2535,180 @@ input[type='checkbox'] {
     border: 0;
     border-radius: 0;
     box-shadow: none;
+  }
+}
+
+/* ---- 左のパネルの、見出しを押して開け閉めする節（PanelFold） ---- */
+
+.panel-fold + .panel-section,
+.panel-section + .panel-fold {
+  margin-top: 1rem;
+}
+
+.panel-fold-title {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.panel-fold-title > button {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 0.25rem 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+/* 開いているかの印（三角。開くと下を向く）。読み上げは aria-expanded */
+.panel-fold-mark {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-top: 0.35em solid transparent;
+  border-bottom: 0.35em solid transparent;
+  border-left: 0.5em solid currentColor;
+  transition: transform 0.15s;
+}
+
+.panel-fold-title > button[aria-expanded='true'] .panel-fold-mark {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-fold-mark {
+    transition: none;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .panel-fold-title > button {
+    min-height: 44px;
+  }
+}
+
+/* ---- 「足す」の定義の一覧（DefinitionsSection、CatalogSection） ---- */
+
+.def-panel-status:empty {
+  display: none;
+}
+
+.def-panel-status {
+  margin: 0 0 0.5rem;
+}
+
+.def-panel-new {
+  margin: 0 0 0.5rem;
+}
+
+.def-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0.5rem 0;
+}
+
+.def-kinds .icon-button.icon-button-labeled {
+  padding: 0 0.5rem;
+}
+
+/* 選んでいる種類は、地の色に加えて、下の太い線と太字（色だけで伝えない） */
+.def-kinds .icon-button[aria-pressed='true'] {
+  font-weight: 700;
+  box-shadow: inset 0 -3px 0 var(--brand-ink);
+}
+
+.def-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.def-rows li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.def-rows li > .kind-icon {
+  flex: none;
+  align-self: flex-start;
+  padding-top: 0.15rem;
+}
+
+.def-row-text {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+/* 長い題名は 2 行で切る（全文は title と、押して開く内容のモーダル） */
+.def-row-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.def-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  align-items: center;
+  color: var(--muted);
+}
+
+.def-rows li > .icon-button {
+  flex: none;
+}
+
+.catalog-section .catalog-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---- モーダルの中身が長いとき：見出しと閉じるボタンは上に残し、中身だけを縦に流す ---- */
+
+.modal {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 6rem);
+}
+
+.modal-header {
+  flex: none;
+}
+
+.modal-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* 定義のフォームの保存のボタンは、長いフォームの下で見失わないよう、流れる中身の下の端に付けておく */
+.modal .definition-form > .actions:last-child {
+  position: sticky;
+  bottom: 0;
+  margin-bottom: 0;
+  padding: 0.5rem 0;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 767.98px) {
+  .modal {
+    height: 100dvh;
+    max-height: none;
   }
 }

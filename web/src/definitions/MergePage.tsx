@@ -1,11 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ApiFailure } from '../api/client'
 import { messageFor } from '../api/session'
+import ModalLink from '../app/ModalLink'
 import { codeOf } from '../app/queryClient'
 import { useBusy } from '../app/useBusy'
-import { afterSave, definitionKeys, getDefinition, getDiff, idFromParam, mergeDefinition } from './api'
+import { useModal } from '../app/useModal'
+import Modal from '../ui/Modal'
+import { useRequestClose } from '../ui/modalClose'
+import { afterSave, definitionKeys, getDefinition, getDiff, mergeDefinition } from './api'
 import { DefinitionNotFound } from './DefinitionPage'
 import { titleOf } from './format'
 import { emptySelection, selectAll, toggle, toMergeBody } from './merge'
@@ -15,40 +18,61 @@ import type { MergeBody } from './types'
 // 「差分を読み込み直す」を出す誤り（差分を見た後に、どちらかが変わった）
 const RELOAD_CODES = new Set(['OTHER_CHANGED', 'VERSION_CONFLICT', 'VALIDATION'])
 
-// 自分の定義が無いときと、相手の定義が無いときの画面（見出しと、文と、リンク）
-function Missing({ message, to, link }: { message: string; to: string; link: string }) {
+// 差分のモーダルの枠（見出しは「取り込む」）。guard は書きかけ（選び方を変えた）、busy は送信中
+function Frame({ guard, busy, children }: { guard?: () => boolean; busy?: boolean; children: ReactNode }) {
+  const { close } = useModal()
   return (
-    <section>
-      <h1>取り込む</h1>
-      <p>{message}</p>
-      <p>
-        <Link to={to}>{link}</Link>
-      </p>
-    </section>
+    <Modal title="取り込む" size="wide" guard={guard} busy={busy} onClose={close}>
+      {children}
+    </Modal>
   )
 }
 
-// 差分の画面（/definitions/:id/merge?other=<相手の id>）。自分か相手が変わったら作り直す
-export default function MergePage() {
-  const raw = useParams().id
-  const other = useSearchParams()[0].get('other') ?? undefined
-  return <Merge key={`${raw}:${other}`} id={idFromParam(raw)} otherId={idFromParam(other)} />
+// 相手の定義が無い・指定されていないときの中身（文と、自分の定義の内容へのリンク）
+function Missing({ message, id }: { message: string; id: number }) {
+  return (
+    <>
+      <p>{message}</p>
+      <p>
+        <ModalLink to={{ kind: 'def', id }}>自分の定義へ</ModalLink>
+      </p>
+    </>
+  )
 }
 
-function Merge({ id, otherId }: { id: number | null; otherId: number | null }) {
+// フォームの下の「やめる」。閉じるボタンと同じ道（送信中は動かない。書きかけがあれば確かめる）で、自分の定義の内容へ移る
+function Cancel({ id }: { id: number }) {
+  const request = useRequestClose()
+  const { swap } = useModal()
+  const go = () => swap({ kind: 'def', id })
+  return (
+    <p>
+      <button type="button" onClick={() => (request ? request(go) : go())}>
+        やめる
+      </button>
+    </p>
+  )
+}
+
+// 差分のモーダル（?m=def-merge:{id}&other=<相手の id>）。自分か相手が変わったら作り直す
+export default function MergeModal({ id, otherId }: { id: number; otherId: number | null }) {
+  return <Merge key={`${id}:${otherId}`} id={id} otherId={otherId} />
+}
+
+function Merge({ id, otherId }: { id: number; otherId: number | null }) {
   const client = useQueryClient()
-  const navigate = useNavigate()
-  const ready = id !== null && otherId !== null
+  const { swap } = useModal()
+  const ready = otherId !== null
   // 自分の定義（名前と、取り込み元の更新の印のため）
   const detail = useQuery({
-    queryKey: definitionKeys.detail(id ?? 0),
-    queryFn: () => getDefinition(id ?? 0),
+    queryKey: definitionKeys.detail(id),
+    queryFn: () => getDefinition(id),
     enabled: ready,
   })
   // 差分は、選んでいる間に変わらないよう、裏では取り直さない。「差分を読み込み直す」でだけ取り直す
   const diff = useQuery({
-    queryKey: definitionKeys.diff(id ?? 0, otherId ?? 0),
-    queryFn: () => getDiff(id ?? 0, otherId ?? 0),
+    queryKey: definitionKeys.diff(id, otherId ?? 0),
+    queryFn: () => getDiff(id, otherId ?? 0),
     enabled: ready,
     staleTime: Infinity,
     gcTime: 0,
@@ -57,13 +81,16 @@ function Merge({ id, otherId }: { id: number | null; otherId: number | null }) {
   })
   const [selection, setSelection] = useState(emptySelection)
   const merge = useMutation({
-    mutationFn: (body: MergeBody) => mergeDefinition(id ?? 0, body),
+    mutationKey: definitionKeys.writing,
+    mutationFn: (body: MergeBody) => mergeDefinition(id, body),
     onSuccess: (saved) => {
-      // 先に自分の定義の表示へ移ってから、関係する問い合わせ（一覧の更新の印、探す、写しの元）を取り直す
-      navigate(`/definitions/${saved.id}`)
+      // 先に自分の定義の内容のモーダルへ移ってから、関係する問い合わせ（一覧の更新の印、探す、写しの元、図）を取り直す
+      swap({ kind: 'def', id: saved.id })
       void afterSave(client, saved)
     },
   })
+  // 書きかけ（選び方を変えた）。閉じる前に確かめる
+  const dirty = Object.values(selection).some((keys) => keys.length > 0)
   // 送っている最中は、もう 1 回は送らない（useBusy の ref で、描き直しの前の 2 回目も止める）
   const { busy, run } = useBusy()
   const send = (body: MergeBody) => void run(() => merge.mutateAsync(body))
@@ -74,30 +101,47 @@ function Merge({ id, otherId }: { id: number | null; otherId: number | null }) {
     void diff.refetch()
   }
 
-  if (id === null) return <DefinitionNotFound />
-  if (otherId === null) return <Missing message="相手の定義が、指定されていません" to="/definitions" link="定義の一覧へ" />
-  // ほかの人の定義には取り込めない。表示へ移す
-  if (detail.data && !detail.data.mine) return <Navigate to={`/definitions/${detail.data.id}`} replace />
+  // ほかの人の定義には取り込めない。内容のモーダルへ置き換える
+  const notMine = detail.data !== undefined && !detail.data.mine
+  useEffect(() => {
+    if (notMine) swap({ kind: 'def', id })
+  }, [notMine, swap, id])
+
+  if (detail.error && codeOf(detail.error) === 'NOT_FOUND') return <DefinitionNotFound />
+  if (otherId === null) {
+    return (
+      <Frame>
+        <Missing message="相手の定義が、指定されていません" id={id} />
+      </Frame>
+    )
+  }
+  if (notMine) return <Frame>{null}</Frame>
   const loadError = detail.error ?? diff.error
   if (loadError) {
     const code = codeOf(loadError)
     // 差分だけが 404 なら、相手の定義が無い。自分の定義が読めるまで待って、自分の定義へのリンクを出す
     if (code === 'NOT_FOUND' && !detail.error) {
-      if (!detail.data) return <p>読み込み中…</p>
-      return <Missing message="相手の定義が見つかりません。消されたか、見られなくなりました" to={`/definitions/${id}`} link="自分の定義へ" />
+      return <Frame>{detail.data ? <Missing message="相手の定義が見つかりません。消されたか、見られなくなりました" id={id} /> : <p>読み込み中…</p>}</Frame>
     }
-    if (code === 'NOT_FOUND') return <DefinitionNotFound />
     if (code === 'UNAUTHENTICATED') return null
     return (
-      <div role="alert" className="error">
-        <p>{messageFor(code)}</p>
-        <button type="button" onClick={reload} disabled={detail.isFetching || diff.isFetching}>
-          やり直す
-        </button>
-      </div>
+      <Frame>
+        <div role="alert" className="error">
+          <p>{messageFor(code)}</p>
+          <button type="button" onClick={reload} disabled={detail.isFetching || diff.isFetching}>
+            やり直す
+          </button>
+        </div>
+      </Frame>
     )
   }
-  if (!detail.data || !diff.data) return <p>読み込み中…</p>
+  if (!detail.data || !diff.data) {
+    return (
+      <Frame>
+        <p>読み込み中…</p>
+      </Frame>
+    )
+  }
 
   const mine = detail.data
   const r = diff.data
@@ -112,19 +156,19 @@ function Merge({ id, otherId }: { id: number | null; otherId: number | null }) {
   const noMatch = r.diff.matched === 0 && ports.added.length > 0 && ports.missing.length > 0
 
   return (
+    <Frame guard={() => dirty} busy={merge.isPending}>
     <article className="merge">
-      <h1>取り込む</h1>
       <dl className="merge-names">
         <div>
           <dt>自分の定義</dt>
           <dd>
-            <Link to={`/definitions/${mine.id}`}>{titleOf(mine)}</Link>
+            <ModalLink to={{ kind: 'def', id: mine.id }}>{titleOf(mine)}</ModalLink>
           </dd>
         </div>
         <div>
           <dt>相手の定義</dt>
           <dd>
-            <Link to={`/definitions/${r.other.id}`}>{titleOf(r.other)}</Link>
+            <ModalLink to={{ kind: 'def', id: r.other.id }}>{titleOf(r.other)}</ModalLink>
           </dd>
         </div>
       </dl>
@@ -152,7 +196,8 @@ function Merge({ id, otherId }: { id: number | null; otherId: number | null }) {
                 type="button"
                 className="primary"
                 onClick={() => send(toMergeBody(r, emptySelection()))}
-                disabled={busy || reloading}
+                disabled={reloading}
+                aria-disabled={busy ? true : undefined}
               >
                 確認済みにする
               </button>
@@ -184,15 +229,15 @@ function Merge({ id, otherId }: { id: number | null; otherId: number | null }) {
           />
 
           <div className="actions">
-            <button type="button" className="primary" onClick={() => send(toMergeBody(r, selection))} disabled={busy || reloading}>
+            <button type="button" className="primary" onClick={() => send(toMergeBody(r, selection))} disabled={reloading}
+                aria-disabled={busy ? true : undefined}>
               選んだものを取り込む
             </button>
           </div>
         </>
       )}
-      <p>
-        <Link to={`/definitions/${mine.id}`}>やめる</Link>
-      </p>
+      <Cancel id={mine.id} />
     </article>
+    </Frame>
   )
 }

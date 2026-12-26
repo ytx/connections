@@ -33,13 +33,13 @@ function renderBar({
 }
 
 describe('TopBar', () => {
-  test('帯（navigation「場所」）に、場所の名前（見出しの中のボタン）、仮の入口、「結線図」と「配置図」のリンク。結線図のページでは、部屋のメニューを出さない', () => {
+  test('帯（navigation「場所」）に、場所の名前（見出しの中のボタン）、「結線図」と「配置図」のリンク。仮の入口「定義」「探す」は無い。結線図のページでは、部屋のメニューを出さない', () => {
     renderBar()
     const bar = screen.getByRole('navigation', { name: '場所' })
     const heading = within(bar).getByRole('heading', { level: 1, name: '自宅' })
     expect(heading).toContainElement(within(bar).getByRole('button', { name: '自宅' }))
-    expect(within(bar).getByRole('link', { name: '定義' })).toHaveAttribute('href', '/definitions')
-    expect(within(bar).getByRole('link', { name: '探す' })).toHaveAttribute('href', '/catalog')
+    expect(within(bar).queryByRole('link', { name: '定義' })).not.toBeInTheDocument()
+    expect(within(bar).queryByRole('link', { name: '探す' })).not.toBeInTheDocument()
     expect(within(bar).getByRole('link', { name: '結線図' })).toHaveAttribute('aria-current', 'page')
     expect(within(bar).getByRole('link', { name: '結線図' })).toHaveAttribute('href', '/places/3')
     expect(within(bar).getByRole('link', { name: '配置図' })).toHaveAttribute('href', '/places/3/plan')
@@ -165,13 +165,11 @@ describe('TopBar', () => {
     expect(r.path()).toBe('/places/3/diagrams/7')
   })
 
-  test('絞っているとき（?only=power）：結線図・配置図の切り替えと、図・部屋のメニューのリンクに引き継ぐ。場所の外へのリンクには付けない', async () => {
+  test('絞っているとき（?only=power）：結線図・配置図の切り替えと、図・部屋のメニューのリンクに引き継ぐ', async () => {
     const r = renderBar({ current: 'plan', roomId: 4, route: '/places/3/plan/4?only=power' })
     expect(screen.getByRole('button', { name: /^種類で絞る/ })).toHaveTextContent('電源')
     expect(screen.getByRole('link', { name: '結線図' })).toHaveAttribute('href', '/places/3?only=power')
     expect(screen.getByRole('link', { name: '配置図' })).toHaveAttribute('href', '/places/3/plan?only=power')
-    expect(screen.getByRole('link', { name: '定義' })).toHaveAttribute('href', '/definitions')
-    expect(screen.getByRole('link', { name: '探す' })).toHaveAttribute('href', '/catalog')
     await r.user.click(screen.getByRole('button', { name: /^部屋を選ぶ/ }))
     expect(within(screen.getByRole('list', { name: '部屋を選ぶ' })).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual([
       '/places/3/plan/4?only=power',

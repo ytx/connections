@@ -194,8 +194,7 @@ describe('DiagramPage', () => {
     })
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('tab', { name: '足す' }))
-    await r.user.click(await screen.findByRole('radio', { name: '機器 メーカー PC-1 パソコン' }))
-    await r.user.click(screen.getByRole('button', { name: '置く' }))
+    await r.user.click(await screen.findByRole('button', { name: 'メーカー PC-1 パソコンを置く' }))
     expect(await screen.findByText('置きました：メーカー PC-1 パソコン')).toBeInTheDocument()
     const body = calls.find((c) => c.key === 'POST /api/places/1/items')?.body as { x: number; y: number }
     expect(Number.isInteger(body.x) && Number.isInteger(body.y)).toBe(true)

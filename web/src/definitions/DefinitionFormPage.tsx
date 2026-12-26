@@ -1,58 +1,71 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { Link, Navigate, useNavigate, useParams } from 'react-router'
+import { useEffect, useState } from 'react'
 import { messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
-import { afterSave, createDefinition, definitionKeys, getDefinition, idFromParam, updateDefinition } from './api'
+import { useModal } from '../app/useModal'
+import Modal from '../ui/Modal'
+import { useRequestClose } from '../ui/modalClose'
+import { afterSave, createDefinition, definitionKeys, getDefinition, updateDefinition } from './api'
 import DefinitionForm from './DefinitionForm'
 import { DefinitionNotFound } from './DefinitionPage'
 import { emptyForm, fromDetail } from './form'
 import type { DefinitionInput, Detail } from './types'
 
-// 保存の後は、関係する問い合わせを取り直し、定義の表示へ移る
+// 保存の後は、関係する問い合わせ（一覧、探す、図の箱の題名とポート）を取り直し、内容のモーダルへ移る（?m= を置き換える）
 function useSaved() {
   const client = useQueryClient()
-  const navigate = useNavigate()
+  const { swap } = useModal()
   return (saved: Detail) => {
     void afterSave(client, saved)
-    navigate(`/definitions/${saved.id}`)
+    swap({ kind: 'def', id: saved.id })
   }
 }
 
-// 定義の登録（/definitions/new）
-export function NewDefinitionPage() {
-  const onSaved = useSaved()
-  const create = useMutation({ mutationFn: createDefinition, onSuccess: onSaved })
+// フォームの下の「やめる」。閉じるボタンと同じ道（送信中は動かない。書きかけがあれば確かめる）で、to を行う
+function Cancel({ onCancel }: { onCancel: () => void }) {
+  const request = useRequestClose()
   return (
-    <>
-      <h1>定義を登録</h1>
+    <p>
+      <button type="button" onClick={() => (request ? request(onCancel) : onCancel())}>
+        やめる
+      </button>
+    </p>
+  )
+}
+
+// 定義の登録のモーダル（?m=def-new）。保存できたら、内容のモーダルへ。「やめる」は閉じる
+export function NewDefinitionModal() {
+  const onSaved = useSaved()
+  const { close } = useModal()
+  const [dirty, setDirty] = useState(false)
+  const create = useMutation({ mutationKey: definitionKeys.writing, mutationFn: createDefinition, onSuccess: onSaved })
+  return (
+    <Modal title="定義を登録" size="wide" guard={() => dirty} busy={create.isPending} onClose={close}>
       <DefinitionForm
         initial={emptyForm()}
         submitLabel="登録する"
         error={create.error}
         onSubmit={(input) => create.mutateAsync(input)}
+        onDirty={setDirty}
       />
-      <p>
-        <Link to="/definitions">やめる</Link>
-      </p>
-    </>
+      <Cancel onCancel={close} />
+    </Modal>
   )
 }
 
-// 定義の変更（/definitions/:id/edit）。同じ部品のまま別の定義の変更に移ったときに、
+// 定義の変更のモーダル（?m=def-edit:{id}）。別の定義の変更に移ったときに、
 // 前の定義の内容と版番号が残らないよう、id ごとに作り直す
-export function EditDefinitionPage() {
-  const raw = useParams().id
-  return <EditDefinition key={raw} raw={raw} />
+export function EditDefinitionModal({ id }: { id: number }) {
+  return <EditDefinition key={id} id={id} />
 }
 
-function EditDefinition({ raw }: { raw: string | undefined }) {
-  const id = idFromParam(raw)
+function EditDefinition({ id }: { id: number }) {
   const onSaved = useSaved()
+  const { close, swap } = useModal()
+  const [dirty, setDirty] = useState(false)
   const detail = useQuery({
-    queryKey: definitionKeys.detail(id ?? 0),
-    queryFn: () => getDefinition(id ?? 0),
-    enabled: id !== null,
+    queryKey: definitionKeys.detail(id),
+    queryFn: () => getDefinition(id),
   })
   // フォームの元にした内容。読み込んだときの 1 回だけ決め、裏で取り直しても変えない
   // （変えると、送る版番号が、見ていない内容のものになる）。「読み込み直す」で取り直す
@@ -62,10 +75,16 @@ function EditDefinition({ raw }: { raw: string | undefined }) {
   if (base === null && detail.data && !detail.isFetching) setBase(detail.data)
 
   const update = useMutation({
-    mutationFn: ({ version, input }: { version: number; input: DefinitionInput }) =>
-      updateDefinition(id ?? 0, version, input),
+    mutationKey: definitionKeys.writing,
+    mutationFn: ({ version, input }: { version: number; input: DefinitionInput }) => updateDefinition(id, version, input),
     onSuccess: onSaved,
   })
+
+  // ほかの人の定義は直せない。内容のモーダルへ置き換える
+  const notMine = base !== null && !base.mine
+  useEffect(() => {
+    if (notMine) swap({ kind: 'def', id })
+  }, [notMine, swap, id])
 
   const reload = async () => {
     const r = await detail.refetch()
@@ -73,29 +92,30 @@ function EditDefinition({ raw }: { raw: string | undefined }) {
       update.reset()
       setBase(r.data)
       setGeneration((g) => g + 1)
+      setDirty(false)
     }
   }
 
-  if (id === null || (detail.isError && codeOf(detail.error) === 'NOT_FOUND')) return <DefinitionNotFound />
-  if (base === null) {
-    if (detail.isError && codeOf(detail.error) !== 'UNAUTHENTICATED') {
-      return (
-        <div role="alert" className="error">
-          <p>{messageFor(codeOf(detail.error))}</p>
-          <button type="button" onClick={() => detail.refetch()} disabled={detail.isFetching}>
-            やり直す
-          </button>
-        </div>
-      )
-    }
-    return detail.isError ? null : <p>読み込み中…</p>
+  if (detail.isError && codeOf(detail.error) === 'NOT_FOUND') return <DefinitionNotFound />
+  if (base === null || notMine) {
+    return (
+      <Modal title="定義を変更" size="wide" onClose={close}>
+        {detail.isError && codeOf(detail.error) !== 'UNAUTHENTICATED' ? (
+          <div role="alert" className="error">
+            <p>{messageFor(codeOf(detail.error))}</p>
+            <button type="button" onClick={() => detail.refetch()} disabled={detail.isFetching}>
+              やり直す
+            </button>
+          </div>
+        ) : (
+          !detail.isError && <p>読み込み中…</p>
+        )}
+      </Modal>
+    )
   }
-  // ほかの人の定義は直せない。表示へ移す
-  if (!base.mine) return <Navigate to={`/definitions/${base.id}`} replace />
 
   return (
-    <>
-      <h1>定義を変更</h1>
+    <Modal title="定義を変更" size="wide" guard={() => dirty} busy={update.isPending} onClose={close}>
       {/* 読み込み直しに失敗したとき（入力はそのまま残す） */}
       {detail.isError && codeOf(detail.error) !== 'UNAUTHENTICATED' && (
         <p role="alert" className="error">
@@ -109,10 +129,9 @@ function EditDefinition({ raw }: { raw: string | undefined }) {
         error={update.error}
         onSubmit={(input) => update.mutateAsync({ version: base.version, input })}
         onReload={() => void reload()}
+        onDirty={setDirty}
       />
-      <p>
-        <Link to={`/definitions/${base.id}`}>やめる</Link>
-      </p>
-    </>
+      <Cancel onCancel={() => swap({ kind: 'def', id: base.id })} />
+    </Modal>
   )
 }

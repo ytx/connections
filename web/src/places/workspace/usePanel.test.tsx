@@ -1,6 +1,15 @@
 import { act, renderHook } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { OPEN_TAB } from '../../app/lastOpened'
 import { usePanel } from './usePanel'
+
+// 履歴の state（古い URL から送られたときの、開くタブの印）を持たせて描く
+const at =
+  (state: unknown = null) =>
+  ({ children }: { children: ReactNode }) => <MemoryRouter initialEntries={[{ pathname: '/places/1', state }]}>{children}</MemoryRouter>
+const wrapper = at()
 
 // matchMedia を差し替える（jsdom には無い）。matches が true なら、幅 768 px 未満
 function stubWidth(narrow: boolean) {
@@ -17,18 +26,18 @@ describe('usePanel', () => {
   afterEach(() => localStorage.clear())
 
   test('はじめは開いていて、タブは「選択」', () => {
-    const { result } = renderHook(() => usePanel())
+    const { result } = renderHook(() => usePanel(), { wrapper })
     expect(result.current.open).toBe(true)
     expect(result.current.tab).toBe('selection')
   })
 
   test('開閉は localStorage（cx.panel）に残り、次に開いたときに使う', () => {
-    const first = renderHook(() => usePanel())
+    const first = renderHook(() => usePanel(), { wrapper })
     act(() => first.result.current.setOpen(false))
     expect(first.result.current.open).toBe(false)
     expect(localStorage.getItem('cx.panel')).toBe('closed')
     first.unmount()
-    const second = renderHook(() => usePanel())
+    const second = renderHook(() => usePanel(), { wrapper })
     expect(second.result.current.open).toBe(false)
     act(() => second.result.current.setOpen(true))
     expect(localStorage.getItem('cx.panel')).toBe('open')
@@ -36,13 +45,13 @@ describe('usePanel', () => {
 
   test('壊れた値は「開いている」として読む', () => {
     localStorage.setItem('cx.panel', '{broken')
-    const { result } = renderHook(() => usePanel())
+    const { result } = renderHook(() => usePanel(), { wrapper })
     expect(result.current.open).toBe(true)
   })
 
   test('reveal は、タブを替えて、たたんであれば開く', () => {
     localStorage.setItem('cx.panel', 'closed')
-    const { result } = renderHook(() => usePanel())
+    const { result } = renderHook(() => usePanel(), { wrapper })
     act(() => result.current.setTab('list'))
     expect(result.current.open).toBe(false)
     act(() => result.current.reveal('selection'))
@@ -54,7 +63,7 @@ describe('usePanel', () => {
   test('幅 768 px 未満では、閉じた形（タブの帯だけ）で始まり、開閉を覚えない', () => {
     stubWidth(true)
     localStorage.setItem('cx.panel', 'open')
-    const { result } = renderHook(() => usePanel())
+    const { result } = renderHook(() => usePanel(), { wrapper })
     expect(result.current.open).toBe(false)
     act(() => result.current.reveal('list'))
     expect(result.current.open).toBe(true)
@@ -78,7 +87,7 @@ describe('usePanel と幅の境目', () => {
       addEventListener: (_: string, f: () => void) => listeners.add(f),
       removeEventListener: (_: string, f: () => void) => listeners.delete(f),
     }))
-    const { result } = renderHook(() => usePanel())
+    const { result } = renderHook(() => usePanel(), { wrapper })
     expect(result.current.open).toBe(true)
     act(() => {
       narrow = true
@@ -90,5 +99,20 @@ describe('usePanel と幅の境目', () => {
       listeners.forEach((f) => f())
     })
     expect(result.current.open).toBe(true)
+  })
+
+  test('古い URL（/definitions、/catalog）から送られた（履歴の state に「足す」の印）ときは、「足す」のタブを開いた形で始める', () => {
+    localStorage.setItem('cx.panel', 'closed')
+    const { result } = renderHook(() => usePanel(), { wrapper: at({ [OPEN_TAB]: 'add' }) })
+    expect(result.current.tab).toBe('add')
+    expect(result.current.open).toBe(true)
+  })
+
+  test('幅 768 px 未満でも、「足す」の印があれば、引き出した形で始める', () => {
+    stubWidth(true)
+    const { result } = renderHook(() => usePanel(), { wrapper: at({ [OPEN_TAB]: 'add' }) })
+    expect(result.current.tab).toBe('add')
+    expect(result.current.open).toBe(true)
+    vi.unstubAllGlobals()
   })
 })

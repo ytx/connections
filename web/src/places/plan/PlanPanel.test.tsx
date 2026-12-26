@@ -79,7 +79,8 @@ describe('PlanPanel（実物）', () => {
     renderPanel({ type: 'item', id: 2 })
     const panel = await screen.findByRole('region', { name: '選んだもの' })
     expect(within(panel).getByText('大きさの登録がありません')).toBeInTheDocument()
-    expect(within(panel).getByRole('link', { name: '定義に大きさを入れる' })).toHaveAttribute('href', '/definitions/2/edit')
+    // 定義の変更のモーダルを開くリンク（いまの URL に ?m=def-edit:{id}）
+    expect(within(panel).getByRole('link', { name: '定義に大きさを入れる' })).toHaveAttribute('href', '/places/1/plan/4?m=def-edit:2')
   })
 
   test('「90 度回す」を 4 回 → 向きは 90、180、270、0 の順に送られ、位置と高さは変わらない', async () => {

@@ -1,26 +1,29 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { Route, Routes } from 'react-router'
+import { fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
-import { detailOf, failure, json, signedIn, stubApi } from '../test/definitions'
-import { renderWithProviders } from '../test/render'
-import DefinitionPage from './DefinitionPage'
+import { detailOf, failure, json, stubApi } from '../test/definitions'
+import { BASE, renderDefModal } from '../test/defModals'
+import { tellBehind, useBehindNotice } from './behindNotice'
 
-function renderPage(route = '/definitions/1') {
-  return renderWithProviders(
-    <Routes>
-      <Route path="/definitions" element={<h1>一覧のページ</h1>} />
-      <Route path="/definitions/:id" element={<DefinitionPage />} />
-    </Routes>,
-    { route, me: signedIn },
-  )
+// 後ろ（「足す」の一覧）に出す知らせの、いまの値
+function getBehind() {
+  const { result, unmount } = renderHook(() => useBehindNotice())
+  const v = result.current
+  unmount()
+  tellBehind(null)
+  return v
 }
 
-describe('DefinitionPage', () => {
+function renderPage(search = '?m=def:1') {
+  return renderDefModal(search)
+}
+
+// 定義の内容のモーダル（?m=def:{id}）。区切り 8 までの定義のページ（/definitions/{id}）の確かめを、モーダルへ移した
+describe('定義の内容のモーダル', () => {
   test('内容を出す。自分の定義なら「変更する」と「削除する」', async () => {
     stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf() }) })
     renderPage()
-    expect(await screen.findByRole('heading', { level: 1, name: 'メーカー X-1 USB ハブ' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '変更する' })).toHaveAttribute('href', '/definitions/1/edit')
+    expect(await screen.findByRole('dialog', { name: 'メーカー X-1 USB ハブ' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '変更する' })).toHaveAttribute('href', `${BASE}?m=def-edit:1`)
     expect(screen.getByRole('button', { name: '削除する' })).toBeInTheDocument()
     const buy = screen.getByRole('link', { name: 'https://connections.example.com/buy' })
     expect(buy).toHaveAttribute('href', 'https://connections.example.com/buy')
@@ -52,7 +55,7 @@ describe('DefinitionPage', () => {
     ]
     stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ name: '', ports }) }) })
     renderPage()
-    expect(await screen.findByRole('heading', { level: 1, name: 'メーカー X-1' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'メーカー X-1' })).toBeInTheDocument()
     const nameRow = screen.getByText('製品名', { selector: 'dt' }).parentElement as HTMLElement
     expect(within(nameRow).getByRole('definition')).toHaveTextContent('X-1')
     const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1)
@@ -68,7 +71,7 @@ describe('DefinitionPage', () => {
   test('ほかの人の定義なら、「変更する」も「削除する」も出ない', async () => {
     stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false }) }) })
     renderPage()
-    await screen.findByRole('heading', { level: 1, name: 'メーカー X-1 USB ハブ' })
+    await screen.findByRole('dialog', { name: 'メーカー X-1 USB ハブ' })
     expect(screen.queryByRole('link', { name: '変更する' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '削除する' })).not.toBeInTheDocument()
   })
@@ -79,7 +82,7 @@ describe('DefinitionPage', () => {
         json({ definition: detailOf({ mine: false, generic: true, maker: '', model: '', name: 'HDMI ケーブル', item_count: null }) }),
     })
     renderPage()
-    await screen.findByRole('heading', { level: 1, name: 'HDMI ケーブル' })
+    await screen.findByRole('dialog', { name: 'HDMI ケーブル' })
     expect(screen.getByText('汎用', { exact: true })).toHaveClass('badge')
     expect(screen.getByRole('button', { name: '取り込む' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: '変更する' })).not.toBeInTheDocument()
@@ -88,7 +91,7 @@ describe('DefinitionPage', () => {
   test('ふつうの定義には「汎用」の印を出さない', async () => {
     stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false }) }) })
     renderPage()
-    await screen.findByRole('heading', { level: 1, name: 'メーカー X-1 USB ハブ' })
+    await screen.findByRole('dialog', { name: 'メーカー X-1 USB ハブ' })
     expect(screen.queryByText('汎用', { exact: true })).not.toBeInTheDocument()
   })
 
@@ -105,7 +108,7 @@ describe('DefinitionPage', () => {
     expect(memo.querySelector('b')).toBeNull()
   })
 
-  test('削除すると確認の文。もう 1 回押すと消して、一覧へ移る', async () => {
+  test('削除すると確認の文（焦点は「やめる」）。もう 1 回押すと消して、モーダルを閉じる。知らせは後ろに出す', async () => {
     const calls = stubApi({
       'GET /api/definitions/1': () => json({ definition: detailOf() }),
       'DELETE /api/definitions/1': () => json({ ok: true }),
@@ -113,12 +116,15 @@ describe('DefinitionPage', () => {
     const r = renderPage()
     await r.user.click(await screen.findByRole('button', { name: '削除する' }))
     expect(screen.getByText('この定義を消します。元に戻せません')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'やめる' })).toHaveFocus()
     expect(calls.map((c) => c.key)).not.toContain('DELETE /api/definitions/1')
     await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
-    expect(await screen.findByRole('heading', { name: '一覧のページ' })).toBeInTheDocument()
-    expect(r.path()).toBe('/definitions')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(r.path()).toBe(BASE)
+    // 消した後に、内容を取り直さない（「見つかりません」を出さない）
     expect(calls.map((c) => c.key)).toEqual(['GET /api/definitions/1', 'DELETE /api/definitions/1'])
     expect(r.client.getQueryData(['definitions', 'detail', 1])).toBeUndefined()
+    expect(getBehind()).toBe('「メーカー X-1 USB ハブ」を消しました')
   })
 
   test('削除に失敗したら、文を出して、ページに残る', async () => {
@@ -130,7 +136,7 @@ describe('DefinitionPage', () => {
     await r.user.click(await screen.findByRole('button', { name: '削除する' }))
     await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
     expect(await screen.findByText('この操作は、できません')).toBeInTheDocument()
-    expect(r.path()).toBe('/definitions/1')
+    expect(r.path()).toBe(`${BASE}?m=def:1`)
   })
 
   test('実物があれば、「削除する」を出さず、実物の数と、消すための手順を出す', async () => {
@@ -162,24 +168,26 @@ describe('DefinitionPage', () => {
     await r.user.click(await screen.findByRole('button', { name: '削除する' }))
     await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('この定義の実物があるので、消せません')
-    expect(r.path()).toBe('/definitions/1')
+    expect(r.path()).toBe(`${BASE}?m=def:1`)
   })
 
-  test('404 なら「見つかりません」と、一覧へのリンク', async () => {
+  test('404（無い定義・ほかの人の隠した定義）なら「定義が見つかりません」。閉じるボタンで閉じる', async () => {
     stubApi({ 'GET /api/definitions/1': () => failure(404, 'NOT_FOUND') })
-    renderPage()
-    expect(await screen.findByRole('heading', { name: '見つかりません' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '定義の一覧へ' })).toHaveAttribute('href', '/definitions')
+    const r = renderPage()
+    const dialog = await screen.findByRole('dialog', { name: '定義が見つかりません' })
+    await r.user.click(within(dialog).getByRole('button', { name: '閉じる' }))
+    expect(r.path()).toBe(BASE)
   })
 
-  test('数でない id は、問い合わせずに「見つかりません」', async () => {
+  test('数でない id（?m=def:abc）は、問い合わせず、モーダルを開かない', async () => {
     const calls = stubApi({})
-    renderPage('/definitions/abc')
-    expect(await screen.findByRole('heading', { name: '見つかりません' })).toBeInTheDocument()
+    const r = renderPage('?m=def:abc')
+    await waitFor(() => expect(r.path()).toBe(BASE))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(calls).toHaveLength(0)
   })
 
-  test('ほかの人の定義で「取り込む」を押すと、写しを作り、その表示へ移る', async () => {
+  test('ほかの人の定義で「取り込む」を押すと、写しを作り、その内容のモーダルへ移る（?m= を置き換える）', async () => {
     const calls = stubApi({
       'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false }) }),
       'POST /api/definitions/1/copy': () => json({ definition: detailOf({ id: 20, name: '写し', source: { id: 1, version: 3, latest_version: 3, has_update: false, generic: false } }) }, 201),
@@ -188,8 +196,8 @@ describe('DefinitionPage', () => {
     const r = renderPage()
     r.client.setQueryData(['definitions', 'catalog', { q: '', kind: '', page: 1 }], { definitions: [], page: 1, has_more: false })
     await r.user.click(await screen.findByRole('button', { name: '取り込む' }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'メーカー X-1 写し' })).toBeInTheDocument()
-    expect(r.path()).toBe('/definitions/20')
+    expect(await screen.findByRole('dialog', { name: 'メーカー X-1 写し' })).toBeInTheDocument()
+    expect(r.path()).toBe(`${BASE}?m=def:20`)
     expect(calls.filter((c) => c.key === 'POST /api/definitions/1/copy')).toHaveLength(1)
     // 探すの結果（取り込み済みの印）は取り直す
     expect(r.client.getQueryState(['definitions', 'catalog', { q: '', kind: '', page: 1 }])?.isInvalidated).toBe(true)
@@ -207,11 +215,13 @@ describe('DefinitionPage', () => {
     // 描き直しを待たずに、続けて 2 回
     fireEvent.click(button)
     fireEvent.click(button)
-    await waitFor(() => expect(button).toBeDisabled())
+    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'))
+    // 送っている間は、閉じない（閉じるボタンも aria-disabled）
+    expect(screen.getByRole('button', { name: '閉じる' })).toHaveAttribute('aria-disabled', 'true')
     expect(calls.filter((c) => c.key === 'POST /api/definitions/1/copy')).toHaveLength(1)
     finish(json({ definition: detailOf({ id: 20, name: '写し' }) }, 201))
-    expect(await screen.findByRole('heading', { level: 1, name: 'メーカー X-1 写し' })).toBeInTheDocument()
-    expect(r.path()).toBe('/definitions/20')
+    expect(await screen.findByRole('dialog', { name: 'メーカー X-1 写し' })).toBeInTheDocument()
+    expect(r.path()).toBe(`${BASE}?m=def:20`)
     expect(calls.filter((c) => c.key === 'POST /api/definitions/1/copy')).toHaveLength(1)
   })
 
@@ -223,7 +233,7 @@ describe('DefinitionPage', () => {
     const r = renderPage()
     await r.user.click(await screen.findByRole('button', { name: '取り込む' }))
     expect(await screen.findByText('登録できる数の上限です')).toBeInTheDocument()
-    expect(r.path()).toBe('/definitions/1')
+    expect(r.path()).toBe(`${BASE}?m=def:1`)
   })
 
   test('写しを持っているなら、「この定義は、取り込み済みです」と、写しへのリンク、差分へのリンク、「もう 1 つ写しを作る」', async () => {
@@ -235,25 +245,19 @@ describe('DefinitionPage', () => {
     const r = renderPage()
     expect(await screen.findByText('この定義は、取り込み済みです')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '取り込む' })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '写しを開く' })).toHaveAttribute('href', '/definitions/7')
-    expect(screen.getByRole('link', { name: '写しに、この定義の内容を取り込む' })).toHaveAttribute(
-      'href',
-      '/definitions/7/merge?other=1',
-    )
+    expect(screen.getByRole('link', { name: '写しを開く' })).toHaveAttribute('href', `${BASE}?m=def:7`)
+    expect(screen.getByRole('link', { name: '写しに、この定義の内容を取り込む' })).toHaveAttribute('href', `${BASE}?m=def-merge:7&other=1`)
     await r.user.click(screen.getByRole('button', { name: 'もう 1 つ写しを作る' }))
-    await screen.findByRole('heading', { level: 1, name: 'メーカー X-1 USB ハブ' })
-    expect(r.path()).toBe('/definitions/21')
+    await waitFor(() => expect(r.path()).toBe(`${BASE}?m=def:21`))
+    await screen.findByRole('dialog', { name: 'メーカー X-1 USB ハブ' })
     expect(calls.filter((c) => c.key === 'POST /api/definitions/1/copy')).toHaveLength(1)
   })
 
   test('写しが 2 つなら、写しごとに番号を付けたリンク', async () => {
     stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false, my_copy_ids: [7, 8] }) }) })
     renderPage()
-    expect(await screen.findByRole('link', { name: '写し 2 を開く' })).toHaveAttribute('href', '/definitions/8')
-    expect(screen.getByRole('link', { name: '写し 1 に、この定義の内容を取り込む' })).toHaveAttribute(
-      'href',
-      '/definitions/7/merge?other=1',
-    )
+    expect(await screen.findByRole('link', { name: '写し 2 を開く' })).toHaveAttribute('href', `${BASE}?m=def:8`)
+    expect(screen.getByRole('link', { name: '写し 1 に、この定義の内容を取り込む' })).toHaveAttribute('href', `${BASE}?m=def-merge:7&other=1`)
   })
 
   test('自分の定義で、取り込み元に更新があれば、「取り込み元」と「更新があります」と、差分へのリンク', async () => {
@@ -263,9 +267,9 @@ describe('DefinitionPage', () => {
     })
     renderPage()
     const region = await screen.findByRole('region', { name: '取り込み元' })
-    expect(within(region).getByRole('link', { name: '取り込み元の定義を開く' })).toHaveAttribute('href', '/definitions/9')
+    expect(within(region).getByRole('link', { name: '取り込み元の定義を開く' })).toHaveAttribute('href', `${BASE}?m=def:9`)
     expect(within(region).getByText('更新があります')).toBeInTheDocument()
-    expect(within(region).getByRole('link', { name: '更新を確かめる' })).toHaveAttribute('href', '/definitions/1/merge?other=9')
+    expect(within(region).getByRole('link', { name: '更新を確かめる' })).toHaveAttribute('href', `${BASE}?m=def-merge:1&other=9`)
     // 自分の定義には「取り込む」は出ない
     expect(screen.queryByRole('button', { name: '取り込む' })).not.toBeInTheDocument()
   })
@@ -300,18 +304,42 @@ describe('DefinitionPage', () => {
     expect(rows[0]).toHaveTextContent('版 1')
     expect(rows[0]).toHaveTextContent('ポート 2')
     expect(rows[0]).toHaveTextContent('2026/02/01')
-    expect(within(rows[1]).getByRole('link', { name: 'この写しの内容を取り込む' })).toHaveAttribute(
-      'href',
-      '/definitions/1/merge?other=31',
-    )
+    expect(within(rows[1]).getByRole('link', { name: 'この写しの内容を取り込む' })).toHaveAttribute('href', `${BASE}?m=def-merge:1&other=31`)
   })
 
   test('写しが無く、取り込み元も無ければ、その節は出さない', async () => {
     stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf() }) })
     renderPage()
-    await screen.findByRole('heading', { level: 1, name: 'メーカー X-1 USB ハブ' })
+    await screen.findByRole('dialog', { name: 'メーカー X-1 USB ハブ' })
     expect(screen.queryByRole('region', { name: 'この定義から作られた写し' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '取り込み元' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '取り込む' })).not.toBeInTheDocument()
+  })
+
+  test('「変更する」を押すと、?m= を置き換えて、変更のモーダルへ移る（重ねない）', async () => {
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf() }) })
+    const r = renderPage()
+    await r.user.click(await screen.findByRole('link', { name: '変更する' }))
+    expect(await screen.findByRole('dialog', { name: '定義を変更' })).toBeInTheDocument()
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(r.path()).toBe(`${BASE}?m=def-edit:1`)
+  })
+
+  test('削除の確かめで Esc → 確かめだけが閉じ、モーダルは残る。焦点は「削除する」へ戻る', async () => {
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf() }) })
+    const r = renderPage()
+    await r.user.click(await screen.findByRole('button', { name: '削除する' }))
+    await r.user.keyboard('{Escape}')
+    expect(screen.queryByText('この定義を消します。元に戻せません')).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'メーカー X-1 USB ハブ' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '削除する' })).toHaveFocus()
+    expect(r.path()).toBe(`${BASE}?m=def:1`)
+  })
+
+  test('閉じるボタンで、?m= が外れる', async () => {
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf() }) })
+    const r = renderPage()
+    await r.user.click(within(await screen.findByRole('dialog', { name: 'メーカー X-1 USB ハブ' })).getByRole('button', { name: '閉じる' }))
+    expect(r.path()).toBe(BASE)
   })
 })

@@ -10,6 +10,10 @@ export const NOT_FOUND_TEXT = '見つかりません。ほかの画面で消さ�
 export const ROOM_GONE_TEXT = '部屋が見つかりません。ほかの画面で消された可能性があります'
 export const DIAGRAM_GONE_TEXT = '結線図が見つかりません。ほかの画面で消された可能性があります'
 
+// 実物を作るときの TOO_MANY（結線図で置く、配置図で置く）。サーバの上限は Items::MAX_PER_PLACE
+export const MAX_ITEMS = 300
+export const TOO_MANY_ITEMS_TEXT = `この場所の実物は ${MAX_ITEMS} 個までです`
+
 // 送らなかった（ほかの操作を送っている最中など）
 export const SKIPPED: Outcome = { ok: false, fields: {}, top: null, closed: false }
 // ページの側で扱った誤り

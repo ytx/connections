@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router'
-import { BarPortal, TempLinks } from '../../app/AppShell'
+import { BarPortal } from '../../app/AppShell'
 import { useModal } from '../../app/useModal'
 import { FAMILIES, familyLabel, useOnly, withOnly, type Family } from '../families'
 import { usePlacePaths } from '../placePaths'
@@ -23,11 +23,10 @@ type Props = {
 }
 
 // 図の画面の、帯の道具（設計書 5.14）。枠（AppShell）の帯の真ん中に差し込む（BarPortal）。
-// 左から、場所の名前（見出し。押すと場所のモーダル）、定義のページへの仮の入口、右へ寄せて、「結線図」「配置図」の切り替え
+// 左から、場所の名前（見出し。押すと場所のモーダル）、右へ寄せて、「結線図」「配置図」の切り替え
 // （いま見ているほうに aria-current="page"。それぞれの入口へ。入口は、最初の図・部屋へ移る）、いま見ているほうの中身を選ぶメニュー
 // （結線図では図、配置図では部屋。1 つも無ければ出さない。1 つでも出す）、種類で絞るメニュー。帯の右の端（アバター）は枠が描く。
-// 場所の中のリンクは、いまの絞り方（?only=）を引き継ぐ（usePlacePaths）。幅の狭い画面では、場所の名前を短く切り、
-// 仮の入口は帯から外す（場所のモーダルの中に出る。CSS）
+// 場所の中のリンクは、いまの絞り方（?only=）を引き継ぐ（usePlacePaths）。幅の狭い画面では、場所の名前を短く切る
 export default function TopBar({ placeId, placeName, current, rooms = [], roomId = null, diagrams = [], diagramId = null }: Props) {
   const room = rooms.find((r) => r.id === roomId)
   const diagram = diagrams.find((d) => d.id === diagramId)
@@ -42,7 +41,6 @@ export default function TopBar({ placeId, placeName, current, rooms = [], roomId
             <span aria-hidden="true">▾</span>
           </button>
         </h1>
-        <TempLinks />
         <span className="app-bar-tools">
           <Link to={paths.diagram(placeId)} className="app-bar-view" aria-current={current === 'diagram' ? 'page' : undefined}>
             結線図

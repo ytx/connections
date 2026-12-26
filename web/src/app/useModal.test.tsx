@@ -77,6 +77,11 @@ describe('carryModal', () => {
   test('行き先に ?m= があれば、そちらを残す', () => {
     expect(carryModal('/places/1?m=places', '?m=settings')).toBe('/places/1?m=places')
   })
+
+  test('差分のモーダル（def-merge）は、相手の指定（other）も付ける。ほかのモーダルでは付けない', () => {
+    expect(carryModal('/places/1', '?m=def-merge:3&other=9')).toBe('/places/1?m=def-merge:3&other=9')
+    expect(carryModal('/places/1', '?m=def:3&other=9')).toBe('/places/1?m=def:3')
+  })
 })
 
 describe('useModal', () => {
@@ -207,6 +212,66 @@ describe('useModal', () => {
     expect(p.path).toBe('/places/2')
     act(() => void p.navigate(-1))
     expect(p.path).toBe('/places/1/diagrams/3')
+  })
+})
+
+describe('useModal の swap（モーダルからモーダルへ）', () => {
+  test('swap は ?m= を置き換える（履歴を足さない。印は残す）。何度 swap しても、close 1 度で開く前に戻る', () => {
+    const p = setup(['/before', '/places/1?only=usb'])
+    act(() => p.modal.open({ kind: 'def', id: 3 }))
+    act(() => p.modal.swap({ kind: 'def-edit', id: 3 }))
+    expect(p.path).toBe('/places/1?only=usb&m=def-edit:3')
+    act(() => p.modal.swap({ kind: 'def', id: 3 }))
+    act(() => p.modal.swap({ kind: 'def-merge', id: 3 }, { other: 9 }))
+    expect(p.path).toBe('/places/1?only=usb&m=def-merge:3&other=9')
+    act(() => p.modal.swap({ kind: 'def', id: 3 }))
+    // 差分の相手の指定は、差分のモーダルを離れると外す
+    expect(p.path).toBe('/places/1?only=usb&m=def:3')
+    act(() => p.modal.close())
+    expect(p.path).toBe('/places/1?only=usb')
+    act(() => void p.navigate(-1))
+    expect(p.path).toBe('/before')
+  })
+
+  test('URL で直接開いたモーダルからの swap も、履歴を足さない（close は ?m= と other を外して置き換える）', () => {
+    const p = setup(['/before', '/places/1?m=def:3'])
+    act(() => p.modal.swap({ kind: 'def-merge', id: 3 }, { other: 9 }))
+    act(() => p.modal.close())
+    expect(p.path).toBe('/places/1')
+    act(() => void p.navigate(-1))
+    expect(p.path).toBe('/before')
+  })
+
+  test('close を送った後、移り終わる前の swap は無視する（閉じたモーダルを開き直さない）', () => {
+    const p = setup(['/before', '/places/1'])
+    act(() => p.modal.open({ kind: 'def', id: 3 }))
+    const { close, swap } = p.modal
+    act(() => {
+      close()
+      swap({ kind: 'def-edit', id: 3 })
+    })
+    expect(p.path).toBe('/places/1')
+    expect(p.modal.current).toBeNull()
+  })
+
+  test('swap の後の close は効く（swap は close の見張りに入らない）', () => {
+    const p = setup(['/before', '/places/1'])
+    act(() => p.modal.open({ kind: 'def-edit', id: 3 }))
+    const { swap, close } = p.modal
+    act(() => {
+      swap({ kind: 'def', id: 3 })
+      close()
+    })
+    expect(p.path).toBe('/places/1')
+  })
+
+  test('hrefFor と open にも、差分の相手を渡せる', () => {
+    const p = setup(['/places/1'])
+    expect(p.modal.hrefFor({ kind: 'def-merge', id: 3 }, { other: 9 })).toBe('/places/1?m=def-merge:3&other=9')
+    act(() => p.modal.open({ kind: 'def-merge', id: 3 }, { other: 9 }))
+    expect(p.path).toBe('/places/1?m=def-merge:3&other=9')
+    act(() => p.modal.close())
+    expect(p.path).toBe('/places/1')
   })
 })
 

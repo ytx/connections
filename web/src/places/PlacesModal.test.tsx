@@ -63,10 +63,8 @@ describe('PlacesModal', () => {
     expect(within(dialog()).getByRole('textbox', { name: '場所の名前' })).toBeInTheDocument()
     expect(within(dialog()).getByRole('button', { name: '場所を作る' })).toBeInTheDocument()
     expect(screen.queryByText('場所を作ると、機器を置いて、つなげます')).not.toBeInTheDocument()
-    // 仮の入口（Task 7 で消える）
-    const temp = within(dialog()).getByRole('navigation', { name: '定義のページ' })
-    expect(within(temp).getByRole('link', { name: '定義' })).toHaveAttribute('href', '/definitions')
-    expect(within(temp).getByRole('link', { name: '探す' })).toHaveAttribute('href', '/catalog')
+    // 仮の入口（区切り 9 の Task 7 で消えた）は無い
+    expect(within(dialog()).queryByRole('navigation', { name: '定義のページ' })).not.toBeInTheDocument()
   })
 
   test('URL が場所の外（定義のページ）なら、いまの場所の印は無い', async () => {

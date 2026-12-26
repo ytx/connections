@@ -3,7 +3,6 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useLocation } from 'react-router'
 import { ApiFailure } from '../api/client'
 import { messageFor } from '../api/session'
-import { TempLinks } from '../app/AppShell'
 import { forgetLast, rememberDeleted } from '../app/lastOpened'
 import { codeOf } from '../app/queryClient'
 import { useBusy } from '../app/useBusy'
@@ -407,10 +406,6 @@ export default function PlacesModal() {
 
   return (
     <Modal title="場所" guard={dirty} busy={blocked} onClose={close}>
-      {/* 幅 768 px 未満では、帯に入りきらない、定義のページへの仮の入口を、ここに出す（広い画面では帯にあるので隠す）。区切り 9 の Task 7 で消す */}
-      <nav className="places-modal-temp" aria-label="定義のページ">
-        <TempLinks />
-      </nav>
       <p role="status" className="places-status">
         {status}
       </p>

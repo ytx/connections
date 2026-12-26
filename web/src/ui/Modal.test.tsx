@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { describe, expect, test, vi } from 'vitest'
 import DeleteButton from '../places/diagram/DeleteButton'
 import Modal from './Modal'
+import { useRequestClose } from './modalClose'
 
 // アプリの根（#root）の中に、開くボタンと、後ろのボタンを置いて描く（本物と同じく、モーダルは body の直下に出る）
 function setup(props: { guard?: () => boolean; withField?: boolean; onClose?: () => void; busy?: boolean; deleteButton?: boolean } = {}) {
@@ -214,5 +215,66 @@ describe('Modal', () => {
     expect(within(dialog).getByRole('button', { name: '削除する' })).toHaveFocus()
     expect(s.onClose).not.toHaveBeenCalled()
     expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+})
+
+// 中身から、閉じる代わりに別の動き（モーダルからモーダルへ移る、など）を、閉じるボタンと同じ道（busy、guard）で行う
+describe('useRequestClose に動きを渡す', () => {
+  function setupWith(guard: () => boolean, busy = false) {
+    const root = document.createElement('div')
+    root.id = 'root'
+    document.body.appendChild(root)
+    const onClose = vi.fn()
+    const action = vi.fn()
+    function Inner() {
+      const request = useRequestClose()
+      return (
+        <button type="button" onClick={() => request?.(action)}>
+          ほかへ移る
+        </button>
+      )
+    }
+    render(
+      <Modal title="見出し" guard={guard} busy={busy} onClose={onClose}>
+        <Inner />
+      </Modal>,
+      { container: root },
+    )
+    return { onClose, action, user: userEvent.setup() }
+  }
+
+  test('書きかけが無ければ、閉じずに、渡した動きだけを行う', async () => {
+    const s = setupWith(() => false)
+    await s.user.click(screen.getByRole('button', { name: 'ほかへ移る' }))
+    expect(s.action).toHaveBeenCalledTimes(1)
+    expect(s.onClose).not.toHaveBeenCalled()
+  })
+
+  test('書きかけがあれば確かめる。「書きかけを捨てて閉じる」で、閉じずに、渡した動きを行う。「書き続ける」なら何もしない', async () => {
+    const s = setupWith(() => true)
+    await s.user.click(screen.getByRole('button', { name: 'ほかへ移る' }))
+    expect(s.action).not.toHaveBeenCalled()
+    await s.user.click(screen.getByRole('button', { name: '書き続ける' }))
+    expect(s.action).not.toHaveBeenCalled()
+    await s.user.click(screen.getByRole('button', { name: 'ほかへ移る' }))
+    await s.user.click(screen.getByRole('button', { name: '書きかけを捨てて閉じる' }))
+    expect(s.action).toHaveBeenCalledTimes(1)
+    expect(s.onClose).not.toHaveBeenCalled()
+  })
+
+  test('確かめの後に閉じるボタン（Esc）で確かめたときは、閉じる（前に渡した動きを残さない）', async () => {
+    const s = setupWith(() => true)
+    await s.user.click(screen.getByRole('button', { name: 'ほかへ移る' }))
+    await s.user.click(screen.getByRole('button', { name: '書き続ける' }))
+    await s.user.click(screen.getByRole('button', { name: '閉じる' }))
+    await s.user.click(screen.getByRole('button', { name: '書きかけを捨てて閉じる' }))
+    expect(s.onClose).toHaveBeenCalledTimes(1)
+    expect(s.action).not.toHaveBeenCalled()
+  })
+
+  test('busy の間は、何もしない', async () => {
+    const s = setupWith(() => false, true)
+    await s.user.click(screen.getByRole('button', { name: 'ほかへ移る' }))
+    expect(s.action).not.toHaveBeenCalled()
   })
 })

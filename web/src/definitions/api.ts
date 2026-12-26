@@ -14,6 +14,8 @@ export const definitionKeys = {
   detail: (id: number) => ['definitions', 'detail', id] as const,
   catalog: (params: CatalogParams) => ['definitions', 'catalog', params] as const,
   diff: (id: number, otherId: number) => ['definitions', 'diff', id, otherId] as const,
+  // 定義の書き込み（作る、変える、消す、写す、取り込む）の mutationKey。送っている間、モーダルを閉じない（useIsMutating）
+  writing: ['definitions', 'write'] as const,
 }
 
 const ListBody = z.object({ definitions: z.array(Summary) })

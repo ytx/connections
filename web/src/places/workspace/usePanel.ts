@@ -1,4 +1,6 @@
 import { useCallback, useState, type ReactNode } from 'react'
+import { useLocation } from 'react-router'
+import { OPEN_TAB } from '../../app/lastOpened'
 import { isSheet, useSheet } from './media'
 
 // 左のパネルのタブ。並びと中身は、図の画面（結線図、配置図）が決める
@@ -29,15 +31,18 @@ function writeOpen(open: boolean) {
 // 幅 768 px 未満（下から引き出す形）では、閉じた形（タブの帯だけ）で始め、開閉を覚えない
 // （広い画面で開いたままにしていても、スマホで開くたびに図の半分を使わないように）。
 // 幅が境目をまたいだときも同じ：狭い側へ移ったら閉じ、広い側へ戻ったら、覚えた値に戻す
+// 古い URL（/definitions、/catalog）から送られたときは、履歴の state（OPEN_TAB）が指すタブ（「足す」）を、開いた形で始める
 export function usePanel() {
   const sheet = useSheet()
-  const [open, setOpenState] = useState(() => !sheet && readOpen())
+  const state = useLocation().state as Record<string, unknown> | null
+  const [requested] = useState(() => (state?.[OPEN_TAB] === 'add' ? ('add' as const) : null))
+  const [open, setOpenState] = useState(() => requested !== null || (!sheet && readOpen()))
   const [shownSheet, setShownSheet] = useState(sheet)
   if (shownSheet !== sheet) {
     setShownSheet(sheet)
     setOpenState(!sheet && readOpen())
   }
-  const [tab, setTab] = useState<PanelTabId>('selection')
+  const [tab, setTab] = useState<PanelTabId>(requested ?? 'selection')
   const setOpen = useCallback((next: boolean) => {
     setOpenState(next)
     if (!isSheet()) writeOpen(next)

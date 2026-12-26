@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { kindLabel } from '../../definitions/format'
+import DefinitionPanels from '../../definitions/panel/DefinitionPanels'
 import type { Graph, Item } from '../types'
-import AddItemDialog from './AddItemDialog'
 import { cableLabel, itemTitle } from './labels'
 import { unplacedText, type DiagramActions } from './useDiagramActions'
 
@@ -16,13 +16,17 @@ type Props = {
   positions: (n: number) => { x: number; y: number }[]
 }
 
-// 結線図の、左のパネルの「足す」のタブ。場所の実物のうち、この図に無いものを載せる（1 つずつ、部屋を選んでまとめて）と、
-// 自分の定義から実物を作って、この図に置く
+// 結線図の、左のパネルの「足す」のタブ。上から、「定義から置く」（自分の定義から実物を作って、この図の、いま見えている所の
+// 真ん中に置く。名前は付けない＝定義の題名で出る。置いた実物は選ばれて「選択」に切り替わる）、「探して取り込む」、
+// 「この図に無い実物」（場所の実物のうち、この図に無いものを載せる。1 つずつ、部屋を選んでまとめて）
 export default function DiagramAddTab({ graph, off, actions, position, positions }: Props) {
   return (
     <>
+      <DefinitionPanels
+        busy={actions.busy}
+        onPlace={(d) => actions.addItem({ definition_id: d.id, name: null, ...position() })}
+      />
       <OffDiagramList graph={graph} off={off} actions={actions} positions={positions} />
-      <AddItemDialog actions={actions} position={position} />
     </>
   )
 }

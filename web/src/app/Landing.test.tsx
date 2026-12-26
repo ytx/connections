@@ -28,8 +28,8 @@ function renderLanding(route: string) {
     <>
       <Routes>
         <Route path="/" element={<Landing />} />
-        <Route path="/places" element={<Landing modal="places" />} />
-        <Route path="/account" element={<Landing modal="settings" />} />
+        <Route path="/places" element={<Landing modal={{ kind: 'places' }} />} />
+        <Route path="/account" element={<Landing modal={{ kind: 'settings' }} />} />
         <Route path="/places/:id/*" element={<Arrived />} />
       </Routes>
       <ModalProbe />

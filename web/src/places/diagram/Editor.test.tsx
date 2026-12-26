@@ -234,24 +234,41 @@ describe('Editor（結線図の、左のパネル）', () => {
     expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
   })
 
-  test('「足す」に、定義から実物を作るフォーム', async () => {
+  test('「足す」に、「定義から置く」（開いている）、「探して取り込む」（閉じている）、「この図に無い実物」が、この順', async () => {
     const r = renderEditor()
     await r.user.click(tab('足す'))
-    expect(await within(panel()).findByRole('radio', { name: '機器 メーカー PC-1 パソコン' })).toBeVisible()
-    expect(within(panel()).getByRole('button', { name: '置く' })).toBeVisible()
+    const regions = within(panel()).getAllByRole('region')
+    expect(regions.map((el) => el.getAttribute('aria-labelledby') && document.getElementById(el.getAttribute('aria-labelledby')!)?.textContent)).toEqual([
+      '定義から置く',
+      '探して取り込む',
+      'この図に無い実物',
+    ])
+    const mine = within(panel()).getByRole('region', { name: '定義から置く' })
+    expect(within(mine).getByRole('button', { name: '定義から置く' })).toHaveAttribute('aria-expanded', 'true')
+    expect(await within(mine).findByRole('button', { name: 'メーカー PC-1 パソコンを置く' })).toBeVisible()
+    const catalog = within(panel()).getByRole('region', { name: '探して取り込む' })
+    expect(within(catalog).getByRole('button', { name: '探して取り込む' })).toHaveAttribute('aria-expanded', 'false')
+    expect(within(catalog).queryByRole('searchbox')).not.toBeInTheDocument()
   })
 
-  test('入力の途中でタブを替えて戻っても、入力が残る（実物の名前、足すの名前）', async () => {
-    const r = renderEditor()
+  test('入力の途中でタブを替えて戻っても、入力と節の開け閉めが残る（実物の名前、足すの絞り込みの言葉、探す言葉）', async () => {
+    const r = renderEditor({ 'GET /api/catalog?page=1': () => json({ definitions: [], page: 1, has_more: false }) })
     await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
     await r.user.type(within(panel()).getByRole('textbox', { name: '名前' }), '書斎の PC')
     await r.user.click(tab('足す'))
-    await r.user.type(await within(panel()).findByRole('textbox', { name: '名前（任意）' }), '予備')
+    await r.user.type(await within(panel()).findByRole('searchbox', { name: '定義を語で絞る' }), '予備')
+    await r.user.click(within(panel()).getByRole('button', { name: '探して取り込む' }))
+    await r.user.type(within(panel()).getByRole('searchbox', { name: '探す言葉' }), 'ハブ')
+    await r.user.click(within(panel()).getByRole('button', { name: '定義から置く' }))
     await r.user.click(tab('一覧'))
     await r.user.click(tab('選択'))
     expect(within(panel()).getByRole('textbox', { name: '名前' })).toHaveValue('書斎の PC')
     await r.user.click(tab('足す'))
-    await waitFor(() => expect(within(panel()).getByRole('textbox', { name: '名前（任意）' })).toHaveValue('予備'))
+    await waitFor(() => expect(within(panel()).getByRole('searchbox', { name: '探す言葉' })).toHaveValue('ハブ'))
+    expect(within(panel()).getByRole('button', { name: '定義から置く' })).toHaveAttribute('aria-expanded', 'false')
+    expect(within(panel()).getByRole('button', { name: '探して取り込む' })).toHaveAttribute('aria-expanded', 'true')
+    await r.user.click(within(panel()).getByRole('button', { name: '定義から置く' }))
+    expect(within(panel()).getByRole('searchbox', { name: '定義を語で絞る' })).toHaveValue('予備')
   })
 
   test('「選択」で名前を書きかけのまま、別の端子どうしをつなぐと、つなぐが、選択は変えない。書きかけは残り、そのことを知らせる', async () => {

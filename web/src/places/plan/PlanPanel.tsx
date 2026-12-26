@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent, type Ref } from 'react'
 import { Link } from 'react-router'
+import ModalLink from '../../app/ModalLink'
 import { kindLabel } from '../../definitions/format'
 import DeleteButton from '../diagram/DeleteButton'
 import { usePlacePaths } from '../placePaths'
@@ -144,7 +145,7 @@ function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; 
         <>
           <p>大きさの登録がありません</p>
           <p className="field-hint">
-            図では、直径 {MARK_CM} cm の丸で描きます。<Link to={`/definitions/${def.id}/edit`}>定義に大きさを入れる</Link>
+            図では、直径 {MARK_CM} cm の丸で描きます。<ModalLink to={{ kind: 'def-edit', id: def.id }}>定義に大きさを入れる</ModalLink>
           </p>
         </>
       ) : (

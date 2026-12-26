@@ -1,5 +1,5 @@
 import { useId, useState, type Ref } from 'react'
-import { Link } from 'react-router'
+import ModalLink from '../../app/ModalLink'
 import { kindLabel } from '../../definitions/format'
 import type { Graph, SwapWith } from '../types'
 import CableChooser from './CableChooser'
@@ -54,9 +54,9 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
       <>
         <ItemForm key={item.id} item={item} definition={definition} withName actions={actions} onDraft={onDraft} />
         <div className="actions">
-          <Link to={`/definitions/${definition.id}`} className="button-link">
+          <ModalLink to={{ kind: 'def', id: definition.id }} className="button-link">
             定義を見る
-          </Link>
+          </ModalLink>
         </div>
         {/* 説明は、ボタンの上（配置図の「部屋から外す」と同じ並べ方。狭い画面でも、ボタンと一緒に目に入る） */}
         <div className="take-off">

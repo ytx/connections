@@ -39,7 +39,8 @@ function focusFallback() {
 //   （この部品の Esc は document の keydown で受け、defaultPrevented なら何もしない）
 // - 開いている間、#root の中の知らせ（role="status" など）は読み上げられない。モーダルの中の操作の知らせは、モーダルの中に出す
 // - 送信中は busy を真にする（閉じると、送った結果を見る所が無くなるため）
-// - 中身から閉じるときに、書きかけの確かめと busy を通したいなら、useRequestClose（modalClose.ts）を使う
+// - 中身から閉じるときに、書きかけの確かめと busy を通したいなら、useRequestClose（modalClose.ts）を使う。
+//   閉じる代わりの動き（モーダルからモーダルへ移る、など）を渡すと、同じ道で、その動きを行う
 export default function Modal({ title, onClose, size = 'narrow', guard, busy = false, children }: Props) {
   const titleId = useId()
   const box = useRef<HTMLDivElement>(null)
@@ -49,10 +50,14 @@ export default function Modal({ title, onClose, size = 'narrow', guard, busy = f
   const keep = useRef(false)
   const cancelButton = useRef<HTMLButtonElement>(null)
 
-  const requestClose = () => {
+  // 確かめの「書きかけを捨てて閉じる」で行う動き（閉じる。中身から渡されたときは、その動き）
+  const pending = useRef<(() => void) | null>(null)
+  const requestClose = (action?: () => void) => {
     if (busy) return
-    if (guard?.()) setAsking(true)
-    else onClose()
+    if (guard?.()) {
+      pending.current = action ?? null
+      setAsking(true)
+    } else (action ?? onClose)()
   }
   // 文書の keydown（下の effect）から、いまの値を読む
   const latest = useRef({ requestClose, asking })
@@ -119,7 +124,7 @@ export default function Modal({ title, onClose, size = 'narrow', guard, busy = f
         <div className="modal-header">
           <h2 id={titleId}>{title}</h2>
           <div ref={closeButton}>
-            <IconButton icon={IconClose} label="閉じる" busy={busy} onClick={requestClose} />
+            <IconButton icon={IconClose} label="閉じる" busy={busy} onClick={() => requestClose()} />
           </div>
         </div>
         <div className="modal-body">
@@ -133,7 +138,13 @@ export default function Modal({ title, onClose, size = 'narrow', guard, busy = f
                   className="danger"
                   aria-disabled={busy ? true : undefined}
                   onClick={() => {
-                    if (!busy) onClose()
+                    if (busy) return
+                    const action = pending.current
+                    pending.current = null
+                    if (action) {
+                      setAsking(false)
+                      action()
+                    } else onClose()
                   }}
                 >
                   書きかけを捨てて閉じる

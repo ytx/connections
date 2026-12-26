@@ -5,6 +5,7 @@ import { apiFetch } from '../api/client'
 import type { Me } from '../api/session'
 import App from '../App'
 import { renderWithProviders } from '../test/render'
+import { detailOf } from '../test/definitions'
 
 const user = { id: 1, email: 'user@example.com', name: '利用者', picture_url: null }
 const signedIn: Me = { user, google_client_id: '', dev_login: false }
@@ -29,8 +30,6 @@ function stubApi(handlers: Record<string, Handler>) {
   const calls: string[] = []
   const all: Record<string, Handler> = {
     'GET /api/health': () => json({ ok: true, db: true, release: 'r1' }),
-    // /definitions を開くと、一覧のページが自分の定義を問い合わせる
-    'GET /api/definitions': () => json({ definitions: [] }),
     // / と /places を開くと、場所の一覧を問い合わせる
     'GET /api/places': () => json({ places: [] }),
     ...handlers,
@@ -125,17 +124,18 @@ describe('App', () => {
     let listCalls = 0
     let finish!: (r: Response) => void
     stubApi({
-      'GET /api/definitions': () => {
+      'GET /api/definitions/5': () => {
         listCalls++
-        if (listCalls === 1) return json({ definitions: [] })
+        if (listCalls === 1) return json({ definition: detailOf({ id: 5 }) })
         return new Promise<Response>((res) => (finish = res))
       },
     })
-    const r = renderWithProviders(<App />, { route: '/definitions', me: signedIn })
-    await screen.findByRole('heading', { name: '定義', level: 1 })
+    // 定義の内容のモーダル（?m=def:5）が、定義を問い合わせる
+    const r = renderWithProviders(<App />, { route: '/?m=def:5', me: signedIn })
+    await screen.findByRole('dialog', { name: 'メーカー X-1 USB ハブ' })
     await waitFor(() => expect(listCalls).toBe(1))
-    // 一覧のページが使っている問い合わせと、使われていない問い合わせ
-    r.client.setQueryData(['definitions', 'detail', 5], { name: '前の利用者のデータ' })
+    // モーダルが使っている問い合わせと、使われていない問い合わせ
+    r.client.setQueryData(['definitions', 'detail', 6], { name: '前の利用者のデータ' })
 
     const other: Me = { ...signedIn, user: { ...user, id: 2, email: 'other@example.com', name: '別の利用者' } }
     act(() => r.client.setQueryData(['me'], other))
@@ -145,14 +145,14 @@ describe('App', () => {
     const left = r.client.getQueryCache().findAll({ queryKey: ['definitions'] })
     expect(left.length).toBeGreaterThan(0)
     for (const q of left) expect(q.state.isInvalidated).toBe(true)
-    expect(r.client.getQueryData(['definitions', 'detail', 5])).toBeUndefined()
-    await act(async () => finish(json({ definitions: [] })))
+    expect(r.client.getQueryData(['definitions', 'detail', 6])).toBeUndefined()
+    await act(async () => finish(json({ definition: detailOf({ id: 5 }) })))
   })
 
   test('どこかの問い合わせが 401 UNAUTHENTICATED なら、ログインの画面になる', async () => {
     stubApi({ 'GET /api/definitions': () => json({ error: { code: 'UNAUTHENTICATED', message: 'x' } }, 401) })
-    const r = renderWithProviders(<App />, { route: '/definitions', me: signedIn })
-    await screen.findByRole('heading', { name: '定義', level: 1 })
+    const r = renderWithProviders(<App />, { route: '/', me: signedIn })
+    await screen.findByText('場所がありません')
 
     await act(() =>
       r.client
@@ -161,13 +161,13 @@ describe('App', () => {
     )
 
     expect(await screen.findByText('このサーバでは、Google ログインが設定されていません')).toBeInTheDocument()
-    expect(r.path()).toBe('/definitions')
+    expect(r.path()).toBe('/')
   })
 
   test('更新が 401 UNAUTHENTICATED でも、ログインの画面になる', async () => {
     stubApi({ 'POST /api/definitions': () => json({ error: { code: 'UNAUTHENTICATED', message: 'x' } }, 401) })
-    const r = renderWithProviders(<App />, { route: '/definitions', me: signedIn })
-    await screen.findByRole('heading', { name: '定義', level: 1 })
+    const r = renderWithProviders(<App />, { route: '/', me: signedIn })
+    await screen.findByText('場所がありません')
 
     const m = new MutationObserver(r.client, { mutationFn: () => apiFetch('/definitions', { method: 'POST' }) })
     await act(() => m.mutate().catch(() => undefined))
@@ -181,8 +181,8 @@ describe('App', () => {
         throw new TypeError('network')
       },
     })
-    const r = renderWithProviders(<App />, { route: '/definitions', me: signedIn })
-    await screen.findByRole('heading', { name: '定義', level: 1 })
+    const r = renderWithProviders(<App />, { route: '/', me: signedIn })
+    await screen.findByText('場所がありません')
 
     const m = new MutationObserver(r.client, { mutationFn: () => apiFetch('/definitions', { method: 'POST' }) })
     const err = await act(() => m.mutate().catch((e: unknown) => e))

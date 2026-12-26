@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { failure, json, signedIn, stubApi } from '../test/definitions'
+import { detailOf, failure, json, signedIn, stubApi } from '../test/definitions'
 import { graphOf, placeOf, roomOf } from '../test/places'
 import { renderWithProviders } from '../test/render'
 import type { DiagramProps } from '../places/diagram/Diagram'
@@ -42,14 +42,12 @@ describe('AppShell（1 つの枠）', () => {
   beforeEach(() => localStorage.clear())
   afterEach(() => localStorage.clear())
 
-  test('結線図：帯に、ロゴ、場所の名前、仮のリンク、切り替え、図のメニュー、絞り込み、アバターが、この順で並ぶ（DOM の順＝Tab の順）', async () => {
+  test('結線図：帯に、ロゴ、場所の名前、切り替え、図のメニュー、絞り込み、アバターが、この順で並ぶ（DOM の順＝Tab の順。仮の入口「定義」「探す」は無い）', async () => {
     renderApp('/places/1/diagrams/2')
     await within(banner()).findByRole('button', { name: '結線図を選ぶ：机' })
     expect(tabOrder()).toEqual([
       'Connections（図へ戻る）',
       '自宅',
-      '定義',
-      '探す',
       '結線図',
       '配置図',
       '結線図を選ぶ：机',
@@ -69,8 +67,6 @@ describe('AppShell（1 つの枠）', () => {
     expect(tabOrder()).toEqual([
       'Connections（図へ戻る）',
       '自宅',
-      '定義',
-      '探す',
       '結線図',
       '配置図',
       '部屋を選ぶ：書斎',
@@ -194,25 +190,59 @@ describe('AppShell（1 つの枠）', () => {
     expect(r.path()).toBe('/places/1/diagrams/1?m=places')
   })
 
-  test('定義のページ：枠の中。帯に仮のリンク（いまのページに aria-current）と、最後の場所への切り替え', async () => {
-    writeLast({ place: 1, view: 'plan', id: 4 })
-    renderApp('/definitions')
-    expect(await screen.findByRole('heading', { name: '定義', level: 1 })).toBeInTheDocument()
-    expect(tabOrder()).toEqual(['Connections（図へ戻る）', '定義', '探す', '結線図', '配置図', 'アカウントのメニュー'])
-    const bar = within(banner()).getByRole('navigation', { name: '場所' })
-    expect(within(bar).getByRole('link', { name: '定義' })).toHaveAttribute('aria-current', 'page')
-    expect(within(bar).getByRole('link', { name: '探す' })).not.toHaveAttribute('aria-current')
-    expect(within(bar).getByRole('link', { name: '結線図' })).toHaveAttribute('href', '/places/1')
-    expect(within(bar).getByRole('link', { name: '配置図' })).toHaveAttribute('href', '/places/1/plan')
-    expect(within(bar).getByRole('link', { name: '結線図' })).not.toHaveAttribute('aria-current')
+  test('古い URL /definitions/{id}：最後の図の上に、定義の内容のモーダルを開く（?m=def:{id}。置き換えで移る）', async () => {
+    writeLast({ place: 1, view: 'diagram', id: 2 })
+    const r = renderApp('/definitions/12', { 'GET /api/definitions/12': () => json({ definition: detailOf({ id: 12 }) }) })
+    expect(await screen.findByRole('dialog', { name: 'メーカー X-1 USB ハブ' })).toBeInTheDocument()
+    await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/2?m=def:12'))
+    // 後ろは図の画面（机の図。実物は載っていない）
+    expect(await screen.findByText('この図に載っている実物はありません。「足す」のタブから載せてください')).toBeInTheDocument()
   })
 
-  test('定義のページ：最後の場所を覚えていなければ、切り替えは / へ', async () => {
-    renderApp('/catalog')
-    const bar = await within(banner()).findByRole('navigation', { name: '場所' })
-    expect(within(bar).getByRole('link', { name: '探す' })).toHaveAttribute('aria-current', 'page')
-    expect(within(bar).getByRole('link', { name: '結線図' })).toHaveAttribute('href', '/')
-    expect(within(bar).getByRole('link', { name: '配置図' })).toHaveAttribute('href', '/')
+  test.each([
+    ['/definitions/new', '/places/1/plan/4?m=def-new'],
+    ['/definitions/12/edit', '/places/1/plan/4?m=def-edit:12'],
+    ['/definitions/12/merge?other=3', '/places/1/plan/4?m=def-merge:12&other=3'],
+    ['/definitions/12/merge', '/places/1/plan/4?m=def-merge:12'],
+  ])('古い URL %s → %s', async (route, to) => {
+    writeLast({ place: 1, view: 'plan', id: 4 })
+    const r = renderApp(route, {
+      'GET /api/definitions/12': () => json({ definition: detailOf({ id: 12 }) }),
+      'GET /api/definitions/12/diff?other=3': () => failure(404, 'NOT_FOUND'),
+    })
+    await waitFor(() => expect(r.path()).toBe(to))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+  })
+
+  test.each(['/definitions/abc', '/definitions/0', '/definitions/1e3/edit', '/definitions/012/merge'])(
+    '古い URL の id が正の整数でない（%s）なら「ページが見つかりません」',
+    async (route) => {
+      const r = renderApp(route)
+      expect(await screen.findByRole('heading', { name: 'ページが見つかりません' })).toBeInTheDocument()
+      expect(r.path()).toBe(route)
+    },
+  )
+
+  test.each(['/definitions', '/catalog'])('古い URL %s：最後の図へ送り、左のパネルの「足す」のタブを開く', async (route) => {
+    writeLast({ place: 1, view: 'diagram', id: 2 })
+    const r = renderApp(route)
+    const tab = await screen.findByRole('tab', { name: '足す' })
+    expect(tab).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('region', { name: '定義から置く' })).toBeInTheDocument()
+    expect(r.path()).toBe('/places/1/diagrams/2')
+  })
+
+  test('古い URL /catalog：最後の図が入口（図の id なし）でも、最初の図へ移った後に「足す」のタブが開いている。配置図でも同じ', async () => {
+    writeLast({ place: 1, view: 'diagram', id: null })
+    const r = renderApp('/catalog')
+    expect(await screen.findByRole('tab', { name: '足す' })).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/1'))
+    r.unmount()
+    writeLast({ place: 1, view: 'plan', id: null })
+    const p = renderApp('/definitions')
+    expect(await screen.findByRole('tab', { name: '足す' })).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => expect(p.path()).toBe('/places/1/plan/4'))
+    expect(await screen.findByRole('region', { name: '定義から置く' })).toBeInTheDocument()
   })
 
   test('知らないパスは、枠の中に「ページが見つかりません」と、図へ戻るリンク（/）', async () => {

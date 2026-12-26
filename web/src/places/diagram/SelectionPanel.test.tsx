@@ -57,7 +57,8 @@ describe('SelectionPanel：箱', () => {
     await r.user.click(within(panel).getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(r.sent('PUT /api/items/1')).toHaveLength(1))
     expect(r.sent('PUT /api/items/1')[0].body).toEqual({ name: '書斎の PC', cable_length_cm: null })
-    expect(within(panel).getByRole('link', { name: '定義を見る' })).toHaveAttribute('href', '/definitions/1')
+    // 定義の内容のモーダルを開くリンク（いまの URL に ?m=def:{id}）
+    expect(within(panel).getByRole('link', { name: '定義を見る' })).toHaveAttribute('href', '/?m=def:1')
   })
 
   test('「実物を消す」→ 結線の本数を示して確かめる → 消す', async () => {
@@ -257,7 +258,7 @@ describe('SelectionPanel：ケーブルをはさむ', () => {
     await r.user.click(screen.getByRole('button', { name: 'ケーブルをはさむ' }))
     const panel = screen.getByRole('region', { name: '選んだもの' })
     expect(await within(panel).findByText('2 つのポートを持つケーブルの定義がありません')).toBeInTheDocument()
-    expect(within(panel).getByRole('link', { name: '定義を登録する' })).toHaveAttribute('href', '/definitions/new')
+    expect(within(panel).getByRole('link', { name: '定義を登録する' })).toHaveAttribute('href', '/?m=def-new')
     expect(r.sent('POST /api/connections/3/via')).toHaveLength(0)
   })
 

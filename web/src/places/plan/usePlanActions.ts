@@ -4,11 +4,12 @@ import { ApiFailure } from '../../api/client'
 import { messageFor } from '../../api/session'
 import { codeOf } from '../../app/queryClient'
 import { useBusy } from '../../app/useBusy'
-import { CLOSED, NOT_FOUND_TEXT, ROOM_GONE_TEXT, SKIPPED, type Outcome } from '../outcome'
+import { definitionKeys } from '../../definitions/api'
+import { CLOSED, NOT_FOUND_TEXT, ROOM_GONE_TEXT, SKIPPED, TOO_MANY_ITEMS_TEXT, type Outcome } from '../outcome'
 import type { FurnitureUpdate, Graph, Item, Room } from '../types'
 import { useRecheck } from '../workspace/useRecheck'
 import { placeKeys } from '../keys'
-import { createFurniture, deleteFurniture, placeItem, updateFurniture } from './editApi'
+import { createFurniture, createPlacedItem, deleteFurniture, placeItem, updateFurniture } from './editApi'
 import { usePlacePaths } from '../placePaths'
 import type { PlanSelection } from './Plan'
 import { furnitureSpot, roomCenter, turned } from './planModel'
@@ -30,6 +31,9 @@ export type PlanActions = {
   rotateFurniture: (id: number) => Promise<Outcome>
   // 実物をこの部屋の真ん中に置く（向き 0、高さなし）。ほかの部屋にあれば、この部屋へ移す
   placeItem: (itemId: number) => Promise<Outcome>
+  // 定義から新しい実物を作り、この部屋の真ん中に置く（向き 0、高さなし。どの結線図にも載らない）。
+  // 作った実物は、図に現れたら選ばれて「選択」に切り替わる（placeItem と同じ道）。ケーブルの定義はサーバが 422 で断る
+  createFromDefinition: (definitionId: number) => Promise<Outcome>
   // 置いてある実物を 90 度回す（位置と高さは、いまの値で送る。中心は動かない）
   rotateItem: (item: Item) => Promise<Outcome>
   // 床からの高さ（null は指定なし）。位置と向きは、いまの値で送る
@@ -77,7 +81,7 @@ export function usePlanActions(
   const recheck = useRecheck(placeId, refresh, (g) => g.rooms.some((r) => r.id === roomId), paths.plan(placeId), ROOM_GONE_TEXT)
 
   const failed = useCallback(
-    (e: unknown): Outcome => {
+    (e: unknown, tooManyText: string = TOO_MANY_FURNITURE_TEXT): Outcome => {
       const code = codeOf(e)
       if (code === 'UNAUTHENTICATED') return CLOSED
       if (code === 'NOT_FOUND') {
@@ -90,13 +94,13 @@ export function usePlanActions(
         if ('room_id' in fields) recheck()
         return { ok: false, fields, top: null, closed: false }
       }
-      return { ok: false, fields: {}, top: code === 'TOO_MANY' ? TOO_MANY_FURNITURE_TEXT : messageFor(code), closed: false }
+      return { ok: false, fields: {}, top: code === 'TOO_MANY' ? tooManyText : messageFor(code), closed: false }
     },
     [recheck],
   )
 
   const perform = useCallback(
-    async <T>(job: () => Promise<T>, onOk?: (result: T) => void): Promise<Outcome> => {
+    async <T>(job: () => Promise<T>, onOk?: (result: T) => void, tooManyText?: string): Promise<Outcome> => {
       let outcome = SKIPPED
       await run(async () => {
         setMessage(null)
@@ -106,7 +110,7 @@ export function usePlanActions(
           void refresh()
           outcome = { ok: true }
         } catch (e) {
-          outcome = failed(e)
+          outcome = failed(e, tooManyText)
         }
       })
       return outcome
@@ -191,10 +195,21 @@ export function usePlanActions(
           () => placeItem(itemId, { room_id: roomId, ...roomCenter(room), rotation: 0, height_cm: null }),
           (item) => setPlaced({ type: 'item', id: item.id }),
         ),
+      createFromDefinition: (definitionId) =>
+        perform(
+          () => createPlacedItem(placeId, definitionId, { room_id: roomId, ...roomCenter(room), rotation: 0, height_cm: null }),
+          (r) => {
+            setPlaced({ type: 'item', id: r.item.id })
+            // 場所の一覧（実物の数）と、定義の内容（実物の数）を古い扱いにする（結線図で置くときと同じ）
+            void client.invalidateQueries({ queryKey: placeKeys.list() })
+            void client.invalidateQueries({ queryKey: [...definitionKeys.all, 'detail'] })
+          },
+          TOO_MANY_ITEMS_TEXT,
+        ),
       rotateItem: (item) => replace(item, { rotation: turned(item.rotation) }),
       setItemHeight: (item, height_cm) => replace(item, { height_cm }),
       unplaceItem: (itemId) => perform(() => placeItem(itemId, { room_id: null })),
       recheck,
     }
-  }, [busy, message, placed, clearPlaced, perform, rotateFurniture, roomId, room, recheck])
+  }, [busy, message, placed, clearPlaced, perform, rotateFurniture, roomId, room, recheck, placeId, client])
 }

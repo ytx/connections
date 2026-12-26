@@ -10,6 +10,8 @@ const KEY = 'cx.last'
 
 // Landing から最後の図へ送ったことの印（履歴の state のキー）。送り先の図・部屋が消えていたら、図のページが、その場所の入口へ移す
 export const FROM_LANDING = 'cxLanding'
+// Landing が送るときに、送り先で開く左のパネルのタブ（履歴の state のキー。値は 'add'）。/definitions、/catalog から
+export const OPEN_TAB = 'cxTab'
 
 const isId = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0
 
@@ -82,7 +84,8 @@ export function useDropLandingMark(opened: boolean): void {
   const marked = opened && state?.[FROM_LANDING] === true
   useEffect(() => {
     if (!marked) return
-    const rest = Object.fromEntries(Object.entries(state ?? {}).filter(([k]) => k !== FROM_LANDING))
+    // 送り先で開くタブの印（OPEN_TAB）も外す（パネルは開いたときに読み終えている。読み込み直しで、開き直さない）
+    const rest = Object.fromEntries(Object.entries(state ?? {}).filter(([k]) => k !== FROM_LANDING && k !== OPEN_TAB))
     void navigate(location.pathname + location.search + location.hash, { replace: true, state: Object.keys(rest).length > 0 ? rest : null })
   }, [marked, state, navigate, location.pathname, location.search, location.hash])
 }

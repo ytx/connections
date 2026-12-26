@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { definitionName, formatCm, formatDate, genderLabel, kindLabel, titleOf } from './format'
+import { definitionName, formatCm, formatDate, genderLabel, kindLabel, matchesQuery, titleOf } from './format'
 import { shapeLabel } from './portShapes'
 
 describe('format', () => {
@@ -40,5 +40,22 @@ describe('format', () => {
   test('formatDate は 年/月/日', () => {
     expect(formatDate('2026-01-01T12:00:00Z')).toBe('2026/01/01')
     expect(formatDate('2026-11-09T12:00:00Z')).toBe('2026/11/09')
+  })
+})
+
+describe('matchesQuery（「足す」の絞り込み）', () => {
+  const hub = { kind: 'device' as const, maker: 'メーカー', model: 'X-1', name: 'USB ハブ' }
+  test('種類の名前、メーカー、型番、製品名のどれにでも当たる。大文字と小文字を区別しない', () => {
+    expect(matchesQuery(hub, '機器')).toBe(true)
+    expect(matchesQuery(hub, 'メーカー')).toBe(true)
+    expect(matchesQuery(hub, 'x-1')).toBe(true)
+    expect(matchesQuery(hub, 'usb')).toBe(true)
+    expect(matchesQuery(hub, 'ケーブル')).toBe(false)
+  })
+  test('空白で区切った語は、すべてに当たるものだけ。空や空白だけなら、すべて当たる', () => {
+    expect(matchesQuery(hub, '  usb   ハブ ')).toBe(true)
+    expect(matchesQuery(hub, 'usb ケーブル')).toBe(false)
+    expect(matchesQuery(hub, '')).toBe(true)
+    expect(matchesQuery(hub, '   ')).toBe(true)
   })
 })
