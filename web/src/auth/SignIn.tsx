@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import Logo from '../app/Logo'
 import { loadGoogleScript, renderGoogleButton } from './google'
 
 type Props = {
@@ -48,7 +49,8 @@ export default function SignIn({ clientId, busy, onCredential }: Props) {
   }
 
   return (
-    <section>
+    <section className="sign-in">
+      <Logo size="full" />
       <p>家電・PC の結線を管理します。</p>
       {!clientId ? (
         <p className="notice">このサーバでは、Google ログインが設定されていません</p>

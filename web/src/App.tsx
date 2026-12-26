@@ -27,7 +27,8 @@ function SignedOut({ me }: { me: Me }) {
 
   return (
     <main>
-      <h1>connections</h1>
+      {/* 見出しは読み上げのために残し、目には、ログインの画面のロゴを見せる */}
+      <h1 className="visually-hidden">connections</h1>
       {notice && (
         <p role="alert" className="error">
           {notice}
