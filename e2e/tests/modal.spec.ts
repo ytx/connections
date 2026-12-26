@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect, createPlace, firstDiagram } from './fixtures'
+import { openSettings } from './flow'
 
 // 図のページ（場所「居間」の最初の結線図）を開き、その URL を返す
 async function openDiagram(page: Page): Promise<string> {
@@ -71,7 +72,7 @@ test('開いている間は、後ろは押せない。Tab で後ろへ行かな�
   await expect(page.locator('#root')).toHaveAttribute('inert', '')
 
   // 後ろのボタンは、押せない（モーダルの背景がかぶる）。焦点も入らない（inert）
-  const back = page.locator('#root').getByRole('link', { name: '場所の一覧へ' })
+  const back = page.locator('#root').getByRole('link', { name: 'Connections（図へ戻る）' })
   await expect(back.click({ timeout: 1_000 })).rejects.toThrow()
   expect(await back.evaluate((b) => ((b as HTMLElement).focus(), document.activeElement === b))).toBe(false)
   await expect(page).toHaveURL(/[?&]m=settings/)
@@ -117,15 +118,12 @@ test('知らない m では、何も開かず、落ちない。m が外れる', 
 
 test('画面から開いたモーダルで、Esc を素早く 2 度押しても、図のページに残る（前の画面まで戻らない）', async ({ page, signIn }) => {
   await signIn(page)
-  await page.goto('/places')
+  await page.goto('/definitions')
+  await expect(page.getByRole('heading', { name: '定義', level: 1 })).toBeVisible()
   const url = await openDiagram(page)
-  // 開く入口は、まだ画面に無い（Task 5）。useModal の open と同じ履歴（state に cxModal）を積んで、ルーターに知らせる
-  await page.evaluate((to) => {
-    const idx = (history.state?.idx ?? 0) + 1
-    history.pushState({ usr: { cxModal: true }, key: 'opened', idx }, '', to)
-    window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
-  }, `${url}?m=settings`)
-  await expect(settings(page)).toBeVisible()
+  // アバターのメニューの「設定」で開く（履歴を 1 つ足す）
+  await openSettings(page)
+  await expect(page).toHaveURL(new RegExp(`${url}\\?m=settings$`))
 
   // 同じタスクの中で 2 度（戻る処理が終わる前に、2 度目が来る）
   await page.evaluate(() => {
@@ -134,7 +132,7 @@ test('画面から開いたモーダルで、Esc を素早く 2 度押しても�
   await expect(settings(page)).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`${url}$`))
   await expect(page.getByRole('heading', { name: '居間', level: 1 })).toBeVisible()
-  // 戻った先は図のページ（1 つだけ戻った）。その前は、場所の一覧
+  // 戻った先は図のページ（1 つだけ戻った）。その前は、定義の一覧
   await page.goBack()
-  await expect(page).toHaveURL(/\/places$/)
+  await expect(page).toHaveURL(/\/definitions$/)
 })

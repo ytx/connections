@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, addItem, addToDiagram, connect, createDefinition, createDiagram, createPlace, createRoom, firstDiagram, getGraph, placeItem, portOf, type DefinitionOver } from './fixtures'
 import {
+  banner,
   bar,
   barMenu,
   box,
@@ -13,6 +14,7 @@ import {
   noPageScroll,
   openTab,
   pickFromBar,
+  placeButton,
   pressable,
   sidePanel,
   tabUntil,
@@ -75,7 +77,7 @@ test('広い画面：図の枠は、帯とパネルを除いた残りの全部�
   // 枠（frame）が、帯の下から画面の下の端まで、左の端（left）から画面の右の端まで
   const fills = async (frame: Locator, left: number) => {
     const f = await rect(frame)
-    const b = await rect(bar(page))
+    const b = await rect(banner(page))
     near(f.y, b.y + b.height, '枠の上の端は、帯の下の端')
     near(f.y + f.height, viewport.height, '枠の下の端は、画面の下の端')
     near(f.x, left, '枠の左の端')
@@ -199,7 +201,7 @@ test('狭い画面：パネルは下から引き出す。閉じているとき�
   const p = await rect(sidePanel(page))
   near(p.height, 48, '閉じたパネルの高さ')
   near(p.y + p.height, viewport.height, '閉じたパネルの下の端')
-  const b = await rect(bar(page))
+  const b = await rect(banner(page))
   const closed = await rect(diagram(page))
   near(closed.x, 0, '枠の左の端')
   near(closed.width, viewport.width, '枠の幅')
@@ -268,13 +270,13 @@ test('結線図と配置図を行き来しても、帯と、絞り込み（?only
     await expect(barMenu(page, current === 'diagram' ? '結線図を選ぶ' : '部屋を選ぶ')).toHaveAccessibleName(`${current === 'diagram' ? '結線図を選ぶ' : '部屋を選ぶ'}：${name}`)
     await expect(barMenu(page, current === 'diagram' ? '部屋を選ぶ' : '結線図を選ぶ')).toHaveCount(0)
     await expect(barMenu(page, '種類で絞る')).toHaveAccessibleName('種類で絞る：電源')
-    // 右の端に全体のメニュー。場所の名前（見出し）は、広い画面では帯に見えていて、狭い画面では帯に無い（読み上げには残る）
-    await expect(bar(page).getByRole('button', { name: 'メニュー', exact: true })).toBeVisible()
+    // 右の端にアバターのメニュー。場所の名前（見出しの中のボタン）は、どの幅でも帯に見えている（狭い画面では短く切る）
+    await expect(banner(page).getByRole('button', { name: 'アカウントのメニュー' })).toBeVisible()
     const placeName = await bar(page).getByRole('heading', { level: 1, name: '自宅' }).boundingBox()
-    if (wide) expect(placeName?.width ?? 0).toBeGreaterThan(1)
-    else expect(placeName?.width ?? 0).toBeLessThanOrEqual(1)
-    // 帯は 1 行で、横にはみ出さない
+    expect(placeName?.width ?? 0).toBeGreaterThan(wide ? 1 : 30)
+    // 帯は 1 行で、横にはみ出さない（ページの道具も、ロゴとアバターを含む帯の全体も）
     expect(await bar(page).evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().height <= 50)).toBe(true)
+    expect(await banner(page).evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().height <= 50)).toBe(true)
   }
   // パネルが閉じている（広い画面では、たたんである）
   const expectClosed = async () => {
@@ -363,13 +365,10 @@ test('狭い画面：パネルを引き出しても、結線図と配置図を�
   await page.goto(`/places/${placeId}/diagrams/${desk}`)
   await waitFitted(diagram(page))
   await expectClosed()
-  // 全体のメニューを開くと、一番上に場所の名前
-  await bar(page).getByRole('button', { name: 'メニュー', exact: true }).click()
-  const menuPlace = bar(page).locator('.global-menu-place')
-  await expect(menuPlace).toHaveText('自宅')
-  await expect(menuPlace).toBeVisible()
-  expect(await menuPlace.evaluate((el) => el.parentElement?.firstElementChild === el)).toBe(true)
-  await page.keyboard.press('Escape')
+  // 場所の名前は、狭い画面でも帯に見えている（全体のメニューは無くなり、名前は帯のボタンで読む）
+  await expect(placeButton(page)).toBeVisible()
+  await expect(placeButton(page)).toHaveAccessibleName('自宅')
+  await expect(bar(page).getByRole('button', { name: 'メニュー', exact: true })).toHaveCount(0)
 
   // 結線図で引き出す → メニューで別の図へ：引き出したまま
   await pull()

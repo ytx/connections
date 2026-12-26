@@ -52,8 +52,8 @@ test('「電源」に絞ると、HDMI の線が消えて電源の線が残る。
   const hdmi = /^PC の HDMI 出力 — モニター の HDMI 入力/
   const power = 'PC の 電源 — 電源タップ の AC 1'
 
-  // 場所の一覧から図を開く（絞り方を変えても履歴を足さないことを、戻るで確かめるため）
-  await page.goto('/places')
+  // 定義の一覧から図を開く（絞り方を変えても履歴を足さないことを、戻るで確かめるため。前のページは、図の画面でないページ）
+  await page.goto('/definitions')
   await page.goto(`/places/${placeId}/diagrams/${whole}`)
   await waitFitted(diagram(page))
   await expect(lines(page)).toHaveCount(2)
@@ -110,7 +110,7 @@ test('「電源」に絞ると、HDMI の線が消えて電源の線が残る。
   await page.goBack()
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${whole}\\?only=power$`))
   await page.goBack()
-  await expect(page).toHaveURL(/\/places$/)
+  await expect(page).toHaveURL(/\/definitions$/)
 })
 
 test('絞っている間に、仲間でない端子どうしをつなぐと「表示されません」と知らせる。絞り方を変えると消える', async ({ page, signIn }) => {

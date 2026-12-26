@@ -75,10 +75,59 @@ export const line = (page: Page, name: string) => diagram(page).getByRole('group
 export const freePort = (b: Locator, label: string) => b.getByTitle(`${label}（空き）`, { exact: true })
 export const takenPort = (b: Locator, label: string) => b.getByTitle(`${label}（つながっています）`, { exact: true })
 
-// ---- 図の画面の骨組み（上の帯、左のパネル。web/src/places/workspace/） ----
+// ---- 枠（web/src/app/AppShell.tsx）。上の帯に、ロゴ、ページの道具（navigation「場所」）、アバターのメニュー ----
 
-// 上の帯
+// 上の帯の全体（ロゴとアバターを含む）
+export const banner = (page: Page) => page.getByRole('banner')
+
+// 上の帯の、ページの道具（場所の名前、仮の入口、結線図・配置図の切り替え、図や部屋のメニュー、絞り込み）
 export const bar = (page: Page) => page.getByRole('navigation', { name: '場所' })
+
+// 帯の場所の名前のボタン（見出しの中。押すと場所のモーダル）
+export const placeButton = (page: Page) => bar(page).getByRole('heading', { level: 1 }).getByRole('button')
+
+export const placesDialog = (page: Page) => page.getByRole('dialog', { name: '場所' })
+export const settingsDialog = (page: Page) => page.getByRole('dialog', { name: '設定' })
+
+// 場所のモーダルを開く（帯の場所の名前から）
+export async function openPlacesModal(page: Page): Promise<Locator> {
+  await placeButton(page).click()
+  await expect(placesDialog(page)).toBeVisible()
+  return placesDialog(page)
+}
+
+// 定義のページへの仮の入口（「定義」「探す」。区切り 9 の Task 7 で無くなる）を押す。
+// 図の画面の幅 768 px 未満では、帯に入りきらないので、場所のモーダルの中にある
+export async function clickTempLink(page: Page, name: '定義' | '探す') {
+  const inBar = bar(page).getByRole('link', { name, exact: true })
+  if (await inBar.isVisible()) await inBar.click()
+  else await (await openPlacesModal(page)).getByRole('navigation', { name: '定義のページ' }).getByRole('link', { name, exact: true }).click()
+}
+
+// アバターのメニューを開いて、メニュー（role="menu"）を返す
+export async function openAvatarMenu(page: Page): Promise<Locator> {
+  await banner(page).getByRole('button', { name: 'アカウントのメニュー' }).click()
+  const menu = page.getByRole('menu', { name: 'アカウントのメニュー' })
+  await expect(menu).toBeVisible()
+  return menu
+}
+
+// アバターのメニューから、設定のモーダルを開く
+export async function openSettings(page: Page): Promise<Locator> {
+  const menu = await openAvatarMenu(page)
+  await menu.getByRole('menuitem', { name: '設定' }).click()
+  await expect(settingsDialog(page)).toBeVisible()
+  return settingsDialog(page)
+}
+
+// アバターのメニューから、ログアウトする（ログインの画面になるまで待つ）
+export async function signOutFromMenu(page: Page) {
+  const menu = await openAvatarMenu(page)
+  await menu.getByRole('menuitem', { name: 'ログアウト' }).click()
+  await expect(page.getByText('このサーバでは、Google ログインが設定されていません')).toBeVisible()
+}
+
+// ---- 図の画面の骨組み（左のパネル。web/src/places/workspace/） ----
 
 // 帯のメニューのボタン（label は「結線図を選ぶ」「部屋を選ぶ」「種類で絞る」）。ボタンの名前は「label：いまの値」
 // （いまの値が無ければ label だけ）なので、名前の前の部分で探す。ほかのボタンには当たらない

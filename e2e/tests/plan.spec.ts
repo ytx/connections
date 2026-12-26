@@ -539,9 +539,9 @@ test('最初の読み込みに、図のライブラリも、配置図のコー�
   expect(await having(first, FLOW)).toEqual([])
   expect(await having(first, PLAN)).toEqual([])
 
-  // 画面の中のリンクで結線図へ → 図のライブラリは読み込まれるが、配置図のコードは、まだ
-  await page.getByRole('navigation', { name: 'メニュー' }).getByRole('link', { name: '場所', exact: true }).click()
-  await page.getByRole('link', { name: '居間' }).click()
+  // 画面の中のリンク（帯の「結線図」。最後の図を覚えていなければ、いちばん新しい場所＝居間）で結線図へ → 図のライブラリは読み込まれるが、配置図のコードは、まだ
+  await page.getByRole('navigation', { name: '場所' }).getByRole('link', { name: '結線図', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '居間', level: 1 })).toBeVisible()
   await expect(box(page, '機器: PC')).toBeVisible()
   const diagramScripts = scripts.filter((u) => !first.includes(u))
   expect((await having(diagramScripts, FLOW)).length).toBeGreaterThan(0)

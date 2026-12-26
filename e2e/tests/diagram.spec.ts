@@ -14,6 +14,7 @@ import {
 } from './fixtures'
 import {
   box,
+  clickTempLink,
   boxAt,
   centerIn,
   closeSheet,
@@ -525,11 +526,10 @@ test('定義を直すと、図に出る。別の場所へ移ると、その場�
   await openDiagram(page, placeA, 1)
   await expect(freePort(box(page, '機器: PC'), 'HDMI 出力')).toBeAttached()
 
-  // 図の画面では、アプリ全体の見出しは、帯の右の端のメニューの中（開くまで出ない）
+  // 図の画面の帯には、古いアプリ全体の見出し（navigation「メニュー」）は無い
   await expect(page.getByRole('navigation', { name: 'メニュー' })).toHaveCount(0)
-  await page.getByRole('navigation', { name: '場所' }).getByRole('button', { name: 'メニュー' }).click()
-  // 画面の中のリンクで、定義を直しに行く
-  await page.getByRole('navigation', { name: 'メニュー' }).getByRole('link', { name: '定義', exact: true }).click()
+  // 画面の中のリンク（帯の、定義のページへの仮の入口）で、定義を直しに行く
+  await clickTempLink(page, '定義')
   await page.getByRole('link', { name: 'PC', exact: true }).click()
   await page.getByRole('link', { name: '変更する' }).click()
   await page.getByLabel('ポート 1 の表示名').fill('HDMI 出力（背面）')
@@ -537,9 +537,9 @@ test('定義を直すと、図に出る。別の場所へ移ると、その場�
   await expect(page).toHaveURL(new RegExp(`/definitions/${pcDef.id}$`))
   await expect(page.getByRole('cell', { name: 'HDMI 出力（背面）' })).toBeVisible()
 
-  // 結線図を開くと、新しい名前
-  await page.getByRole('navigation', { name: 'メニュー' }).getByRole('link', { name: '場所', exact: true }).click()
-  await page.getByRole('link', { name: '居間' }).click()
+  // 結線図を開くと、新しい名前（帯の「結線図」は、最後に開いていた場所＝居間へ）
+  await page.getByRole('navigation', { name: '場所' }).getByRole('link', { name: '結線図', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '居間', level: 1 })).toBeVisible()
   const pc = box(page, '機器: PC')
   await expect(pc.getByText('HDMI 出力（背面）', { exact: true })).toBeVisible()
   await expect(freePort(pc, 'HDMI 出力（背面）')).toBeAttached()
@@ -777,9 +777,9 @@ test('最初の読み込みに、図のライブラリが入らない', async ({
   expect(first.length).toBeGreaterThan(0)
   expect(await hasFlow(first)).toEqual([])
 
-  // 画面の中のリンクで結線図へ → 図の分が、後から読み込まれる
-  await page.getByRole('navigation', { name: 'メニュー' }).getByRole('link', { name: '場所', exact: true }).click()
-  await page.getByRole('link', { name: '居間' }).click()
+  // 画面の中のリンク（帯の「結線図」。最後の図を覚えていなければ、いちばん新しい場所＝居間）で結線図へ → 図の分が、後から読み込まれる
+  await page.getByRole('navigation', { name: '場所' }).getByRole('link', { name: '結線図', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '居間', level: 1 })).toBeVisible()
   await expect(box(page, '機器: PC')).toBeVisible()
   const later = scripts.filter((u) => !first.includes(u))
   expect(later.length).toBeGreaterThan(0)
