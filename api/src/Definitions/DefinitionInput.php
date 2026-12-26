@@ -32,9 +32,13 @@ final class DefinitionInput
             $kind = '';
         }
 
-        $name = self::text($body, 'name', 1, 200, $e, '名前を入れてください');
+        // 製品名は任意。型番と製品名の、どちらかは要る（どちらの欄にも誤りが無いときだけ見る）
+        $name = self::text($body, 'name', 0, 200, $e, '');
         $maker = self::text($body, 'maker', 0, 100, $e, '');
         $model = self::text($body, 'model', 0, 100, $e, '');
+        if ($name === '' && $model === '' && !isset($e['name']) && !isset($e['model'])) {
+            $e['name'] = '型番か製品名の、どちらかを入れてください';
+        }
 
         $urls = [];
         foreach (['purchase_url', 'manual_url'] as $f) {
@@ -217,7 +221,8 @@ final class DefinitionInput
                     $seen[$key] = true;
                 }
             }
-            $label = self::text($p, 'label', 1, 60, $e, 'ポートの名前を入れてください', "ports.$i.label");
+            // 表示名は任意。空なら、画面が形と向きから名前を作って出す（作った名前は保存しない）
+            $label = self::text($p, 'label', 0, 60, $e, '', "ports.$i.label");
             $standard = self::text($p, 'standard', 0, 60, $e, '', "ports.$i.standard");
             $shape = $p['shape'] ?? null;
             if (!is_string($shape) || !in_array($shape, PortShapes::CODES, true)) {

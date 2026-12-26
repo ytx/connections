@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Tests\Ops;
 
 use App\Config;
+use App\Definitions\GenericCatalog;
 use App\Http\Request;
 use App\Kernel;
 use PHPUnit\Framework\TestCase;
@@ -34,10 +35,10 @@ final class MigrateEndpointTest extends TestCase
         return $this->dirs[] = PrivateDir::create(true);
     }
 
-    private function kernel(string $token = 'secret-token', ?string $privateDir = null): Kernel
+    private function kernel(string $token = 'secret-token', ?string $privateDir = null, ?\Closure $genericEntries = null): Kernel
     {
         $config = new Config(['release' => 'test', 'app_url' => TestHost::APP_URL, 'deploy_token' => $token]);
-        return new Kernel($config, fn () => TestDb::connect(), $privateDir ?? $this->privateDir());
+        return new Kernel($config, fn () => TestDb::connect(), $privateDir ?? $this->privateDir(), genericEntries: $genericEntries);
     }
 
     private function post(?string $token, string $method = 'POST'): Request
@@ -107,5 +108,54 @@ final class MigrateEndpointTest extends TestCase
         $this->assertSame(500, $res->status);
         $this->assertSame('MIGRATION_NOT_RECORDED', $res->body['error']['code']);
         $this->assertSame('0001_rename.sql', $res->body['error']['message']);
+    }
+
+    public function testSyncsGenericDefinitionsEveryTime(): void
+    {
+        $dir = $this->privateDir();
+        $count = count(GenericCatalog::entries());
+        $first = $this->kernel('secret-token', $dir)->handle($this->post('secret-token'));
+        $this->assertSame(200, $first->status, json_encode($first->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame(['applied', 'version', 'generic'], array_keys($first->body));
+        $this->assertContains('0018_add_generic_key_to_definitions.sql', $first->body['applied']);
+        $this->assertContains('0019_seed_app_user.sql', $first->body['applied']);
+        $this->assertSame(['created' => $count, 'updated' => 0, 'hidden' => 0], $first->body['generic']);
+
+        $second = $this->kernel('secret-token', $dir)->handle($this->post('secret-token'));
+        $this->assertSame(200, $second->status);
+        $this->assertSame([], $second->body['applied']);
+        $this->assertSame(['created' => 0, 'updated' => 0, 'hidden' => 0], $second->body['generic']);
+        $pdo = TestDb::connect();
+        $this->assertSame($count, (int) $pdo->query('SELECT COUNT(*) FROM definitions WHERE generic_key IS NOT NULL')->fetchColumn());
+    }
+
+    public function testGenericSyncFailureIs500(): void
+    {
+        $dir = $this->privateDir();
+        $logDir = $this->dirs[] = PrivateDir::create();
+        $other = TestDb::connect();
+        $lockFree = null;
+        $prev = ini_set('error_log', $logDir . '/php.log');
+        try {
+            $kernel = $this->kernel('secret-token', $dir, function () use ($other, &$lockFree): array {
+                $lockFree = (int) $other->query("SELECT IS_FREE_LOCK('connections_migrate')")->fetchColumn();
+                throw new \UnexpectedValueException('一覧が読めません');
+            });
+            $res = $kernel->handle($this->post('secret-token'));
+        } finally {
+            ini_set('error_log', $prev === false ? '' : $prev);
+        }
+        // 合わせる処理は、テーブルの変更と同じロックの中で走り、失敗しても、ロックは放される
+        $this->assertSame(0, $lockFree);
+        $this->assertSame(1, (int) $other->query("SELECT IS_FREE_LOCK('connections_migrate')")->fetchColumn());
+        unset($kernel);
+        $this->assertSame(500, $res->status);
+        $this->assertSame('GENERIC_SYNC_FAILED', $res->body['error']['code']);
+        $this->assertStringContainsString('UnexpectedValueException', (string) file_get_contents($logDir . '/php.log'));
+        // テーブルの変更は済んでいる。直してから流し直せば、合わせられる
+        $again = $this->kernel('secret-token', $dir)->handle($this->post('secret-token'));
+        $this->assertSame(200, $again->status);
+        $this->assertSame([], $again->body['applied']);
+        $this->assertSame(count(GenericCatalog::entries()), $again->body['generic']['created']);
     }
 }

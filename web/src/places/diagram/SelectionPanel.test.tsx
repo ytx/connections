@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { failure, json, stubApi, summaryOf } from '../../test/definitions'
 import { renderWithActions } from '../../test/diagram'
 import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition } from '../../test/places'
+import type { Graph } from '../types'
 import { toDiagram, type Selection } from './model'
 import SelectionPanel from './SelectionPanel'
 
@@ -27,12 +28,12 @@ const graph = graphOf({
 const ok = () => json({ ok: true })
 const itemBody = (body: unknown) => json({ item: { ...itemOf(), ...(body as object) } })
 
-function renderPanel(selection: Selection, handlers: Record<string, (body: unknown) => Response | Promise<Response>> = {}) {
+function renderPanel(selection: Selection, handlers: Record<string, (body: unknown) => Response | Promise<Response>> = {}, g: Graph = graph) {
   const calls = stubApi({ 'GET /api/definitions': () => json({ definitions: [] }), ...handlers })
   const onClose = vi.fn()
-  const { boxes, lines } = toDiagram(graph, 1)
-  const r = renderWithActions(graph, (actions) => (
-    <SelectionPanel graph={graph} boxes={boxes} lines={lines} selection={selection} actions={actions} onClose={onClose} />
+  const { boxes, lines } = toDiagram(g, 1)
+  const r = renderWithActions(g, (actions) => (
+    <SelectionPanel graph={g} boxes={boxes} lines={lines} selection={selection} actions={actions} onClose={onClose} />
   ))
   const sent = (key: string) => calls.filter((c) => c.key === key)
   return { ...r, calls, sent, onClose }
@@ -134,6 +135,153 @@ describe('SelectionPanel：ケーブルの線', () => {
   })
 })
 
+describe('SelectionPanel：直接つなぐに変える', () => {
+  const BYPASS_HINT = '汎用のケーブルで、名前も長さも入れていないものは、一緒に消えます。ほかのケーブルは、つながっていない実物として残ります'
+
+  test('ケーブルの線に「直接つなぐに変える」。説明はボタンの上。押すと bypass を送り、終わるとパネルを閉じる', async () => {
+    const r = renderPanel(
+      { type: 'line', key: 'k4' },
+      {
+        'POST /api/items/4/bypass': () =>
+          json({ connections: [connectionOf({ id: 51, a: { item_id: 1, port_id: 11 }, b: { item_id: 2, port_id: 21 }, warning: 'gender' })], removed_item_id: 4 }),
+      },
+    )
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    const button = within(panel).getByRole('button', { name: '直接つなぐに変える' })
+    const note = within(panel).getByText(BYPASS_HINT)
+    expect(button).toHaveAccessibleDescription(BYPASS_HINT)
+    expect(note.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await r.user.click(button)
+    await waitFor(() => expect(r.onClose).toHaveBeenCalled())
+    expect(r.sent('POST /api/items/4/bypass')).toHaveLength(1)
+  })
+
+  test('失敗（422）の文は、パネルの中に出し、閉じない', async () => {
+    const r = renderPanel(
+      { type: 'line', key: 'k4' },
+      { 'POST /api/items/4/bypass': () => failure(422, 'VALIDATION', { item: 'ポートが 2 個で、つながっているケーブルを選んでください' }) },
+    )
+    await r.user.click(screen.getByRole('button', { name: '直接つなぐに変える' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('ポートが 2 個で、つながっているケーブルを選んでください')
+    expect(r.onClose).not.toHaveBeenCalled()
+  })
+
+  test('両端が同じ実物のケーブルの線には、出さない', () => {
+    const same = graphOf({
+      definitions: [graphDefinitionOf(), cableDefinition()],
+      items: [itemOf(), itemOf({ id: 4, definition_id: 3 })],
+      connections: [
+        connectionOf({ id: 1, a: { item_id: 1, port_id: 11 }, b: { item_id: 4, port_id: 31 } }),
+        connectionOf({ id: 2, a: { item_id: 4, port_id: 32 }, b: { item_id: 1, port_id: 12 } }),
+      ],
+    })
+    renderPanel({ type: 'line', key: 'k4' }, {}, same)
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    expect(within(panel).getByRole('button', { name: 'ケーブルを替える' })).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: '直接つなぐに変える' })).not.toBeInTheDocument()
+  })
+})
+
+describe('SelectionPanel：ケーブルをはさむ', () => {
+  test('直接の線に「ケーブルをはさむ」。押すとケーブルを選ぶ一覧。定義を選ぶと、両端の箱の中ほどに置いて insertCable。終わるとパネルを閉じる', async () => {
+    const r = renderPanel(
+      { type: 'line', key: 'c3' },
+      {
+        'GET /api/definitions': () => json({ definitions: [summaryOf({ id: 3, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル', port_count: 2 })] }),
+        'POST /api/connections/3/via': () =>
+          json(
+            {
+              connections: [
+                connectionOf({ id: 61, a: { item_id: 3, port_id: 12 }, b: { item_id: 9, port_id: 31 } }),
+                connectionOf({ id: 62, a: { item_id: 9, port_id: 32 }, b: { item_id: 2, port_id: 22 } }),
+              ],
+              item: itemOf({ id: 9, definition_id: 3 }),
+              definition: cableDefinition(),
+            },
+            201,
+          ),
+      },
+    )
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    const insert = within(panel).getByRole('button', { name: 'ケーブルをはさむ' })
+    expect(insert).toHaveAttribute('aria-expanded', 'false')
+    await r.user.click(insert)
+    expect(insert).toHaveAttribute('aria-expanded', 'true')
+    expect(within(panel).getByRole('heading', { name: 'はさむケーブルを選ぶ' })).toBeInTheDocument()
+    // 置いてある空いたケーブルも選べる
+    expect(await within(panel).findByRole('button', { name: '短いの（50 cm）' })).toBeInTheDocument()
+    await r.user.click(await within(panel).findByRole('button', { name: 'HDMI ケーブル' }))
+    await waitFor(() => expect(r.onClose).toHaveBeenCalled())
+    // 予備の PC（600, 0）とモニター（300, 0）の中ほど
+    expect(r.sent('POST /api/connections/3/via')[0].body).toEqual({ definition_id: 3, x: 450, y: 0, diagram_id: 1 })
+    expect(screen.getByRole('status', { name: '知らせ' })).toHaveTextContent('HDMI ケーブル をはさんでつなぎました')
+  })
+
+  test('汎用の定義から取り込んだケーブルの定義は、題名の後に「（汎用）」', async () => {
+    const r = renderPanel(
+      { type: 'line', key: 'c3' },
+      {
+        'GET /api/definitions': () =>
+          json({
+            definitions: [
+              summaryOf({ id: 3, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル', port_count: 2 }),
+              summaryOf({ id: 8, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル', port_count: 2, source: { id: 90, version: 1, latest_version: 1, has_update: false, generic: true } }),
+            ],
+          }),
+      },
+    )
+    await r.user.click(screen.getByRole('button', { name: 'ケーブルをはさむ' }))
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    expect(await within(panel).findByRole('button', { name: 'HDMI ケーブル（汎用）' })).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'HDMI ケーブル' })).toBeInTheDocument()
+  })
+
+  test('置いてある空いたケーブルを選ぶと、その id で送る', async () => {
+    const r = renderPanel(
+      { type: 'line', key: 'c3' },
+      { 'POST /api/connections/3/via': () => json({ connections: [], item: null, definition: null }, 201) },
+    )
+    await r.user.click(screen.getByRole('button', { name: 'ケーブルをはさむ' }))
+    await r.user.click(await screen.findByRole('button', { name: '短いの（50 cm）' }))
+    await waitFor(() => expect(r.sent('POST /api/connections/3/via')).toHaveLength(1))
+    expect(r.sent('POST /api/connections/3/via')[0].body).toEqual({ item_id: 6, diagram_id: 1 })
+  })
+
+  test('はさめるケーブルが 0 件（空いたケーブルも、ケーブルの定義も無い）→ 文と、定義の登録へのリンク', async () => {
+    const bare = graphOf({
+      definitions: [graphDefinitionOf(), monitorDefinition()],
+      items: [itemOf({ id: 3 }), itemOf({ id: 2, definition_id: 2 })],
+      connections: [connectionOf({ id: 3, a: { item_id: 3, port_id: 12 }, b: { item_id: 2, port_id: 22 } })],
+    })
+    const r = renderPanel({ type: 'line', key: 'c3' }, {}, bare)
+    await r.user.click(screen.getByRole('button', { name: 'ケーブルをはさむ' }))
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    expect(await within(panel).findByText('2 つのポートを持つケーブルの定義がありません')).toBeInTheDocument()
+    expect(within(panel).getByRole('link', { name: '定義を登録する' })).toHaveAttribute('href', '/definitions/new')
+    expect(r.sent('POST /api/connections/3/via')).toHaveLength(0)
+  })
+
+  test('ケーブルの線には「ケーブルをはさむ」を出さない', () => {
+    renderPanel({ type: 'line', key: 'k4' })
+    expect(screen.queryByRole('button', { name: 'ケーブルをはさむ' })).not.toBeInTheDocument()
+  })
+
+  test('片側だけつながったケーブルと機器の線には「ケーブルをはさむ」を出さない（「線を消す」は出す）', () => {
+    // 予備の PC（3）と、片側だけつながったケーブル（5）の線。どちらの向きでも
+    for (const [a, b] of [
+      [{ item_id: 3, port_id: 11 }, { item_id: 5, port_id: 31 }],
+      [{ item_id: 5, port_id: 31 }, { item_id: 3, port_id: 11 }],
+    ]) {
+      const oneSided = graphOf({ ...graph, connections: [...graph.connections, connectionOf({ id: 7, a, b })] })
+      const { unmount } = renderPanel({ type: 'line', key: 'c7' }, {}, oneSided)
+      const panel = screen.getByRole('region', { name: '選んだもの' })
+      expect(within(panel).getByRole('button', { name: '線を消す' })).toBeInTheDocument()
+      expect(within(panel).queryByRole('button', { name: 'ケーブルをはさむ' })).not.toBeInTheDocument()
+      unmount()
+    }
+  })
+})
+
 describe('SelectionPanel：ケーブルを定義から替える', () => {
   test('送るのは替える要求 1 回だけ（替わりのケーブルを図に載せるのはサーバ）。替えたら取り直す', async () => {
     const r = renderPanel(
@@ -157,11 +305,13 @@ describe('SelectionPanel：ケーブルを定義から替える', () => {
 })
 
 describe('SelectionPanel：直接の線', () => {
-  test('「線を消す」だけ', async () => {
+  test('「ケーブルをはさむ」と「線を消す」', async () => {
     const r = renderPanel({ type: 'line', key: 'c3' }, { 'DELETE /api/connections/3': ok })
     const panel = screen.getByRole('region', { name: '選んだもの' })
     expect(within(panel).queryByRole('textbox')).not.toBeInTheDocument()
     expect(within(panel).queryByRole('button', { name: 'ケーブルを替える' })).not.toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: '直接つなぐに変える' })).not.toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'ケーブルをはさむ' })).toBeInTheDocument()
     await r.user.click(within(panel).getByRole('button', { name: '線を消す' }))
     await waitFor(() => expect(r.sent('DELETE /api/connections/3')).toHaveLength(1))
   })

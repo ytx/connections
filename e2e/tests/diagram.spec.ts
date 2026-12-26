@@ -71,7 +71,7 @@ const cable = (name: string, cm: number): DefinitionOver => ({
 })
 
 // 画面の文（web/src/places/diagram/notices.ts、labels.ts、web/src/api/session.ts の定数と同じ）
-const DIRECTION_NOTICE = '出力と出力（または、入力と入力）がつながっています。つないだままにできます'
+const DIRECTION_NOTICE = '出力どうしがつながっています。つないだままにできます'
 const SHAPE_WARNING = '端子の形が合いません'
 const PORT_TAKEN = 'そのポートは、すでにつながっています'
 
@@ -86,8 +86,6 @@ async function openListRows(page: Page) {
 }
 // 選んだものの欄（左のパネルの「選択」のタブ。選ぶと、そのタブに切り替わる）
 const panel = (page: Page) => page.getByRole('region', { name: '選んだもの' })
-// つなぎ方を選ぶ欄（端子から端子へ引くと、「選択」のタブに出る）
-const choice = (page: Page) => page.getByRole('region', { name: 'つなぎ方を選ぶ' })
 
 const center = (l: Locator) => centerIn(diagram(l.page()), l)
 const showDiagram = (page: Page) => showFrame(diagram(page))
@@ -123,7 +121,8 @@ async function insideFrame(page: Page, b: Locator): Promise<boolean> {
 
 test('置いて、つなぐ', async ({ page, signIn }) => {
   await signIn(page)
-  for (const d of [PC, MONITOR, PLAYER, RECORDER, cable('HDMI ケーブル', 200)]) await createDefinition(page, d)
+  // 自分のケーブルの名前は、汎用の「HDMI ケーブル」（線を引くと自動で入る）と分ける
+  for (const d of [PC, MONITOR, PLAYER, RECORDER, cable('細い HDMI ケーブル', 200)]) await createDefinition(page, d)
   const placeId = await createPlace(page, '居間')
 
   await page.goto(`/places/${placeId}`)
@@ -150,27 +149,46 @@ test('置いて、つなぐ', async ({ page, signIn }) => {
     }
   }
 
-  // 端子から端子へ引く → 「選択」のタブで、つなぎ方を選ぶ → ケーブルをはさむ
+  // 端子から端子へ引く → すぐつながる（HDMI のメスどうしなので、汎用の HDMI ケーブルが入る）。つないだ線が「選択」のタブに出る
+  const ends = 'PC の HDMI 出力 — モニター の HDMI 入力'
+  const status = page.getByRole('group', { name: '結線図の知らせ' }).getByRole('status')
   await dragTo(page, freePort(box(page, '機器: PC'), 'HDMI 出力'), freePort(box(page, '機器: モニター'), 'HDMI 入力'))
-  const dialog = sidePanel(page).getByRole('region', { name: 'つなぎ方を選ぶ' })
-  await expect(dialog).toHaveAccessibleDescription('PC の HDMI 出力 と モニター の HDMI 入力')
   await expect(sidePanel(page).getByRole('tab', { name: '選択' })).toHaveAttribute('aria-selected', 'true')
-  await dialog
-    .getByRole('group', { name: '自分のケーブルの定義から、新しく置く' })
-    .getByRole('button', { name: 'HDMI ケーブル', exact: true })
-    .click()
-  await expect(dialog).toHaveCount(0)
+  await expect(panel(page).getByRole('heading', { name: 'ケーブル: HDMI ケーブル' })).toBeVisible()
+  await expect(status).toContainText('HDMI ケーブル をはさんでつなぎました')
+  await expect(line(page, `${ends}（ケーブル: HDMI ケーブル）`)).toBeAttached()
 
-  const name = 'PC の HDMI 出力 — モニター の HDMI 入力（ケーブル: HDMI ケーブル（2 m））'
+  // 「直接つなぐに変える」（キーボードで押す）→ 直接の線（メスどうしなので警告）。汎用のケーブルは、名前も長さも無いので消える。
+  // 押した後の焦点は、何も選んでいないときの文へ
+  await panel(page).getByRole('button', { name: '直接つなぐに変える' }).focus()
+  await page.keyboard.press('Enter')
+  const directName = `${ends}。注意: オスとメスの組み合わせが合いません`
+  await expect(line(page, directName)).toBeAttached()
+  await expect(status).toContainText('オスとメスの組み合わせが合っていません。つないだままにできます')
+  await expect(sidePanel(page).getByText('図の中の箱か線を選んでください')).toBeFocused()
+  await expect(diagram(page).getByRole('group', { name: /^ケーブル: / })).toHaveCount(0)
+
+  // 直接の線を選ぶ →「ケーブルをはさむ」→ 自分のケーブルの定義を選ぶ（キーボードで押す）→ 焦点は、何も選んでいないときの文へ
+  await selectLine(page, directName)
+  await panel(page).getByRole('button', { name: 'ケーブルをはさむ' }).click()
+  const pick = panel(page)
+    .getByRole('group', { name: '自分のケーブルの定義から、新しく置く' })
+    .getByRole('button', { name: '細い HDMI ケーブル', exact: true })
+  await pick.focus()
+  await page.keyboard.press('Enter')
+  await expect(sidePanel(page).getByText('図の中の箱か線を選んでください')).toBeFocused()
+  await expect(status).toContainText('細い HDMI ケーブル をはさんでつなぎました')
+
+  const name = `${ends}（ケーブル: 細い HDMI ケーブル（2 m））`
   for (const reload of [false, true]) {
     if (reload) await page.reload()
     await expect(lines(page)).toHaveCount(1)
     await expect(line(page, name)).toBeAttached()
-    await expect(diagram(page).getByText('HDMI ケーブル（2 m）', { exact: true })).toBeVisible()
+    await expect(diagram(page).getByText('細い HDMI ケーブル（2 m）', { exact: true })).toBeVisible()
     // ケーブルは線に描くので、箱は 4 つのまま
     await expect(diagram(page).getByRole('group', { name: /^ケーブル: / })).toHaveCount(0)
     await expect(await openListRows(page)).toHaveCount(1)
-    await expect(listRows(page)).toContainText(['ケーブル: HDMI ケーブル（2 m）'])
+    await expect(listRows(page)).toContainText(['ケーブル: 細い HDMI ケーブル（2 m）'])
   }
   const graph = await getGraph(page, placeId)
   expect(graph.items).toHaveLength(5)
@@ -179,7 +197,7 @@ test('置いて、つなぐ', async ({ page, signIn }) => {
 
 test('直接つなぐと、警告', async ({ page, signIn }) => {
   await signIn(page)
-  const ids = await Promise.all([PC, MONITOR, PLAYER, RECORDER, cable('HDMI ケーブル', 200)].map((d) => createDefinition(page, d)))
+  const ids = await Promise.all([PC, MONITOR, PLAYER, RECORDER].map((d) => createDefinition(page, d)))
   const placeId = await createPlace(page, '居間')
   // 2 列に並べる（幅 390 でも、端子が小さくなりすぎないように）
   const at = [
@@ -194,9 +212,9 @@ test('直接つなぐと、警告', async ({ page, signIn }) => {
   const monitor = box(page, '機器: モニター')
   const status = page.getByRole('group', { name: '結線図の知らせ' }).getByRole('status')
 
-  // 形の違うポートを、直接つなぐ → 知らせ。線は残る
+  // 形の違うポートを引く → 合う汎用のケーブルが無いので、直接つながる → 知らせ。線は残る
   await dragTo(page, freePort(pc, 'LAN'), freePort(monitor, 'USB-C'))
-  await choice(page).getByRole('button', { name: '直接つなぐ' }).click()
+  await expect(panel(page).getByRole('heading', { name: '直接の線' })).toBeVisible()
   await expect(status).toContainText('形が合っていません（LAN（RJ45） と USB-C）。つないだままにできます')
   const shapeLine = `PC の LAN — モニター の USB-C。注意: ${SHAPE_WARNING}`
   await expect(line(page, shapeLine)).toBeAttached()
@@ -208,9 +226,9 @@ test('直接つなぐと、警告', async ({ page, signIn }) => {
   await expect(diagram(page).getByText(SHAPE_WARNING)).toBeVisible()
   await expect((await openListRows(page)).filter({ hasText: SHAPE_WARNING })).toHaveCount(1)
 
-  // HDMI の出力と出力を、ケーブルをはさんでつなぐ → 向きの知らせ
+  // HDMI の出力と出力を引く → 汎用の HDMI ケーブルが入る → 向きの知らせ
   await dragTo(page, freePort(pc, 'HDMI 出力'), freePort(box(page, '機器: ゲーム機'), 'HDMI 出力'))
-  await choice(page).getByRole('button', { name: 'HDMI ケーブル', exact: true }).click()
+  await expect(status).toContainText('HDMI ケーブル をはさんでつなぎました')
   await expect(status).toContainText(DIRECTION_NOTICE)
   await expect(await openListRows(page)).toHaveCount(2)
 
@@ -219,10 +237,10 @@ test('直接つなぐと、警告', async ({ page, signIn }) => {
   await closeSheet(page)
   await diagram(page).getByRole('button', { name: '全体を収める' }).click()
   await dragTo(page, freePort(box(page, '機器: レコーダー'), 'HDMI 出力'), freePort(monitor, 'HDMI 入力'))
-  await choice(page).getByRole('button', { name: 'HDMI ケーブル', exact: true }).click()
+  await expect(line(page, 'レコーダー の HDMI 出力 — モニター の HDMI 入力（ケーブル: HDMI ケーブル）')).toBeAttached()
   await expect(await openListRows(page)).toHaveCount(3)
-  await expect(line(page, 'レコーダー の HDMI 出力 — モニター の HDMI 入力（ケーブル: HDMI ケーブル（2 m））')).toBeAttached()
-  await expect(status).toHaveText('')
+  // 知らせは、ケーブルが入ったことだけ（向きの知らせは出ない）
+  await expect(status.getByRole('listitem')).toHaveText(['HDMI ケーブル をはさんでつなぎました'])
 
   // 結線の一覧の「外す」は、キーボードだけで使える（「選択」のタブ → → で「一覧」→ Tab → Tab → Enter）
   await openTab(page, '選択')
@@ -242,6 +260,75 @@ test('直接つなぐと、警告', async ({ page, signIn }) => {
   await expect.poll(async () => (await getGraph(page, placeId)).connections.length).toBe(4)
 })
 
+test('HDMI のメスどうしを引くと、汎用の HDMI ケーブルが入る。長さを入れられ、直接つなぐに変えられる。写しの定義は 1 つだけ', async ({ page, signIn }) => {
+  await signIn(page)
+  const TV: DefinitionOver = { name: 'テレビ', ports: [{ label: 'HDMI 入力', shape: 'hdmi', gender: 'female', standard: '', direction: 'in' }] }
+  const ids = await Promise.all([PLAYER, MONITOR, RECORDER, TV].map((d) => createDefinition(page, d)))
+  const placeId = await createPlace(page, '居間')
+  const at = [
+    [0, 0],
+    [400, 0],
+    [0, 250],
+    [400, 250],
+  ]
+  for (const [i, [x, y]] of at.entries()) await addItem(page, placeId, { definition_id: ids[i].id, x, y })
+  const status = page.getByRole('group', { name: '結線図の知らせ' }).getByRole('status')
+  // 自分の定義の一覧（定義の画面）の「HDMI ケーブル（汎用）」（汎用の HDMI ケーブルの写し）の数
+  const copies = async () => {
+    await page.goto('/definitions')
+    await expect(page.getByRole('link', { name: 'ゲーム機', exact: true })).toBeVisible()
+    return page.getByRole('link', { name: 'HDMI ケーブル（汎用）', exact: true }).count()
+  }
+  expect(await copies()).toBe(0)
+
+  // ゲーム機の HDMI 出力（メス）からモニターの HDMI 入力（メス）へ引く → 汎用の HDMI ケーブルが入る。線のラベルに名前
+  await openDiagram(page, placeId, 4)
+  await dragTo(page, freePort(box(page, '機器: ゲーム機'), 'HDMI 出力'), freePort(box(page, '機器: モニター'), 'HDMI 入力'))
+  const first = 'ゲーム機 の HDMI 出力 — モニター の HDMI 入力'
+  await expect(line(page, `${first}（ケーブル: HDMI ケーブル）`)).toBeAttached()
+  await expect(diagram(page).getByText('HDMI ケーブル', { exact: true })).toBeVisible()
+  await expect(status).toContainText('HDMI ケーブル をはさんでつなぎました')
+  // 「選択」に、その線と、長さの欄。長さを入れて保存すると、ラベルに出る
+  await expect(panel(page).getByRole('heading', { name: 'ケーブル: HDMI ケーブル' })).toBeVisible()
+  await panel(page).getByRole('textbox', { name: '長さ（cm）' }).fill('150')
+  await panel(page).getByRole('button', { name: '保存する' }).click()
+  await expect(diagram(page).getByText('HDMI ケーブル（150 cm）', { exact: true })).toBeVisible()
+  await expect(line(page, `${first}（ケーブル: HDMI ケーブル（150 cm））`)).toBeAttached()
+  // 自分の定義の一覧に、汎用の HDMI ケーブルの写しが 1 つ増えている
+  expect(await copies()).toBe(1)
+
+  // もう 1 組つなぐ（レコーダー → テレビ）→ 写しは増えない（同じ写しを使う）
+  await openDiagram(page, placeId, 4)
+  await dragTo(page, freePort(box(page, '機器: レコーダー'), 'HDMI 出力'), freePort(box(page, '機器: テレビ'), 'HDMI 入力'))
+  const second = 'レコーダー の HDMI 出力 — テレビ の HDMI 入力'
+  await expect(line(page, `${second}（ケーブル: HDMI ケーブル）`)).toBeAttached()
+  const cables = (await getGraph(page, placeId)).items.filter((i) => !ids.some((d) => d.id === i.definition_id))
+  expect(cables).toHaveLength(2)
+  expect(cables[0].definition_id).toBe(cables[1].definition_id)
+  expect(await copies()).toBe(1)
+
+  // 1 組目（長さを入れた）を「直接つなぐに変える」→ 直接の線になり、警告。説明のとおり、長さを入れたケーブルは、箱として残る
+  await openDiagram(page, placeId, 4)
+  await selectLine(page, `${first}（ケーブル: HDMI ケーブル（150 cm））`)
+  const bypass = panel(page).getByRole('button', { name: '直接つなぐに変える' })
+  await expect(bypass).toHaveAccessibleDescription(
+    '汎用のケーブルで、名前も長さも入れていないものは、一緒に消えます。ほかのケーブルは、つながっていない実物として残ります',
+  )
+  await bypass.click()
+  await expect(line(page, `${first}。注意: オスとメスの組み合わせが合いません`)).toBeAttached()
+  await expect(status).toContainText('オスとメスの組み合わせが合っていません。つないだままにできます')
+  await expect(box(page, 'ケーブル: HDMI ケーブル')).toBeVisible()
+
+  // 2 組目（名前も長さも無い）を「直接つなぐに変える」→ ケーブルの実物は消える
+  await selectLine(page, `${second}（ケーブル: HDMI ケーブル）`)
+  await panel(page).getByRole('button', { name: '直接つなぐに変える' }).click()
+  await expect(line(page, `${second}。注意: オスとメスの組み合わせが合いません`)).toBeAttached()
+  await expect(diagram(page).getByRole('group', { name: /^ケーブル: / })).toHaveCount(1)
+  const graph = await getGraph(page, placeId)
+  expect(graph.items).toHaveLength(5)
+  expect(graph.connections).toHaveLength(2)
+})
+
 test('1 つのポートに 1 つ', async ({ page, signIn }) => {
   await signIn(page)
   const [pcDef, monitorDef, noteDef] = await Promise.all(
@@ -258,7 +345,7 @@ test('1 つのポートに 1 つ', async ({ page, signIn }) => {
   const monitor = box(page, '機器: モニター')
   const note = box(page, '機器: ノート PC')
 
-  // つながっている端子からは、引けない（引いている途中の印が付かず、つなぎ方も出ず、箱も動かない）
+  // つながっている端子からは、引けない（引いている途中の印が付かず、つながらず、箱も動かない）
   const taken = takenPort(pc, 'HDMI 出力')
   await expect(taken).toBeAttached()
   await showDiagram(page)
@@ -270,26 +357,24 @@ test('1 つのポートに 1 つ', async ({ page, signIn }) => {
   await page.mouse.move(b.x, b.y, { steps: 8 })
   await expect(diagram(page)).not.toHaveClass(/connecting/)
   await page.mouse.up()
-  await expect(choice(page)).toHaveCount(0)
+  await expect(panel(page)).toHaveCount(0)
   expect(await pc.boundingBox()).toEqual(before)
+  expect((await getGraph(page, placeId)).connections).toHaveLength(1)
 
-  // 空いている端子からは引ける（上の確かめが、引けない操作をしていたことの対照）
+  // 画面がまだ知らないうちに、相手のポートが（別のタブの代わりに API で）先につながる
   const c = await center(freePort(monitor, 'USB-C'))
+  expect((await connect(page, placeId, portOf(pcItem, 'LAN'), portOf(monitorItem, 'USB-C'))).status).toBe(201)
+
+  // 空いている（と画面が思っている）端子からは引ける（上の確かめが、引けない操作をしていたことの対照）。
+  // 画面は古い内容のまま引く → すぐ送り、409 の文
   await page.mouse.move(b.x, b.y)
   await page.mouse.down()
   await page.mouse.move((b.x + c.x) / 2, (b.y + c.y) / 2, { steps: 5 })
   await expect(diagram(page)).toHaveClass(/connecting/)
   await page.mouse.move(c.x, c.y, { steps: 5 })
   await page.mouse.up()
-
-  // つなぎ方を選んでいる間に、相手のポートが（別のタブの代わりに API で）先につながる。
-  // 画面は古い内容のまま「直接つなぐ」を押す → 409 の文
-  const dialog = choice(page)
-  await expect(dialog).toHaveAccessibleDescription('ノート PC の HDMI 出力 と モニター の USB-C')
-  expect((await connect(page, placeId, portOf(pcItem, 'LAN'), portOf(monitorItem, 'USB-C'))).status).toBe(201)
-  await dialog.getByRole('button', { name: '直接つなぐ' }).click()
   await expect(page.getByRole('alert')).toHaveText(PORT_TAKEN)
-  await expect(dialog).toHaveCount(0)
+  await expect(panel(page)).toHaveCount(0)
   // 取り直した図では、その端子がつながっている
   await expect(takenPort(monitor, 'USB-C')).toBeAttached()
   await expect(freePort(note, 'HDMI 出力')).toBeAttached()
@@ -519,21 +604,20 @@ test('幅 390 のタッチで、端子を順にタップしてつなぐ', async 
   // 端子をタップしても、箱は選ばれない（「選んだもの」のパネルが出ない）
   await expect(panel(page)).toHaveCount(0)
   await freePort(box(page, '機器: モニター'), 'HDMI 入力').tap()
-  // つなぎ方を選ぶ欄は、下から引き出したパネル（「選択」のタブ）に出る
-  const dialog = sidePanel(page).getByRole('region', { name: 'つなぎ方を選ぶ' })
-  await expect(dialog).toHaveAccessibleDescription('PC の HDMI 出力 と モニター の HDMI 入力')
-  await expect(panel(page)).toHaveCount(0)
+  // すぐつながる（汎用の HDMI ケーブルが入る）。つないだ線は、下から引き出したパネル（「選択」のタブ）に出る
+  await expect(sidePanel(page).getByRole('region', { name: '選んだもの' }).getByRole('heading', { name: 'ケーブル: HDMI ケーブル' })).toBeVisible()
+  await expect(line(page, 'PC の HDMI 出力 — モニター の HDMI 入力（ケーブル: HDMI ケーブル）')).toBeAttached()
   await noSideScroll()
-  await dialog.getByRole('button', { name: '直接つなぐ' }).tap()
-  await expect(dialog).toHaveCount(0)
-  // HDMI のメスどうしを直接つないだので、オスとメスの警告が付く
+  await panel(page).getByRole('button', { name: '直接つなぐに変える' }).tap()
+  await expect(panel(page)).toHaveCount(0)
+  // 直接にしたので、HDMI のメスどうしの、オスとメスの警告が付く
   await expect(line(page, 'PC の HDMI 出力 — モニター の HDMI 入力。注意: オスとメスの組み合わせが合いません')).toBeAttached()
   await expect(await openListRows(page)).toHaveCount(1)
   await noSideScroll()
   expect((await getGraph(page, placeId)).connections).toHaveLength(1)
 })
 
-test('つなぎ方を選ぶ内容が出ても、図を押し下げない（広い画面では、枠も箱も動かない）', async ({ page, signIn }, testInfo) => {
+test('つないだ線の内容が出ても、図を押し下げない（広い画面では、枠も箱も動かない）', async ({ page, signIn }, testInfo) => {
   await signIn(page)
   const [pcDef, monitorDef] = await Promise.all([PC, MONITOR].map((d) => createDefinition(page, d)))
   const placeId = await createPlace(page, '居間')
@@ -555,7 +639,7 @@ test('つなぎ方を選ぶ内容が出ても、図を押し下げない（広�
   expect(await noScroll()).toBe(true)
 
   await dragTo(page, freePort(pc, 'HDMI 出力'), freePort(monitor, 'HDMI 入力'))
-  await expect(choice(page)).toBeVisible()
+  await expect(panel(page)).toBeVisible()
   expect(await noScroll()).toBe(true)
   if (testInfo.project.name === 'desktop') {
     expect(await diagram(page).boundingBox()).toEqual(frameBefore)
@@ -572,9 +656,9 @@ test('つなぎ方を選ぶ内容が出ても、図を押し下げない（広�
     await center(pc)
     expect(await pressable(diagram(page), pc)).toBe(true)
   }
-  // やめると、つなぐ前に戻る（図は押し下げない）
-  await choice(page).getByRole('button', { name: 'やめる' }).click()
-  await expect(choice(page)).toHaveCount(0)
+  // 選ぶのをやめると、何も選んでいない内容に戻る（図は押し下げない）
+  await panel(page).getByRole('button', { name: '選ぶのをやめる' }).click()
+  await expect(panel(page)).toHaveCount(0)
   await expect(sidePanel(page).getByText('図の中の箱か線を選んでください')).toBeVisible()
   if (testInfo.project.name === 'desktop') {
     expect(await diagram(page).boundingBox()).toEqual(frameBefore)

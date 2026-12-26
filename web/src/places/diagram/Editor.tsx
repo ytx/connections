@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import type { Family } from '../families'
-import type { End, Graph, GraphDiagram } from '../types'
+import type { Graph, GraphDiagram } from '../types'
 import type { Panel, PanelTab } from '../workspace/usePanel'
 import { useSelection } from '../workspace/useSelection'
 import { useShowRequest } from '../workspace/useShowNodes'
@@ -10,8 +10,9 @@ import DiagramAddTab from './DiagramAddTab'
 import DiagramListTab from './DiagramListTab'
 import DiagramManageTab from './DiagramManageTab'
 import DiagramSelectionTab from './DiagramSelectionTab'
+import type { Notice } from './notices'
 import { offDiagram, type Box, type Line, type Move, type Selection, type Stub } from './model'
-import { placeMany, placeNear } from './placement'
+import { cableMidpoint, placeMany, placeNear } from './placement'
 import { useDiagramActions } from './useDiagramActions'
 
 type Props = {
@@ -26,7 +27,7 @@ type Props = {
   // 箱を動かし終えた（ページが、この図の位置として保存する）
   onMove: (moves: Move[]) => void
   // graph の取り直し（位置の保存と重ならない時期に、ページが行う）
-  refresh: () => void
+  refresh: () => void | Promise<void>
   // 取り直して、この図が別の画面で消されていたら、理由の文を持って入口へ移る（useRecheck）
   recheck: () => void
   // 左のパネルの開閉とタブ（ページが持つ。図を切り替えても、開いているタブは変えない）
@@ -42,20 +43,31 @@ function exists(selection: Selection, boxes: Box[], lines: Line[], stubs: Stub[]
   return stubs.some((s) => s.key === selection.key)
 }
 
+// 知らせの場所の class（空なら、場所だけを残す）
+function noticeClass(notices: Notice[]): string {
+  if (notices.length === 0) return 'diagram-notice-empty'
+  return notices.some((n) => n.kind === 'warning') ? 'notice diagram-notice diagram-notice-warning' : 'notice diagram-notice'
+}
+
 const keyOf = (s: Selection) => (s.type === 'item' ? `i${s.itemId}` : s.key)
 
 // 1 枚の結線図を編集する。図の画面の骨組み（Workspace）に載せる。図は画面いっぱい、操作は左のパネルのタブ：
-// 「選択」（選んだものの操作、つなぎ方を選ぶ、相手の印）、「一覧」（文字の一覧）、
+// 「選択」（選んだものの操作、相手の印）、「一覧」（文字の一覧）、
 // 「足す」（この図に無い実物を載せる、定義から実物を作る）、「管理」（図を作る、名前を変える、消す）。
-// 選んでいるもの、つなぎ方を選んでいる途中の両端は、ここで持つ（タブを替えても残る）。図を切り替えると、ページが作り直す。
-// フォームの書きかけは、タブの中身を隠したまま残す形で持つ（SidePanel の Activity）
+// 選んでいるものは、ここで持つ（タブを替えても残る）。図を切り替えると、ページが作り直す。
+// フォームの書きかけは、タブの中身を隠したまま残す形で持つ（SidePanel の Activity）。
+// 端子から端子へ引くと、すぐ自動でつなぎ（合う汎用のケーブルがあれば、サーバがはさむ）、取り直した後に、つないだ線を選ぶ。
+// ただし「選択」に書きかけ（保存していない名前や長さ）があるときは、選択を変えない（書きかけを消さない。知らせだけ出す）
 export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMove, refresh, recheck, panel, notice }: Props) {
   const actions = useDiagramActions(graph.place.id, diagram.id, graph, refresh, recheck, only)
   const { reveal } = panel
   const off = useMemo(() => offDiagram(graph, diagram.id), [graph, diagram.id])
-  const [connecting, setConnecting] = useState<{ a: End; b: End } | null>(null)
+  // 「選択」の実物のフォームに、書きかけがあるか（ItemForm が、入力のたびに書く。選んでいるものが変わったら、無いに戻す）
+  const draft = useRef(false)
+  const onDraft = useCallback((dirty: boolean) => {
+    draft.current = dirty
+  }, [])
   const viewRef = useRef<DiagramView | null>(null)
-  const diagramBox = useRef<HTMLDivElement>(null)
 
   // 見せたい箱（図が、見えていなければ、倍率を変えずに見える位置へ動かす）
   const [show, showBoxes] = useShowRequest<number>()
@@ -74,7 +86,32 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
   // 図で何かを選んだら（押した、キーボードで選んだ）、「選択」のタブへ。選択を外しても、タブは変えない。
   // 箱を引いて動かすだけでは、選ばれない（Diagram の selectNodesOnDrag）ので、開かない
   const selected = useSelection<Selection>({ exists: (s) => exists(s, boxes, lines, stubs), keyOf, show: showSelection })
-  const { current } = selected
+  const { current, setSelection } = selected
+  const currentKey = current === null ? null : keyOf(current)
+  const { joined, clearJoined } = actions
+  // つないだ線を選ぶ前に、利用者が自分で選び直した（箱や線を選んだ、選ぶのをやめた）なら、その線は選ばない。
+  // 書きかけの印も、選んでいるものが変わったら、無いに戻す。
+  // （つないだ線を選ぶ下の effect は、先に clearJoined するので、ここで消すものは無い）
+  const joinedRef = useRef(joined)
+  useEffect(() => {
+    joinedRef.current = joined
+  })
+  useEffect(() => {
+    draft.current = false
+    if (joinedRef.current !== null) clearJoined()
+  }, [currentKey, clearJoined])
+
+  // つないだばかりの線を選ぶ（置いたばかりの実物を見せる placed と同じ道）。取り直した graph に結線が入るのを待つ。
+  // 線が、いまの図に無い（種類で絞っていて見えない）ときは、選ばない（その知らせは useDiagramActions が出す）
+  useEffect(() => {
+    if (joined === null) return
+    const ids = new Set(graph.connections.map((c) => c.id))
+    if (!joined.every((id) => ids.has(id))) return
+    const line = lines.find((l) => l.connectionIds.some((id) => joined.includes(id)))
+    if (line && draft.current) return clearJoined(true)
+    clearJoined()
+    if (line) setSelection({ type: 'line', key: line.key })
+  }, [joined, graph, lines, clearJoined, setSelection])
 
   // 置く・載せる位置。見えている範囲の中央の近くの、空いている所（ほかの箱と重ならない）
   const position = () => {
@@ -85,7 +122,6 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
     const view = viewRef.current
     return placeMany(view?.center() ?? { x: 0, y: 0 }, view?.rects() ?? [], n)
   }
-  const endConnecting = () => setConnecting(null)
 
   const tabs: PanelTab[] = [
     {
@@ -100,12 +136,9 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
           diagrams={graph.diagrams}
           position={position}
           selection={current}
-          connecting={connecting}
           actions={actions}
           onClose={selected.close}
-          onConnectDone={endConnecting}
-          onConnectCancel={endConnecting}
-          returnFocus={diagramBox}
+          onDraft={onDraft}
           headingRef={selected.headingRef}
           paneRef={selected.paneRef}
           emptyRef={selected.emptyRef}
@@ -150,7 +183,11 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
       tabs={tabs}
       noticeLabel="結線図の知らせ"
       tab={panel.tab}
-      onTab={panel.setTab}
+      onTab={(next) => {
+        // 利用者が別のタブを開いたら、つないだ線を選ぶのをやめる（「選択」へ引き戻さない）
+        clearJoined()
+        panel.setTab(next)
+      }}
       open={panel.open}
       onOpenChange={panel.setOpen}
       notice={
@@ -161,12 +198,16 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
               {actions.message}
             </p>
           )}
-          <div role="status" className={actions.notice.length > 0 ? 'notice diagram-notice' : 'diagram-notice-empty'}>
+          {/* うまくいった知らせ（info）は、ふつうの文字と枠。警告（warning）が 1 つでもあれば、枠を警告の色にする。
+              文は、種類ごとの色で出す（文そのものも「合っていません」などで、色だけに頼らない） */}
+          <div role="status" className={noticeClass(actions.notice)}>
             {actions.notice.length > 0 && (
               <>
                 <ul>
-                  {actions.notice.map((text) => (
-                    <li key={text}>{text}</li>
+                  {actions.notice.map((n) => (
+                    <li key={n.text} className={`diagram-notice-${n.kind}`}>
+                      {n.text}
+                    </li>
                   ))}
                 </ul>
                 <button type="button" onClick={actions.dismissNotice}>
@@ -183,7 +224,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
           {graph.items.length === 0 ? '実物を置いてください' : 'この図に載っている実物はありません。「足す」のタブから載せてください'}
         </p>
       ) : (
-        <div ref={diagramBox} className="diagram-box" tabIndex={-1}>
+        <div className="diagram-box" tabIndex={-1}>
           <Diagram
             boxes={boxes}
             lines={lines}
@@ -193,14 +234,13 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
             onSelectionChange={selected.setSelection}
             onConnect={(a, b) => {
               if (actions.busy) return
-              setConnecting({ a, b })
-              reveal('selection')
-              // 両端の箱を見せる（入りきらなければ、引き始めた側）
-              showBoxes([a.item_id, b.item_id])
+              // ケーブルが入ったときは、その実物を、両端の箱の中ほどに載せる（線になるので見えないが、片方を外すと箱として現れる）
+              const at = (itemId: number) => boxes.find((x) => x.itemId === itemId) ?? { x: 0, y: 0 }
+              void actions.connect({ a, b }, cableMidpoint(at(a.item_id), at(b.item_id)))
             }}
             onPick={selected.pick}
             show={show}
-            connectable={connecting === null && !actions.busy}
+            connectable={!actions.busy}
             viewRef={viewRef}
             reveal={actions.placed}
             onRevealed={actions.clearPlaced}

@@ -5,7 +5,7 @@ import { handleId, itemIdOfNode, nodeId, portIdOfHandle, type Box } from './mode
 
 // 端子から端子へ引いてつなぐ（マウスで引く、または、端子を順にタップ）ための、React Flow に渡すもの
 export function useConnecting(boxes: Box[], onConnect: (a: End, b: End) => void) {
-  // つなげる端子：空いている（結線が無い）、引き始めと別の端子。同じ実物の別のポートはよい（ケーブルをはさむ）
+  // つなげる端子：空いている（結線が無い）、引き始めと別の端子。同じ実物の別のポートもよい（合う汎用のケーブルがあれば、サーバがはさむ。無ければ断られる）
   const freePorts = useMemo(() => {
     const free = new Set<string>()
     for (const b of boxes) for (const p of b.ports) if (p.connectionId === null) free.add(`${nodeId(b.itemId)}/${handleId(p.portId)}`)

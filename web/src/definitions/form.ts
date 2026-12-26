@@ -38,7 +38,7 @@ export type ToInputResult = { ok: true; input: DefinitionInput } | { ok: false; 
 export const SIZE_FIELDS = ['width_cm', 'depth_cm', 'height_cm', 'cable_length_cm'] as const
 
 // サーバ（DefinitionInput.php）と同じ文
-const NAME_REQUIRED = '名前を入れてください'
+const NAME_OR_MODEL_REQUIRED = '型番か製品名の、どちらかを入れてください'
 export const NOT_NUMBER = '数字で入れてください'
 
 let seq = 0
@@ -95,10 +95,11 @@ export function parseSize(raw: string): number | null | undefined {
   return NUMBER.test(s) ? Number(s) : undefined
 }
 
-// 送る前に、画面で確かめるのは、製品名が空と、数値でない大きさだけ。細かい決まりは、サーバに任せる
+// 送る前に、画面で確かめるのは、型番と製品名の両方が空と、数値でない大きさだけ。細かい決まりは、サーバに任せる。
+// 製品名とポートの名前は、任意（設計書 5.2、5.3）
 export function toInput(s: FormState): ToInputResult {
   const errors: FieldErrors = {}
-  if (s.name.trim() === '') errors.name = NAME_REQUIRED
+  if (s.name.trim() === '' && s.model.trim() === '') errors.name = NAME_OR_MODEL_REQUIRED
 
   const sizes = {} as Record<(typeof SIZE_FIELDS)[number], number | null>
   for (const f of SIZE_FIELDS) {
@@ -133,9 +134,11 @@ export function toInput(s: FormState): ToInputResult {
   }
 }
 
-// 複製の表示名。末尾の数字を 1 増やす（桁の 0 埋めは保つ）。数字が無ければ「 2」を付ける
+// 複製の表示名。末尾の数字を 1 増やす（桁の 0 埋めは保つ）。数字が無ければ「 2」を付ける。
+// 名前が空（空白だけも）なら、空のまま（名前の無いポートの番号は portNames が付ける）
 function nextLabel(label: string): string {
   const t = label.trim()
+  if (t === '') return ''
   const m = /^(.*?)(\d+)$/.exec(t)
   if (!m) return `${t} 2`.trim()
   return m[1] + String(Number(m[2]) + 1).padStart(m[2].length, '0')

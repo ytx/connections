@@ -1,10 +1,11 @@
-// つないだ後に出す知らせ（警告）の文を作る、純粋な関数
+// つないだ後に出す知らせの文を作る、純粋な関数。
+// 知らせには種類がある：うまくいったこと（info。ふつうの文字と枠）と、警告（warning。赤の文字と枠）
+import { titleOf } from '../../definitions/format'
 import { shapeLabel } from '../../definitions/portShapes'
 import type { ConnectResult, End, Graph, GraphPort } from '../types'
-import { clashes } from './model'
+import { directionClash } from './model'
 
 export const GENDER_NOTICE = 'オスとメスの組み合わせが合っていません。つないだままにできます'
-export const DIRECTION_NOTICE = '出力と出力（または、入力と入力）がつながっています。つないだままにできます'
 const shapeNotice = (a: GraphPort | undefined, b: GraphPort | undefined) =>
   a && b ? `形が合っていません（${shapeLabel(a.shape)} と ${shapeLabel(b.shape)}）。つないだままにできます` : '形が合っていません。つないだままにできます'
 
@@ -30,6 +31,22 @@ export function connectNotices(result: ConnectResult, ends: { a: End; b: End }, 
   if (warned?.warning === 'gender') notices.push(GENDER_NOTICE)
   const a = port(ends.a)
   const b = port(ends.b)
-  if (a && b && clashes(a.direction, b.direction)) notices.push(DIRECTION_NOTICE)
+  const clash = a && b ? directionClash(a.direction, a.shape, b.direction, b.shape) : null
+  if (clash !== null) notices.push(`${clash}どうしがつながっています。つないだままにできます`)
   return notices
+}
+
+export type NoticeKind = 'info' | 'warning'
+export type Notice = { text: string; kind: NoticeKind }
+export const info = (text: string): Notice => ({ text, kind: 'info' })
+export const warning = (text: string): Notice => ({ text, kind: 'warning' })
+
+// ケーブルが入ったとき（線を引いて、サーバが合う汎用のケーブルをはさんだ。直接の線に、定義からケーブルをはさんだ）
+export const cableInsertedText = (title: string) => `${title} をはさんでつなぎました`
+
+// 線を引いてつないだ後、直接の線にケーブルをはさんだ後の知らせ。ケーブルの実物を作ったとき（応答に item と definition がある）は、
+// そのことを先に（info）。続けて、警告の文（connectNotices。warning）
+export function joinedNotices(result: ConnectResult, ends: { a: End; b: End }, graph: Graph): Notice[] {
+  const inserted = result.item && result.definition ? [info(cableInsertedText(titleOf(result.definition)))] : []
+  return [...inserted, ...connectNotices(result, ends, graph).map(warning)]
 }

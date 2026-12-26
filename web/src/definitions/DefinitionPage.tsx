@@ -5,13 +5,16 @@ import { messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
 import { useBusy } from '../app/useBusy'
 import { afterDelete, afterSave, copyDefinition, definitionKeys, deleteDefinition, getDefinition, idFromParam } from './api'
-import { directionLabel, formatCm, formatDate, genderLabel, kindLabel, titleOf } from './format'
+import { directionWord } from './directionWords'
+import { definitionName, formatCm, formatDate, genderLabel, kindLabel, titleOf } from './format'
+import { portNames } from './portNames'
 import { shapeLabel } from './portShapes'
 import type { Copy, Detail, Port, Source } from './types'
 
-// ポートの表（表示名、形、オスとメス、向き、規格）
+// ポートの表（表示名、形、オスとメス、向き、規格）。名前の無いポートは、形と向きから作った名前で出す
 export function PortList({ ports }: { ports: Port[] }) {
   if (ports.length === 0) return <p className="small">ポートはありません</p>
+  const names = portNames(ports)
   return (
     <div className="table-wrap">
       <table className="port-table">
@@ -27,12 +30,12 @@ export function PortList({ ports }: { ports: Port[] }) {
           </tr>
         </thead>
         <tbody>
-          {ports.map((p) => (
+          {ports.map((p, i) => (
             <tr key={p.port_key}>
-              <td>{p.label}</td>
+              <td>{names[i]}</td>
               <td>{shapeLabel(p.shape)}</td>
               <td>{genderLabel(p.gender)}</td>
-              <td className="nowrap">{p.direction === 'none' ? '—' : directionLabel(p.direction)}</td>
+              <td className="nowrap">{p.direction === 'none' ? '—' : directionWord(p.shape, p.direction)}</td>
               <td>{p.standard || '—'}</td>
             </tr>
           ))}
@@ -68,7 +71,8 @@ function UrlValue({ url }: { url: string | null }) {
 function Fields({ d }: { d: Detail }) {
   const rows: [string, ReactNode][] = [
     ['種類', kindLabel(d.kind)],
-    ['製品名', d.name],
+    // 製品名が空なら、型番（設計書 5.2）
+    ['製品名', definitionName(d)],
     ['メーカー', d.maker || '—'],
     ['型番', d.model || '—'],
     ['購入のリンク', <UrlValue key="purchase" url={d.purchase_url} />],
@@ -236,6 +240,11 @@ function DefinitionView({ raw }: { raw: string | undefined }) {
   return (
     <article>
       <h1 className="def-heading">{titleOf(d)}</h1>
+      {d.generic && (
+        <p className="def-badges">
+          <span className="badge">汎用</span>
+        </p>
+      )}
       {d.mine && (
         <div className="actions">
           <Link to={`/definitions/${d.id}/edit`} className="button-link">

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react'
-import { directionLabel } from './format'
+import { directionWord } from './directionWords'
 import { duplicatePort, movePort, newPort, removePort, rowErrorKey, type FieldErrors, type PortRow } from './form'
+import { portNames } from './portNames'
 import { PORT_SHAPES } from './portShapes'
 import { STANDARDS } from './standards'
 import { DIRECTIONS } from './types'
@@ -14,7 +15,9 @@ type Props = {
 const FIELDS = ['label', 'shape', 'gender', 'direction', 'standard'] as const
 type Field = (typeof FIELDS)[number]
 
-const DIRECTION_HELP = '映像や音声のように、流れる向きが決まっている端子で選びます。USB や LAN は、指定なしのままで構いません'
+const LABEL_HELP = '空なら、形と向きから名前を作ります'
+const DIRECTION_HELP =
+  '映像や音声のように、流れる向きが決まっている端子で選びます。USB は、ホスト（PC の側）かデバイス（つなぐ機器の側）かが決まっていれば選びます。LAN のように決まらないものは、指定なしのままで構いません'
 
 // ポートの一覧の編集。行ごとに、表示名、形、オスとメス、向き、規格と、上へ・下へ・複製・消す
 export default function PortsEditor({ ports, errors, onChange }: Props) {
@@ -63,15 +66,23 @@ export default function PortsEditor({ ports, errors, onChange }: Props) {
   const listError = errors.ports
   const datalistId = `${id}-standards`
   const directionHelpId = `${id}-direction-help`
+  const labelHelpId = `${id}-label-help`
+  // 名前の欄が空の行に、手がかり（placeholder）として出す名前
+  const names = portNames(ports)
 
   return (
     <div className="ports-editor" ref={root}>
       {ports.length === 0 && <p className="small">ポートはまだありません</p>}
-      {/* 向きの説明は、行ごとに繰り返さず 1 回だけ出し、どの行の向きの欄からも指す */}
+      {/* 表示名と向きの説明は、行ごとに繰り返さず 1 回だけ出し、どの行の欄からも指す */}
       {ports.length > 0 && (
-        <p className="small">
-          向き：<span id={directionHelpId}>{DIRECTION_HELP}</span>
-        </p>
+        <>
+          <p className="small">
+            表示名：<span id={labelHelpId}>{LABEL_HELP}</span>
+          </p>
+          <p className="small">
+            向き：<span id={directionHelpId}>{DIRECTION_HELP}</span>
+          </p>
+        </>
       )}
       <ol className="port-rows">
         {ports.map((p, i) => {
@@ -84,6 +95,7 @@ export default function PortsEditor({ ports, errors, onChange }: Props) {
             const ids = [
               errorOf(f) ? errId(f) : null,
               f === 'label' && rowError ? errId('row') : null,
+              f === 'label' ? labelHelpId : null,
               f === 'direction' ? directionHelpId : null,
             ]
             return ids.filter((x) => x !== null).join(' ') || undefined
@@ -106,6 +118,7 @@ export default function PortsEditor({ ports, errors, onChange }: Props) {
                       aria-label={`ポート ${n} の表示名`}
                       data-focus={`${p.key}:label`}
                       value={p.label}
+                      placeholder={names[i] || undefined}
                       onChange={(e) => setField(i, 'label', e.target.value)}
                       aria-invalid={invalid('label') || undefined}
                       aria-describedby={described('label')}
@@ -156,7 +169,7 @@ export default function PortsEditor({ ports, errors, onChange }: Props) {
                     >
                       {DIRECTIONS.map((d) => (
                         <option key={d} value={d}>
-                          {directionLabel(d)}
+                          {directionWord(p.shape, d)}
                         </option>
                       ))}
                     </select>

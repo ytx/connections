@@ -110,6 +110,7 @@ export default function CatalogPage() {
               <span className="def-meta small">
                 ポート {d.port_count}・{formatDate(d.updated_at)}・取り込み {d.import_count} 回
               </span>
+              {d.generic && <span className="badge">汎用</span>}
               {d.mine && <span className="badge">自分の定義</span>}
               {!d.mine && d.my_copy_ids.length > 0 && <span className="badge">取り込み済み</span>}
             </li>

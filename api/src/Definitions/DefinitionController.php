@@ -12,6 +12,7 @@ use App\Http\Response;
 /**
  * 定義の API（登録、表示、直す、消す、探す）。
  * ほかの人の定義についての応答には、持ち主を示すもの（owner_id など）と系統（source、copies）を入れない。
+ * 汎用の定義（GenericCatalog）は、generic の印だけを出す。
  *
  * @phpstan-import-type Row from Definitions
  * @phpstan-import-type ListRow from Definitions
@@ -91,6 +92,8 @@ final class DefinitionController
             $updated = $this->definitions->replace($row['id'], $version, $input);
         } catch (VersionConflict) {
             throw self::versionConflict();
+        } catch (KindInUse) {
+            throw self::kindInUse();
         } catch (PortInUse $e) {
             throw self::portInUse($e);
         } catch (\OutOfBoundsException) {
@@ -199,13 +202,17 @@ final class DefinitionController
     }
 
     /**
-     * 直してよい定義。visible に加えて、持ち主でない → 403
+     * 直してよい定義。visible に加えて、汎用の定義 → 404、持ち主でない → 403
+     * （汎用の定義は、だれも直せない。直す相手として、無いものと同じに扱う）
      *
      * @return Row
      */
     public function owned(int $id, int $viewerId): array
     {
         $row = $this->visible($id, $viewerId);
+        if ($row['generic']) {
+            throw self::notFound();
+        }
         if ($row['owner_id'] !== $viewerId) {
             throw new HttpError(403, 'FORBIDDEN', 'この定義は直せません');
         }
@@ -242,7 +249,7 @@ final class DefinitionController
      * Summary から port_count を除いたもの
      *
      * @param Row|ListRow $r
-     * @param array<int,int> $latest 取り込み元の id → いまの版番号
+     * @param array<int,array{version:int, generic:bool}> $latest 取り込み元の id → いまの版番号と、汎用の定義か
      * @param array<int,list<int>> $copyIds 取り込み元の id → 見る人の写しの id
      * @return array<string,mixed>
      */
@@ -255,8 +262,10 @@ final class DefinitionController
             $source = [
                 'id' => $sid,
                 'version' => $remembered,
-                'latest_version' => $latest[$sid],
-                'has_update' => $latest[$sid] > $remembered,
+                'latest_version' => $latest[$sid]['version'],
+                'has_update' => $latest[$sid]['version'] > $remembered,
+                // 取り込み元が、アプリが用意する汎用の定義か（持ち主を示すものは増やさない）
+                'generic' => $latest[$sid]['generic'],
             ];
         }
         return [
@@ -269,6 +278,8 @@ final class DefinitionController
             'updated_at' => $r['updated_at'],
             'import_count' => $r['import_count'],
             'mine' => $mine,
+            // アプリが用意する汎用の定義か。持ち主を示すものは、これだけ（持ち主の id や名前は出さない）
+            'generic' => $r['generic'],
             'hidden' => $mine && $r['hidden'],
             'source' => $source,
             'my_copy_ids' => $mine ? [] : ($copyIds[$r['id']] ?? []),
@@ -304,13 +315,25 @@ final class DefinitionController
         return new HttpError(409, 'VERSION_CONFLICT', 'ほかの画面で変更されています。読み込み直してください');
     }
 
+    /** 実物がある定義の種類を、ケーブルへ、またはケーブルから変えようとした */
+    public static function kindInUse(): HttpError
+    {
+        return new HttpError(409, 'KIND_IN_USE', 'この定義の実物があるので、ケーブルと、ほかの種類の間では変えられません');
+    }
+
     /**
      * 消そうとしたポートが使われている。message に、そのポートの表示名を入れる
-     * （自分の定義のポートの名前なので、応答に入れてよい。ログには書かない）
+     * （自分の定義のポートの名前なので、応答に入れてよい。ログには書かない）。
+     * 名前の無いポートは「名前のないポート N 個」とまとめる（名前を作る処理は、画面だけが持つ）
      */
     public static function portInUse(PortInUse $e): HttpError
     {
-        return new HttpError(409, 'PORT_IN_USE', '結線で使っているポートは消せません（' . implode('、', $e->labels) . '）');
+        $named = array_values(array_filter($e->labels, static fn (string $l): bool => $l !== ''));
+        $unnamed = count($e->labels) - count($named);
+        if ($unnamed > 0) {
+            $named[] = "名前のないポート {$unnamed} 個";
+        }
+        return new HttpError(409, 'PORT_IN_USE', '結線で使っているポートは消せません（' . implode('、', $named) . '）');
     }
 
     public static function notFound(): HttpError

@@ -17,7 +17,7 @@ function renderAt(route = '/definitions/1/merge?other=9') {
   )
 }
 
-const source = { id: 9, version: 4, latest_version: 5, has_update: true }
+const source = { id: 9, version: 4, latest_version: 5, has_update: true, generic: false }
 
 const emptyDiff = (): DiffResponse['diff'] => ({
   fields: [],
@@ -72,11 +72,12 @@ describe('MergePage', () => {
     renderAt()
     const changed = await screen.findByRole('region', { name: '違いのあるポート' })
     const marked = changed.querySelectorAll('.changed')
-    expect(Array.from(marked).map((m) => m.textContent)).toEqual(['向き—', '向き出力'])
-    expect(within(changed).getByText('出力').tagName).toBe('STRONG')
+    // 形は USB-C なので、向きの言葉はホストとデバイス
+    expect(Array.from(marked).map((m) => m.textContent)).toEqual(['向き—', '向きホスト'])
+    expect(within(changed).getByText('ホスト').tagName).toBe('STRONG')
     const added = screen.getByRole('region', { name: '相手にだけあるポート' })
     expect(added.querySelector('.changed')).toBeNull()
-    expect(added).toHaveTextContent('向き入力')
+    expect(added).toHaveTextContent('向きデバイス')
   })
 
   test('製品名と、足すポートを選んで送ると、その 2 つだけで取り込み、自分の定義の表示へ移る', async () => {
@@ -161,6 +162,32 @@ describe('MergePage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('結線で使っているポートは消せません')
   })
 
+  test('製品名が空の定義は、名前のリンクが「メーカー 型番」', async () => {
+    const resp = diffResponseOf()
+    resp.other = { ...resp.other, name: '' }
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf({ name: '' }) }),
+      'GET /api/definitions/1/diff?other=9': () => json(resp),
+    })
+    renderAt()
+    expect(await screen.findByRole('link', { name: 'メーカー X-1' })).toHaveAttribute('href', '/definitions/1')
+    expect(screen.getByRole('link', { name: 'メーカー X-2' })).toHaveAttribute('href', '/definitions/9')
+  })
+
+  test('取り込みが 409 KIND_IN_USE なら、読める文', async () => {
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf() }),
+      'GET /api/definitions/1/diff?other=9': () => json(diffResponseOf()),
+      'POST /api/definitions/1/merge': () => failure(409, 'KIND_IN_USE'),
+    })
+    const r = renderAt()
+    await r.user.click(await screen.findByRole('checkbox', { name: '製品名' }))
+    await r.user.click(screen.getByRole('button', { name: '選んだものを取り込む' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'この定義の実物があるので、ケーブルと、ほかの種類の間では変えられません',
+    )
+  })
+
   test('対応の取れたポートが 0 で、両方にポートがあれば、その旨の文', async () => {
     const resp = diffResponseOf()
     resp.diff.ports.changed = []
@@ -182,7 +209,7 @@ describe('MergePage', () => {
     const calls = stubApi({
       'GET /api/definitions/1': () => json({ definition: detailOf({ source }) }),
       'GET /api/definitions/1/diff?other=9': () => json(diffResponseOf({ diff: emptyDiff() })),
-      'POST /api/definitions/1/merge': () => json({ definition: detailOf({ source: { ...source, version: 5, has_update: false } }) }),
+      'POST /api/definitions/1/merge': () => json({ definition: detailOf({ source: { ...source, version: 5, has_update: false, generic: false } }) }),
     })
     const r = renderAt()
     expect(await screen.findByText('違いは、ありません')).toBeInTheDocument()
@@ -203,7 +230,7 @@ describe('MergePage', () => {
 
   test('差分が空でも、取り込み元でないか、更新の印が無ければ、「確認済みにする」は出ない', async () => {
     stubApi({
-      'GET /api/definitions/1': () => json({ definition: detailOf({ source: { ...source, has_update: false } }) }),
+      'GET /api/definitions/1': () => json({ definition: detailOf({ source: { ...source, has_update: false, generic: false } }) }),
       'GET /api/definitions/1/diff?other=9': () => json(diffResponseOf({ diff: emptyDiff() })),
     })
     renderAt()

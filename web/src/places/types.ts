@@ -4,14 +4,8 @@ import { Direction, Kind } from '../definitions/types'
 // 場所、実物、結線の API の応答の形（サーバの api/src/Places のコントローラと同じ）。
 // スキーマと型を同じ名前で書き出す（`Graph.safeParse(...)` と `type Graph`）
 
-export const Place = z.object({
-  id: z.int(),
-  name: z.string(),
-  // その場所の実物の数
-  item_count: z.int(),
-  updated_at: z.string(),
-})
-export type Place = z.infer<typeof Place>
+// 場所の型は placeTypes.ts（場所の一覧が、図のスキーマを読み込まないように分けてある）。これまでどおり、ここからも使える
+export { Place } from './placeTypes'
 
 // graph の定義のポート。id はポートの行の id（結線の port_id に使う）
 export const GraphPort = z.object({
@@ -136,6 +130,13 @@ export const ConnectResult = z.object({
 })
 export type ConnectResult = z.infer<typeof ConnectResult>
 
+// ケーブルの線を直接つなぐに変えた応答。結線は 1 つ。消えたケーブルの実物の id（残ったときは null）
+export const BypassResult = z.object({
+  connections: z.array(Connection),
+  removed_item_id: z.nullable(z.int()),
+})
+export type BypassResult = z.infer<typeof BypassResult>
+
 // ---- 送る本文の型。サーバはキーの組がちょうど合うものだけを受けるので、誤った組み合わせを型で書けないようにする
 
 // 実物を置く。名前と長さは省くと null。x、y は、開いている結線図の上の位置
@@ -153,10 +154,12 @@ export type ItemUpdate = { name: string | null; cable_length_cm: number | null }
 // 結線図の上の位置（載せる、位置の保存）
 export type Position = { id: number; x: number; y: number }
 
-// 結線のはさみ方。直接（null）、置いてあるケーブル、ケーブルの定義から新しく作る（その位置に置く）
-export type ViaItem = { item_id: number; definition_id?: never; x?: never; y?: never }
-export type ViaNew = { definition_id: number; x: number; y: number; item_id?: never }
-export type Via = null | ViaItem | ViaNew
+// 結線のはさみ方。直接（null）、置いてあるケーブル、ケーブルの定義から新しく作る（その位置に置く）、
+// 自動（サーバが、合う汎用のケーブルを選んではさむ。ケーブルが入れば、その位置に置く。無ければ直接）
+export type ViaItem = { item_id: number; definition_id?: never; x?: never; y?: never; auto?: never }
+export type ViaNew = { definition_id: number; x: number; y: number; item_id?: never; auto?: never }
+export type ViaAuto = { auto: true; x: number; y: number; item_id?: never; definition_id?: never }
+export type Via = null | ViaItem | ViaNew | ViaAuto
 
 export type ConnectInput = { a: End; b: End; via: Via }
 

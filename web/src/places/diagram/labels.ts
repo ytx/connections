@@ -34,13 +34,13 @@ const WARNING_TEXTS = {
   shape: '端子の形が合いません',
   gender: 'オスとメスの組み合わせが合いません',
 } as const
-export const DIRECTION_WARNING_TEXT = '出力どうし（または入力どうし）をつないでいます'
 
-// 線の警告の文（図の線のラベルと、一覧に出す）。形・オス・メスはサーバの判定、向きは model.ts の判定
+// 線の警告の文（図の線のラベルと、一覧に出す）。形・オス・メスはサーバの判定、向きは model.ts の判定。
+// 向きは、ぶつかっている向きの言葉で「ホストどうしをつないでいます」
 export function warningTexts(line: Pick<Line, 'warning' | 'directionWarning'>): string[] {
   const texts: string[] = []
   if (line.warning !== null) texts.push(WARNING_TEXTS[line.warning])
-  if (line.directionWarning) texts.push(DIRECTION_WARNING_TEXT)
+  if (line.directionWarning !== null) texts.push(`${line.directionWarning}どうしをつないでいます`)
   return texts
 }
 

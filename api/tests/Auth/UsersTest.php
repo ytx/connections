@@ -26,9 +26,10 @@ final class UsersTest extends TestCase
         TestDb::dropAll($this->pdo);
     }
 
+    /** ログインで作られた行の数（0019 が入れる汎用の定義の持ち主の行は数えない） */
     private function userCount(): int
     {
-        return (int) $this->pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
+        return (int) $this->pdo->query("SELECT COUNT(*) FROM users WHERE google_sub <> 'app:generic'")->fetchColumn();
     }
 
     public function testCreatesUser(): void
@@ -52,7 +53,7 @@ final class UsersTest extends TestCase
         $this->assertSame($first['id'], $second['id']);
         $this->assertSame('次郎', $second['name']);
         $this->assertSame('https://example.com/p.png', $second['picture_url']);
-        $row = $this->pdo->query('SELECT created_at, last_login_at FROM users')->fetch();
+        $row = $this->pdo->query("SELECT created_at, last_login_at FROM users WHERE google_sub = 'sub-1'")->fetch();
         $this->assertSame('2026-01-01 00:00:00', $row['created_at']);
         $this->assertSame('2026-01-01 01:00:00', $row['last_login_at']);
     }
@@ -76,17 +77,17 @@ final class UsersTest extends TestCase
     {
         $u = $this->users->upsertFromGoogle('sub-1', 'a@example.com', '山田 🔌 太郎', null);
         $this->assertSame('山田 🔌 太郎', $u['name']);
-        $this->assertSame('山田 🔌 太郎', (string) $this->pdo->query('SELECT name FROM users')->fetchColumn());
+        $this->assertSame('山田 🔌 太郎', (string) $this->pdo->query("SELECT name FROM users WHERE google_sub = 'sub-1'")->fetchColumn());
     }
 
     public function testUpdateKeepsSuspension(): void
     {
         $u = $this->users->upsertFromGoogle('sub-1', 'a@example.com', '太郎', null);
-        $this->pdo->exec("UPDATE users SET suspended_at = '2026-01-01 00:00:00'");
+        $this->pdo->exec("UPDATE users SET suspended_at = '2026-01-01 00:00:00' WHERE google_sub = 'sub-1'");
         $again = $this->users->upsertFromGoogle('sub-1', 'a@example.com', '太郎', null);
         $this->assertSame($u['id'], $again['id']);
         $this->assertTrue($again['suspended']);
-        $this->assertSame('2026-01-01 00:00:00', (string) $this->pdo->query('SELECT suspended_at FROM users')->fetchColumn());
+        $this->assertSame('2026-01-01 00:00:00', (string) $this->pdo->query("SELECT suspended_at FROM users WHERE google_sub = 'sub-1'")->fetchColumn());
     }
 
     public function testDeleteRemovesSessions(): void

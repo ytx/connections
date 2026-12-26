@@ -7,6 +7,7 @@ import DeleteButton from './DeleteButton'
 import ItemForm from './ItemForm'
 import { lineText } from './labels'
 import type { Box, Line, Selection } from './model'
+import { cableMidpoint } from './placement'
 import { unplacedText, type DiagramActions, type Outcome } from './useDiagramActions'
 
 type Props = {
@@ -16,6 +17,8 @@ type Props = {
   selection: Selection
   actions: DiagramActions
   onClose: () => void
+  // 実物のフォームに書きかけがあるか（入力のたびに来る）
+  onDraft?: (dirty: boolean) => void
   panelRef?: Ref<HTMLElement>
   // 選んだものの見出し（一覧から選んだときに、フォーカスを置く）
   headingRef?: Ref<HTMLHeadingElement>
@@ -23,9 +26,10 @@ type Props = {
 
 // 選んだもの（箱、ケーブルの線、直接の線）の操作。左のパネルの「選択」のタブの中に出す。
 // 箱は「この図から外す」（実物は残る）と「実物を消す」（すべての図から消える）を、別のボタンにする
-export default function SelectionPanel({ graph, boxes, lines, selection, actions, onClose, panelRef, headingRef }: Props) {
+export default function SelectionPanel({ graph, boxes, lines, selection, actions, onClose, onDraft, panelRef, headingRef }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
+  // ケーブルを選ぶ一覧を開いているか（ケーブルの線では「替える」、直接の線では「はさむ」）
   const [swapping, setSwapping] = useState(false)
 
   // 終わったら閉じる（消した・外した・替えたものは、もう無い）。ページの側で扱った誤り（404、途中までの失敗など）でも閉じる。
@@ -48,7 +52,7 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
     heading = `${kindLabel(box.kind)}: ${box.title}`
     body = (
       <>
-        <ItemForm key={item.id} item={item} definition={definition} withName actions={actions} />
+        <ItemForm key={item.id} item={item} definition={definition} withName actions={actions} onDraft={onDraft} />
         <div className="actions">
           <Link to={`/definitions/${definition.id}`} className="button-link">
             定義を見る
@@ -79,10 +83,12 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
     heading = `ケーブル: ${line.label}`
     // 替えた後は、元の線が無くなるので、選択を消す（替わったケーブルの線は選び直さない）
     const swap = (pick: SwapWith) => void actions.swapCable(line, pick).then((o) => finish(o))
+    // 両端が同じ実物なら、直接はつなげない（サーバも 422）
+    const canBypass = line.from.item_id !== line.to.item_id
     body = (
       <>
         <p>{lineText(line, boxes)}</p>
-        <ItemForm key={item.id} item={item} definition={definition} withName={false} actions={actions} />
+        <ItemForm key={item.id} item={item} definition={definition} withName={false} actions={actions} onDraft={onDraft} />
         <div className="actions">
           <button type="button" aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>
             ケーブルを替える
@@ -103,18 +109,52 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
             <CableChooser graph={graph} busy={actions.busy} onPick={swap} />
           </div>
         )}
+        {canBypass && (
+          // 説明は、ボタンの上（「この図から外す」と同じ並べ方）
+          <div className="bypass">
+            <p id={`${id}-bypass`} className="field-hint">
+              汎用のケーブルで、名前も長さも入れていないものは、一緒に消えます。ほかのケーブルは、つながっていない実物として残ります
+            </p>
+            <div className="actions">
+              <button type="button" aria-disabled={actions.busy} aria-describedby={`${id}-bypass`} onClick={() => void actions.bypass(line).then((o) => finish(o))}>
+                直接つなぐに変える
+              </button>
+            </div>
+          </div>
+        )}
       </>
     )
   } else if (line) {
     heading = '直接の線'
+    // 定義から作るケーブルは、この図の両端の箱の中ほどに置く。はさんだ後は、元の線が無くなるので、選択を消す
+    const at = (itemId: number) => boxes.find((b) => b.itemId === itemId) ?? { x: 0, y: 0 }
+    const insert = (pick: SwapWith) =>
+      void actions.insertCable(line, pick, cableMidpoint(at(line.from.item_id), at(line.to.item_id))).then((o) => finish(o))
+    // 片側だけつながったケーブル（や、3 ポートのケーブル）の線には、はさめない（サーバも 422 で断る）
+    const isCable = (itemId: number) => {
+      const end = graph.items.find((i) => i.id === itemId)
+      return graph.definitions.find((d) => d.id === end?.definition_id)?.kind === 'cable'
+    }
+    const canInsert = !isCable(line.from.item_id) && !isCable(line.to.item_id)
     body = (
       <>
         <p>{lineText(line, boxes)}</p>
         <div className="actions">
+          {canInsert && (
+            <button type="button" aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>
+              ケーブルをはさむ
+            </button>
+          )}
           <button type="button" className="danger-outline" aria-disabled={actions.busy} onClick={() => void actions.disconnect(line.connectionIds).then((o) => finish(o))}>
             線を消す
           </button>
         </div>
+        {canInsert && swapping && (
+          <div className="swap">
+            <h3>はさむケーブルを選ぶ</h3>
+            <CableChooser graph={graph} busy={actions.busy} onPick={insert} />
+          </div>
+        )}
       </>
     )
   } else {

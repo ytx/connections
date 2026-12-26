@@ -5,13 +5,13 @@ import { messageFor } from '../../api/session'
 import { codeOf } from '../../app/queryClient'
 import { useBusy } from '../../app/useBusy'
 import { definitionKeys } from '../../definitions/api'
-import { addItem, connect, deleteItem, disconnect, placeKeys, swapCable, updateItem } from '../api'
-import type { ConnectInput, ConnectResult, Graph, ItemUpdate, NewItem, Position, SwapWith } from '../types'
+import { addItem, bypassCable, connect, deleteItem, disconnect, insertCable, placeKeys, swapCable, updateItem } from '../api'
+import type { End, Graph, ItemUpdate, NewItem, Position, SwapWith } from '../types'
 import { putOnDiagram, takeOffDiagram } from './diagramApi'
 import { familyLabel, type Family } from '../families'
 import { allLines, type Line } from './model'
-import { CLOSED, NOT_FOUND_TEXT, SKIPPED, type Outcome } from '../outcome'
-import { connectNotices } from './notices'
+import { CLOSED, NOT_FOUND_TEXT, SKIPPED, unplacedText, type Outcome } from '../outcome'
+import { connectNotices, info, joinedNotices, warning, type Notice } from './notices'
 
 // 結果の形と、文のまとめ方は、配置図と共通（../outcome）。これまでどおり、ここからも使える
 export { unplacedText, type Outcome } from '../outcome'
@@ -19,8 +19,8 @@ export { unplacedText, type Outcome } from '../outcome'
 export type DiagramActions = {
   // 送っている最中（ボタンを無効にする）
   busy: boolean
-  // つないだ結果の警告の知らせ（消せる）
-  notice: string[]
+  // つないだ結果の知らせ（消せる）。うまくいったこと（info）と、警告（warning）
+  notice: Notice[]
   dismissNotice: () => void
   // ページの上に出す誤りの文（404、409 PORT_TAKEN）
   message: string | null
@@ -33,17 +33,36 @@ export type DiagramActions = {
   // 画面から置いた・載せたばかりの実物の id（図が見せ終えたら clearPlaced で消す）。ケーブルをはさんで作った実物は入れない
   placed: number | null
   clearPlaced: () => void
-  connect: (input: ConnectInput) => Promise<Outcome>
+  // 端子から端子へ引いてつなぐ。いつも自動（サーバが、合う汎用のケーブルがあれば、はさむ。無ければ直接）。
+  // at は、ケーブルが入ったときに、その実物を開いている図に載せる位置。失敗の文は、ページの知らせの場所（message）に出す
+  connect: (ends: { a: End; b: End }, at: { x: number; y: number }) => Promise<Outcome>
+  // つないだばかりの結線の id（ケーブルが入れば 2 つ）。図が、取り直した後に、その線を選び終えたら clearJoined() で消す。
+  // 選ばなかった（「選択」に書きかけがある）ときは clearJoined(true)：そのことを知らせに足す
+  joined: number[] | null
+  clearJoined: (kept?: boolean) => void
   updateItem: (itemId: number, input: ItemUpdate) => Promise<Outcome>
   deleteItem: (itemId: number) => Promise<Outcome>
   // 線を外す。ケーブルの線なら、2 つの結線を消す（ケーブルは残る）
   disconnect: (connectionIds: number[]) => Promise<Outcome>
   // ケーブルの線の、はさんでいるケーブルを替える
   swapCable: (line: Line, withCable: SwapWith) => Promise<Outcome>
+  // ケーブルの線を、直接つなぐに変える（汎用のケーブルの写しで、名前も長さも入れていないものは、一緒に消える）
+  bypass: (line: Line) => Promise<Outcome>
+  // 直接の線に、ケーブルをはさむ。定義から作るときは、at に置く（開いている図に載せる）
+  insertCable: (line: Line, pick: SwapWith, at: { x: number; y: number }) => Promise<Outcome>
 }
 
+// サーバの上限（Items::MAX_PER_PLACE、Definitions::MAX_PER_OWNER）
+const MAX_ITEMS = 300
+const MAX_DEFINITIONS = 500
 // サーバの TOO_MANY は、場所の数（20 個）と実物の数（300 個）で同じコード。ここは実物
-export const TOO_MANY_ITEMS_TEXT = 'この場所の実物は 300 個までです'
+export const TOO_MANY_ITEMS_TEXT = `この場所の実物は ${MAX_ITEMS} 個までです`
+// 線を引いてつなぐ（自動）ときの TOO_MANY は、実物の数か、定義の数（汎用のケーブルの写しを作るとき）。
+// 画面からは、どちらの上限かが確実には分からない（取り違えると、要らない定義を消しに行かせてしまう）ので、両方に当てはまる文にする
+export const TOO_MANY_JOIN_TEXT = `実物（1 つの場所に ${MAX_ITEMS} 個まで）か、定義（${MAX_DEFINITIONS} 個まで）が上限です。どちらかを減らしてから、もう一度つないでください`
+
+// 「選択」に書きかけがあるので、つないだ線を選ばなかった
+export const JOINED_KEPT_TEXT = 'つなぎました。「選択」の書きかけを残すため、つないだ線は選んでいません'
 
 // 種類で絞っている間に、その仲間でない端子どうしをつないだ（つないだ線が、いまの図に出ない）
 export const hiddenByFilterText = (only: Family) => `つなぎました。いまの絞り込み（${familyLabel(only)}）では表示されません`
@@ -63,7 +82,7 @@ export function useDiagramActions(
   placeId: number,
   diagramId: number,
   graph: Graph,
-  refresh: () => void,
+  refresh: () => void | Promise<void>,
   recheck: () => void,
   only: Family | null = null,
 ): DiagramActions {
@@ -72,25 +91,33 @@ export function useDiagramActions(
   // useMutation を通す（ログインの切れを、ほかの保存と同じく MutationCache で扱うため）
   const mutation = useMutation({ mutationFn: (job: () => Promise<unknown>) => job() })
   const mutateAsync = mutation.mutateAsync
-  const [notice, setNotice] = useState<string[]>([])
+  const [notice, setNotice] = useState<Notice[]>([])
   // 種類で絞っている間につないだ結線（取り直した graph で、その線がいまの絞り込みで見えるかを決めてから知らせる）
-  const [joined, setJoined] = useState<{ ids: number[]; only: Family } | null>(null)
+  const [filtered, setFiltered] = useState<{ ids: number[]; only: Family } | null>(null)
   // 絞り方を変えたら、その知らせは消す（前の絞り方の名前のまま残さない。元の絞り方に戻しても、出し直さない）
-  const [joinedFor, setJoinedFor] = useState(only)
-  if (joinedFor !== only) {
-    setJoinedFor(only)
-    setJoined(null)
+  const [filteredFor, setFilteredFor] = useState(only)
+  if (filteredFor !== only) {
+    setFilteredFor(only)
+    setFiltered(null)
   }
+  // 線を引いてつないだばかりの結線（図が、その線を選ぶ）
+  const [joined, setJoined] = useState<number[] | null>(null)
+  const clearJoined = useCallback((kept = false) => {
+    setJoined(null)
+    if (kept) setNotice((n) => (n.some((x) => x.text === JOINED_KEPT_TEXT) ? n : [...n, info(JOINED_KEPT_TEXT)]))
+  }, [])
   const [message, setMessage] = useState<string | null>(null)
   const [placed, setPlaced] = useState<number | null>(null)
   const clearPlaced = useCallback(() => setPlaced(null), [])
+  // 最後に頼んだ取り直し（ページの refresh が返す、取り直しが終わったときに解決する Promise）
+  const lastRefresh = useRef<void | Promise<void>>(undefined)
   const graphRef = useRef(graph)
   useEffect(() => {
     graphRef.current = graph
   }, [graph])
 
   const failed = useCallback(
-    (e: unknown): Outcome => {
+    (e: unknown, tooManyText: string): Outcome => {
       if (e instanceof PartlyUnplugged) {
         // 線は、片側だけつながったケーブルの箱になる。パネルは消えるので、ページに出す
         setMessage(PARTLY_UNPLUGGED_TEXT)
@@ -116,25 +143,25 @@ export function useDiagramActions(
         else if ('items' in fields) refresh()
         return { ok: false, fields, top: null, closed: false }
       }
-      return { ok: false, fields: {}, top: code === 'TOO_MANY' ? TOO_MANY_ITEMS_TEXT : messageFor(code), closed: false }
+      return { ok: false, fields: {}, top: code === 'TOO_MANY' ? tooManyText : messageFor(code), closed: false }
     },
     [refresh, recheck],
   )
 
   const perform = useCallback(
-    async <T,>(job: () => Promise<T>, onOk?: (result: T) => void): Promise<Outcome> => {
+    async <T,>(job: () => Promise<T>, onOk?: (result: T) => void, tooManyText = TOO_MANY_ITEMS_TEXT): Promise<Outcome> => {
       let outcome = SKIPPED
       await run(async () => {
         setMessage(null)
         try {
           const result = (await mutateAsync(job)) as T
           onOk?.(result)
-          refresh()
+          lastRefresh.current = refresh()
           void client.invalidateQueries({ queryKey: placeKeys.list() })
           void client.invalidateQueries({ queryKey: [...definitionKeys.all, 'detail'] })
           outcome = { ok: true }
         } catch (e) {
-          outcome = failed(e)
+          outcome = failed(e, tooManyText)
         }
       })
       return outcome
@@ -142,10 +169,11 @@ export function useDiagramActions(
     [run, mutateAsync, refresh, client, failed],
   )
 
+  // つないだ・替えた後の知らせ。checkFilter は、つないだ線が、いまの絞り込みで見えるかを確かめるか
   const showNotices = useCallback(
-    (result: ConnectResult, ends: Pick<ConnectInput, 'a' | 'b'>, checkFilter: boolean) => {
-      setNotice(connectNotices(result, ends, graphRef.current))
-      setJoined(checkFilter && only !== null ? { ids: result.connections.map((c) => c.id), only } : null)
+    (texts: Notice[], ids: number[], checkFilter: boolean) => {
+      setNotice(texts)
+      setFiltered(checkFilter && only !== null ? { ids, only } : null)
     },
     [only],
   )
@@ -153,17 +181,18 @@ export function useDiagramActions(
   // その結線を含む図の 1 本の線（ケーブルの箱が線にまとまれば、先の機器の端子までの線）の仲間で決める。
   // 取り直しを待つ間は出さない。ほかの知らせ（次につなぐ、ケーブルを替える）や「知らせを閉じる」で消える
   const hiddenText = useMemo(() => {
-    if (joined === null) return null
+    if (filtered === null) return null
     const ids = new Set(graph.connections.map((c) => c.id))
-    if (!joined.ids.every((id) => ids.has(id))) return null
+    if (!filtered.ids.every((id) => ids.has(id))) return null
     try {
-      const line = allLines(graph).find((l) => l.connectionIds.some((id) => joined.ids.includes(id)))
-      return line && !line.families.includes(joined.only) ? hiddenByFilterText(joined.only) : null
+      const line = allLines(graph).find((l) => l.connectionIds.some((id) => filtered.ids.includes(id)))
+      return line && !line.families.includes(filtered.only) ? hiddenByFilterText(filtered.only) : null
     } catch {
       return null
     }
-  }, [joined, graph])
-  const notices = useMemo(() => (hiddenText === null ? notice : [...notice, hiddenText]), [notice, hiddenText])
+  }, [filtered, graph])
+  // 「表示されません」は、つないだこと（うまくいった）の知らせ。警告ではない
+  const notices = useMemo(() => (hiddenText === null ? notice : [...notice, info(hiddenText)]), [notice, hiddenText])
 
   return useMemo(
     () => ({
@@ -171,7 +200,7 @@ export function useDiagramActions(
       notice: notices,
       dismissNotice: () => {
         setNotice([])
-        setJoined(null)
+        setFiltered(null)
       },
       message,
       addItem: (input) => perform(() => addItem(placeId, input, diagramId), (r) => setPlaced(r.item.id)),
@@ -183,7 +212,37 @@ export function useDiagramActions(
       takeOff: (itemId) => perform(() => takeOffDiagram(diagramId, itemId)),
       placed,
       clearPlaced,
-      connect: (input) => perform(() => connect(placeId, input, diagramId), (r) => showNotices(r, input, true)),
+      connect: async (ends, at) => {
+        let ids: number[] = []
+        const outcome = await perform(
+          () => connect(placeId, { a: ends.a, b: ends.b, via: { auto: true, x: at.x, y: at.y } }, diagramId),
+          (r) => {
+            ids = r.connections.map((c) => c.id)
+            showNotices(joinedNotices(r, ends, graphRef.current), ids, true)
+            setJoined(ids)
+          },
+          TOO_MANY_JOIN_TEXT,
+        )
+        if (outcome === SKIPPED) return outcome
+        // 取り直しに失敗した（終わったのに、つないだ結線が graph に無い）ときは、つないだ線を選ぶのをやめる
+        // （後で別の操作の取り直しが成功した時点で、利用者がその間に選んだものを置き換えないように）
+        const refreshed = lastRefresh.current
+        if (outcome.ok && refreshed) {
+          void refreshed.then(() => {
+            const g = client.getQueryData<Graph>(placeKeys.graph(placeId))
+            const have = new Set(g?.connections.map((c) => c.id) ?? [])
+            if (g && !ids.every((id) => have.has(id))) setJoined((current) => (current === ids ? null : current))
+          })
+        }
+        // 汎用のケーブルの写しが、自分の定義に増えることがある（後の結線が失敗しても、写しは残る）。
+        // ケーブルを選ぶ一覧（CableChooser）と、定義の画面を、古いままにしない
+        void client.invalidateQueries({ queryKey: definitionKeys.all })
+        // 選ぶ画面が無いので、断られた文（422 の欄 b など）は、ページの知らせの場所に出す
+        if (!outcome.ok && !outcome.closed) setMessage(unplacedText(outcome))
+        return outcome
+      },
+      joined,
+      clearJoined,
       updateItem: (itemId, input) => perform(() => updateItem(itemId, input)),
       deleteItem: (itemId) => perform(() => deleteItem(itemId)),
       disconnect: (ids) =>
@@ -205,9 +264,36 @@ export function useDiagramActions(
           ? Promise.resolve(SKIPPED)
           : perform(
               () => swapCable(line.cableItemId ?? 0, withCable),
-              (result) => showNotices(result, { a: line.from, b: line.to }, false),
+              (result) => showNotices(connectNotices(result, { a: line.from, b: line.to }, graphRef.current).map(warning), [], false),
+            ),
+      bypass: (line) =>
+        line.cableItemId === null
+          ? Promise.resolve(SKIPPED)
+          : perform(
+              () => bypassCable(line.cableItemId ?? 0),
+              (result) => {
+                const direct = { connections: result.connections, item: null, definition: null }
+                showNotices(
+                  connectNotices(direct, { a: line.from, b: line.to }, graphRef.current).map(warning),
+                  result.connections.map((c) => c.id),
+                  true,
+                )
+              },
+            ),
+      insertCable: (line, pick, at) =>
+        line.cableItemId !== null || line.connectionIds.length !== 1
+          ? Promise.resolve(SKIPPED)
+          : perform(
+              () =>
+                insertCable(
+                  line.connectionIds[0],
+                  pick.item_id !== undefined ? { item_id: pick.item_id } : { definition_id: pick.definition_id, x: at.x, y: at.y },
+                  diagramId,
+                ),
+              (result) =>
+                showNotices(joinedNotices(result, { a: line.from, b: line.to }, graphRef.current), result.connections.map((c) => c.id), true),
             ),
     }),
-    [busy, notices, message, placed, clearPlaced, perform, placeId, diagramId, showNotices],
+    [busy, notices, message, placed, clearPlaced, joined, clearJoined, perform, placeId, diagramId, showNotices, client],
   )
 }

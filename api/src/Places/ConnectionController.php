@@ -4,14 +4,16 @@ declare(strict_types=1);
 namespace App\Places;
 
 use App\Auth\AuthController;
+use App\Definitions\DefinitionController;
 use App\Definitions\Definitions;
+use App\Definitions\TooManyDefinitions;
 use App\Http\HttpError;
 use App\Http\Ids;
 use App\Http\Request;
 use App\Http\Response;
 
 /**
- * 結線の API（つなぐ、外す、ケーブルを替える）。
+ * 結線の API（つなぐ、外す、ケーブルを替える、直接つなぐに変える、直接の線にケーブルをはさむ）。
  * ほかの人の場所、実物、結線は、あることも教えない（無いものと同じ 404）。持ち主を確かめてから本文を読む。
  * 本文の中の実物、ポート、ケーブルの定義が、この場所・自分のものでないときは、どれも同じ 422（あるかどうかを教えない）。
  *
@@ -32,6 +34,7 @@ final class ConnectionController
         private readonly Places $places,
         private readonly Definitions $definitions,
         private readonly AuthController $auth,
+        private readonly AutoCable $autoCable,
     ) {
     }
 
@@ -60,7 +63,7 @@ final class ConnectionController
         $diagramId = null;
         try {
             $diagramId = ItemInput::diagramId($body['diagram_id'] ?? null);
-            if ($diagramId === null && isset($via['definition_id'])) {
+            if ($diagramId === null && (isset($via['definition_id']) || isset($via['auto']))) {
                 $e['diagram_id'] = ItemInput::DIAGRAM_MESSAGE;
             }
         } catch (\InvalidArgumentException $ex) {
@@ -84,6 +87,22 @@ final class ConnectionController
             throw ItemInput::invalid($e);
         }
 
+        if (isset($via['auto'])) {
+            // 写しを作る前に、図がこの場所のものかを、ロックなしで 1 回読んで確かめる（誤った図で、写しだけができないように）。
+            // 読んだ後に図が消される場合は、connect が場所の行のロックの後に、もう一度確かめる
+            if ($diagramId === null || !$this->connections->diagramLooksInPlace($diagramId, $place['id'])) {
+                throw ItemInput::invalid(['diagram_id' => ItemInput::DIAGRAM_MESSAGE]);
+            }
+            // 合う汎用のケーブルを選び、自分の写しを用意する（場所のトランザクションの外で、先に）。null は直接
+            try {
+                $cable = $this->autoCable->via($place['id'], $viewerId, $a, $b);
+            } catch (InvalidConnection $ex) {
+                throw ItemInput::invalid($ex->fields);
+            } catch (TooManyDefinitions) {
+                throw DefinitionController::tooMany();
+            }
+            $via = $cable === null ? null : $cable + ['x' => $via['x'], 'y' => $via['y']];
+        }
         $written = $this->write(fn (): array => $this->connections->connect($place['id'], $viewerId, $a, $b, $via, $diagramId));
         return Response::json($this->result($written, $via['definition_id'] ?? null), 201);
     }
@@ -109,11 +128,74 @@ final class ConnectionController
         return Response::json($this->result($written, $with['definition_id'] ?? null));
     }
 
+    /** 直接つなぐに変える。本文は無し（空か {}） */
+    public function bypass(Request $request, string $itemId): Response
+    {
+        $viewerId = $this->viewer($request);
+        $item = $this->items->find(Ids::path($itemId));
+        if ($item === null || $this->places->ownedBy($item['place_id'], $viewerId) === null) {
+            throw self::notFound();
+        }
+        $body = trim($request->body) === '' ? [] : $request->json();
+        if ($body !== []) {
+            throw ItemInput::invalid(['body' => self::UNKNOWN_KEY_MESSAGE]);
+        }
+        $done = $this->write(fn (): array => $this->connections->bypass($item['id'], $viewerId));
+        return Response::json([
+            'connections' => $this->connections->byIds([$done['connection']]),
+            'removed_item_id' => $done['removed_item_id'],
+        ]);
+    }
+
+    /**
+     * 直接の線に、ケーブルをはさむ。本文は {"item_id"} か {"definition_id","x","y"} と、diagram_id
+     * （definition_id のときは必須。item_id のときは任意で、送られたら確かめる）。応答は、つなぐ API と同じ形
+     */
+    public function insertCable(Request $request, string $connectionId): Response
+    {
+        $viewerId = $this->viewer($request);
+        $id = Ids::path($connectionId);
+        $placeId = $this->connections->placeIdOf($id);
+        if ($placeId === null || $this->places->ownedBy($placeId, $viewerId) === null) {
+            throw self::notFound();
+        }
+        $body = $request->json();
+
+        $e = [];
+        $keys = array_map('strval', array_keys($body));
+        $via = null;
+        if (array_diff($keys, ['item_id', 'definition_id', 'x', 'y', 'diagram_id']) !== []) {
+            $e['body'] = self::UNKNOWN_KEY_MESSAGE;
+        } else {
+            // diagram_id を除いた残りが、つなぐ API の via と同じ形（auto は上で知らない項目になる）
+            try {
+                $via = self::via(array_diff_key($body, ['diagram_id' => true]));
+            } catch (\InvalidArgumentException $ex) {
+                $e['via'] = $ex->getMessage();
+            }
+        }
+        $diagramId = null;
+        try {
+            $diagramId = ItemInput::diagramId($body['diagram_id'] ?? null);
+            if ($diagramId === null && isset($via['definition_id'])) {
+                $e['diagram_id'] = ItemInput::DIAGRAM_MESSAGE;
+            }
+        } catch (\InvalidArgumentException $ex) {
+            $e['diagram_id'] = $ex->getMessage();
+        }
+        if ($e !== [] || $via === null || isset($via['auto'])) {
+            throw ItemInput::invalid($e);
+        }
+        $written = $this->write(fn (): array => $this->connections->insertCable($id, $viewerId, $via, $diagramId));
+        return Response::json($this->result($written, $via['definition_id'] ?? null), 201);
+    }
+
     /**
      * 書き込みの例外を、応答の誤りにする
      *
-     * @param \Closure(): Written $fn
-     * @return Written
+     * @template T
+     * @param \Closure(): T $fn
+     * @return T
      */
     private function write(\Closure $fn): array
     {
@@ -162,9 +244,10 @@ final class ConnectionController
     }
 
     /**
-     * 本文の via。null、{"item_id"}、{"definition_id","x","y"} のどれか
+     * 本文の via。null、{"item_id"}、{"definition_id","x","y"}、{"auto":true,"x","y"} のどれか。
+     * auto は、合う汎用のケーブルをサーバが選ぶ（作ったケーブルを、x、y の位置で図に載せる）
      *
-     * @return array{item_id:int}|array{definition_id:int, x:int, y:int}|null
+     * @return array{item_id:int}|array{definition_id:int, x:int, y:int}|array{auto:true, x:int, y:int}|null
      * @throws \InvalidArgumentException
      */
     private static function via(mixed $raw): ?array
@@ -177,6 +260,9 @@ final class ConnectionController
         }
         if (is_array($raw) && self::hasKeys($raw, ['definition_id', 'x', 'y']) && self::isId($raw['definition_id'])) {
             return ['definition_id' => $raw['definition_id'], 'x' => ItemInput::coord($raw['x']), 'y' => ItemInput::coord($raw['y'])];
+        }
+        if (is_array($raw) && self::hasKeys($raw, ['auto', 'x', 'y']) && $raw['auto'] === true) {
+            return ['auto' => true, 'x' => ItemInput::coord($raw['x']), 'y' => ItemInput::coord($raw['y'])];
         }
         throw new \InvalidArgumentException(Connections::VIA_MESSAGE);
     }

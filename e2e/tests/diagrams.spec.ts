@@ -17,7 +17,7 @@ import {
   positionOn,
   type DefinitionOver,
 } from './fixtures'
-import { barMenu, box, boxes, centerIn, closeSheet, diagram, dragIn, freePort, line, lines, openTab, pickFromBar, sidePanel, takenPort, waitFitted } from './flow'
+import { barMenu, box, boxes, centerIn, closeSheet, diagram, dragIn, freePort, line, lines, makeDirect, openTab, pickFromBar, sidePanel, takenPort, waitFitted } from './flow'
 
 // 1 つの場所に、結線図を何枚でも（設計書 5.6）。図を選ぶ・作る・名前を変える・消す、載せる・外す、相手がこの図に無い線の印
 
@@ -262,14 +262,15 @@ test('2 枚目の図でつないだ線は「全体」にも出る。2 枚目か�
   // 直接つないだメス同士なので、線の名前には注意が続く
   const hdmi = (page: Page) => diagram(page).getByRole('group', { name: /^PC の HDMI 出力 — モニター の HDMI 入力/ })
 
-  // 「机」で、PC の HDMI 出力からモニターの HDMI 入力へ引いて、直接つなぐ
+  // 「机」で、PC の HDMI 出力からモニターの HDMI 入力へ引く（汎用の HDMI ケーブルが入る）→ 直接つなぐに変える
   await page.goto(`/places/${placeId}/diagrams/${desk}`)
   await expect(boxes(page)).toHaveCount(2)
   await waitFitted(diagram(page))
   await closeSheet(page)
   await dragIn(page, diagram(page), freePort(box(page, '機器: PC'), 'HDMI 出力'), freePort(box(page, '機器: モニター'), 'HDMI 入力'))
-  await page.getByRole('region', { name: 'つなぎ方を選ぶ' }).getByRole('button', { name: '直接つなぐ' }).click()
+  await makeDirect(page)
   await expect(hdmi(page)).toBeAttached()
+  await expect(hdmi(page)).toHaveAccessibleName(/注意: オスとメスの組み合わせが合いません$/)
   expect((await getGraph(page, placeId)).connections).toHaveLength(2)
 
   // 「全体」にも、同じ線が出る

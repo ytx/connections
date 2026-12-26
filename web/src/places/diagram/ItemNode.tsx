@@ -58,7 +58,8 @@ function ItemNode({ id, data }: NodeProps<ItemNodeType>) {
                   />
                 </span>
                 <span className="item-node-port-label">{p.label}</span>
-                <span className="item-node-port-shape">{shapeLabel(p.shape)}</span>
+                {/* 作った名前には形が入っているので、横の形の文字は、利用者が名前を付けた端子にだけ出す */}
+                {p.named && <span className="item-node-port-shape">{shapeLabel(p.shape)}</span>}
                 {stub && <StubMark stub={stub} side={out ? 'right' : 'left'} />}
               </li>
             )

@@ -177,6 +177,7 @@ function Merge({ id, otherId }: { id: number | null; otherId: number | null }) {
 
           <MergeSections
             diff={r.diff}
+            minePorts={mine.ports}
             selection={selection}
             disabled={reloading}
             onToggle={(group, key) => setSelection((s) => toggle(s, group, key))}

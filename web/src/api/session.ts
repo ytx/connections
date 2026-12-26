@@ -68,6 +68,7 @@ const MESSAGES: Record<string, string> = {
   VALIDATION: '入力を確かめてください',
   PORT_IN_USE: '結線で使っているポートは消せません',
   DEFINITION_IN_USE: 'この定義の実物があるので、消せません',
+  KIND_IN_USE: 'この定義の実物があるので、ケーブルと、ほかの種類の間では変えられません',
   PORT_TAKEN: 'そのポートは、すでにつながっています',
 }
 

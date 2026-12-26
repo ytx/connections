@@ -32,8 +32,12 @@ final class Migrator
         ));
     }
 
-    /** @return list<string> 今回適用したファイル名 */
-    public function run(): array
+    /**
+     * @param ?\Closure():void $then SQL の適用の後に、同じロックを持ったまま行う処理（汎用の定義を合わせる）。
+     *                              ロックを取れなければ呼ばない。例外は、ロックを放してから、そのまま投げる
+     * @return list<string> 今回適用したファイル名
+     */
+    public function run(?\Closure $then = null): array
     {
         $st = $this->pdo->prepare('SELECT GET_LOCK(?, ?)');
         $st->execute([self::LOCK, $this->lockWaitSeconds]);
@@ -45,6 +49,9 @@ final class Migrator
             foreach ($this->pending() as $name) {
                 $this->apply($name);
                 $applied[] = $name;
+            }
+            if ($then !== null) {
+                $then();
             }
             return $applied;
         } finally {

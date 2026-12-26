@@ -53,6 +53,25 @@ describe('CatalogPage', () => {
     expect(screen.getByRole('searchbox', { name: '探す言葉' })).toHaveValue('')
   })
 
+  test('汎用の定義には「汎用」の印を出す。ほかの定義には出さない', async () => {
+    stubApi({
+      'GET /api/catalog?page=1': () =>
+        page([
+          summaryOf({ id: 4, mine: false, generic: true, maker: '', model: '', kind: 'cable', name: 'HDMI ケーブル' }),
+          summaryOf({ id: 5, mine: false, name: 'ほかの人の' }),
+          summaryOf({ id: 6, mine: true, name: '自分の' }),
+        ]),
+    })
+    renderAt('/catalog')
+    const items = await screen.findAllByRole('listitem')
+    expect(items).toHaveLength(3)
+    expect(within(items[0]).getByRole('link', { name: 'HDMI ケーブル' })).toHaveAttribute('href', '/definitions/4')
+    expect(within(items[0]).getByText('汎用', { exact: true })).toHaveClass('badge')
+    expect(within(items[1]).queryByText('汎用', { exact: true })).toBeNull()
+    expect(within(items[2]).queryByText('汎用', { exact: true })).toBeNull()
+    expect(within(items[2]).getByText('自分の定義', { exact: true })).toBeInTheDocument()
+  })
+
   test('URL の語、種類、ページで問い合わせ、入力にも入れる', async () => {
     const calls = stubApi({ 'GET /api/catalog?q=dock&kind=device&page=2': () => page([summaryOf({ mine: false })], 2) })
     renderAt('/catalog?q=dock&kind=device&page=2')

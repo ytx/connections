@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Tests\Definitions;
 
+use App\Definitions\GenericCatalog;
 use App\Http\Response;
 
 final class CatalogEndpointTest extends ApiCase
@@ -50,8 +51,10 @@ final class CatalogEndpointTest extends ApiCase
         $this->assertFalse($byId[$theirs['id']]['mine']);
         $this->assertSame(2, $byId[$theirs['id']]['port_count']);
         $this->assertSame([
-            'id', 'kind', 'maker', 'model', 'name', 'port_count', 'version', 'updated_at', 'import_count', 'mine', 'hidden', 'source', 'my_copy_ids',
+            'id', 'kind', 'maker', 'model', 'name', 'port_count', 'version', 'updated_at', 'import_count', 'mine', 'generic', 'hidden', 'source', 'my_copy_ids',
         ], array_keys($byId[$theirs['id']]));
+        $this->assertFalse($byId[$theirs['id']]['generic']);
+        $this->assertFalse($byId[$mine['id']]['generic']);
     }
 
     public function testAllWordsMustMatch(): void
@@ -189,7 +192,7 @@ final class CatalogEndpointTest extends ApiCase
         $byId = array_column($this->search()->body['definitions'], null, 'id');
         $this->assertSame([$copy], $byId[$theirs['id']]['my_copy_ids']);
         $this->assertSame([], $byId[$copy]['my_copy_ids']);
-        $this->assertSame(['id' => $theirs['id'], 'version' => 1, 'latest_version' => 1, 'has_update' => false], $byId[$copy]['source']);
+        $this->assertSame(['id' => $theirs['id'], 'version' => 1, 'latest_version' => 1, 'has_update' => false, 'generic' => false], $byId[$copy]['source']);
         // B から見ると、A の写しに系統は無い
         $fromB = array_column($this->call('GET', '/catalog', null, $this->b['cookies'])->body['definitions'], null, 'id');
         $this->assertNull($fromB[$copy]['source']);
@@ -203,5 +206,161 @@ final class CatalogEndpointTest extends ApiCase
         $this->assertStringNotContainsString('owner', $json);
         $this->assertStringNotContainsString('b@example.com', $json);
         $this->assertStringNotContainsString('ユーザーb', $json);
+    }
+
+    /** @param list<array{key:string, input:array<string,mixed>}>|null $entries */
+    private function syncGeneric(?array $entries = null): void
+    {
+        (new GenericCatalog($this->pdo, $this->definitionsRepo(), $entries === null ? null : fn (): array => $entries))->sync();
+    }
+
+    private function genericId(string $key): int
+    {
+        $st = $this->pdo->prepare('SELECT id FROM definitions WHERE generic_key = ?');
+        $st->execute([$key]);
+        $id = $st->fetchColumn();
+        $this->assertNotFalse($id, $key);
+        return (int) $id;
+    }
+
+    public function testGenericComeFirstThenTheUsualOrder(): void
+    {
+        $popular = $this->create($this->b['cookies'], ['name' => 'よく取り込まれる']);
+        $this->pdo->exec('UPDATE definitions SET import_count = 999 WHERE id = ' . (int) $popular['id']);
+        $this->syncGeneric();
+        $total = count(GenericCatalog::entries());
+
+        $seen = [];
+        for ($page = 1; ; $page++) {
+            $res = $this->search(['page' => (string) $page]);
+            $this->assertSame(200, $res->status);
+            array_push($seen, ...$res->body['definitions']);
+            if (!$res->body['has_more']) {
+                break;
+            }
+        }
+        $this->assertCount($total + 1, $seen);
+        foreach (array_slice($seen, 0, $total) as $d) {
+            $this->assertTrue($d['generic'], $d['name']);
+            $this->assertFalse($d['mine']);
+            $this->assertFalse($d['hidden']);
+        }
+        $last = $seen[$total];
+        $this->assertSame($popular['id'], $last['id']);
+        $this->assertFalse($last['generic']);
+    }
+
+    public function testGenericResponsesDoNotRevealTheOwner(): void
+    {
+        $this->syncGeneric();
+        $bodies = [];
+        for ($page = 1; $page <= 2; $page++) {
+            $bodies[] = $this->search(['page' => (string) $page])->body;
+        }
+        $id = $this->genericId('cable-hdmi');
+        $detail = $this->call('GET', "/definitions/$id", null, $this->a['cookies']);
+        $this->assertSame(200, $detail->status);
+        $bodies[] = $detail->body;
+        foreach ($bodies as $body) {
+            $json = (string) json_encode($body, JSON_UNESCAPED_UNICODE);
+            // 持ち主の id の欄（owner_id）も、持ち主の名前も出ない
+            $this->assertStringNotContainsString('owner', $json);
+            $this->assertStringNotContainsString('アプリ', $json);
+            $this->assertStringNotContainsString('app:generic', $json);
+        }
+        $d = $detail->body['definition'];
+        $this->assertTrue($d['generic']);
+        $this->assertFalse($d['mine']);
+        // 持ち主でないので、写しの一覧も実物の数も出ない
+        $this->assertSame([], $d['copies']);
+        $this->assertNull($d['item_count']);
+        $this->assertSame('HDMI ケーブル', $d['name']);
+        $this->assertSame('', $d['maker']);
+        $this->assertSame('', $d['model']);
+    }
+
+    public function testGenericCanBeFilteredByKindAndWords(): void
+    {
+        $this->create($this->b['cookies'], ['kind' => 'device', 'name' => 'HDMI 切替器']);
+        $this->syncGeneric();
+        $res = $this->search(['kind' => 'cable', 'q' => 'HDMI']);
+        $this->assertSame(200, $res->status);
+        $names = array_column($res->body['definitions'], 'name');
+        sort($names);
+        $this->assertSame(['HDMI ケーブル', 'USB-C – HDMI ケーブル'], $names);
+        foreach ($res->body['definitions'] as $d) {
+            $this->assertTrue($d['generic']);
+            $this->assertSame('cable', $d['kind']);
+        }
+    }
+
+    public function testGenericCanBeCopiedAndTheCopySeesUpdates(): void
+    {
+        $entries = GenericCatalog::entries();
+        $this->syncGeneric($entries);
+        $id = $this->genericId('cable-hdmi');
+        $res = $this->call('POST', "/definitions/$id/copy", null, $this->a['cookies']);
+        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $copy = $res->body['definition'];
+        $this->assertTrue($copy['mine']);
+        $this->assertFalse($copy['generic']);
+        $this->assertSame(['id' => $id, 'version' => 1, 'latest_version' => 1, 'has_update' => false, 'generic' => true], $copy['source']);
+        // 自分の定義の一覧（Summary）でも、取り込み元が汎用の定義だと分かる
+        $listed = array_column($this->call('GET', '/definitions', null, $this->a['cookies'])->body['definitions'], 'source', 'id');
+        $this->assertTrue($listed[$copy['id']]['generic']);
+        $st =$this->pdo->prepare('SELECT generic_key FROM definitions WHERE id = ?');
+        $st->execute([$copy['id']]);
+        $this->assertNull($st->fetchColumn());
+        // 取り込まれた回数は、これまでどおり数える。写しを持っていることも分かる
+        $byId = array_column($this->search(['kind' => 'cable', 'q' => 'HDMI'])->body['definitions'], null, 'id');
+        $this->assertSame(1, $byId[$id]['import_count']);
+        $this->assertSame([$copy['id']], $byId[$id]['my_copy_ids']);
+
+        // 一覧を変えて合わせると、写しに更新が出る
+        foreach ($entries as &$e) {
+            if ($e['key'] === 'cable-hdmi') {
+                $e['input']['memo'] = '直した';
+            }
+        }
+        unset($e);
+        $this->syncGeneric($entries);
+        $mine = $this->call('GET', '/definitions/' . $copy['id'], null, $this->a['cookies'])->body['definition'];
+        $this->assertSame(['id' => $id, 'version' => 1, 'latest_version' => 2, 'has_update' => true, 'generic' => true], $mine['source']);
+        // 汎用の定義の側では、写しを見せない（持ち主でないため）
+        $this->assertSame([], $this->call('GET', "/definitions/$id", null, $this->a['cookies'])->body['definition']['copies']);
+    }
+
+    public function testGenericCannotBeChangedOrDeletedOrPlaced(): void
+    {
+        $this->syncGeneric();
+        $id = $this->genericId('cable-hdmi');
+        $before = $this->pdo->query("SELECT version, updated_at FROM definitions WHERE id = $id")->fetch(\PDO::FETCH_ASSOC);
+        $body = $this->sample(['version' => 1]);
+        $this->assertError($this->call('PUT', "/definitions/$id", $body, $this->a['cookies']), 404, 'NOT_FOUND');
+        $this->assertError($this->call('DELETE', "/definitions/$id", null, $this->a['cookies']), 404, 'NOT_FOUND');
+        $this->assertSame($before, $this->pdo->query("SELECT version, updated_at FROM definitions WHERE id = $id")->fetch(\PDO::FETCH_ASSOC));
+
+        // 自分の定義でないので、実物は置けない（無い id と同じ 422）
+        $place = $this->call('POST', '/places', ['name' => '自宅'], $this->a['cookies'])->body['place'];
+        $diagram = (int) $this->pdo->query('SELECT MIN(id) FROM diagrams WHERE place_id = ' . (int) $place['id'])->fetchColumn();
+        $res = $this->call('POST', "/places/{$place['id']}/items", [
+            'definition_id' => $id, 'name' => null, 'x' => 0, 'y' => 0, 'cable_length_cm' => null, 'diagram_id' => $diagram,
+        ], $this->a['cookies']);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertArrayHasKey('definition_id', $res->body['error']['fields']);
+        $this->assertSame(0, $this->rows('items'));
+    }
+
+    public function testWithdrawingUserKeepsGenericDefinitions(): void
+    {
+        $this->syncGeneric();
+        $id = $this->genericId('cable-hdmi');
+        $this->assertSame(201, $this->call('POST', "/definitions/$id/copy", null, $this->a['cookies'])->status);
+        $generic = (int) $this->pdo->query('SELECT COUNT(*) FROM definitions WHERE generic_key IS NOT NULL')->fetchColumn();
+        $this->assertSame(200, $this->call('DELETE', '/me', null, $this->a['cookies'])->status);
+        $this->assertSame($generic, (int) $this->pdo->query('SELECT COUNT(*) FROM definitions WHERE generic_key IS NOT NULL')->fetchColumn());
+        $this->assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM users WHERE google_sub = 'app:generic'")->fetchColumn());
+        // 退会した人の写しは消える
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM definitions WHERE owner_id = ' . $this->a['id'])->fetchColumn());
     }
 }

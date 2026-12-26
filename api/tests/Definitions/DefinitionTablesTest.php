@@ -130,4 +130,47 @@ final class DefinitionTablesTest extends TestCase
         $this->addPort($d, '0123456789abcdef');
         $this->assertSame('none', $this->pdo->query('SELECT direction FROM definition_ports')->fetchColumn());
     }
+
+    public function testGenericKeyColumnIsUniqueAsciiBin(): void
+    {
+        $st = $this->pdo->prepare(
+            'SELECT column_type AS t, is_nullable AS n, collation_name AS c FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?'
+        );
+        $st->execute(['definitions', 'generic_key']);
+        $col = $st->fetch(\PDO::FETCH_ASSOC);
+        $this->assertIsArray($col);
+        $this->assertSame('varchar(40)', strtolower((string) $col['t']));
+        $this->assertSame('YES', $col['n']);
+        $this->assertSame('ascii_bin', $col['c']);
+        $st = $this->pdo->prepare(
+            'SELECT non_unique FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?'
+        );
+        $st->execute(['definitions', 'uq_definitions_generic_key']);
+        $this->assertSame(0, (int) $st->fetchColumn());
+
+        $a = $this->addUser('a');
+        $d1 = $this->addDefinition($a);
+        $d2 = $this->addDefinition($a);
+        // 値の無い行（ふつうの定義）は、いくつあってもよい
+        $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM definitions WHERE generic_key IS NOT NULL')->fetchColumn());
+        $this->pdo->prepare('UPDATE definitions SET generic_key = ? WHERE id = ?')->execute(['cable-hdmi', $d1]);
+        $this->expectException(\PDOException::class);
+        $this->pdo->prepare('UPDATE definitions SET generic_key = ? WHERE id = ?')->execute(['cable-hdmi', $d2]);
+    }
+
+    public function testGenericOwnerRowIsSeededOnce(): void
+    {
+        $rows = $this->pdo->query("SELECT email, name, picture_url, suspended_at, created_at, last_login_at FROM users WHERE google_sub = 'app:generic'")
+            ->fetchAll(\PDO::FETCH_ASSOC);
+        $this->assertSame([[
+            'email' => '', 'name' => 'アプリ', 'picture_url' => null, 'suspended_at' => null,
+            'created_at' => '2026-12-26 00:00:00', 'last_login_at' => '2026-12-26 00:00:00',
+        ]], $rows);
+        // もう一度流しても、増えない
+        $sql = file_get_contents(__DIR__ . '/../../migrations/0019_seed_app_user.sql');
+        $this->assertIsString($sql);
+        $this->pdo->exec($sql);
+        $this->assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM users WHERE google_sub = 'app:generic'")->fetchColumn());
+        $this->assertSame(1, $this->rows('users'));
+    }
 }

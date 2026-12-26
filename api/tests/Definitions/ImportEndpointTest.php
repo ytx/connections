@@ -102,7 +102,7 @@ final class ImportEndpointTest extends ApiCase
         $this->assertNotSame($orig['id'], $c['id']);
         $this->assertTrue($c['mine']);
         $this->assertSame(1, $c['version']);
-        $this->assertSame(['id' => $orig['id'], 'version' => 2, 'latest_version' => 2, 'has_update' => false], $c['source']);
+        $this->assertSame(['id' => $orig['id'], 'version' => 2, 'latest_version' => 2, 'has_update' => false, 'generic' => false], $c['source']);
         $this->assertSame(array_column($orig['ports'], 'port_key'), array_column($c['ports'], 'port_key'));
         $this->assertSame($orig['ports'], $c['ports']);
         $this->assertSame(['in', 'none'], array_column($c['ports'], 'direction'));
@@ -238,7 +238,7 @@ final class ImportEndpointTest extends ApiCase
         $orig = $this->create($this->a['cookies']);
         $c = $this->copied($this->b['cookies'], $orig['id']);
         $this->edit($this->a['cookies'], $orig['id'], ['name' => '直した']);
-        $expected = ['id' => $orig['id'], 'version' => 1, 'latest_version' => 2, 'has_update' => true];
+        $expected = ['id' => $orig['id'], 'version' => 1, 'latest_version' => 2, 'has_update' => true, 'generic' => false];
         $this->assertSame($expected, $this->get($this->b['cookies'], $c['id'])['source']);
         $list = $this->call('GET', '/definitions', null, $this->b['cookies'])->body['definitions'];
         $this->assertSame($expected, array_column($list, 'source', 'id')[$c['id']]);
@@ -295,7 +295,7 @@ final class ImportEndpointTest extends ApiCase
         $this->assertSame('B のメモ', $d['memo']);
         $this->assertSame($orig['ports'], $d['ports']);
         $this->assertSame(3, $d['version']);
-        $this->assertSame(['id' => $orig['id'], 'version' => 2, 'latest_version' => 2, 'has_update' => false], $d['source']);
+        $this->assertSame(['id' => $orig['id'], 'version' => 2, 'latest_version' => 2, 'has_update' => false, 'generic' => false], $d['source']);
         $this->assertSame($d, $this->get($this->b['cookies'], $c['id']));
     }
 
@@ -335,7 +335,7 @@ final class ImportEndpointTest extends ApiCase
         $this->assertSame('USB ハブ', $d['name']);
         $this->assertSame($c['updated_at'], $d['updated_at']);
         $this->assertSame($c['ports'], $d['ports']);
-        $this->assertSame(['id' => $orig['id'], 'version' => 2, 'latest_version' => 2, 'has_update' => false], $d['source']);
+        $this->assertSame(['id' => $orig['id'], 'version' => 2, 'latest_version' => 2, 'has_update' => false, 'generic' => false], $d['source']);
     }
 
     public function testMergeFromNonSourceKeepsSource(): void
@@ -355,7 +355,7 @@ final class ImportEndpointTest extends ApiCase
         $d = $res->body['definition'];
         $this->assertSame('C の定義', $d['name']);
         $this->assertSame(2, $d['version']);
-        $this->assertSame(['id' => $orig['id'], 'version' => 1, 'latest_version' => 2, 'has_update' => true], $d['source']);
+        $this->assertSame(['id' => $orig['id'], 'version' => 1, 'latest_version' => 2, 'has_update' => true, 'generic' => false], $d['source']);
     }
 
     public function testMergeWithStaleOtherVersionIs409(): void

@@ -1,4 +1,6 @@
 // 場所の内容（graph）から、図の箱と線を作る。React Flow に頼らない、純粋な関数だけを置く
+import { clashWord } from '../../definitions/directionWords'
+import { portNames } from '../../definitions/portNames'
 import type { Direction, Kind } from '../../definitions/types'
 import { dimmed, familiesOf, type Family } from '../families'
 import type { Connection, End, Graph, GraphDefinition, Item, Position } from '../types'
@@ -6,7 +8,10 @@ import { cableLabel, itemTitle } from './labels'
 
 export type BoxPort = {
   portId: number
+  // 表示する名前（名前の無いポートは、形と向きから作った名前。definitions/portNames.ts）
   label: string
+  // 利用者が名前を付けたポートか（false なら label は作った名前。箱では、横の形の文字を重ねて出さない）
+  named: boolean
   shape: string
   gender: string
   direction: Direction
@@ -30,7 +35,8 @@ export type Line = {
   connectionIds: number[]
   label: string
   warning: 'shape' | 'gender' | null
-  directionWarning: boolean
+  // 出力どうし・入力どうしの線なら、ぶつかっている向きの言葉（「ホスト」「入力」など。clashWord）。そうでなければ null
+  directionWarning: string | null
   // 線の仲間（種類で絞る）。両端の箱の端子の形の仲間。両端で違えば両方（FAMILIES の順）
   families: Family[]
 }
@@ -63,8 +69,11 @@ export function layoutPositions(moves: Move[]): Position[] {
 // 図で選んでいるもの（箱、線、相手がこの図に無い線の印）。線は Line.key、印は Stub.key で指す
 export type Selection = { type: 'item'; itemId: number } | { type: 'line'; key: string } | { type: 'stub'; key: string }
 
-// 出力と出力、入力と入力。どちらかが指定なしなら警告しない
-export const clashes = (a: Direction, b: Direction) => a !== 'none' && a === b
+// 出力と出力、入力と入力なら、ぶつかっている向きの言葉（両端の形に合った言葉。definitions/directionWords.ts）。
+// どちらかが指定なしなら、警告しない（null）
+export function directionClash(a: Direction, shapeA: string, b: Direction, shapeB: string): string | null {
+  return a !== 'none' && a === b ? clashWord(shapeA, shapeB, a) : null
+}
 
 const endKey = (e: End) => `${e.item_id}:${e.port_id}`
 
@@ -154,15 +163,17 @@ export function toDiagram(graph: Graph, diagramId: number): { boxes: Box[]; line
   for (const { item, definition } of items.values()) {
     const at = positions.get(item.id)
     if (!at || !shown(item.id)) continue
+    const names = portNames(definition.ports)
     boxes.push({
       itemId: item.id,
       title: itemTitle(item, definition),
       kind: definition.kind,
       x: at.x,
       y: at.y,
-      ports: definition.ports.map((p) => ({
+      ports: definition.ports.map((p, i) => ({
         portId: p.id,
-        label: p.label,
+        label: names[i],
+        named: p.label.trim() !== '',
         shape: p.shape,
         gender: p.gender,
         direction: p.direction,
@@ -202,6 +213,7 @@ export function toDiagram(graph: Graph, diagramId: number): { boxes: Box[]; line
 // 線は、結線の id の順（ケーブルの線は、その 2 つの結線のうち先に出てきたほうの場所）
 function eachLine(graph: Graph, { items, collapsed, directionOf, shapeOf }: Analysis, add: (line: Line) => void) {
   const familiesAt = (a: End, b: End) => familiesOf([shapeOf(a), shapeOf(b)])
+  const directionWarningAt = (a: End, b: End) => directionClash(directionOf(a), shapeOf(a), directionOf(b), shapeOf(b))
   const done = new Set<number>()
   for (const c of graph.connections) {
     if (done.has(c.id)) continue
@@ -216,7 +228,7 @@ function eachLine(graph: Graph, { items, collapsed, directionOf, shapeOf }: Anal
         connectionIds: [c.id],
         label: '',
         warning: c.warning,
-        directionWarning: clashes(directionOf(c.a), directionOf(c.b)),
+        directionWarning: directionWarningAt(c.a, c.b),
         families: familiesAt(c.a, c.b),
       })
       continue
@@ -235,7 +247,7 @@ function eachLine(graph: Graph, { items, collapsed, directionOf, shapeOf }: Anal
       connectionIds: [c0.id, c1.id],
       label: cableLabel(cable.item, cable.definition),
       warning: c0.warning ?? c1.warning,
-      directionWarning: clashes(directionOf(from), directionOf(to)),
+      directionWarning: directionWarningAt(from, to),
       families: familiesAt(from, to),
     })
   }

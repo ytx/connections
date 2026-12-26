@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
 import { definitionKeys, listMine } from './api'
-import { formatDate, kindLabel, titleOf } from './format'
+import { formatDate, genericMark, kindLabel, titleOf } from './format'
 
 // 自分の定義の一覧（/definitions）
 export default function MyDefinitionsPage() {
@@ -50,6 +50,7 @@ export default function MyDefinitionsPage() {
               <span className={`kind kind-${d.kind}`}>{kindLabel(d.kind)}</span>
               <Link to={`/definitions/${d.id}`} className="def-title">
                 {titleOf(d)}
+                {genericMark(d)}
               </Link>
               <span className="def-meta small">
                 ポート {d.port_count}・{formatDate(d.updated_at)}

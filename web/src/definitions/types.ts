@@ -32,6 +32,8 @@ export const Source = z.object({
   version: z.int(),
   latest_version: z.int(),
   has_update: z.boolean(),
+  // 取り込み元が、アプリが用意する汎用の定義か（持ち主は出さない）
+  generic: z.boolean(),
 })
 export type Source = z.infer<typeof Source>
 
@@ -46,6 +48,8 @@ export const Summary = z.object({
   updated_at: z.string(),
   import_count: z.int(),
   mine: z.boolean(),
+  // アプリが用意する汎用の定義か（持ち主は出さない）
+  generic: z.boolean(),
   hidden: z.boolean(),
   source: z.nullable(Source),
   my_copy_ids: z.array(z.int()),

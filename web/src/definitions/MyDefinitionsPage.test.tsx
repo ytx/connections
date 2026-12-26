@@ -5,7 +5,7 @@ import { renderWithProviders } from '../test/render'
 import MyDefinitionsPage from './MyDefinitionsPage'
 
 describe('MyDefinitionsPage', () => {
-  test('2 個なら 2 行。種類、名前、ポートの数、直した日。取り込み元に更新があるものに「更新があります」', async () => {
+  test('1 個ずつ 1 行。種類、名前、ポートの数、直した日。取り込み元に更新があるものに「更新があります」。汎用から取り込んだものに「（汎用）」', async () => {
     stubApi({
       'GET /api/definitions': () =>
         json({
@@ -19,14 +19,23 @@ describe('MyDefinitionsPage', () => {
               name: 'HDMI ケーブル',
               port_count: 2,
               updated_at: '2026-03-04T12:00:00Z',
-              source: { id: 9, version: 1, latest_version: 2, has_update: true },
+              source: { id: 9, version: 1, latest_version: 2, has_update: true, generic: false },
+            }),
+            summaryOf({
+              id: 3,
+              kind: 'cable',
+              maker: '',
+              model: '',
+              name: 'HDMI ケーブル',
+              port_count: 2,
+              source: { id: 90, version: 1, latest_version: 1, has_update: false, generic: true },
             }),
           ],
         }),
     })
     renderWithProviders(<MyDefinitionsPage />, { route: '/definitions', me: signedIn })
     const items = await screen.findAllByRole('listitem')
-    expect(items).toHaveLength(2)
+    expect(items).toHaveLength(3)
     expect(within(items[0]).getByRole('link', { name: 'メーカー X-1 USB ハブ' })).toHaveAttribute('href', '/definitions/1')
     expect(items[0]).toHaveTextContent('機器')
     expect(items[0]).toHaveTextContent('ポート 4')
@@ -40,6 +49,9 @@ describe('MyDefinitionsPage', () => {
       'href',
       '/definitions/2/merge?other=9',
     )
+    // 汎用の定義から取り込んだものは、題名の後に「（汎用）」（ほかの人の定義から取り込んだ 2 には付かない）
+    expect(within(items[2]).getByRole('link', { name: 'HDMI ケーブル（汎用）' })).toHaveAttribute('href', '/definitions/3')
+    expect(items[1]).not.toHaveTextContent('（汎用）')
     expect(screen.getByRole('link', { name: '新しく登録する' })).toHaveAttribute('href', '/definitions/new')
   })
 

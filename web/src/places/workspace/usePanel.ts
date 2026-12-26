@@ -42,7 +42,7 @@ export function usePanel() {
     setOpenState(next)
     if (!isSheet()) writeOpen(next)
   }, [])
-  // タブを切り替えて、たたんであれば開く（何かを選んだとき、つなぎ方を選ぶとき）
+  // タブを切り替えて、たたんであれば開く（何かを選んだとき、つないだ線を選んだとき）
   const reveal = useCallback(
     (next: PanelTabId) => {
       setTab(next)

@@ -395,11 +395,6 @@ button.primary {
   font-size: 0.9rem;
 }
 
-.required-mark {
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-
 .field-error {
   display: block;
   color: var(--danger);
@@ -481,6 +476,15 @@ input[type='radio'] {
 /* 定義の表示 */
 .def-heading {
   overflow-wrap: anywhere;
+}
+
+/* 見出しの下の印（「汎用」など） */
+.def-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: -0.25rem 0 0.75rem;
 }
 
 .def-fields {
@@ -1388,7 +1392,7 @@ input[type='checkbox'] {
   border-radius: 0.5rem;
 }
 
-/* 左のパネルのタブの中の欄（実物を置く、つなぎ方を選ぶ） */
+/* 左のパネルのタブの中の欄（実物を置く） */
 .panel-section:focus {
   outline: none;
 }
@@ -1461,7 +1465,8 @@ input[type='checkbox'] {
   overflow-wrap: anywhere;
 }
 
-/* つないだ結果の警告の知らせ */
+/* つないだ結果の知らせ。うまくいったこと（info）は、ふつうの文字と枠。警告（warning）は、赤の文字。
+   警告が 1 つでもあれば、枠も赤 */
 .diagram-notice {
   display: flex;
   flex-wrap: wrap;
@@ -1469,8 +1474,18 @@ input[type='checkbox'] {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 0.75rem;
-  color: var(--danger);
+}
+
+.diagram-notice.diagram-notice-warning {
   border-color: var(--danger);
+}
+
+.diagram-notice li.diagram-notice-info {
+  color: var(--fg);
+}
+
+.diagram-notice li.diagram-notice-warning {
+  color: var(--danger);
 }
 
 .diagram-notice ul {
@@ -2185,12 +2200,14 @@ input[type='checkbox'] {
   white-space: nowrap;
 }
 
-/* 結線図の「選択」の「この図から外す」（実物は消えないことを、ボタンのそばに書く） */
-.take-off {
+/* 結線図の「選択」の「この図から外す」「直接つなぐに変える」（何が消え、何が残るかを、ボタンのそばに書く） */
+.take-off,
+.bypass {
   margin-top: 0.75rem;
 }
 
-.take-off .field-hint {
+.take-off .field-hint,
+.bypass .field-hint {
   margin: 0 0 0.25rem;
 }
 

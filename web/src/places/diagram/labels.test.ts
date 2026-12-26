@@ -48,12 +48,18 @@ describe('cableLabel', () => {
 
 describe('warningTexts', () => {
   test('形、オス・メス、向き', () => {
-    expect(warningTexts({ warning: 'shape', directionWarning: false })).toEqual(['端子の形が合いません'])
-    expect(warningTexts({ warning: 'gender', directionWarning: true })).toEqual([
+    expect(warningTexts({ warning: 'shape', directionWarning: null })).toEqual(['端子の形が合いません'])
+    expect(warningTexts({ warning: 'gender', directionWarning: '出力' })).toEqual([
       'オスとメスの組み合わせが合いません',
-      '出力どうし（または入力どうし）をつないでいます',
+      '出力どうしをつないでいます',
     ])
-    expect(warningTexts({ warning: null, directionWarning: false })).toEqual([])
+    expect(warningTexts({ warning: null, directionWarning: null })).toEqual([])
+  })
+
+  test('向きの警告は、ぶつかっている向きの言葉で', () => {
+    expect(warningTexts({ warning: null, directionWarning: 'ホスト' })).toEqual(['ホストどうしをつないでいます'])
+    expect(warningTexts({ warning: null, directionWarning: '入力' })).toEqual(['入力どうしをつないでいます'])
+    expect(warningTexts({ warning: null, directionWarning: '給電' })).toEqual(['給電どうしをつないでいます'])
   })
 })
 

@@ -15,6 +15,7 @@ const summary = {
   updated_at: '2026-01-01T00:00:00Z',
   import_count: 0,
   mine: true,
+  generic: false,
   hidden: false,
   source: null,
   my_copy_ids: [],
@@ -30,6 +31,7 @@ const detail = {
   updated_at: '2026-01-01T00:00:00Z',
   import_count: 2,
   mine: true,
+  generic: false,
   hidden: false,
   source: null,
   my_copy_ids: [],
@@ -45,7 +47,7 @@ const detail = {
   item_count: 3,
 }
 
-const source = { id: 7, version: 1, latest_version: 2, has_update: true }
+const source = { id: 7, version: 1, latest_version: 2, has_update: true, generic: false }
 
 describe('types', () => {
   test('Summary は、source が null でも、オブジェクトでも通る', () => {
@@ -53,11 +55,30 @@ describe('types', () => {
     expect(Summary.safeParse({ ...summary, source, mine: false, my_copy_ids: [3, 4] }).success).toBe(true)
   })
 
+  test('generic は、Summary にも Detail にも必須の真偽', () => {
+    expect(Summary.safeParse({ ...summary, generic: true, mine: false }).success).toBe(true)
+    expect(Detail.safeParse({ ...detail, generic: true, mine: false }).success).toBe(true)
+    const { generic: _s, ...summaryWithout } = summary
+    const { generic: _d, ...detailWithout } = detail
+    expect(Summary.safeParse(summaryWithout).success).toBe(false)
+    expect(Detail.safeParse(detailWithout).success).toBe(false)
+    expect(Summary.safeParse({ ...summary, generic: 'yes' }).success).toBe(false)
+  })
+
   test('Detail の item_count は、数か null。キーは必須', () => {
     expect(Detail.safeParse({ ...detail, item_count: null }).success).toBe(true)
     expect(Detail.safeParse({ ...detail, item_count: 1.5 }).success).toBe(false)
     const { item_count: _, ...without } = detail
     expect(Detail.safeParse(without).success).toBe(false)
+  })
+
+  test('source の generic（取り込み元が汎用の定義か）は、必須の真偽', () => {
+    expect(Summary.safeParse({ ...summary, source: { ...source, generic: true } }).success).toBe(true)
+    expect(Detail.safeParse({ ...detail, source: { ...source, generic: true } }).success).toBe(true)
+    const { generic: _, ...sourceWithout } = source
+    expect(Summary.safeParse({ ...summary, source: sourceWithout }).success).toBe(false)
+    expect(Detail.safeParse({ ...detail, source: sourceWithout }).success).toBe(false)
+    expect(Summary.safeParse({ ...summary, source: { ...source, generic: 1 } }).success).toBe(false)
   })
 
   test('Detail は、source が null でも、オブジェクトでも通る', () => {

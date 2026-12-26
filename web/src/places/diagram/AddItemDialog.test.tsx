@@ -36,6 +36,16 @@ describe('AddItemDialog', () => {
     expect(within(dialog).getByText('当てはまる定義がありません')).toBeInTheDocument()
   })
 
+  test('汎用の定義から取り込んだ定義は、題名の後に「（汎用）」。同じ名前の、自分で登録した定義と見分けられる', async () => {
+    const generic = summaryOf({ id: 4, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル', port_count: 2, source: { id: 90, version: 1, latest_version: 1, has_update: false, generic: true } })
+    const fromOthers = summaryOf({ id: 5, kind: 'device', maker: 'メーカー', model: 'TV-1', name: 'テレビ', source: { id: 91, version: 1, latest_version: 1, has_update: false, generic: false } })
+    renderDialog({ 'GET /api/definitions': () => json({ definitions: [...mine, generic, fromOthers] }) })
+    const dialog = screen.getByRole('region', { name: '実物を置く' })
+    expect(await within(dialog).findByRole('radio', { name: 'ケーブル HDMI ケーブル（汎用）' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('radio', { name: 'ケーブル HDMI ケーブル' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('radio', { name: '機器 メーカー TV-1 テレビ' })).toBeInTheDocument()
+  })
+
   test('選んで置く → 定義の id、名前、整数の位置を送る。終わったら取り直し、「置きました」。欄は空に戻り、続けて置ける', async () => {
     const r = renderDialog({
       'GET /api/definitions': () => json({ definitions: mine }),

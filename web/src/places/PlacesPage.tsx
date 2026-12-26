@@ -5,8 +5,9 @@ import { ApiFailure } from '../api/client'
 import { messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
 import { useBusy } from '../app/useBusy'
-import { afterPlaceDeleted, afterPlaceSaved, createPlace, deletePlace, listPlaces, placeKeys, renamePlace } from './api'
-import type { Place } from './types'
+import { placeKeys } from './keys'
+import { afterPlaceDeleted, afterPlaceSaved, createPlace, deletePlace, listPlaces, renamePlace } from './placesApi'
+import type { Place } from './placeTypes'
 
 // サーバの上限（Places::NAME_MAX）
 const NAME_MAX = 60

@@ -117,7 +117,9 @@ final class MigratorTest extends TestCase
         try {
             $prev = ini_set('error_log', '/dev/null');
             try {
-                $this->migrator(0)->run();
+                $this->migrator(0)->run(function (): void {
+                    $this->fail('ロックを取れないときは、続きの処理（汎用の定義を合わせる）も行わない');
+                });
                 $this->fail('ロックを取れないので MigrationError が出るはず');
             } catch (MigrationError) {
             } finally {
@@ -128,6 +130,36 @@ final class MigratorTest extends TestCase
         }
         $this->assertFalse(TestDb::tableExists($this->pdo, 't_a'));
         $this->assertSame(['0001_a.sql'], $this->migrator()->run());
+    }
+
+    public function testThenRunsInsideTheLock(): void
+    {
+        $this->put('0001_a.sql', 'CREATE TABLE t_a (id INT PRIMARY KEY)');
+        $other = TestDb::connect();
+        $seen = null;
+        $this->assertSame(['0001_a.sql'], $this->migrator()->run(function () use ($other, &$seen): void {
+            $seen = [
+                TestDb::tableExists($this->pdo, 't_a'),
+                (int) $other->query("SELECT IS_FREE_LOCK('connections_migrate')")->fetchColumn(),
+            ];
+        }));
+        // SQL の適用の後で、ロックを持ったまま呼ばれる
+        $this->assertSame([true, 0], $seen);
+        $this->assertSame(1, (int) $other->query("SELECT IS_FREE_LOCK('connections_migrate')")->fetchColumn());
+    }
+
+    public function testLockIsReleasedWhenThenThrows(): void
+    {
+        $this->put('0001_a.sql', 'CREATE TABLE t_a (id INT PRIMARY KEY)');
+        try {
+            $this->migrator()->run(fn () => throw new \DomainException('合わせられない'));
+            $this->fail('例外がそのまま出るはず');
+        } catch (\DomainException $e) {
+            $this->assertSame('合わせられない', $e->getMessage());
+        }
+        $other = TestDb::connect();
+        $this->assertSame(1, (int) $other->query("SELECT IS_FREE_LOCK('connections_migrate')")->fetchColumn());
+        $this->assertTrue(TestDb::tableExists($this->pdo, 't_a'));
     }
 
     public function testMissingDirectoryThrows(): void

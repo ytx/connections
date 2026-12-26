@@ -1,8 +1,7 @@
-import type { Direction, Kind } from './types'
+import type { Kind, Source } from './types'
 
 const KIND_LABELS: Record<Kind, string> = { device: '機器', cable: 'ケーブル', adapter: 'アダプタ' }
 const GENDER_LABELS: Record<string, string> = { male: 'オス', female: 'メス' }
-const DIRECTION_LABELS: Record<Direction, string> = { none: '指定なし', in: '入力', out: '出力' }
 
 export function kindLabel(kind: Kind): string {
   return KIND_LABELS[kind]
@@ -13,16 +12,24 @@ export function genderLabel(gender: string): string {
   return Object.hasOwn(GENDER_LABELS, gender) ? GENDER_LABELS[gender] : gender
 }
 
-export function directionLabel(direction: Direction): string {
-  return DIRECTION_LABELS[direction]
-}
-
-// 定義の名前。メーカー、型番、製品名のうち、空でないものを空白でつなぐ
+// 定義の名前。メーカー、型番、製品名のうち、空でないものを空白でつなぐ（製品名が空なら「メーカー 型番」）
 export function titleOf({ maker, model, name }: { maker: string; model: string; name: string }): string {
   return [maker, model, name]
     .map((s) => s.trim())
     .filter((s) => s !== '')
     .join(' ')
+}
+
+// 汎用の定義から取り込んだ定義の、題名の後に付ける印（同じ名前の、自分で登録した定義と見分けるため）。
+// 取り込み元が隠された・消されたときは、source が null なので付かない
+export function genericMark({ source }: { source: Source | null }): string {
+  return source?.generic ? '（汎用）' : ''
+}
+
+// 製品名だけを単独で出す所の名前。製品名が空なら、型番（メーカーは足さない。設計書 5.2）
+export function definitionName({ model, name }: { model: string; name: string }): string {
+  const n = name.trim()
+  return n !== '' ? n : model.trim()
 }
 
 export function formatCm(n: number | null): string {

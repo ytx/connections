@@ -5,6 +5,7 @@ namespace Tests\Places;
 
 use App\Definitions\DefinitionInput;
 use App\Definitions\Definitions;
+use App\Definitions\KindInUse;
 use App\Definitions\PortInUse;
 use App\Places\Connections;
 use App\Places\Items;
@@ -253,6 +254,170 @@ final class InUseTest extends PlaceCase
         $this->assertSame(200, $copy->status);
         $this->assertNull($copy->body['definition']['source']);
         $this->assertSame(3, count($copy->body['definition']['ports']));
+    }
+
+    /** 定義の種類を変える PUT（ほかは、読んだ内容のまま） */
+    private function putKind(int $definitionId, string $kind): \App\Http\Response
+    {
+        $res = $this->call('GET', "/definitions/$definitionId", null, $this->a['cookies']);
+        $this->assertSame(200, $res->status);
+        $d = $res->body['definition'];
+        $body = array_intersect_key($d, array_flip([...DefinitionInput::FIELDS, 'version']));
+        $body['ports'] = $d['ports'];
+        $body['kind'] = $kind;
+        return $this->call('PUT', "/definitions/$definitionId", $body, $this->a['cookies']);
+    }
+
+    public function testKindBetweenDeviceAndAdapterCanChangeWithItems(): void
+    {
+        $res = $this->putKind($this->tv['id'], 'adapter');
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame('adapter', $res->body['definition']['kind']);
+        $this->assertSame(2, $res->body['definition']['version']);
+        $res = $this->putKind($this->tv['id'], 'device');
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame('device', $res->body['definition']['kind']);
+    }
+
+    public function testKindToCableIsRefusedWithItems(): void
+    {
+        $before = $this->snapshot();
+        $this->clock->advance(60);
+        $res = $this->putKind($this->tv['id'], 'cable');
+        $this->assertError($res, 409, 'KIND_IN_USE');
+        $this->assertSame('この定義の実物があるので、ケーブルと、ほかの種類の間では変えられません', $res->body['error']['message']);
+        // 定義の行もポートも（版番号も）変わらない
+        $this->assertSame($before, $this->snapshot());
+        $this->assertSame(1, $this->detail()['version']);
+        $this->assertSame('device', $this->detail()['kind']);
+    }
+
+    public function testKindFromCableIsRefusedWithItems(): void
+    {
+        $cable = $this->definitionWith($this->a['cookies'], 'cable', [['hdmi', 'male'], ['hdmi', 'male']], 'ケーブル');
+        $this->item($this->a['cookies'], $this->place['id'], $cable['id']);
+        $before = $this->snapshot();
+        foreach (['device', 'adapter'] as $kind) {
+            $res = $this->putKind($cable['id'], $kind);
+            $this->assertError($res, 409, 'KIND_IN_USE');
+        }
+        $this->assertSame($before, $this->snapshot());
+    }
+
+    public function testKindCanChangeFreelyWithoutItems(): void
+    {
+        $def = $this->definitionWith($this->a['cookies'], 'device', [['hdmi', 'female']], '未使用');
+        foreach (['cable', 'adapter', 'cable', 'device', 'adapter'] as $i => $kind) {
+            $res = $this->putKind($def['id'], $kind);
+            $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+            $this->assertSame($kind, $res->body['definition']['kind']);
+            $this->assertSame($i + 2, $res->body['definition']['version']);
+        }
+        // 実物を消せば、ケーブルに変えられる
+        $this->assertSame(200, $this->call('DELETE', "/items/{$this->t['id']}", null, $this->a['cookies'])->status);
+        $res = $this->putKind($this->tv['id'], 'cable');
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame('cable', $res->body['definition']['kind']);
+    }
+
+    public function testMergeChangingKindToCableIsRefusedWithItems(): void
+    {
+        $theirs = $this->create($this->b['cookies'], ['kind' => 'cable', 'name' => 'ケーブル', 'ports' => []]);
+        $theirAdapter = $this->create($this->b['cookies'], ['kind' => 'adapter', 'name' => 'アダプタ', 'ports' => []]);
+        $before = $this->snapshot();
+        $this->clock->advance(60);
+        $merge = fn (array $other, int $version): \App\Http\Response => $this->call('POST', "/definitions/{$this->tv['id']}/merge", [
+            'version' => $version, 'other_id' => $other['id'], 'other_version' => $other['version'],
+            'fields' => ['kind'], 'add_ports' => [], 'update_ports' => [], 'remove_ports' => [],
+        ], $this->a['cookies']);
+
+        $res = $merge($theirs, 1);
+        $this->assertError($res, 409, 'KIND_IN_USE');
+        $this->assertSame('この定義の実物があるので、ケーブルと、ほかの種類の間では変えられません', $res->body['error']['message']);
+        $this->assertSame($before, $this->snapshot());
+
+        // 機器からアダプタへは、取り込める
+        $res = $merge($theirAdapter, 1);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame('adapter', $res->body['definition']['kind']);
+    }
+
+    /** 名前の無いポートは、名前を作らずに「名前のないポート N 個」とまとめる */
+    public function testPortInUseMessageCountsUnnamedPorts(): void
+    {
+        $c = $this->a['cookies'];
+        $def = $this->create($c, ['kind' => 'device', 'name' => '切替器', 'ports' => [
+            ['label' => '', 'shape' => 'hdmi', 'gender' => 'female', 'standard' => '', 'direction' => 'in'],
+            ['label' => 'HDMI 1', 'shape' => 'hdmi', 'gender' => 'female', 'standard' => '', 'direction' => 'in'],
+            ['label' => '', 'shape' => 'hdmi', 'gender' => 'female', 'standard' => '', 'direction' => 'in'],
+            ['label' => '', 'shape' => 'hdmi', 'gender' => 'female', 'standard' => '', 'direction' => 'in'],
+        ]]);
+        $ports = $this->portRowIds($def['id']);
+        $box = $this->item($c, $this->place['id'], $def['id']);
+        // 4 つ目は使わない
+        foreach ([0, 1, 2] as $i) {
+            $stick = $this->item($c, $this->place['id'], $this->stickDef);
+            $this->assertSame(201, $this->connect($c, $this->place['id'], [$box['id'], $ports[$i]], [$stick['id'], $this->stickPort])->status);
+        }
+        $put = function (array $keep, array $over = []) use ($def, $c): \App\Http\Response {
+            $d = $this->call('GET', "/definitions/{$def['id']}", null, $c)->body['definition'];
+            $body = array_intersect_key($d, array_flip([...DefinitionInput::FIELDS, 'version']));
+            $body['ports'] = [];
+            foreach ($keep as $i) {
+                $body['ports'][] = array_replace($d['ports'][$i], $over[$i] ?? []);
+            }
+            return $this->call('PUT', "/definitions/{$def['id']}", $body, $c);
+        };
+
+        $res = $put([3]);
+        $this->assertError($res, 409, 'PORT_IN_USE');
+        $this->assertSame('結線で使っているポートは消せません（HDMI 1、名前のないポート 2 個）', $res->body['error']['message']);
+
+        $res = $put([1, 3]);
+        $this->assertError($res, 409, 'PORT_IN_USE');
+        $this->assertSame('結線で使っているポートは消せません（名前のないポート 2 個）', $res->body['error']['message']);
+
+        $res = $put([0, 1, 3]);
+        $this->assertError($res, 409, 'PORT_IN_USE');
+        $this->assertSame('結線で使っているポートは消せません（名前のないポート 1 個）', $res->body['error']['message']);
+
+        // 名前を消す（ポートは残す）ことは、使っていてもできる
+        $res = $put([0, 1, 2, 3], [1 => ['label' => '']]);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame(['', '', '', ''], array_column($res->body['definition']['ports'], 'label'));
+    }
+
+    /**
+     * 種類を変えるときの順は、定義の行の FOR UPDATE → ポートの行の FOR UPDATE → 実物の数の読み。
+     * 場所の行には触れない
+     */
+    public function testReplaceChangingKindLocksBeforeCountingItems(): void
+    {
+        $d = $this->detail();
+        $body = array_intersect_key($d, array_flip(DefinitionInput::FIELDS));
+        $body['ports'] = $d['ports'];
+        $body['kind'] = 'cable';
+        $input = DefinitionInput::parse($body);
+        $before = $this->snapshot();
+        $second = RecordingPdo::open();
+        $defs = self::recordingDefinitions($second, $this->clock->closure());
+
+        $second->sqls = [];
+        try {
+            $defs->replace($this->tv['id'], 1, $input);
+            $this->fail('KindInUse が投げられない');
+        } catch (KindInUse) {
+        }
+        $inTransaction = self::afterBegin($second);
+        $this->assertCount(3, $inTransaction, implode("\n", $inTransaction));
+        $this->assertMatchesRegularExpression('/\ASELECT \* FROM definitions WHERE id = \? FOR UPDATE\z/', $inTransaction[0]);
+        $this->assertMatchesRegularExpression('/FROM definition_ports WHERE definition_id = \? .*FOR UPDATE\z/', $inTransaction[1]);
+        $this->assertMatchesRegularExpression('/\ASELECT COUNT\(\*\) FROM items WHERE definition_id = \?\z/', $inTransaction[2]);
+        foreach ($second->sqls as $sql) {
+            $this->assertStringNotContainsString('places', $sql);
+        }
+        $this->assertSame($before, $this->snapshot());
+        $this->assertFalse($second->inTransaction());
     }
 
     /** 2 本目の接続の Definitions（送った文を覚える） */

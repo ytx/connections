@@ -274,7 +274,7 @@ test('家具を動かすと、上の実物も動き、床の実物は動かな�
 
 test('結線図でつないだケーブルの長さと直線距離。遠いと「足りないかもしれません」。高さで距離が変わる', async ({ page, signIn }) => {
   await signIn(page)
-  const [pcDef, monitorDef] = await Promise.all([PC, MONITOR, HDMI_CABLE].map((d) => createDefinition(page, d)))
+  const [pcDef, monitorDef] = await Promise.all([PC, MONITOR].map((d) => createDefinition(page, d)))
   const placeId = await createPlace(page, '自宅')
   const roomId = await createRoom(page, placeId, '書斎', 400, 300)
   const pc = await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
@@ -283,17 +283,14 @@ test('結線図でつないだケーブルの長さと直線距離。遠いと�
   await placeItem(page, pc.item.id, { room_id: roomId, x_cm: 100, y_cm: 150, height_cm: 72 })
   await placeItem(page, monitor.item.id, { room_id: roomId, x_cm: 200, y_cm: 150 })
 
-  // 結線図で、2 m のケーブルでつなぐ
+  // 結線図で引いてつなぐ（汎用の HDMI ケーブルが入る）。つないだ線は、左のパネルの「選択」のタブに出る。長さを 2 m にする
   await page.goto(`/places/${placeId}`)
   await expect(diagram(page).getByRole('group', { name: /^機器: / })).toHaveCount(2)
   await dragIn(page, diagram(page), freePort(box(page, '機器: PC'), 'HDMI 出力'), freePort(box(page, '機器: モニター'), 'HDMI 入力'))
-  // つなぎ方を選ぶ欄は、左のパネルの「選択」のタブに出る（結線図の画面の構成。区切り 7）
-  const dialog = page.getByRole('region', { name: 'つなぎ方を選ぶ' })
-  await dialog
-    .getByRole('group', { name: '自分のケーブルの定義から、新しく置く' })
-    .getByRole('button', { name: 'HDMI ケーブル', exact: true })
-    .click()
-  await expect(dialog).toHaveCount(0)
+  const chosen = page.getByRole('region', { name: '選んだもの' })
+  await expect(chosen.getByRole('heading', { name: 'ケーブル: HDMI ケーブル' })).toBeVisible()
+  await chosen.getByRole('textbox', { name: '長さ（cm）' }).fill('200')
+  await chosen.getByRole('button', { name: '保存する' }).click()
   await expect(line(page, 'PC の HDMI 出力 — モニター の HDMI 入力（ケーブル: HDMI ケーブル（2 m））')).toBeAttached()
 
   // 帯の「配置図」で、部屋の配置図へ（部屋が 1 つなので、その部屋）→ 線のラベルに長さと直線距離。足りる

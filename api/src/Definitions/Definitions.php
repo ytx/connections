@@ -12,7 +12,8 @@ use App\Places\Items;
  * 消せないものの決まり（外部キーは CASCADE のまま。退会が、利用者の行を消して連鎖で全部を消せるように、アプリで守る）
  * - 結線で使っているポートは、保存でも取り込みでも消せない（writeContent が PortInUse を投げる）。
  * - 実物がある定義は消せない（delete が DefinitionInUse を投げる）。
- * - どちらも、トランザクションの最初の文で定義の行を FOR UPDATE で押さえ（保存では、続けてポートの行も FOR UPDATE）、
+ * - 実物がある定義は、ケーブルへ、またはケーブルから種類を変えられない（replace が KindInUse を投げる）。
+ * - いずれも、トランザクションの最初の文で定義の行を FOR UPDATE で押さえ（保存では、続けてポートの行も FOR UPDATE）、
  *   その後に、使っているかを読む。その前に、トランザクションの中でロックなしで読まない
  *   （REPEATABLE READ では、最初のロックなしの読みの時点で、見える内容が決まる）。
  *   結線を作る処理はポートの行を、実物を作る処理は定義の行を FOR SHARE で押さえるので、ここで順に並ぶ。
@@ -20,8 +21,8 @@ use App\Places\Items;
  *
  * @phpstan-import-type Input from DefinitionInput
  * @phpstan-type RowPort array{id:int, port_key:string, label:string, shape:string, gender:string, standard:string, direction:string}
- * @phpstan-type Row array{id:int, owner_id:int, kind:string, maker:string, model:string, name:string, purchase_url:?string, manual_url:?string, memo:string, width_cm:?float, depth_cm:?float, height_cm:?float, cable_length_cm:?float, version:int, source_definition_id:?int, source_version:?int, import_count:int, hidden:bool, updated_at:string, ports:list<RowPort>}
- * @phpstan-type ListRow array{id:int, owner_id:int, kind:string, maker:string, model:string, name:string, version:int, source_definition_id:?int, source_version:?int, import_count:int, hidden:bool, updated_at:string, port_count:int}
+ * @phpstan-type Row array{id:int, owner_id:int, kind:string, maker:string, model:string, name:string, purchase_url:?string, manual_url:?string, memo:string, width_cm:?float, depth_cm:?float, height_cm:?float, cable_length_cm:?float, version:int, source_definition_id:?int, source_version:?int, import_count:int, hidden:bool, generic:bool, updated_at:string, ports:list<RowPort>}
+ * @phpstan-type ListRow array{id:int, owner_id:int, kind:string, maker:string, model:string, name:string, version:int, source_definition_id:?int, source_version:?int, import_count:int, hidden:bool, generic:bool, updated_at:string, port_count:int}
  */
 final class Definitions
 {
@@ -31,7 +32,7 @@ final class Definitions
 
     /** 一覧に使う列（ポートの数を含む） */
     private const LIST_COLUMNS = 'd.id, d.owner_id, d.kind, d.maker, d.model, d.name, d.version, d.source_definition_id, d.source_version,
-        d.import_count, d.hidden_at, d.updated_at,
+        d.import_count, d.hidden_at, d.generic_key, d.updated_at,
         (SELECT COUNT(*) FROM definition_ports p WHERE p.definition_id = d.id) AS port_count';
 
     /**
@@ -71,6 +72,71 @@ final class Definitions
     }
 
     /**
+     * 汎用の定義を作る（GenericCatalog だけが使う）。持ち主は汎用の持ち主。上限の検査は create と同じ
+     *
+     * @param Input $input ポートは port_key を持つ（一覧のファイルの固定の値）
+     * @return int 新しい定義の id
+     * @throws TooManyDefinitions
+     */
+    public function createGeneric(int $ownerId, string $genericKey, array $input): int
+    {
+        return $this->transaction(function () use ($ownerId, $genericKey, $input): int {
+            $this->lockOwnerUnderLimit($ownerId);
+            return $this->insert($ownerId, $input, null, null, $genericKey);
+        });
+    }
+
+    /**
+     * 汎用の定義を、隠す、または隠すのをやめる。版番号と updated_at は変えない。
+     * 隠しても消さないので、写しと、その実物は壊れない（写しからは、取り込み元が見えなくなるだけ）
+     */
+    public function setGenericHidden(int $id, bool $hidden): void
+    {
+        $this->pdo->prepare('UPDATE definitions SET hidden_at = ? WHERE id = ? AND generic_key IS NOT NULL')
+            ->execute([$hidden ? $this->now() : null, $id]);
+    }
+
+    /**
+     * 汎用の定義の持ち主（users の google_sub = 'app:generic' の行。0019 が入れる）の id
+     *
+     * @throws \RuntimeException 行が無い
+     */
+    public function genericOwnerId(): int
+    {
+        $st = $this->pdo->prepare('SELECT id FROM users WHERE google_sub = ?');
+        $st->execute([GenericCatalog::OWNER_SUB]);
+        $id = $st->fetchColumn();
+        if ($id === false) {
+            throw new \RuntimeException('汎用の定義の持ち主の行がありません');
+        }
+        return (int) $id;
+    }
+
+    /**
+     * 自動ではさむ候補の、汎用のケーブル。隠されていない、種類がケーブル、ポートが 2 個のもの。generic_key の順。
+     * ポートは並びの順（position、id）
+     *
+     * @return list<array{id:int, generic_key:string, ports:array{0:array{shape:string, gender:string}, 1:array{shape:string, gender:string}}}>
+     */
+    public function genericCables(): array
+    {
+        $st = $this->pdo->query(
+            "SELECT d.id, d.generic_key, p.shape, p.gender FROM definitions d JOIN definition_ports p ON p.definition_id = d.id
+             WHERE d.generic_key IS NOT NULL AND d.hidden_at IS NULL AND d.kind = 'cable'
+               AND (SELECT COUNT(*) FROM definition_ports c WHERE c.definition_id = d.id) = 2
+             ORDER BY d.generic_key, p.position, p.id"
+        );
+        $out = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+            $key = (string) $r['generic_key'];
+            $out[$key] ??= ['id' => (int) $r['id'], 'generic_key' => $key, 'ports' => []];
+            $out[$key]['ports'][] = ['shape' => (string) $r['shape'], 'gender' => (string) $r['gender']];
+        }
+        /** @var list<array{id:int, generic_key:string, ports:array{0:array{shape:string, gender:string}, 1:array{shape:string, gender:string}}}> */
+        return array_values($out);
+    }
+
+    /**
      * ほかの人の定義の写しを作る。元の内容と版番号は、元の行をロックした後に読む
      * （写しの内容と、覚える版番号を、同じ時点のものにする）。
      * 自分の定義かどうかは、呼ぶ側が確かめる。
@@ -83,16 +149,98 @@ final class Definitions
     {
         return $this->transaction(function () use ($ownerId, $sourceId): int {
             $this->lockOwnerUnderLimit($ownerId);
-            // 元の定義を、写しを作り終えるまでロックする（ロックの順は、自分の users の行 → 元の定義）。
-            // 読んだ後に直された・消された・隠された元から、写しを作らない
-            $source = $this->load($sourceId, true);
-            if ($source === null || $source['hidden']) {
-                throw new SourceUnavailable('元の定義がありません');
-            }
-            $id = $this->insert($ownerId, DefinitionDiff::inputOf($source), $sourceId, $source['version']);
-            $this->pdo->prepare('UPDATE definitions SET import_count = import_count + 1 WHERE id = ?')->execute([$sourceId]);
-            return $id;
+            return $this->insertCopy($ownerId, $sourceId);
         });
+    }
+
+    /**
+     * 線を引いたときにはさむ、汎用のケーブルの写し。自分の定義のうち、取り込み元がその定義で、種類がケーブル、
+     * ポートが 2 個のものがあれば、いちばん古いもの。無ければ、写しを作る（createCopy と同じ。取り込まれた回数も 1 増える）。
+     * 場所のトランザクションの外で呼ぶ（ロックの順は、自分の users の行 → 元の定義。場所の行は押さえない）
+     *
+     * @return int 写しの id
+     * @throws TooManyDefinitions 写しを作るときに、持ち主の定義が、すでに上限の数ある
+     * @throws SourceUnavailable 元の定義が、無い、または隠されている
+     */
+    public function copyOfGeneric(int $ownerId, int $genericId): int
+    {
+        // ふつうは、ロックなしの読みで見つかる
+        $found = $this->fittingCopy($ownerId, $genericId);
+        if ($found !== null) {
+            return $found;
+        }
+        return $this->transaction(function () use ($ownerId, $genericId): int {
+            // 利用者の行を押さえた後に、もう一度探す（同じ人の同時の線で、写しが 2 つできないように）。
+            // 見つかれば、上限の数に達していても、それを使う
+            $this->pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$ownerId]);
+            $found = $this->fittingCopy($ownerId, $genericId);
+            if ($found !== null) {
+                return $found;
+            }
+            if ($this->countByOwner($ownerId) >= self::MAX_PER_OWNER) {
+                throw new TooManyDefinitions('定義の数が上限です');
+            }
+            return $this->insertCopy($ownerId, $genericId);
+        });
+    }
+
+    /**
+     * 自分の定義のうち、取り込み元がその定義で、種類がケーブル、ポートが 2 個で、2 つのポートの（形、オス・メス）の組が
+     * 元の定義のいまの組と同じ（順は問わない）もののうち、いちばん古いもの。名前、長さ、向きなどは見ない。ロックなしで読む
+     */
+    private function fittingCopy(int $ownerId, int $sourceId): ?int
+    {
+        $st = $this->pdo->prepare('SELECT shape, gender FROM definition_ports WHERE definition_id = ?');
+        $st->execute([$sourceId]);
+        $want = self::portPairs($st->fetchAll(\PDO::FETCH_ASSOC));
+        $st = $this->pdo->prepare(
+            "SELECT d.id, p.shape, p.gender FROM definitions d JOIN definition_ports p ON p.definition_id = d.id
+             WHERE d.owner_id = ? AND d.source_definition_id = ? AND d.kind = 'cable'
+               AND (SELECT COUNT(*) FROM definition_ports c WHERE c.definition_id = d.id) = 2
+             ORDER BY d.id"
+        );
+        $st->execute([$ownerId, $sourceId]);
+        $byCopy = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+            $byCopy[(int) $r['id']][] = $r;
+        }
+        foreach ($byCopy as $id => $ports) {
+            if (self::portPairs($ports) === $want) {
+                return $id;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * ポートの（形、オス・メス）の組を、順によらない形にしたもの
+     *
+     * @param list<array<string,mixed>> $ports
+     * @return list<string>
+     */
+    private static function portPairs(array $ports): array
+    {
+        $pairs = array_map(static fn (array $p): string => $p['shape'] . "\0" . $p['gender'], $ports);
+        sort($pairs);
+        return $pairs;
+    }
+
+    /**
+     * 写しを作る。持ち主の行を FOR UPDATE で押さえ、数を確かめた後に、同じトランザクションの中で呼ぶ
+     *
+     * @throws SourceUnavailable
+     */
+    private function insertCopy(int $ownerId, int $sourceId): int
+    {
+        // 元の定義を、写しを作り終えるまでロックする（ロックの順は、自分の users の行 → 元の定義）。
+        // 読んだ後に直された・消された・隠された元から、写しを作らない
+        $source = $this->load($sourceId, true);
+        if ($source === null || $source['hidden']) {
+            throw new SourceUnavailable('元の定義がありません');
+        }
+        $id = $this->insert($ownerId, DefinitionDiff::inputOf($source), $sourceId, $source['version']);
+        $this->pdo->prepare('UPDATE definitions SET import_count = import_count + 1 WHERE id = ?')->execute([$sourceId]);
+        return $id;
     }
 
     /**
@@ -109,11 +257,11 @@ final class Definitions
     }
 
     /** @param Input $input @return int 新しい定義の id */
-    private function insert(int $ownerId, array $input, ?int $sourceId, ?int $sourceVersion): int
+    private function insert(int $ownerId, array $input, ?int $sourceId, ?int $sourceVersion, ?string $genericKey = null): int
     {
         $now = $this->now();
-        $cols = ['owner_id', ...DefinitionInput::FIELDS, 'source_definition_id', 'source_version', 'created_at', 'updated_at'];
-        $values = [$ownerId, ...self::fieldValues($input), $sourceId, $sourceVersion, $now, $now];
+        $cols = ['owner_id', ...DefinitionInput::FIELDS, 'source_definition_id', 'source_version', 'generic_key', 'created_at', 'updated_at'];
+        $values = [$ownerId, ...self::fieldValues($input), $sourceId, $sourceVersion, $genericKey, $now, $now];
         $this->pdo->prepare(sprintf(
             'INSERT INTO definitions (%s) VALUES (%s)',
             implode(', ', $cols),
@@ -134,6 +282,7 @@ final class Definitions
      * @param Input $input
      * @return Row
      * @throws VersionConflict 版番号が違う
+     * @throws KindInUse 実物がある定義の種類を、ケーブルへ、またはケーブルから変える（何も書き換えない）
      * @throws PortInUse 消すポートが、結線で使われている（何も書き換えない）
      * @throws \OutOfBoundsException 定義が無い
      */
@@ -144,6 +293,12 @@ final class Definitions
             $current = $this->load($id, true) ?? throw new \OutOfBoundsException('定義がありません');
             if ($current['version'] !== $expectedVersion) {
                 throw new VersionConflict('版番号が違います');
+            }
+            // ケーブルの実物は配置図に置かないので、実物がある定義は、ケーブルとほかの種類の間では変えない。
+            // 実物の数は、定義の行のロックの後に読む（実物を作る処理は、定義の行を FOR SHARE で押さえる）。場所の行はロックしない
+            if ($current['kind'] !== $input['kind'] && in_array('cable', [$current['kind'], $input['kind']], true)
+                && $this->items->countOfDefinition($id) > 0) {
+                throw new KindInUse('実物があります');
             }
             if (self::content($current) !== self::content($input)) {
                 $this->writeContent($id, $current, $input);
@@ -205,6 +360,7 @@ final class Definitions
 
     /**
      * 隠されていない定義を探す。語は、すべて「メーカー 型番 名前」に含まれること。
+     * 並びは、汎用の定義が先。その後は、取り込まれた回数の多い順、新しい順。
      *
      * @param list<string> $words
      * @return array{rows:list<ListRow>, has_more:bool}
@@ -226,7 +382,7 @@ final class Definitions
         $offset = (max(1, $page) - 1) * self::CATALOG_PAGE_SIZE;
         $st = $this->pdo->prepare(
             'SELECT ' . self::LIST_COLUMNS . ' FROM definitions d WHERE ' . implode(' AND ', $where)
-            . ' ORDER BY d.import_count DESC, d.updated_at DESC, d.id DESC LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset
+            . ' ORDER BY (d.generic_key IS NULL), d.import_count DESC, d.updated_at DESC, d.id DESC LIMIT ' . (int) $limit . ' OFFSET ' . (int) $offset
         );
         $st->execute($params);
         $rows = array_map(self::listRow(...), $st->fetchAll(\PDO::FETCH_ASSOC));
@@ -234,10 +390,10 @@ final class Definitions
     }
 
     /**
-     * 取り込み元の、いまの版番号。無いもの、隠されたものは含めない
+     * 取り込み元の、いまの版番号と、汎用の定義か。無いもの、隠されたものは含めない
      *
      * @param list<int> $ids
-     * @return array<int,int> id → 版番号
+     * @return array<int,array{version:int, generic:bool}> id → 版番号と、汎用の定義か
      */
     public function latestVersions(array $ids): array
     {
@@ -246,13 +402,13 @@ final class Definitions
         }
         $ids = array_values(array_unique($ids));
         $st = $this->pdo->prepare(sprintf(
-            'SELECT id, version FROM definitions WHERE hidden_at IS NULL AND id IN (%s)',
+            'SELECT id, version, generic_key FROM definitions WHERE hidden_at IS NULL AND id IN (%s)',
             implode(', ', array_fill(0, count($ids), '?')),
         ));
         $st->execute($ids);
         $out = [];
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $r) {
-            $out[(int) $r['id']] = (int) $r['version'];
+            $out[(int) $r['id']] = ['version' => (int) $r['version'], 'generic' => $r['generic_key'] !== null];
         }
         return $out;
     }
@@ -345,6 +501,7 @@ final class Definitions
             'source_version' => $r['source_version'] === null ? null : (int) $r['source_version'],
             'import_count' => (int) $r['import_count'],
             'hidden' => $r['hidden_at'] !== null,
+            'generic' => $r['generic_key'] !== null,
             'updated_at' => self::isoTime((string) $r['updated_at']),
             'ports' => $ports,
         ];
@@ -479,6 +636,7 @@ final class Definitions
             'source_version' => $r['source_version'] === null ? null : (int) $r['source_version'],
             'import_count' => (int) $r['import_count'],
             'hidden' => $r['hidden_at'] !== null,
+            'generic' => $r['generic_key'] !== null,
             'updated_at' => self::isoTime((string) $r['updated_at']),
             'port_count' => (int) $r['port_count'],
         ];

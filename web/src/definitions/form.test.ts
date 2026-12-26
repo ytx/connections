@@ -44,12 +44,20 @@ describe('toInput', () => {
     expect(r.errors).toEqual({ width_cm: '数字で入れてください', depth_cm: '数字で入れてください' })
   })
 
-  test('製品名が空（空白だけを含む）なら誤り（サーバと同じ文）', () => {
-    for (const name of ['', '  ', '\u3000']) {
-      const r = toInput({ ...base, name })
+  test('製品名が空でも、型番があれば誤りなし', () => {
+    expect(input({ ...base, model: 'X-1', name: '' }).name).toBe('')
+  })
+
+  test('型番と製品名の両方が空（空白だけを含む）なら、製品名の欄の誤り（サーバと同じ文）', () => {
+    for (const blank of ['', '  ', '\u3000']) {
+      const r = toInput({ ...base, model: blank, name: blank })
       expect(r.ok).toBe(false)
-      if (!r.ok) expect(r.errors).toEqual({ name: '名前を入れてください' })
+      if (!r.ok) expect(r.errors).toEqual({ name: '型番か製品名の、どちらかを入れてください' })
     }
+  })
+
+  test('ポートの名前が空でも、誤りなし', () => {
+    expect(input({ ...base, ports: [row('', { shape: 'hdmi', gender: 'female', direction: 'in' })] }).ports[0].label).toBe('')
   })
 
   test('ケーブルの長さは、種類がケーブルのときだけ送る。ほかは null で、確かめない', () => {
@@ -85,6 +93,7 @@ describe('fromDetail', () => {
       updated_at: '2026-01-01T00:00:00Z',
       import_count: 0,
       mine: true,
+      generic: false,
       hidden: false,
       source: null,
       my_copy_ids: [],
@@ -108,6 +117,7 @@ describe('fromDetail', () => {
       updated_at: _u,
       import_count: _c,
       mine: _m,
+      generic: _g,
       hidden: _h,
       source: _s,
       my_copy_ids: _y,
@@ -136,7 +146,9 @@ describe('ポートの操作', () => {
     expect(once[1].key).not.toBe(once[0].key)
     expect(duplicatePort(ports, 1).map((p) => p.label)).toEqual(['HDMI 1', 'LAN', 'LAN 2'])
     expect(duplicatePort([row('USB 09')], 0)[1].label).toBe('USB 10')
-    expect(duplicatePort([row('')], 0)[1].label).toBe('2')
+    // 名前の無い行（空白だけも）は、名前を空のまま複製する（番号は portNames が付ける）
+    expect(duplicatePort([row('')], 0)[1].label).toBe('')
+    expect(duplicatePort([row('  ')], 0)[1].label).toBe('')
     // 元の配列は変えない
     expect(ports).toHaveLength(2)
   })
@@ -171,9 +183,9 @@ describe('bindPortErrors', () => {
     expect(
       bindPortErrors(
         {
-          name: '名前を入れてください',
+          name: '型番か製品名の、どちらかを入れてください',
           ports: 'ポートは 100 個までです',
-          'ports.1.label': 'ポートの名前を入れてください',
+          'ports.1.label': 'ポートの名前は 60 文字以内で入れてください',
           'ports.0': 'ポートの形が正しくありません',
           'ports.1.port_key': 'ポートの識別子が正しくありません',
           'ports.7.shape': '形を選んでください',
@@ -181,9 +193,9 @@ describe('bindPortErrors', () => {
         ports,
       ),
     ).toEqual({
-      name: '名前を入れてください',
+      name: '型番か製品名の、どちらかを入れてください',
       ports: 'ポートは 100 個までです',
-      [rowErrorKey(ports[1].key, 'label')]: 'ポートの名前を入れてください',
+      [rowErrorKey(ports[1].key, 'label')]: 'ポートの名前は 60 文字以内で入れてください',
       [rowErrorKey(ports[0].key)]: 'ポートの形が正しくありません',
       [rowErrorKey(ports[1].key)]: 'ポートの識別子が正しくありません',
       'ports.7.shape': '形を選んでください',

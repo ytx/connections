@@ -127,9 +127,11 @@ final class AuthEndpointTest extends TestCase
         $this->fail('Set-Cookie が無い');
     }
 
+    /** 行の数。users は、ログインで作られた行だけ（0019 が入れる汎用の定義の持ち主の行は数えない） */
     private function rows(string $table): int
     {
-        return (int) $this->pdo->query("SELECT COUNT(*) FROM `$table`")->fetchColumn();
+        $where = $table === 'users' ? " WHERE google_sub <> 'app:generic'" : '';
+        return (int) $this->pdo->query("SELECT COUNT(*) FROM `$table`" . $where)->fetchColumn();
     }
 
     private function assertError(Response $res, int $status, string $code): void
@@ -263,11 +265,11 @@ final class AuthEndpointTest extends TestCase
         $k = $this->kernel(['auth' => ['allowed_emails' => 'Owner@Example.com , second@example.com']]);
         $ok = $this->google($k, $this->token(['email' => 'owner@example.com']));
         $this->assertSame(200, $ok->status);
-        $this->pdo->exec('DELETE FROM users');
+        $this->pdo->exec("DELETE FROM users WHERE google_sub <> 'app:generic'");
         $this->assertSame(0, $this->rows('users'));
         $ok2 = $this->google($k, $this->token(['email' => 'Second@example.com', 'sub' => '2']));
         $this->assertSame(200, $ok2->status);
-        $this->pdo->exec('DELETE FROM users');
+        $this->pdo->exec("DELETE FROM users WHERE google_sub <> 'app:generic'");
         $res = $this->google($k, $this->token(['email' => 'third@example.com', 'sub' => '3']));
         $this->assertError($res, 403, 'NOT_ALLOWED');
         $this->assertSame([], $res->cookies);
@@ -387,6 +389,47 @@ final class AuthEndpointTest extends TestCase
         $this->assertSame(1, $this->rows('sessions'));
     }
 
+    /** @return array<string,mixed> 汎用の定義の持ち主の行 */
+    private function appUser(): array
+    {
+        $row = $this->pdo->query("SELECT id, email, name, picture_url, created_at, last_login_at FROM users WHERE google_sub = 'app:generic'")->fetch(\PDO::FETCH_ASSOC);
+        $this->assertIsArray($row);
+        return $row;
+    }
+
+    public function testGoogleLoginRejectsAppAndDevSubs(): void
+    {
+        $k = $this->kernel();
+        $before = $this->appUser();
+        $this->clock->advance(60);
+        foreach (['app:generic', 'app:other', 'dev:owner@example.com', 'dev:'] as $sub) {
+            $res = $this->google($k, $this->token(['sub' => $sub]));
+            $this->assertError($res, 401, 'INVALID_CREDENTIAL');
+            $this->assertSame('ログインできませんでした', $res->body['error']['message']);
+            $this->assertSame([], $res->cookies);
+        }
+        // 汎用の持ち主の行は、メールアドレスも名前もログインの時刻も変わらない。行も増えない
+        $this->assertSame($before, $this->appUser());
+        $this->assertSame(0, $this->rows('users'));
+        $this->assertSame(0, $this->rows('sessions'));
+        // ふつうの sub（数字の列）は、これまでどおり通る
+        $this->assertSame(200, $this->google($k, $this->token(['sub' => '109876543210987654321']))->status);
+        $this->assertSame(1, $this->rows('users'));
+    }
+
+    public function testDevLoginCannotBecomeTheGenericOwner(): void
+    {
+        $k = $this->kernel();
+        $before = $this->appUser();
+        $res = $this->dev($k, 'app:generic@example.com', 'アプリ');
+        $this->assertSame(200, $res->status);
+        $this->assertNotSame((int) $before['id'], $res->body['user']['id']);
+        $this->assertSame($before, $this->appUser());
+        $sub = $this->pdo->prepare('SELECT google_sub FROM users WHERE id = ?');
+        $sub->execute([$res->body['user']['id']]);
+        $this->assertSame('dev:app:generic@example.com', $sub->fetchColumn());
+    }
+
     private function dev(Kernel $k, mixed $email, mixed $name, array $cookies = []): Response
     {
         return $k->handle($this->req('POST', '/auth/dev-login', json_encode(['email' => $email, 'name' => $name]), $cookies));
@@ -400,7 +443,7 @@ final class AuthEndpointTest extends TestCase
         $this->assertSame('User@Example.com', $res->body['user']['email']);
         $this->assertSame('テスト', $res->body['user']['name']);
         $this->assertNotNull($this->me($k, $this->tokenOf($res))->body['user']);
-        $sub = $this->pdo->query('SELECT google_sub FROM users')->fetchColumn();
+        $sub = $this->pdo->query("SELECT google_sub FROM users WHERE google_sub <> 'app:generic'")->fetchColumn();
         $this->assertSame('dev:user@example.com', $sub);
         // 絞り込みは dev-login にも掛かる
         $k2 = $this->kernel(['auth' => ['allowed_emails' => 'only@example.com']]);

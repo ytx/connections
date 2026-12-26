@@ -36,11 +36,33 @@ describe('DefinitionPage', () => {
     expect(rows[1]).toHaveTextContent('USB-C')
     expect(rows[1]).toHaveTextContent('メス')
     expect(rows[1]).toHaveTextContent('USB 3.2 Gen 2')
-    // 向き（指定なしは「—」）
+    // 向き（形に合った言葉。USB-C の in は「デバイス」。指定なしは「—」）
     const cellsOf = (row: HTMLElement) => within(row).getAllByRole('cell').map((c) => c.textContent)
     expect(within(rows[0]).getAllByRole('columnheader').map((c) => c.textContent)).toEqual(['表示名', '形', 'オスとメス', '向き', '規格'])
-    expect(cellsOf(rows[1])).toEqual(['入力', 'USB-C', 'メス', '入力', 'USB 3.2 Gen 2'])
+    expect(cellsOf(rows[1])).toEqual(['入力', 'USB-C', 'メス', 'デバイス', 'USB 3.2 Gen 2'])
     expect(cellsOf(rows[2])).toEqual(['出力 1', 'USB-A', 'メス', '—', '—'])
+  })
+
+  test('製品名が空なら、見出しは「メーカー 型番」、製品名の欄は型番。名前の無いポートは、作った名前。向きは形に合った言葉', async () => {
+    const ports = [
+      { port_key: '1111111111111111', label: '', shape: 'hdmi', gender: 'female', standard: '', direction: 'in' as const },
+      { port_key: '2222222222222222', label: '', shape: 'hdmi', gender: 'female', standard: '', direction: 'in' as const },
+      { port_key: '3333333333333333', label: '', shape: 'ac', gender: 'male', standard: '', direction: 'in' as const },
+      { port_key: '4444444444444444', label: '', shape: 'usb-a', gender: 'female', standard: '', direction: 'out' as const },
+    ]
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ name: '', ports }) }) })
+    renderPage()
+    expect(await screen.findByRole('heading', { level: 1, name: 'メーカー X-1' })).toBeInTheDocument()
+    const nameRow = screen.getByText('製品名', { selector: 'dt' }).parentElement as HTMLElement
+    expect(within(nameRow).getByRole('definition')).toHaveTextContent('X-1')
+    const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1)
+    const cells = rows.map((row) => within(row).getAllByRole('cell').map((c) => c.textContent))
+    expect(cells.map((c) => [c[0], c[3]])).toEqual([
+      ['HDMI 入力 1', '入力'],
+      ['HDMI 入力 2', '入力'],
+      ['AC（コンセント） 受電', '受電'],
+      ['USB-A ホスト', 'ホスト'],
+    ])
   })
 
   test('ほかの人の定義なら、「変更する」も「削除する」も出ない', async () => {
@@ -49,6 +71,25 @@ describe('DefinitionPage', () => {
     await screen.findByRole('heading', { level: 1, name: 'メーカー X-1 USB ハブ' })
     expect(screen.queryByRole('link', { name: '変更する' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '削除する' })).not.toBeInTheDocument()
+  })
+
+  test('汎用の定義なら、見出しの下に「汎用」の印と「取り込む」。ほかの人の定義には印を出さない', async () => {
+    stubApi({
+      'GET /api/definitions/1': () =>
+        json({ definition: detailOf({ mine: false, generic: true, maker: '', model: '', name: 'HDMI ケーブル', item_count: null }) }),
+    })
+    renderPage()
+    await screen.findByRole('heading', { level: 1, name: 'HDMI ケーブル' })
+    expect(screen.getByText('汎用', { exact: true })).toHaveClass('badge')
+    expect(screen.getByRole('button', { name: '取り込む' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '変更する' })).not.toBeInTheDocument()
+  })
+
+  test('ふつうの定義には「汎用」の印を出さない', async () => {
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false }) }) })
+    renderPage()
+    await screen.findByRole('heading', { level: 1, name: 'メーカー X-1 USB ハブ' })
+    expect(screen.queryByText('汎用', { exact: true })).not.toBeInTheDocument()
   })
 
   test('http(s) で始まらないリンクは、リンクにせず文字で出す。メモのタグも文字で出す', async () => {
@@ -141,8 +182,8 @@ describe('DefinitionPage', () => {
   test('ほかの人の定義で「取り込む」を押すと、写しを作り、その表示へ移る', async () => {
     const calls = stubApi({
       'GET /api/definitions/1': () => json({ definition: detailOf({ mine: false }) }),
-      'POST /api/definitions/1/copy': () => json({ definition: detailOf({ id: 20, name: '写し', source: { id: 1, version: 3, latest_version: 3, has_update: false } }) }, 201),
-      'GET /api/definitions/20': () => json({ definition: detailOf({ id: 20, name: '写し', source: { id: 1, version: 3, latest_version: 3, has_update: false } }) }),
+      'POST /api/definitions/1/copy': () => json({ definition: detailOf({ id: 20, name: '写し', source: { id: 1, version: 3, latest_version: 3, has_update: false, generic: false } }) }, 201),
+      'GET /api/definitions/20': () => json({ definition: detailOf({ id: 20, name: '写し', source: { id: 1, version: 3, latest_version: 3, has_update: false, generic: false } }) }),
     })
     const r = renderPage()
     r.client.setQueryData(['definitions', 'catalog', { q: '', kind: '', page: 1 }], { definitions: [], page: 1, has_more: false })
@@ -218,7 +259,7 @@ describe('DefinitionPage', () => {
   test('自分の定義で、取り込み元に更新があれば、「取り込み元」と「更新があります」と、差分へのリンク', async () => {
     stubApi({
       'GET /api/definitions/1': () =>
-        json({ definition: detailOf({ source: { id: 9, version: 2, latest_version: 3, has_update: true } }) }),
+        json({ definition: detailOf({ source: { id: 9, version: 2, latest_version: 3, has_update: true, generic: false } }) }),
     })
     renderPage()
     const region = await screen.findByRole('region', { name: '取り込み元' })
@@ -232,7 +273,7 @@ describe('DefinitionPage', () => {
   test('取り込み元に更新が無ければ、「更新があります」は出ない', async () => {
     stubApi({
       'GET /api/definitions/1': () =>
-        json({ definition: detailOf({ source: { id: 9, version: 3, latest_version: 3, has_update: false } }) }),
+        json({ definition: detailOf({ source: { id: 9, version: 3, latest_version: 3, has_update: false, generic: false } }) }),
     })
     renderPage()
     const region = await screen.findByRole('region', { name: '取り込み元' })
