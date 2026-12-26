@@ -15,7 +15,7 @@ export function renderWithActions(graph: Graph, ui: (actions: DiagramActions) =>
     return (
       <>
         {ui(actions)}
-        <output aria-label="知らせ">{actions.notice.join('\n')}</output>
+        <output aria-label="知らせ">{actions.notice.map((n) => n.text).join('\n')}</output>
         <output aria-label="ページの誤り">{actions.message ?? ''}</output>
       </>
     )

@@ -4,10 +4,12 @@ import { failure, json, signedIn, stubApi } from '../../test/definitions'
 import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition } from '../../test/places'
 import { renderWithProviders } from '../../test/render'
 import { definitionKeys } from '../../definitions/api'
-import type { Graph } from '../types'
+import type { Graph, GraphDefinition } from '../types'
 import { toDiagram } from './model'
 import { GENDER_NOTICE } from './notices'
-import { JOINED_KEPT_TEXT, useDiagramActions, type DiagramActions } from './useDiagramActions'
+import { JOINED_KEPT_TEXT, TOO_MANY_ITEMS_TEXT, TOO_MANY_JOIN_TEXT, useDiagramActions, type DiagramActions } from './useDiagramActions'
+import type { Family } from '../families'
+import { useState } from 'react'
 
 // 1 PC、2 モニター、3 予備の PC、4 ケーブル（1 と 2 のあいだ。線 k4）、5 空いているケーブル。
 // 結線 1、2 はケーブル 4 をはさむ。結線 3 は直接（予備の PC の LAN − モニターの USB-C。線 c3）
@@ -24,16 +26,21 @@ const { lines } = toDiagram(graph, 1)
 const cableLine = () => lines.find((l) => l.key === 'k4')!
 const directLine = () => lines.find((l) => l.key === 'c3')!
 
-function renderActions(handlers: Record<string, (body: unknown) => Response | Promise<Response>>, g: Graph = graph) {
+// g：はじめの graph。only：種類で絞っている仲間。setGraph で、取り直した後の graph に替えられる
+function renderActions(handlers: Record<string, (body: unknown) => Response | Promise<Response>>, g: Graph = graph, only: Family | null = null) {
   const calls = stubApi(handlers)
   const refresh = vi.fn()
   const ref: { current: DiagramActions | null } = { current: null }
+  const setter: { current: (g: Graph) => void } = { current: () => {} }
   function Harness() {
-    const actions = useDiagramActions(1, 1, g, refresh, vi.fn())
+    const [current, setCurrent] = useState(g)
+    setter.current = setCurrent
+    const actions = useDiagramActions(1, 1, current, refresh, vi.fn(), only)
     ref.current = actions
     return (
       <>
-        <output aria-label="知らせ">{actions.notice.join('\n')}</output>
+        <output aria-label="知らせ">{actions.notice.map((n) => n.text).join('\n')}</output>
+        <output aria-label="知らせの種類">{actions.notice.map((n) => n.kind).join(',')}</output>
         <output aria-label="ページの誤り">{actions.message ?? ''}</output>
         <output aria-label="つないだ">{JSON.stringify(actions.joined)}</output>
       </>
@@ -45,10 +52,12 @@ function renderActions(handlers: Record<string, (body: unknown) => Response | Pr
     return ref.current
   }
   const sent = (key: string) => calls.filter((c) => c.key === key)
-  return { ...r, calls, sent, refresh, actions }
+  const setGraph = (next: Graph) => act(() => setter.current(next))
+  return { ...r, calls, sent, refresh, actions, setGraph }
 }
 
 const notices = () => screen.getByRole('status', { name: '知らせ' })
+const kinds = () => screen.getByRole('status', { name: '知らせの種類' })
 const pageError = () => screen.getByRole('status', { name: 'ページの誤り' })
 const joined = () => screen.getByRole('status', { name: 'つないだ' })
 const ends = { a: { item_id: 1, port_id: 12 }, b: { item_id: 3, port_id: 12 } }
@@ -82,6 +91,8 @@ describe('useDiagramActions：つなぐ（いつも自動）', () => {
       via: { auto: true, x: 150, y: 40 },
     })
     expect(notices()).toHaveTextContent('HDMI ケーブル をはさんでつなぎました')
+    // うまくいった知らせ（警告と分ける）
+    expect(kinds()).toHaveTextContent(/^info$/)
     expect(joined()).toHaveTextContent('[8,9]')
     expect(r.refresh).toHaveBeenCalled()
     // 汎用のケーブルの写しが、自分の定義に増えることがある（ケーブルを選ぶ一覧、定義の画面を古いままにしない）
@@ -110,6 +121,7 @@ describe('useDiagramActions：つなぐ（いつも自動）', () => {
       await r.actions().connect(ends, { x: 0, y: 0 })
     })
     expect(notices()).toHaveTextContent(GENDER_NOTICE)
+    expect(kinds()).toHaveTextContent(/^warning$/)
   })
 
   test('同じ実物で合うケーブルが無い（422）→ サーバの文を、ページの知らせの場所に。つないだ id は持たない', async () => {
@@ -124,19 +136,31 @@ describe('useDiagramActions：つなぐ（いつも自動）', () => {
     expect(joined()).toHaveTextContent('null')
   })
 
-  test('409 TOO_MANY → 実物が上限でなければ「定義は 500 個までです」、上限なら実物の文', async () => {
+  test('409 TOO_MANY → 実物と定義の、どちらの上限にも当てはまる 1 つの文（画面からは、どちらか分からない）', async () => {
+    expect(TOO_MANY_JOIN_TEXT).toBe('実物（1 つの場所に 300 個まで）か、定義（500 個まで）が上限です。どちらかを減らしてから、もう一度つないでください')
     const r = renderActions({ 'POST /api/places/1/connections': () => failure(409, 'TOO_MANY') })
     await act(async () => {
       await r.actions().connect(ends, { x: 0, y: 0 })
     })
-    expect(pageError()).toHaveTextContent('定義は 500 個までです')
+    expect(pageError()).toHaveTextContent(TOO_MANY_JOIN_TEXT)
     r.unmount()
+    // 実物が 300 個の場所でも、同じ文
     const many = graphOf({ items: Array.from({ length: 300 }, (_, i) => itemOf({ id: i + 1 })) })
     const r2 = renderActions({ 'POST /api/places/1/connections': () => failure(409, 'TOO_MANY') }, many)
     await act(async () => {
       await r2.actions().connect(ends, { x: 0, y: 0 })
     })
-    expect(pageError()).toHaveTextContent('この場所の実物は 300 個までです')
+    expect(pageError()).toHaveTextContent(TOO_MANY_JOIN_TEXT)
+  })
+
+  test('「ケーブルをはさむ」の 409 TOO_MANY は、これまでの実物の文（写しは作らないので、実物の上限だけ）', async () => {
+    const r = renderActions({ 'POST /api/connections/3/via': () => failure(409, 'TOO_MANY') })
+    let outcome
+    await act(async () => {
+      outcome = await r.actions().insertCable(directLine(), { definition_id: 3 }, { x: 0, y: 0 })
+    })
+    expect(outcome).toMatchObject({ ok: false, top: TOO_MANY_ITEMS_TEXT })
+    expect(TOO_MANY_ITEMS_TEXT).toBe('この場所の実物は 300 個までです')
   })
 
   test('409 PORT_TAKEN → これまでの文（取り直す）', async () => {
@@ -158,6 +182,7 @@ describe('useDiagramActions：つなぐ（いつも自動）', () => {
     act(() => r.actions().clearJoined(true))
     expect(joined()).toHaveTextContent('null')
     expect(notices()).toHaveTextContent(JOINED_KEPT_TEXT)
+    expect(kinds()).toHaveTextContent(/^info$/)
   })
 })
 
@@ -175,6 +200,25 @@ describe('useDiagramActions：直接つなぐに変える、ケーブルをは�
     expect(r.sent('POST /api/items/4/bypass')).toHaveLength(1)
     expect(notices()).toHaveTextContent(GENDER_NOTICE)
     expect(r.refresh).toHaveBeenCalled()
+  })
+
+  test('bypass：種類で絞っている間に、直接の線がいまの絞り込みで見えなくなるときは、取り直した後に「表示されません」', async () => {
+    const direct = connectionOf({ id: 51, a: { item_id: 1, port_id: 11 }, b: { item_id: 2, port_id: 21 } })
+    const r = renderActions({ 'POST /api/items/4/bypass': () => json({ connections: [direct], removed_item_id: 4 }) }, graph, 'video')
+    await act(async () => {
+      await r.actions().bypass(cableLine())
+    })
+    // 取り直すまでは出さない
+    expect(notices()).not.toHaveTextContent('表示されません')
+    // 取り直した graph では、両端の端子が映像の仲間でなくなっていた（ほかの画面で定義が直された）
+    const rj45 = (d: GraphDefinition, portId: number) => ({ ...d, ports: d.ports.map((p) => (p.id === portId ? { ...p, shape: 'rj45' } : p)) })
+    r.setGraph({
+      ...graph,
+      definitions: [rj45(graphDefinitionOf(), 11), rj45(monitorDefinition(), 21), cableDefinition()],
+      items: graph.items.filter((i) => i.id !== 4),
+      connections: [direct, graph.connections[2]],
+    })
+    expect(notices()).toHaveTextContent('つなぎました。いまの絞り込み（映像）では表示されません')
   })
 
   test('bypass：直接の線には送らない', async () => {

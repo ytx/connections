@@ -86,7 +86,11 @@ describe('joinedNotices（線を引いてつないだ後、ケーブルをはさ
       item: itemOf({ id: 20, definition_id: 3 }),
       definition: cableDefinition(),
     })
-    expect(joinedNotices(r, ends, graph)).toEqual(['HDMI ケーブル をはさんでつなぎました', GENDER_NOTICE])
+    // ケーブルが入った知らせは、うまくいった知らせ（info）。警告（warning）と見た目を分ける
+    expect(joinedNotices(r, ends, graph)).toEqual([
+      { text: 'HDMI ケーブル をはさんでつなぎました', kind: 'info' },
+      { text: GENDER_NOTICE, kind: 'warning' },
+    ])
   })
 
   test('item が無く、警告も無い → 何も出さない', () => {
@@ -95,6 +99,6 @@ describe('joinedNotices（線を引いてつないだ後、ケーブルをはさ
 
   test('警告つきの直接 → これまでの文だけ', () => {
     const c = connectionOf({ warning: 'gender' })
-    expect(joinedNotices(result({ connections: [c] }), ends, graph)).toEqual([GENDER_NOTICE])
+    expect(joinedNotices(result({ connections: [c] }), ends, graph)).toEqual([{ text: GENDER_NOTICE, kind: 'warning' }])
   })
 })

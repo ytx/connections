@@ -1465,7 +1465,8 @@ input[type='checkbox'] {
   overflow-wrap: anywhere;
 }
 
-/* つないだ結果の警告の知らせ */
+/* つないだ結果の知らせ。うまくいったこと（info）は、ふつうの文字と枠。警告（warning）は、赤の文字。
+   警告が 1 つでもあれば、枠も赤 */
 .diagram-notice {
   display: flex;
   flex-wrap: wrap;
@@ -1473,8 +1474,18 @@ input[type='checkbox'] {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 0.75rem;
-  color: var(--danger);
+}
+
+.diagram-notice.diagram-notice-warning {
   border-color: var(--danger);
+}
+
+.diagram-notice li.diagram-notice-info {
+  color: var(--fg);
+}
+
+.diagram-notice li.diagram-notice-warning {
+  color: var(--danger);
 }
 
 .diagram-notice ul {

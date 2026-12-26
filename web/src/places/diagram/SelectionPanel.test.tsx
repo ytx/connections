@@ -228,6 +228,20 @@ describe('SelectionPanel：ケーブルをはさむ', () => {
     expect(r.sent('POST /api/connections/3/via')[0].body).toEqual({ item_id: 6, diagram_id: 1 })
   })
 
+  test('はさめるケーブルが 0 件（空いたケーブルも、ケーブルの定義も無い）→ 文と、定義の登録へのリンク', async () => {
+    const bare = graphOf({
+      definitions: [graphDefinitionOf(), monitorDefinition()],
+      items: [itemOf({ id: 3 }), itemOf({ id: 2, definition_id: 2 })],
+      connections: [connectionOf({ id: 3, a: { item_id: 3, port_id: 12 }, b: { item_id: 2, port_id: 22 } })],
+    })
+    const r = renderPanel({ type: 'line', key: 'c3' }, {}, bare)
+    await r.user.click(screen.getByRole('button', { name: 'ケーブルをはさむ' }))
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    expect(await within(panel).findByText('2 つのポートを持つケーブルの定義がありません')).toBeInTheDocument()
+    expect(within(panel).getByRole('link', { name: '定義を登録する' })).toHaveAttribute('href', '/definitions/new')
+    expect(r.sent('POST /api/connections/3/via')).toHaveLength(0)
+  })
+
   test('ケーブルの線には「ケーブルをはさむ」を出さない', () => {
     renderPanel({ type: 'line', key: 'k4' })
     expect(screen.queryByRole('button', { name: 'ケーブルをはさむ' })).not.toBeInTheDocument()

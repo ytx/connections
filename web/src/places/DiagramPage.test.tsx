@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
 import { describe, expect, test, vi } from 'vitest'
 import { failure, json, signedIn, stubApi, summaryOf } from '../test/definitions'
 import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, onDiagram, roomOf } from '../test/places'
 import { renderWithProviders } from '../test/render'
 import DiagramPage from './DiagramPage'
+import { placeKeys } from './keys'
 import type { DiagramProps } from './diagram/Diagram'
 
 // jsdom では React Flow の大きさを測れないので、図はにせものに替える。
@@ -218,6 +219,29 @@ describe('DiagramPage', () => {
     expect(notices.getByText('HDMI ケーブル をはさんでつなぎました')).toBeInTheDocument()
     expect(screen.getByText('見せる なし')).toBeInTheDocument()
     expect(calls.filter((c) => c.key === 'POST /api/places/1/connections')).toHaveLength(1)
+  })
+
+  test('つないだ後の取り直しに失敗すると、その線は、後の取り直しが成功しても、勝手に選ばない', async () => {
+    const added = connectionOf({ id: 9, a: { item_id: 1, port_id: 12 }, b: { item_id: 2, port_id: 22 } })
+    let n = 0
+    const calls = stubApi({
+      'GET /api/places/1/graph': () => {
+        n += 1
+        if (n === 2) return failure(500, 'INTERNAL')
+        return json(n === 1 ? graphOf() : graphOf({ connections: [added] }))
+      },
+      'GET /api/places': () => json({ places: [] }),
+      'GET /api/definitions': () => json({ definitions: [] }),
+      'POST /api/places/1/connections': () => json({ connections: [added], item: null, definition: null }, 201),
+    })
+    const r = renderAt('/places/1')
+    await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
+    await waitFor(() => expect(calls.filter((c) => c.key === 'GET /api/places/1/graph')).toHaveLength(2))
+    expect(screen.getByText('線 0')).toBeInTheDocument()
+    // 別の操作の取り直しの代わり
+    await act(() => r.client.invalidateQueries({ queryKey: placeKeys.graph(1) }))
+    expect(await screen.findByText('線 1')).toBeInTheDocument()
+    expect(screen.getByText('選択 なし')).toBeInTheDocument()
   })
 
   test('つないだ結果に警告 → 消せる知らせ', async () => {

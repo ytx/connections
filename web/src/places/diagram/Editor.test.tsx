@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { useState } from 'react'
 import { failure, json, signedIn, stubApi, summaryOf } from '../../test/definitions'
-import { connectionOf, graphOf } from '../../test/places'
+import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition } from '../../test/places'
 import { renderWithProviders } from '../../test/render'
 import type { DiagramProps } from './Diagram'
 import Editor from './Editor'
@@ -30,6 +30,12 @@ vi.mock('./Diagram', () => ({
         <button type="button" onClick={() => onConnect({ item_id: 1, port_id: 11 }, { item_id: 2, port_id: 21 })}>
           PC の HDMI 出力からモニターの HDMI 入力へ引く
         </button>
+        <button type="button" onClick={() => onConnect({ item_id: 1, port_id: 12 }, { item_id: 2, port_id: 22 })}>
+          PC の LAN からモニターの USB-C へ引く
+        </button>
+        <button type="button" onClick={() => onSelectionChange({ type: 'line', key: 'k4' })}>
+          ケーブルの線を選ぶ
+        </button>
       </div>
     )
   },
@@ -41,8 +47,9 @@ const joinedGraph = graphOf({ connections: [connectionOf({ id: 9 })] })
 
 type Handlers = Record<string, (body: unknown) => Response | Promise<Response>>
 
-// after：取り直し（refresh）の後の graph。渡さなければ、取り直しても変わらない
-function renderEditor(handlers: Handlers = {}, after: Graph = graph) {
+// after：取り直し（refresh）の後の graph。渡さなければ、取り直しても変わらない。
+// start：はじめの graph。deferred なら、取り直しは「取り直しを届ける」を押すまで届かない
+function renderEditor(handlers: Handlers = {}, after: Graph = graph, { start = graph, deferred = false }: { start?: Graph; deferred?: boolean } = {}) {
   const calls = stubApi({
     'GET /api/definitions': () => json({ definitions: [summaryOf({ id: 1, maker: 'メーカー', model: 'PC-1', name: 'パソコン' })] }),
     ...handlers,
@@ -50,9 +57,16 @@ function renderEditor(handlers: Handlers = {}, after: Graph = graph) {
   // 左のパネルの開閉とタブは、ページが持つ（図を切り替えても変えない）
   function Page() {
     const panel = usePanel()
-    const [g, setG] = useState(graph)
+    const [g, setG] = useState(start)
+    const [asked, setAsked] = useState(false)
     const { boxes, lines, stubs } = toDiagram(g, 1)
     return (
+      <>
+      {deferred && (
+        <button type="button" disabled={!asked} onClick={() => setG(after)}>
+          取り直しを届ける
+        </button>
+      )}
       <Editor
         graph={g}
         diagram={g.diagrams[0]}
@@ -61,10 +75,11 @@ function renderEditor(handlers: Handlers = {}, after: Graph = graph) {
         stubs={stubs}
         only={null}
         onMove={vi.fn()}
-        refresh={() => setG(after)}
+        refresh={() => (deferred ? setAsked(true) : setG(after))}
         recheck={vi.fn()}
         panel={panel}
       />
+      </>
     )
   }
   const r = renderWithProviders(<Page />, { route: '/places/1/diagrams/1', me: signedIn })
@@ -73,6 +88,20 @@ function renderEditor(handlers: Handlers = {}, after: Graph = graph) {
 }
 
 const connected = () => json({ connections: [connectionOf({ id: 9 })], item: null, definition: null }, 201)
+
+// ケーブルの線（PC の HDMI 出力 − ケーブル 4 − モニターの HDMI 入力。線 k4）がある graph と、
+// そこへ PC の LAN − モニターの USB-C を直接つないだ後（結線 9。線 c9）
+const cableGraph = graphOf({
+  definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()],
+  items: [itemOf(), itemOf({ id: 2, definition_id: 2 }), itemOf({ id: 4, definition_id: 3 })],
+  connections: [
+    connectionOf({ id: 1, a: { item_id: 1, port_id: 11 }, b: { item_id: 4, port_id: 31 } }),
+    connectionOf({ id: 2, a: { item_id: 4, port_id: 32 }, b: { item_id: 2, port_id: 21 } }),
+  ],
+})
+const lanAdded = connectionOf({ id: 9, a: { item_id: 1, port_id: 12 }, b: { item_id: 2, port_id: 22 } })
+const cableJoined = { ...cableGraph, connections: [...cableGraph.connections, lanAdded] }
+const lanConnected = () => json({ connections: [lanAdded], item: null, definition: null }, 201)
 
 const panel = () => screen.getByRole('complementary', { name: 'パネル' })
 const frame = () => screen.getByRole('region', { name: '結線図' })
@@ -268,6 +297,101 @@ describe('Editor（結線図の、左のパネル）', () => {
     await r.user.click(screen.getByRole('button', { name: 'PC を押す' }))
     expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
     expect(within(panel()).getByRole('region', { name: '選んだもの' })).toBeVisible()
+  })
+
+  test('ケーブルの線の長さを書きかけのまま、別の端子どうしをつなぐと、入力が残り、選択は元のまま', async () => {
+    const r = renderEditor({ 'POST /api/places/1/connections': lanConnected }, cableJoined, { start: cableGraph })
+    await r.user.click(screen.getByRole('button', { name: 'ケーブルの線を選ぶ' }))
+    await r.user.type(within(panel()).getByRole('textbox', { name: '長さ（cm）' }), '300')
+    await r.user.click(screen.getByRole('button', { name: 'PC の LAN からモニターの USB-C へ引く' }))
+    const notices = within(screen.getByRole('group', { name: '結線図の知らせ' }))
+    expect(await notices.findByText(JOINED_KEPT_TEXT)).toBeInTheDocument()
+    expect(screen.getByText('線 k4,c9')).toBeInTheDocument()
+    expect(screen.getByText('選択 {"type":"line","key":"k4"}')).toBeInTheDocument()
+    expect(within(panel()).getByRole('textbox', { name: '長さ（cm）' })).toHaveValue('300')
+  })
+
+  test('長さを保存できた後につなぐと、つないだ線を選ぶ', async () => {
+    const r = renderEditor(
+      {
+        'POST /api/places/1/connections': lanConnected,
+        'PUT /api/items/4': () => json({ item: itemOf({ id: 4, definition_id: 3, cable_length_cm: 300 }) }),
+      },
+      cableJoined,
+      { start: cableGraph, deferred: true },
+    )
+    await r.user.click(screen.getByRole('button', { name: 'ケーブルの線を選ぶ' }))
+    await r.user.type(within(panel()).getByRole('textbox', { name: '長さ（cm）' }), '300')
+    await r.user.click(within(panel()).getByRole('button', { name: '保存する' }))
+    expect(await within(panel()).findByText('保存しました')).toBeInTheDocument()
+    await r.user.click(screen.getByRole('button', { name: 'PC の LAN からモニターの USB-C へ引く' }))
+    await waitFor(() => expect(r.sent('POST /api/places/1/connections')).toHaveLength(1))
+    await r.user.click(screen.getByRole('button', { name: '取り直しを届ける' }))
+    expect(await screen.findByText('選択 {"type":"line","key":"c9"}')).toBeInTheDocument()
+  })
+
+  test('つないだ後、取り直しが届く前に別の箱を選ぶと、取り直しの後も、その箱が選ばれたまま', async () => {
+    const r = renderEditor({ 'POST /api/places/1/connections': connected }, joinedGraph, { deferred: true })
+    await r.user.click(screen.getByRole('button', { name: 'PC の HDMI 出力からモニターの HDMI 入力へ引く' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '取り直しを届ける' })).toBeEnabled())
+    await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
+    await r.user.click(screen.getByRole('button', { name: '取り直しを届ける' }))
+    expect(await screen.findByText('線 c9')).toBeInTheDocument()
+    expect(screen.getByText('選択 {"type":"item","itemId":1}')).toBeInTheDocument()
+  })
+
+  test('つないだ後、取り直しが届く前に「選ぶのをやめる」と、取り直しの後も、線を選ばない', async () => {
+    const r = renderEditor({ 'POST /api/places/1/connections': connected }, joinedGraph, { deferred: true })
+    await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
+    await r.user.click(screen.getByRole('button', { name: 'PC の HDMI 出力からモニターの HDMI 入力へ引く' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '取り直しを届ける' })).toBeEnabled())
+    await r.user.click(within(panel()).getByRole('button', { name: '選ぶのをやめる' }))
+    await r.user.click(screen.getByRole('button', { name: '取り直しを届ける' }))
+    expect(await screen.findByText('線 c9')).toBeInTheDocument()
+    expect(screen.getByText('選択 なし')).toBeInTheDocument()
+  })
+
+  test('つないだ後、取り直しが届く前に別のタブを開くと、取り直しの後も、線を選ばない（タブも変えない）', async () => {
+    const r = renderEditor({ 'POST /api/places/1/connections': connected }, joinedGraph, { deferred: true })
+    await r.user.click(screen.getByRole('button', { name: 'PC の HDMI 出力からモニターの HDMI 入力へ引く' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '取り直しを届ける' })).toBeEnabled())
+    await r.user.click(tab('一覧'))
+    await r.user.click(screen.getByRole('button', { name: '取り直しを届ける' }))
+    expect(await screen.findByText('線 c9')).toBeInTheDocument()
+    expect(screen.getByText('選択 なし')).toBeInTheDocument()
+    expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
+  })
+
+  test('うまくいった知らせ（ケーブルが入った）と、警告の知らせは、見た目の種類が違う。どちらも status の中', async () => {
+    const cable = cableDefinition()
+    let warn = false
+    const r = renderEditor({
+      'POST /api/places/1/connections': () =>
+        warn
+          ? json({ connections: [connectionOf({ id: 9, warning: 'gender' })], item: null, definition: null }, 201)
+          : json(
+              {
+                connections: [
+                  connectionOf({ id: 8, a: { item_id: 1, port_id: 11 }, b: { item_id: 5, port_id: 31 } }),
+                  connectionOf({ id: 9, a: { item_id: 5, port_id: 32 }, b: { item_id: 2, port_id: 21 } }),
+                ],
+                item: itemOf({ id: 5, definition_id: cable.id }),
+                definition: cable,
+              },
+              201,
+            ),
+    })
+    const group = within(screen.getByRole('group', { name: '結線図の知らせ' }))
+    await r.user.click(screen.getByRole('button', { name: 'PC の HDMI 出力からモニターの HDMI 入力へ引く' }))
+    const info = await group.findByText('HDMI ケーブル をはさんでつなぎました')
+    expect(info).toHaveClass('diagram-notice-info')
+    expect(group.getByRole('status')).not.toHaveClass('diagram-notice-warning')
+    expect(group.queryByRole('alert')).not.toBeInTheDocument()
+    warn = true
+    await r.user.click(screen.getByRole('button', { name: 'PC の HDMI 出力からモニターの HDMI 入力へ引く' }))
+    const warning = await group.findByText('オスとメスの組み合わせが合っていません。つないだままにできます')
+    expect(warning).toHaveClass('diagram-notice-warning')
+    expect(group.getByRole('status')).toHaveClass('diagram-notice-warning')
   })
 
   test('選んだ箱を、図に見せるよう頼む', async () => {

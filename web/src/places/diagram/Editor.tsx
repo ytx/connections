@@ -10,6 +10,7 @@ import DiagramAddTab from './DiagramAddTab'
 import DiagramListTab from './DiagramListTab'
 import DiagramManageTab from './DiagramManageTab'
 import DiagramSelectionTab from './DiagramSelectionTab'
+import type { Notice } from './notices'
 import { offDiagram, type Box, type Line, type Move, type Selection, type Stub } from './model'
 import { cableMidpoint, placeMany, placeNear } from './placement'
 import { useDiagramActions } from './useDiagramActions'
@@ -26,7 +27,7 @@ type Props = {
   // 箱を動かし終えた（ページが、この図の位置として保存する）
   onMove: (moves: Move[]) => void
   // graph の取り直し（位置の保存と重ならない時期に、ページが行う）
-  refresh: () => void
+  refresh: () => void | Promise<void>
   // 取り直して、この図が別の画面で消されていたら、理由の文を持って入口へ移る（useRecheck）
   recheck: () => void
   // 左のパネルの開閉とタブ（ページが持つ。図を切り替えても、開いているタブは変えない）
@@ -40,6 +41,12 @@ function exists(selection: Selection, boxes: Box[], lines: Line[], stubs: Stub[]
   if (selection.type === 'item') return boxes.some((b) => b.itemId === selection.itemId)
   if (selection.type === 'line') return lines.some((l) => l.key === selection.key)
   return stubs.some((s) => s.key === selection.key)
+}
+
+// 知らせの場所の class（空なら、場所だけを残す）
+function noticeClass(notices: Notice[]): string {
+  if (notices.length === 0) return 'diagram-notice-empty'
+  return notices.some((n) => n.kind === 'warning') ? 'notice diagram-notice diagram-notice-warning' : 'notice diagram-notice'
 }
 
 const keyOf = (s: Selection) => (s.type === 'item' ? `i${s.itemId}` : s.key)
@@ -81,13 +88,21 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
   const selected = useSelection<Selection>({ exists: (s) => exists(s, boxes, lines, stubs), keyOf, show: showSelection })
   const { current, setSelection } = selected
   const currentKey = current === null ? null : keyOf(current)
+  const { joined, clearJoined } = actions
+  // つないだ線を選ぶ前に、利用者が自分で選び直した（箱や線を選んだ、選ぶのをやめた）なら、その線は選ばない。
+  // 書きかけの印も、選んでいるものが変わったら、無いに戻す。
+  // （つないだ線を選ぶ下の effect は、先に clearJoined するので、ここで消すものは無い）
+  const joinedRef = useRef(joined)
+  useEffect(() => {
+    joinedRef.current = joined
+  })
   useEffect(() => {
     draft.current = false
-  }, [currentKey])
+    if (joinedRef.current !== null) clearJoined()
+  }, [currentKey, clearJoined])
 
   // つないだばかりの線を選ぶ（置いたばかりの実物を見せる placed と同じ道）。取り直した graph に結線が入るのを待つ。
   // 線が、いまの図に無い（種類で絞っていて見えない）ときは、選ばない（その知らせは useDiagramActions が出す）
-  const { joined, clearJoined } = actions
   useEffect(() => {
     if (joined === null) return
     const ids = new Set(graph.connections.map((c) => c.id))
@@ -168,7 +183,11 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
       tabs={tabs}
       noticeLabel="結線図の知らせ"
       tab={panel.tab}
-      onTab={panel.setTab}
+      onTab={(next) => {
+        // 利用者が別のタブを開いたら、つないだ線を選ぶのをやめる（「選択」へ引き戻さない）
+        clearJoined()
+        panel.setTab(next)
+      }}
       open={panel.open}
       onOpenChange={panel.setOpen}
       notice={
@@ -179,12 +198,16 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
               {actions.message}
             </p>
           )}
-          <div role="status" className={actions.notice.length > 0 ? 'notice diagram-notice' : 'diagram-notice-empty'}>
+          {/* うまくいった知らせ（info）は、ふつうの文字と枠。警告（warning）が 1 つでもあれば、枠を警告の色にする。
+              文は、種類ごとの色で出す（文そのものも「合っていません」などで、色だけに頼らない） */}
+          <div role="status" className={noticeClass(actions.notice)}>
             {actions.notice.length > 0 && (
               <>
                 <ul>
-                  {actions.notice.map((text) => (
-                    <li key={text}>{text}</li>
+                  {actions.notice.map((n) => (
+                    <li key={n.text} className={`diagram-notice-${n.kind}`}>
+                      {n.text}
+                    </li>
                   ))}
                 </ul>
                 <button type="button" onClick={actions.dismissNotice}>
