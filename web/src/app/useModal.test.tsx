@@ -1,7 +1,7 @@
 import { act, render } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { describe, expect, test } from 'vitest'
-import { formatModal, parseModal, useModal, type ModalState } from './useModal'
+import { formatModal, parseModal, useModal, withoutModal, type ModalState } from './useModal'
 
 describe('parseModal', () => {
   test.each<[string, ModalState]>([
@@ -121,5 +121,29 @@ describe('useModal', () => {
     expect(p.path).toBe('/places/1')
     act(() => void p.navigate(-1))
     expect(p.path).toBe('/before')
+  })
+
+  test('close を続けて 2 度呼んでも、履歴は 1 つだけ戻る（戻り終わる前の 2 度目は無視）', () => {
+    const p = setup(['/elsewhere', '/before', '/places/1'])
+    act(() => p.modal.open({ kind: 'settings' }))
+    const { close } = p.modal
+    act(() => {
+      close()
+      close()
+    })
+    expect(p.path).toBe('/places/1')
+    // 戻り終わった後の open と close は、また効く
+    act(() => p.modal.open({ kind: 'settings' }))
+    act(() => p.modal.close())
+    expect(p.path).toBe('/places/1')
+    act(() => void p.navigate(-1))
+    expect(p.path).toBe('/before')
+  })
+})
+
+describe('withoutModal', () => {
+  test('?m= だけを外す（ほかの値と # は残す）', () => {
+    expect(withoutModal({ pathname: '/places/1', search: '?only=usb&m=settings', hash: '#x' })).toBe('/places/1?only=usb#x')
+    expect(withoutModal({ pathname: '/places', search: '?m=settings', hash: '' })).toBe('/places')
   })
 })

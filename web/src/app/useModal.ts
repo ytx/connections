@@ -34,20 +34,35 @@ function searchOf(params: URLSearchParams): string {
   return s ? `?${s}` : ''
 }
 
+type Where = { pathname: string; search: string; hash: string }
+
+// ?m= を替えた URL（ほかの検索の値と、# は残す）。m が null なら外す
+function urlOf(where: Where, m: ModalState | null): string {
+  const params = new URLSearchParams(where.search)
+  if (m) params.set(PARAM, formatModal(m))
+  else params.delete(PARAM)
+  return where.pathname + searchOf(params) + where.hash
+}
+
+// ?m= だけを外した URL（ログアウト・退会の後に、App が使う）
+export function withoutModal(where: Where): string {
+  return urlOf(where, null)
+}
+
+// 閉じる処理を送ったときの location（ルーターの location の値。移るたびに新しい値になる）。
+// 戻る処理（history.go(-1)）は非同期なので、location が変わるまでの 2 度目の close を無視する
+// （Esc の連打、閉じるボタンの 2 度押し、保存の成功と Esc が重なる、など。useModal を使う部品のどれから呼ばれても効くよう、モジュールに持つ。
+// key で比べないのは、ルーターの外で積まれた履歴の key が、どれも "default" になるため）
+let closingAt: object | null = null
+
 export function useModal() {
   const location = useLocation()
   const navigate = useNavigate()
   const raw = new URLSearchParams(location.search).get(PARAM)
   const current = useMemo(() => parseModal(raw), [raw])
 
-  // ?m= を替えた URL（ほかの検索の値と、# は残す）
   const urlWith = useCallback(
-    (m: ModalState | null) => {
-      const params = new URLSearchParams(location.search)
-      if (m) params.set(PARAM, formatModal(m))
-      else params.delete(PARAM)
-      return location.pathname + searchOf(params) + location.hash
-    },
+    (m: ModalState | null) => urlOf({ pathname: location.pathname, search: location.search, hash: location.hash }, m),
     [location.pathname, location.search, location.hash],
   )
 
@@ -69,10 +84,13 @@ export function useModal() {
   )
 
   // 閉じる。open で開いたなら、開く前の履歴へ戻る。URL を直接開いたなら、?m= を外して置き換える（どちらも履歴を足さない）
+  // 送った後、location が変わるまでの 2 度目は無視する（履歴を 2 つ戻らない）
   const close = useCallback(() => {
+    if (closingAt === location) return
+    closingAt = location
     if (opened) void navigate(-1)
     else void navigate(urlWith(null), { replace: true, state: location.state })
-  }, [opened, navigate, urlWith, location.state])
+  }, [opened, navigate, urlWith, location])
 
   const hrefFor = useCallback((m: ModalState) => urlWith(m), [urlWith])
 

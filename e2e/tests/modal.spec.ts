@@ -114,3 +114,27 @@ test('知らない m では、何も開かず、落ちない。m が外れる', 
     await expect(page.locator('#root')).not.toHaveAttribute('inert')
   }
 })
+
+test('画面から開いたモーダルで、Esc を素早く 2 度押しても、図のページに残る（前の画面まで戻らない）', async ({ page, signIn }) => {
+  await signIn(page)
+  await page.goto('/places')
+  const url = await openDiagram(page)
+  // 開く入口は、まだ画面に無い（Task 5）。useModal の open と同じ履歴（state に cxModal）を積んで、ルーターに知らせる
+  await page.evaluate((to) => {
+    const idx = (history.state?.idx ?? 0) + 1
+    history.pushState({ usr: { cxModal: true }, key: 'opened', idx }, '', to)
+    window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
+  }, `${url}?m=settings`)
+  await expect(settings(page)).toBeVisible()
+
+  // 同じタスクの中で 2 度（戻る処理が終わる前に、2 度目が来る）
+  await page.evaluate(() => {
+    for (let i = 0; i < 2; i++) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+  await expect(settings(page)).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`${url}$`))
+  await expect(page.getByRole('heading', { name: '居間', level: 1 })).toBeVisible()
+  // 戻った先は図のページ（1 つだけ戻った）。その前は、場所の一覧
+  await page.goBack()
+  await expect(page).toHaveURL(/\/places$/)
+})

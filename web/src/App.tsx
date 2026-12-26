@@ -1,10 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import { messageFor, signInWithGoogle, type Me, type User } from './api/session'
 import { Release } from './app/Layout'
 import { codeOf, forgetUserData } from './app/queryClient'
 import { AppRoutes } from './app/routes'
 import { meKey, useMe } from './app/useMe'
+import { withoutModal } from './app/useModal'
 import SignIn from './auth/SignIn'
 
 // 本番のビルドからは、部品ごと落ちる
@@ -55,13 +57,23 @@ export default function App() {
   // 別のタブでログインし直して、ほかの利用者に直接替わったときは、ページが外れないので、
   // いま使われている問い合わせも古い扱いにして、新しい利用者として取り直す
   const prevUserId = useRef(userId)
+  // ログアウト・退会・ログインの切れの後、URL の ?m= を外す（ログインし直したとき、モーダルがいきなり開かない）
+  const location = useLocation()
+  const navigate = useNavigate()
+  const where = useRef(location)
+  useEffect(() => {
+    where.current = location
+  })
   useEffect(() => {
     const prev = prevUserId.current
     prevUserId.current = userId
     if (prev === null || prev === userId) return
+    if (userId === null && new URLSearchParams(where.current.search).has('m')) {
+      void navigate(withoutModal(where.current), { replace: true })
+    }
     forgetUserData(client)
     if (userId !== null) void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== meKey[0] })
-  }, [client, userId])
+  }, [client, userId, navigate])
 
   if (!me.data) {
     if (me.isFetching || me.isPending) {

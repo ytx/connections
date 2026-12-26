@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 import type { Me } from '../api/session'
 import App from '../App'
@@ -76,18 +76,38 @@ describe('SettingsModal', () => {
     await r.user.click(within(r.dialog).getByRole('button', { name: '退会する' }))
     await r.user.click(within(r.dialog).getByRole('button', { name: '退会を確定する' }))
     expect(await within(r.dialog).findByRole('alert')).toHaveTextContent('エラーが起きました')
-    expect(within(r.dialog).getByRole('button', { name: '退会を確定する' })).toBeEnabled()
+    expect(within(r.dialog).getByRole('button', { name: '退会を確定する' })).not.toHaveAttribute('aria-disabled')
   })
 
-  test('退会の送信中は、ボタンが押せない', async () => {
+  test('退会の送信中: ボタンは aria-disabled（焦点は残る）。2 度押しても 1 度だけ送る。Esc でも閉じるボタンでも、確かめもモーダルも閉じない。失敗は伝わる', async () => {
     let finish!: (r: Response) => void
-    stubApi({ 'DELETE /api/me': () => new Promise<Response>((res) => (finish = res)) })
+    const calls = stubApi({ 'DELETE /api/me': () => new Promise<Response>((res) => (finish = res)) })
     const r = open()
     await r.user.click(within(r.dialog).getByRole('button', { name: '退会する' }))
-    await r.user.click(within(r.dialog).getByRole('button', { name: '退会を確定する' }))
-    await waitFor(() => expect(within(r.dialog).getByRole('button', { name: '退会を確定する' })).toBeDisabled())
-    expect(within(r.dialog).getByRole('button', { name: 'やめる' })).toBeDisabled()
-    finish(json({ ok: true }))
+    const confirm = within(r.dialog).getByRole('button', { name: '退会を確定する' })
+    await r.user.click(confirm)
+    await waitFor(() => expect(confirm).toHaveAttribute('aria-disabled', 'true'))
+    expect(confirm).toBeEnabled()
+    expect(confirm).toHaveFocus()
+    expect(within(r.dialog).getByRole('button', { name: 'やめる' })).toHaveAttribute('aria-disabled', 'true')
+    const close = within(r.dialog).getByRole('button', { name: '閉じる' })
+    expect(close).toHaveAttribute('aria-disabled', 'true')
+
+    await r.user.click(confirm)
+    await r.user.keyboard('{Escape}')
+    await r.user.click(within(r.dialog).getByRole('button', { name: 'やめる' }))
+    await r.user.click(close)
+    // 焦点が外（body）に落ちていても、閉じない
+    ;(document.activeElement as HTMLElement).blur()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(r.path()).toBe('/places/1?only=usb&m=settings')
+    expect(within(r.dialog).getByText('退会すると、登録した内容がすべて消えます。元に戻せません')).toBeInTheDocument()
+    expect(calls.filter((c) => c.key === 'DELETE /api/me')).toHaveLength(1)
+
+    finish(failure(500, 'INTERNAL'))
+    expect(await within(r.dialog).findByRole('alert')).toHaveTextContent('エラーが起きました')
+    expect(confirm).not.toHaveAttribute('aria-disabled')
+    expect(close).not.toHaveAttribute('aria-disabled')
   })
 })
 
@@ -111,6 +131,8 @@ describe('?m=settings（アプリの中）', () => {
     expect(calls.map((c) => c.key)).toContain('DELETE /api/me')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(document.getElementById('root')).not.toHaveAttribute('inert')
+    // ?m= は外れる（ログインし直したとき、設定がいきなり開かない）
+    await waitFor(() => expect(r.path()).toBe('/places'))
     await waitFor(() => expect(r.client.getQueryData(['definitions', 'list'])).toBeUndefined())
     expect(r.client.getQueryData(['me'])).toEqual(signedOut)
   })

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { deleteAccount, messageFor, signOut } from '../api/session'
 import { codeOf } from '../app/queryClient'
+import { useBusy } from '../app/useBusy'
 import { useLeave } from '../app/useLeave'
 import { useMe } from '../app/useMe'
 
@@ -14,7 +15,10 @@ export default function Account({ signOutButton = false }: Props) {
   const user = useMe().data?.user
   // ログアウトと退会は、同じ後始末（useLeave）
   const leave = useLeave()
-  const busy = leave.isPending
+  // 送信中のボタンは aria-disabled（焦点を残す。確かめの中の Esc を、確かめが受け続けられる）。二重の送信は useBusy で防ぐ
+  const sending = useBusy()
+  const busy = sending.busy || leave.isPending
+  const send = (action: () => Promise<void>) => void sending.run(() => leave.mutateAsync(action))
   const [confirming, setConfirming] = useState(false)
   // 確かめを開くと「やめる」へ、閉じると「退会する」へ焦点（DeleteButton と同じ）
   const opener = useRef<HTMLButtonElement>(null)
@@ -46,12 +50,18 @@ export default function Account({ signOutButton = false }: Props) {
       </div>
       <div className="actions">
         {signOutButton && (
-          <button type="button" onClick={() => leave.mutate(signOut)} disabled={busy}>
+          <button type="button" onClick={() => send(signOut)} aria-disabled={busy || undefined}>
             ログアウト
           </button>
         )}
         {!confirming && (
-          <button type="button" ref={opener} className="danger-outline" onClick={() => setConfirming(true)} disabled={busy}>
+          <button
+            type="button"
+            ref={opener}
+            className="danger-outline"
+            onClick={() => !busy && setConfirming(true)}
+            aria-disabled={busy || undefined}
+          >
             退会する
           </button>
         )}
@@ -68,10 +78,10 @@ export default function Account({ signOutButton = false }: Props) {
         >
           <p>退会すると、登録した内容がすべて消えます。元に戻せません</p>
           <div className="actions">
-            <button type="button" className="danger" onClick={() => leave.mutate(deleteAccount)} disabled={busy}>
+            <button type="button" className="danger" onClick={() => send(deleteAccount)} aria-disabled={busy || undefined}>
               退会を確定する
             </button>
-            <button type="button" ref={cancel} onClick={() => setConfirming(false)} disabled={busy}>
+            <button type="button" ref={cancel} onClick={() => !busy && setConfirming(false)} aria-disabled={busy || undefined}>
               やめる
             </button>
           </div>

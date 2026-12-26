@@ -22,7 +22,10 @@ export default function DeleteButton({ label, confirmText, busy, onConfirm }: { 
     <div
       className="confirm"
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && !busy) setOpen(false)
+        if (e.key !== 'Escape') return
+        // モーダルの中で使うとき、確かめだけを閉じる（モーダルは閉じない）
+        e.preventDefault()
+        if (!busy) setOpen(false)
       }}
     >
       <p>{confirmText}</p>

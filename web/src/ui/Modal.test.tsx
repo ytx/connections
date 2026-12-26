@@ -1,11 +1,12 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, test, vi } from 'vitest'
+import DeleteButton from '../places/diagram/DeleteButton'
 import Modal from './Modal'
 
 // アプリの根（#root）の中に、開くボタンと、後ろのボタンを置いて描く（本物と同じく、モーダルは body の直下に出る）
-function setup(props: { guard?: () => boolean; withField?: boolean; onClose?: () => void } = {}) {
+function setup(props: { guard?: () => boolean; withField?: boolean; onClose?: () => void; busy?: boolean; deleteButton?: boolean } = {}) {
   const root = document.createElement('div')
   root.id = 'root'
   document.body.appendChild(root)
@@ -22,6 +23,7 @@ function setup(props: { guard?: () => boolean; withField?: boolean; onClose?: ()
           <Modal
             title="見出し"
             guard={props.guard}
+            busy={props.busy}
             onClose={() => {
               onClose()
               setOpen(false)
@@ -34,6 +36,7 @@ function setup(props: { guard?: () => boolean; withField?: boolean; onClose?: ()
               </label>
             )}
             <button type="button">中のボタン</button>
+            {props.deleteButton && <DeleteButton label="削除する" confirmText="消します" busy={false} onConfirm={() => {}} />}
           </Modal>
         )}
       </>
@@ -153,5 +156,39 @@ describe('Modal', () => {
     await openIt(s)
     await s.user.keyboard('{Escape}')
     expect(s.onClose).toHaveBeenCalledTimes(1)
+  })
+
+  test('キーの繰り返し（押しっぱなし）の Esc は無視する', async () => {
+    const s = setup()
+    await openIt(s)
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape', repeat: true })
+    expect(s.onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  test('busy の間は、Esc でも閉じるボタンでも閉じない。閉じるボタンは aria-disabled。焦点が外（body）にあっても閉じない', async () => {
+    const s = setup({ busy: true })
+    const dialog = await openIt(s)
+    const close = within(dialog).getByRole('button', { name: '閉じる' })
+    expect(close).toHaveAttribute('aria-disabled', 'true')
+    await s.user.keyboard('{Escape}')
+    await s.user.click(close)
+    ;(document.activeElement as HTMLElement).blur()
+    expect(document.activeElement).toBe(document.body)
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(s.onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  test('中の DeleteButton の確かめで Esc → 確かめだけが閉じ、モーダルは残る', async () => {
+    const s = setup({ deleteButton: true })
+    const dialog = await openIt(s)
+    await s.user.click(within(dialog).getByRole('button', { name: '削除する' }))
+    expect(within(dialog).getByRole('button', { name: 'やめる' })).toHaveFocus()
+    await s.user.keyboard('{Escape}')
+    expect(within(dialog).queryByText('消します')).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '削除する' })).toHaveFocus()
+    expect(s.onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 })

@@ -10,6 +10,8 @@ type Props = {
   size?: 'narrow' | 'wide'
   // 閉じる前に呼ぶ。真を返す間（書きかけがある間）は、閉じる前に確かめる
   guard?: () => boolean
+  // 送信中など、閉じられない間は真。Esc と閉じるボタンを無視し、閉じるボタンは aria-disabled
+  busy?: boolean
   children: ReactNode
 }
 
@@ -29,9 +31,14 @@ function focusFallback() {
 
 // 図のページの上に開くモーダル（設計書 5.14）。
 // アプリの根（#root）の外（body の直下）に出し、開いている間は #root を inert にする（後ろは押せない、焦点も入らない）。
-// 背景を押しても閉じない。Esc と閉じるボタンで閉じる。中の部品が Esc を受けて preventDefault したら、閉じない
-// （モーダルの中の確かめ（退会の確かめなど）は、Esc でそれだけを閉じるときに preventDefault する）
-export default function Modal({ title, onClose, size = 'narrow', guard, children }: Props) {
+// 背景を押しても閉じない。Esc と閉じるボタンで閉じる。キーの繰り返し（押しっぱなし）の Esc は無視する。
+// 決まり：
+// - 1 度に 1 つだけ描く。描くのは、枠の Modals（?m= を読む所）からだけ（#root の inert を、1 つの Modal が付け外しする）
+// - 中に置く確かめ（DeleteButton、退会の確かめなど）は、Esc を受けて自分だけを閉じるとき、preventDefault を呼ぶ
+//   （この部品の Esc は document の keydown で受け、defaultPrevented なら何もしない）
+// - 開いている間、#root の中の知らせ（role="status" など）は読み上げられない。モーダルの中の操作の知らせは、モーダルの中に出す
+// - 送信中は busy を真にする（閉じると、送った結果を見る所が無くなるため）
+export default function Modal({ title, onClose, size = 'narrow', guard, busy = false, children }: Props) {
   const titleId = useId()
   const box = useRef<HTMLDivElement>(null)
   const closeButton = useRef<HTMLDivElement>(null)
@@ -41,6 +48,7 @@ export default function Modal({ title, onClose, size = 'narrow', guard, children
   const cancelButton = useRef<HTMLButtonElement>(null)
 
   const requestClose = () => {
+    if (busy) return
     if (guard?.()) setAsking(true)
     else onClose()
   }
@@ -79,6 +87,7 @@ export default function Modal({ title, onClose, size = 'narrow', guard, children
       if (!el || e.defaultPrevented) return
       if (e.key === 'Escape' && !e.isComposing) {
         e.preventDefault()
+        if (e.repeat) return
         if (latest.current.asking) setAsking(false)
         else latest.current.requestClose()
         return
@@ -108,7 +117,7 @@ export default function Modal({ title, onClose, size = 'narrow', guard, children
         <div className="modal-header">
           <h2 id={titleId}>{title}</h2>
           <div ref={closeButton}>
-            <IconButton icon={IconClose} label="閉じる" onClick={requestClose} />
+            <IconButton icon={IconClose} label="閉じる" busy={busy} onClick={requestClose} />
           </div>
         </div>
         <div className="modal-body">
