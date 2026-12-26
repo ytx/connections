@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest'
 import { placeKeys } from '../places/keys'
 import { detailOf, diffResponseOf, failure, json, portOf, stubApi } from '../test/definitions'
 import { BASE, renderDefModal } from '../test/defModals'
+import { unloadPrevented } from '../test/unload'
 import type { DiffResponse } from './types'
 
 // 差分のモーダル（?m=def-merge:{id}&other=）。区切り 8 までのページ（/definitions/{id}/merge?other=）の確かめを移した
@@ -389,6 +390,20 @@ describe('差分のモーダル', () => {
     await r.user.click(screen.getByRole('checkbox', { name: '製品名' }))
     await r.user.keyboard('{Escape}')
     expect(r.path()).toBe(BASE)
+  })
+
+  test('選び方を変えている間は、読み込み直し・タブを閉じるときに、ブラウザの確かめを求める', async () => {
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: detailOf() }),
+      'GET /api/definitions/1/diff?other=9': () => json(diffResponseOf()),
+    })
+    const r = renderAt()
+    const box = await screen.findByRole('checkbox', { name: '製品名' })
+    expect(unloadPrevented()).toBe(false)
+    await r.user.click(box)
+    expect(unloadPrevented()).toBe(true)
+    await r.user.click(box)
+    expect(unloadPrevented()).toBe(false)
   })
 
   test('「やめる」と名前のリンクは、内容のモーダルへ（選び方を変えていれば確かめる）', async () => {

@@ -9,7 +9,8 @@ type Props = {
   onClose: () => void
   // narrow：設定など。wide：定義のフォームなど
   size?: 'narrow' | 'wide'
-  // 閉じる前に呼ぶ。真を返す間（書きかけがある間）は、閉じる前に確かめる
+  // 閉じる前に呼ぶ。真を返す間（書きかけがある間）は、閉じる前に確かめる。読み込み直し・タブを閉じるときも、ブラウザの確かめを求める。
+  // 持ち主の状態から作る（描くたびに呼ぶので、副作用を持たない）
   guard?: () => boolean
   // 送信中など、閉じられない間は真。Esc と閉じるボタンを無視し、閉じるボタンは aria-disabled
   busy?: boolean
@@ -79,6 +80,23 @@ export default function Modal({ title, onClose, size = 'narrow', guard, busy = f
       else focusFallback()
     }
   }, [])
+
+  // 読み込み直し・タブを閉じるとき：書きかけがある間だけ、ブラウザの確かめを求める（beforeunload）。
+  // guard は、持ち主の状態から作る関数なので、描くたびに、その時点の値を見る。書きかけが無くなった・閉じたら外す。
+  // ブラウザの「戻る」は、ここでは守らない（設計書 5.14）
+  const dirty = guard?.() ?? false
+  const latestGuard = useRef(guard)
+  useLayoutEffect(() => {
+    latestGuard.current = guard
+  })
+  useEffect(() => {
+    if (!dirty) return
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (latestGuard.current?.()) e.preventDefault()
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [dirty])
 
   // 確かめが出たら「書き続ける」へ、やめたら閉じるボタンへ焦点
   useEffect(() => {

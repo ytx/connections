@@ -31,6 +31,17 @@ describe('SettingsModal', () => {
     expect(img).toHaveAttribute('referrerpolicy', 'no-referrer')
   })
 
+  test('写真が読めないとき（onError）は、アバターのメニューと同じく、名前の頭の 1 文字の丸に替える', () => {
+    open(withPicture)
+    const profile = document.querySelector('.modal .profile')!
+    expect(profile.querySelector('.avatar-initial')).toBeNull()
+    fireEvent.error(profile.querySelector('img')!)
+    expect(profile.querySelector('img')).toBeNull()
+    const initial = profile.querySelector('.avatar-initial')
+    expect(initial).toHaveTextContent('利')
+    expect(initial).toHaveAttribute('aria-hidden', 'true')
+  })
+
   test('写真の URL が https:// でなければ出さない', () => {
     open({ ...signedIn, user: { ...signedIn.user!, picture_url: 'http://connections.example.com/a.png' } })
     expect(document.querySelector('.modal img')).toBeNull()

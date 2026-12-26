@@ -139,11 +139,13 @@ export function useDiagramActions(
         if ('diagram_id' in fields) recheck()
         // 載せる実物が、ほかの画面で消されていた（「足す」の一覧に残さない）
         else if ('items' in fields) refresh()
+        // 載せる・はさむ定義が、ほかの画面で消されていた（「足す」の一覧に残さない）
+        if ('definition_id' in fields) void client.invalidateQueries({ queryKey: definitionKeys.mine() })
         return { ok: false, fields, top: null, closed: false }
       }
       return { ok: false, fields: {}, top: code === 'TOO_MANY' ? tooManyText : messageFor(code), closed: false }
     },
-    [refresh, recheck],
+    [refresh, recheck, client],
   )
 
   const perform = useCallback(

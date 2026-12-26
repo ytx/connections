@@ -44,10 +44,13 @@ export function formatDate(iso: string): string {
   return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`
 }
 
-// 語で絞る。空白で区切った語が、すべて、種類か題名（メーカー、型番、製品名）に含まれるか（大文字と小文字は区別しない）。
-// 「足す」の「定義から置く」の絞り込み
-export function matchesQuery(d: { kind: Kind; maker: string; model: string; name: string }, query: string): boolean {
-  const text = `${kindLabel(d.kind)} ${titleOf(d)}`.toLowerCase()
+// 語で絞る。空白で区切った語が、すべて、種類か題名（メーカー、型番、製品名と、汎用の印）に含まれるか（大文字と小文字は区別しない）。
+// 「足す」の「定義から置く」の絞り込み。行の題名に出る「（汎用）」でも絞れる
+export function matchesQuery(
+  d: { kind: Kind; maker: string; model: string; name: string; source?: Source | null },
+  query: string,
+): boolean {
+  const text = `${kindLabel(d.kind)} ${titleOf(d)}${genericMark({ source: d.source ?? null })}`.toLowerCase()
   return query
     .toLowerCase()
     .split(/\s+/)

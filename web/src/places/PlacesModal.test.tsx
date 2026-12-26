@@ -6,6 +6,7 @@ import { failure, json, signedIn, stubApi } from '../test/definitions'
 import { graphOf, placeOf } from '../test/places'
 import { expectUniqueNames } from '../test/names'
 import { renderWithProviders } from '../test/render'
+import { unloadPrevented } from '../test/unload'
 import { placeKeys } from './keys'
 import PlacesModal from './PlacesModal'
 
@@ -312,6 +313,17 @@ describe('PlacesModal', () => {
     expect(r.path()).toBe('/places/1/diagrams/3')
   })
 
+  test('書きかけがある間は、読み込み直し・タブを閉じるときに、ブラウザの確かめを求める', async () => {
+    stubApi({ 'GET /api/places': () => json({ places: two() }) })
+    const r = open()
+    const input = await within(await screen.findByRole('dialog')).findByRole('textbox', { name: '場所の名前' })
+    expect(unloadPrevented()).toBe(false)
+    await r.user.type(input, '倉')
+    expect(unloadPrevented()).toBe(true)
+    await r.user.clear(input)
+    expect(unloadPrevented()).toBe(false)
+  })
+
   test('名前を変える欄に、元と違う書きかけがあれば、閉じるボタンで確かめる', async () => {
     stubApi({ 'GET /api/places': () => json({ places: two() }) })
     const r = open()
@@ -332,15 +344,39 @@ describe('PlacesModal', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
-  test('書きかけがあっても、場所を選んで移るときは、尋ねない', async () => {
-    stubApi({
+  test('書きかけがあるまま、ほかの場所を選ぶと、移る前に確かめる。「書き続ける」なら移らず、「捨てて閉じる」なら移る', async () => {
+    const calls = stubApi({
       'GET /api/places': () => json({ places: two() }),
       'GET /api/places/2/graph': () => json(graphOf({ place: { id: 2, name: '事務所' } })),
     })
     const r = open()
     await r.user.type(await within(await screen.findByRole('dialog')).findByRole('textbox', { name: '場所の名前' }), '倉')
     await r.user.click(within(await rowOf('事務所')).getByRole('button', { name: '事務所' }))
+    expect(within(dialog()).getByText('書きかけがあります。閉じますか')).toBeInTheDocument()
+    expect(r.path()).toBe(HERE)
+    // 確かめの間は、移る先を読みにも行かない
+    expect(calls.map((c) => c.key)).toEqual(['GET /api/places'])
+    await r.user.click(within(dialog()).getByRole('button', { name: '書き続ける' }))
+    expect(r.path()).toBe(HERE)
+    expect(within(dialog()).getByRole('textbox', { name: '場所の名前' })).toHaveValue('倉')
+    await r.user.click(within(await rowOf('事務所')).getByRole('button', { name: '事務所' }))
+    await r.user.click(within(dialog()).getByRole('button', { name: '書きかけを捨てて閉じる' }))
     await waitFor(() => expect(r.path()).toBe('/places/2'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  test('名前を変える欄に書きかけがあるまま、ほかの場所を選んでも、移る前に確かめる', async () => {
+    stubApi({
+      'GET /api/places': () => json({ places: two() }),
+      'GET /api/places/2/graph': () => json(graphOf({ place: { id: 2, name: '事務所' } })),
+    })
+    const r = open()
+    const row = await rowOf('自宅')
+    await r.user.click(within(row).getByRole('button', { name: /の名前を変える$/ }))
+    await r.user.type(within(row).getByRole('textbox', { name: '新しい名前' }), 'の')
+    await r.user.click(within(await rowOf('事務所')).getByRole('button', { name: '事務所' }))
+    expect(within(dialog()).getByText('書きかけがあります。閉じますか')).toBeInTheDocument()
+    expect(r.path()).toBe(HERE)
   })
 
   // ---- 名前を変える

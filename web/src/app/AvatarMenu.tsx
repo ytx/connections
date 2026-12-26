@@ -1,7 +1,8 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { messageFor, signOut, type User } from '../api/session'
 import MenuButton from '../places/workspace/MenuButton'
 import { IconCheck, IconLanguage, IconLogout, IconManual, IconNotes, IconSettings, IconTheme, type IconType } from '../ui/icons'
+import Avatar from './Avatar'
 import { codeOf } from './queryClient'
 import { useRelease } from './useRelease'
 import { useBusy } from './useBusy'
@@ -19,25 +20,8 @@ const THEMES: { value: Theme; label: string }[] = [
 // アカウント名（名前が空なら、メールアドレス）
 const accountName = (user: User) => user.name || user.email
 
-// 丸の中に出す頭の 1 文字（前後の空白を除いた名前、無ければメールアドレス、どちらも無ければ「?」）。サロゲートペアの文字を割らない
-const initialOf = (user: User) => Array.from(user.name.trim() || user.email.trim())[0] ?? '?'
-
 // バージョンの短い形（release の先頭 7 文字。dev のときは dev）
 const versionText = (release: string | undefined) => `v ${release === undefined ? '…' : release.slice(0, 7)}`
-
-// アバター。写真は https:// のときだけ（読めなければ、頭の 1 文字に替える）。読み上げの名前はボタンが持つので、ここは飾り
-function Avatar({ user }: { user: User }) {
-  const [failed, setFailed] = useState(false)
-  const picture = user.picture_url?.startsWith('https://') ? user.picture_url : null
-  if (picture && !failed) {
-    return <img className="avatar-picture" src={picture} alt="" referrerPolicy="no-referrer" width={32} height={32} onError={() => setFailed(true)} />
-  }
-  return (
-    <span className="avatar-initial" aria-hidden="true">
-      {initialOf(user)}
-    </span>
-  )
-}
 
 type ItemProps = {
   icon?: IconType

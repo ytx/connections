@@ -257,8 +257,9 @@ function PlaceRow({ place, current, only, mode, draft, setDraft, locked, onSelec
           {...lockedProps(locked)}
           onClick={() => {
             if (locked) return
-            // いまの場所は、閉じるだけ（閉じるボタンと同じ道。書きかけがあれば確かめる）
+            // いまの場所は、閉じるだけ。ほかの場所は、移る。どちらも閉じるボタンと同じ道（書きかけがあれば確かめる）
             if (current) requestClose?.()
+            else if (requestClose) requestClose(onSelect)
             else onSelect()
           }}
         >
@@ -322,10 +323,10 @@ function PlaceRow({ place, current, only, mode, draft, setDraft, locked, onSelec
 // 場所のモーダル（?m=places。設計書 5.14）。場所の一覧（いまの場所に印）、選ぶ、作る、名前を変える、消す。
 // - 選ぶ：その場所の内容（graph。移った先が使う）を読んで、まだあることを確かめてから、結線図の入口へ移り、モーダルを閉じる
 //   （1 度の移動）。読んでいる間は、閉じない・ほかの操作をしない（busy）。404 なら文を出し、一覧を取り直す。
-//   いまの場所なら、閉じるだけ（書きかけがあれば確かめる）。場所ごとの最後の図は覚えていないので、入口（最初の図へ送る）へ移る
+//   書きかけがあれば、読みに行く前に確かめる。いまの場所なら、閉じるだけ（書きかけがあれば確かめる）。場所ごとの最後の図は覚えていないので、入口（最初の図へ送る）へ移る
 // - 作る：作った場所の入口へ移り、モーダルを閉じる
 // - いまの場所を消す：残りのうち、いちばん新しく変えた場所の入口へ、置き換えで移る。モーダルは開いたまま（続けて作る・消すができる）
-// - 書きかけ（新しい場所の名前、名前を変える欄）は、Esc・閉じるボタンで確かめる。送信中は閉じない
+// - 書きかけ（新しい場所の名前、名前を変える欄）は、Esc・閉じるボタン・ほかの場所を選ぶときに確かめる。送信中は閉じない
 // - モーダルが開いている間は、後ろ（#root）の知らせが読み上げられないので、知らせと誤りは、モーダルの中に出す
 export default function PlacesModal() {
   const { close, leaveTo, moveBehind } = useModal()

@@ -4,6 +4,7 @@ import { detailOf, failure, json, signedIn, stubApi } from '../test/definitions'
 import { Link } from 'react-router'
 import { BASE, renderDefModal } from '../test/defModals'
 import { renderWithProviders } from '../test/render'
+import { unloadPrevented } from '../test/unload'
 import { placeKeys } from '../places/keys'
 import DefinitionModals from './DefinitionModals'
 
@@ -161,6 +162,20 @@ describe('定義の登録・変更のモーダル', () => {
     await r.user.click(screen.getByRole('button', { name: '閉じる' }))
     await r.user.click(screen.getByRole('button', { name: '書きかけを捨てて閉じる' }))
     expect(r.path()).toBe(BASE)
+  })
+
+  test('書きかけがある間は、読み込み直し・タブを閉じるときに、ブラウザの確かめを求める（登録・変更）', async () => {
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf() }) })
+    const e = renderDefModal('?m=def-edit:1')
+    const name = await screen.findByLabelText('製品名')
+    expect(unloadPrevented()).toBe(false)
+    await e.user.type(name, ' 直した')
+    expect(unloadPrevented()).toBe(true)
+    e.unmount()
+    expect(unloadPrevented()).toBe(false)
+    const n = renderDefModal('?m=def-new')
+    await n.user.type(await screen.findByLabelText('製品名'), 'ハブ')
+    expect(unloadPrevented()).toBe(true)
   })
 
   test('開いただけ（何も変えていない）なら、確かめずに閉じる', async () => {

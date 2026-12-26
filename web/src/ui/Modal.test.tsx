@@ -278,3 +278,49 @@ describe('useRequestClose に動きを渡す', () => {
     expect(s.action).not.toHaveBeenCalled()
   })
 })
+
+// 読み込み直し・タブを閉じるとき（beforeunload）。書きかけがある間だけ、ブラウザの確かめを求める
+describe('Modal の beforeunload', () => {
+  function setupDraft() {
+    const root = document.createElement('div')
+    root.id = 'root'
+    document.body.appendChild(root)
+    function Harness() {
+      const [open, setOpen] = useState(true)
+      const [text, setText] = useState('')
+      return open ? (
+        <Modal title="見出し" guard={() => text !== ''} onClose={() => setOpen(false)}>
+          <label>
+            名前
+            <input value={text} onChange={(e) => setText(e.target.value)} />
+          </label>
+        </Modal>
+      ) : null
+    }
+    render(<Harness />, { container: root })
+    return userEvent.setup()
+  }
+  // 本物のブラウザと同じく、取り消せる beforeunload を window に送り、取り消されたか（確かめを求めたか）を返す
+  const unload = () => {
+    const e = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(e)
+    return e.defaultPrevented
+  }
+
+  test('書きかけがある間だけ、beforeunload を取り消す（ブラウザの確かめが出る）。無いとき・閉じた後は取り消さない', async () => {
+    const user = setupDraft()
+    expect(unload()).toBe(false)
+    const input = screen.getByRole('textbox', { name: '名前' })
+    await user.type(input, 'あ')
+    expect(unload()).toBe(true)
+    await user.clear(input)
+    expect(unload()).toBe(false)
+    await user.type(input, 'い')
+    expect(unload()).toBe(true)
+    // 閉じた（確かめて捨てた）後は、何も残さない
+    await user.click(screen.getByRole('button', { name: '閉じる' }))
+    await user.click(screen.getByRole('button', { name: '書きかけを捨てて閉じる' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(unload()).toBe(false)
+  })
+})

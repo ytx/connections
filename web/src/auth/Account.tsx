@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { deleteAccount, messageFor } from '../api/session'
+import Avatar from '../app/Avatar'
 import { codeOf } from '../app/queryClient'
 import { useBusy } from '../app/useBusy'
 import { useLeave } from '../app/useLeave'
 import { useMe } from '../app/useMe'
 
-// アカウントの中身（名前、メールアドレス、写真、退会）。設定のモーダルで使う（ログアウトは、アバターのメニューにある）
+// アカウントの中身（名前、メールアドレス、写真（読めなければ頭の 1 文字）、退会）。設定のモーダルで使う（ログアウトは、アバターのメニューにある）
 export default function Account() {
   const user = useMe().data?.user
   // 退会の後始末は、ログアウトと同じ（useLeave）
@@ -27,7 +28,6 @@ export default function Account() {
 
   if (!user) return null
   const failed = leave.error && codeOf(leave.error) !== 'UNAUTHENTICATED'
-  const picture = user.picture_url?.startsWith('https://') ? user.picture_url : null
 
   return (
     <section>
@@ -37,7 +37,7 @@ export default function Account() {
         </p>
       )}
       <div className="profile">
-        {picture && <img src={picture} alt="" referrerPolicy="no-referrer" width={48} height={48} />}
+        <Avatar user={user} large />
         <div>
           <p className="name">{user.name}</p>
           <p className="small">{user.email}</p>
