@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, addItem, connect, createDefinition, createPlace, createRoom, firstDiagram, getGraph, placeItem, portOf, type DefinitionOver } from './fixtures'
-import { bar, barMenu, box, boxAt, closeSheet, diagram, dragIn, freePort, lines, pickFromBar, waitFitted } from './flow'
+import { bar, barMenu, box, boxAt, closeSheet, diagram, dragIn, freePort, lines, pickFromBar, viewLink, waitFitted } from './flow'
 
 // 種類で絞る（設計書 5.6、5.7）。?only= は URL に入り、読み込み直しても、結線図と配置図を行き来しても残る
 
@@ -71,7 +71,8 @@ test('「電源」に絞ると、HDMI の線が消えて電源の線が残る。
   const fits = await bar(page).evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().height <= 50)
   expect(fits).toBe(true)
   // ボタンの名前に、いまの値が入る
-  await expect(bar(page).getByRole('button', { name: '種類で絞る：電源', exact: true })).toBeVisible()
+  // （絞っていることは、名前の「絞り込み中」でも伝える）
+  await expect(bar(page).getByRole('button', { name: '種類で絞る：電源（絞り込み中）', exact: true })).toBeVisible()
   // HDMI の線は描かない（DOM に無い）。電源の線は残る
   await expect(lines(page)).toHaveCount(1)
   await expect(diagram(page).locator('.react-flow__edge')).toHaveCount(1)
@@ -95,7 +96,7 @@ test('「電源」に絞ると、HDMI の線が消えて電源の線が残る。
   await expect(lines(page)).toHaveCount(1)
 
   // 帯の「配置図」で移っても絞ったまま（部屋の配置図にも引き継ぐ）
-  await bar(page).getByRole('link', { name: '配置図', exact: true }).click()
+  await viewLink(page, '配置図').click()
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan/${room}\\?only=power$`))
   await waitFitted(plan(page))
   await expect(filterButton(page)).toHaveText(/電源/)

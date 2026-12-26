@@ -101,6 +101,42 @@ describe('usePanel と幅の境目', () => {
     expect(result.current.open).toBe(true)
   })
 
+  test('狭い幅で開いたまま広い側へ移り、また狭い側へ戻ると、狭い幅での開閉に戻る（タブも保つ。端末を回したとき）', () => {
+    let narrow = true
+    const listeners = new Set<() => void>()
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() {
+        return narrow
+      },
+      media: query,
+      addEventListener: (_: string, f: () => void) => listeners.add(f),
+      removeEventListener: (_: string, f: () => void) => listeners.delete(f),
+    }))
+    localStorage.setItem('cx.panel', 'closed')
+    const { result } = renderHook(() => usePanel(), { wrapper })
+    expect(result.current.open).toBe(false)
+    act(() => result.current.reveal('add'))
+    const cross = (to: boolean) =>
+      act(() => {
+        narrow = to
+        listeners.forEach((f) => f())
+      })
+    cross(false)
+    // 広い側は、覚えた値（closed）
+    expect(result.current.open).toBe(false)
+    expect(result.current.tab).toBe('add')
+    cross(true)
+    expect(result.current.open).toBe(true)
+    expect(result.current.tab).toBe('add')
+    // 狭い幅で閉じてから回すと、戻ったときも閉じたまま
+    act(() => result.current.setOpen(false))
+    cross(false)
+    cross(true)
+    expect(result.current.open).toBe(false)
+    expect(localStorage.getItem('cx.panel')).toBe('closed')
+    vi.unstubAllGlobals()
+  })
+
   test('古い URL（/definitions、/catalog）から送られた（履歴の state に「足す」の印）ときは、「足す」のタブを開いた形で始める', () => {
     localStorage.setItem('cx.panel', 'closed')
     const { result } = renderHook(() => usePanel(), { wrapper: at({ [OPEN_TAB]: 'add' }) })

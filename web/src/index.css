@@ -42,9 +42,17 @@ main {
 /* ログインしているときの、ただ 1 つの枠（設計書 5.14）。上の帯と、ページ。ページの中だけがスクロールする */
 .app-shell {
   --bar-height: 3rem;
+  /* 端末の上の切り欠き（viewport-fit=cover のとき）。上の帯は、この分だけ下げる */
+  --bar-top: env(safe-area-inset-top, 0px);
+  /* 幅 768 px 未満の、上の帯の下の 1 行（図や部屋を選ぶメニュー）の高さ */
+  --subrow-height: 3rem;
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
   height: 100dvh;
+  /* 横向きの端末の切り欠きに、帯や図が隠れないように（端末に切り欠きが無ければ 0） */
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
 }
 
 /* 上の帯（1 行）。左にロゴ、真ん中にページの道具（ページが差し込む）、右の端にアバター */
@@ -54,7 +62,7 @@ main {
   gap: 0.25rem;
   align-items: center;
   height: var(--bar-height);
-  padding: 0 0.5rem;
+  padding: var(--bar-top) 0.5rem 0;
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
@@ -306,12 +314,54 @@ main {
   background: var(--line);
 }
 
-/* 幅 768 px 未満：ロゴは印だけ。仮の入口は、文字を隠してアイコンだけ（読み上げの名前は残る）。
-   メニューは、帯のすぐ下に、画面の右の端から（はみ出さない） */
+/* 幅 768 px 未満（設計書 5.14）：帯を上と下に分ける。上の帯は、印（ロゴの印だけ）、場所の名前（残りの幅。長ければ「…」、▾ は見せる）、
+   絞り込み、アバター。図や部屋を選ぶメニューは、帯の下の 1 行（.app-bar-subrow。帯の高さを、その分だけ足す）。
+   「結線図」「配置図」とパネルのタブは、下の帯（.bottom-bar）。メニューは、帯のすぐ下に、画面の右の端から（はみ出さない） */
 @media (max-width: 767.98px) {
   .app-bar {
+    position: relative;
     gap: 0.125rem;
-    padding: 0 0.25rem;
+    padding: var(--bar-top) 0.25rem 0;
+  }
+
+  .app-bar:has(.app-bar-subrow) {
+    padding-bottom: var(--subrow-height);
+  }
+
+  .app-bar-subrow {
+    position: absolute;
+    top: calc(var(--bar-top) + var(--bar-height));
+    right: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    height: var(--subrow-height);
+    padding: 0 0.5rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .app-bar-subrow .pick-menu {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .app-bar-subrow .pick-menu > button {
+    max-width: none;
+    padding: 0 0.6rem;
+  }
+
+  .app-bar-subrow .pick-menu-current {
+    flex: 1;
+    text-align: left;
+  }
+
+  .app-bar-subrow .pick-menu-popup {
+    top: calc(var(--bar-top) + var(--bar-height) + var(--subrow-height) + 0.25rem);
+  }
+
+  .app-bar-place {
+    flex: 1 1 auto;
   }
 
   .app-bar-logo .logo-full {
@@ -327,23 +377,19 @@ main {
     gap: 0.125rem;
   }
 
-  /* 場所の名前は、▾ を隠して、短く切る */
+  /* 場所の名前は、短く切る。▾ は、押せるボタンだと分かるように、いつも見せる */
   .app-bar-place > button {
     padding: 0 0.35rem;
   }
 
   .app-bar-place > button > [aria-hidden='true'] {
-    display: none;
-  }
-
-  .app-bar-view {
-    padding: 0 0.25rem;
+    flex: none;
   }
 
   .avatar-menu-popup {
     position: fixed;
-    top: calc(var(--bar-height) + 0.25rem);
-    right: 0.5rem;
+    top: calc(var(--bar-top) + var(--bar-height) + 0.25rem);
+    right: max(0.5rem, env(safe-area-inset-right, 0px));
   }
 }
 
@@ -1989,8 +2035,10 @@ input[type='checkbox'] {
 
 .workspace {
   --panel-width: 360px;
-  --sheet-bar-height: 48px;
-  --sheet-open-height: 50dvh;
+  /* 幅 768 px 未満で、下から出したパネルの高さ（上の帯と下の帯の間の、5 割。残りの 5 割に図が見える） */
+  --sheet-open-height: 50%;
+  /* 下の帯の高さ（端末の下の余白は、別に足す） */
+  --bottom-bar-height: 56px;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -2083,6 +2131,16 @@ input[type='checkbox'] {
 /* 絞っている仲間の短い名前（幅の狭い画面のボタンでだけ出す。広い画面では元の名前） */
 .family-short {
   display: none;
+}
+
+/* 絞っていることの印（幅 768 px 未満のボタンでだけ出す。色だけでなく、点の形でも分かるように） */
+.pick-menu-dot {
+  display: none;
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  background: currentColor;
+  border-radius: 50%;
 }
 
 /* 「一覧」のタブの上の、絞っていることの知らせ */
@@ -2267,8 +2325,8 @@ input[type='checkbox'] {
   margin: 2rem 1rem;
 }
 
-/* 幅 768 px 未満：パネルは、下から引き出す形。閉じているときは、タブの帯だけ（48 px）で、図はその上の全部。
-   開くと、画面の高さの 5 割。図に重ねず、図の枠は、上の帯とパネルの間の残りに縮む */
+/* 幅 768 px 未満：パネルは、下の帯の上に、下から出る形。閉じているときは、図が上の帯と下の帯の間の全部。
+   開くと、その間の 5 割。図に重ねず、図の枠は、上の帯とパネルの間の残りに縮む */
 @media (max-width: 767.98px) {
   .workspace-body {
     display: block;
@@ -2276,15 +2334,15 @@ input[type='checkbox'] {
 
   .workspace-frame {
     position: absolute;
-    inset: 0 0 var(--sheet-bar-height);
+    inset: 0;
   }
 
   .workspace-body:not(.workspace-panel-closed) .workspace-frame {
     bottom: var(--sheet-open-height);
   }
 
-  .pick-menu {
-    min-width: 3.5rem;
+  .pick-menu-dot {
+    display: inline-block;
   }
 
   .family-long {
@@ -2314,10 +2372,17 @@ input[type='checkbox'] {
   /* 幅の狭い画面では、開いた一覧を、帯のすぐ下に、画面の幅いっぱいで出す（はみ出さない） */
   .pick-menu-popup {
     position: fixed;
-    top: calc(var(--bar-height) + 0.25rem);
-    right: 0.5rem;
-    left: 0.5rem;
+    top: calc(var(--bar-top) + var(--bar-height) + 0.25rem);
+    right: max(0.5rem, env(safe-area-inset-right, 0px));
+    left: max(0.5rem, env(safe-area-inset-left, 0px));
     max-width: none;
+  }
+}
+
+/* 広い画面：端末の下の余白（横向きの端末のホームバー）に、図の下の端が隠れないように。狭い幅では、下の帯が足す */
+@media (min-width: 768px) {
+  .workspace {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 }
 
@@ -2327,47 +2392,129 @@ input[type='checkbox'] {
   bottom: 0;
   left: 0;
   z-index: 15;
-  display: grid;
-  grid-template-areas:
-    'tabs toggle'
-    'content content';
-  grid-template-rows: var(--sheet-bar-height) minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr) auto;
-  height: var(--sheet-bar-height);
+  height: var(--sheet-open-height);
   border-top: 1px solid var(--line);
   border-right: 0;
   box-shadow: 0 -0.25rem 1rem rgb(0 0 0 / 0.2);
 }
 
-.side-panel-sheet.side-panel-open {
-  height: var(--sheet-open-height);
+/* 閉じているときは、何も見せない（中身は、隠したまま残す。タブは下の帯） */
+.side-panel-sheet.side-panel-closed {
+  display: none;
 }
 
-.side-panel-sheet .side-panel-tabs {
-  grid-area: tabs;
-  border-bottom: 0;
+/* 開いたパネルの上の端：いま開いているタブの名前と、「パネルをたたむ」 */
+.side-panel-sheet-head {
+  order: -1;
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.125rem 0.25rem 0.125rem 0.75rem;
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
 }
 
-.side-panel-sheet .side-panel-content {
-  grid-area: content;
+.side-panel-sheet-head .icon-button {
+  color: var(--fg);
+  background: transparent;
+  border-color: transparent;
+}
+
+/* 下の帯（幅 768 px 未満。BottomBar）。左に「結線図」「配置図」、区切り、パネルの 4 つのタブ。
+   どれも、アイコンと、その下の小さな文字。高さ 56 px に、端末の下の余白を足す */
+.bottom-bar {
+  order: 1;
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  box-sizing: border-box;
+  height: calc(var(--bottom-bar-height) + env(safe-area-inset-bottom, 0px));
+  padding: 0 0.125rem env(safe-area-inset-bottom, 0px);
+  background: var(--bg);
   border-top: 1px solid var(--line);
 }
 
-.side-panel-sheet .side-panel-toggle {
-  grid-area: toggle;
-  min-width: 44px;
-  margin: 0 0.25rem;
-  padding: 0 0.75rem;
-  align-self: center;
+.bottom-bar-views,
+.bottom-bar-tabs,
+.bottom-bar .side-panel-tabs {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
 }
 
-.side-panel-sheet .side-panel-toggle-text {
-  position: absolute;
+.bottom-bar-views {
+  flex: 2;
+}
+
+.bottom-bar-tabs {
+  flex: 4;
+}
+
+.bottom-bar .side-panel-tabs {
+  flex: 1;
+  border-bottom: 0;
+}
+
+.bottom-bar-separator {
+  flex: none;
   width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+  margin: 0.625rem 0.125rem;
+  background: var(--line);
+}
+
+.bottom-bar-item,
+.bottom-bar .side-panel-tabs [role='tab'].bottom-bar-item {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.125rem;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 0.6875rem;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--muted);
+  text-decoration: none;
   white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-top: 3px solid transparent;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+}
+
+.bottom-bar-item svg {
+  width: 1.375rem;
+  height: 1.375rem;
+}
+
+/* いま見ている図の種類：太字と、アイコンの後ろの地の色 */
+.bottom-bar-item[aria-current='page'] {
+  color: var(--fg);
+  font-weight: 700;
+}
+
+.bottom-bar-item[aria-current='page'] svg {
+  padding: 0.0625rem 0.75rem;
+  background: color-mix(in srgb, var(--brand) 35%, var(--bg));
+  border-radius: 1rem;
+}
+
+/* 開いているタブ：太字と、上の端の線（閉じているときは、選んだタブも、ほかと同じ見た目） */
+.bottom-bar .side-panel-tabs [role='tab'][aria-expanded='true'] {
+  color: var(--accent);
+  font-weight: 700;
+  border-top-color: var(--accent);
+}
+
+.bottom-bar .side-panel-tabs [role='tab'][aria-expanded='false'] {
+  border-top-color: transparent;
 }
 
 /* 結線図の「選択」の「この図から外す」「直接つなぐに変える」（何が消え、何が残るかを、ボタンのそばに書く） */
@@ -2532,6 +2679,11 @@ input[type='checkbox'] {
   .modal {
     min-height: 100dvh;
     max-width: none;
+    /* 端末の切り欠きと下の余白に、見出しや閉じるボタンが隠れないように */
+    padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
+    padding-right: max(1.25rem, env(safe-area-inset-right, 0px));
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+    padding-left: max(1.25rem, env(safe-area-inset-left, 0px));
     border: 0;
     border-radius: 0;
     box-shadow: none;

@@ -202,12 +202,24 @@ describe('TopBar', () => {
   test('メニューのボタンの名前に、いまの値が入る（開かなくても、読み上げで分かる）', () => {
     const { unmount } = renderBar({ current: 'plan', roomId: 4, route: '/places/3/plan/4?only=power' })
     expect(screen.getByRole('button', { name: '部屋を選ぶ：書斎' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '種類で絞る：電源' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '種類で絞る：電源（絞り込み中）' })).toBeInTheDocument()
     unmount()
     renderBar({ diagrams: [{ id: 7, name: '全体' }], diagramId: 7, route: '/places/3/diagrams/7?only=network' })
     expect(screen.getByRole('button', { name: '結線図を選ぶ：全体' })).toBeInTheDocument()
     // 狭い画面の短い名前（「ネット」）ではなく、元の名前
-    expect(screen.getByRole('button', { name: '種類で絞る：ネットワーク' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '種類で絞る：ネットワーク（絞り込み中）' })).toBeInTheDocument()
+  })
+
+  test('絞っているとき、絞り込みのボタンに、色だけでない印（.pick-menu-dot。読み上げには名前の「絞り込み中」で伝える）。絞っていなければ、印も「絞り込み中」も無い', () => {
+    const { unmount } = renderBar({ route: '/places/3?only=usb' })
+    const on = screen.getByRole('button', { name: /^種類で絞る/ })
+    expect(on).toHaveAccessibleName('種類で絞る：USB（絞り込み中）')
+    expect(on.querySelector('.pick-menu-dot')).toHaveAttribute('aria-hidden', 'true')
+    unmount()
+    renderBar()
+    const off = screen.getByRole('button', { name: /^種類で絞る/ })
+    expect(off).toHaveAccessibleName('種類で絞る：すべて')
+    expect(off.querySelector('.pick-menu-dot')).toBeNull()
   })
 
   test('絞っていなければ「種類で絞る：すべて」。無い部屋を開いているときは「部屋を選ぶ」だけ', () => {

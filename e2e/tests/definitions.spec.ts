@@ -1,5 +1,5 @@
 import { test, expect, HEADERS, createDefinition, createPlace, firstDiagram, getDefinition, updateDefinition } from './fixtures'
-import { bar, catalogSection, defRow, defSection, dialog, expectTouchHeight, hitsAt, openCatalog, openDefinition, openDefinitions, sidePanel } from './flow'
+import { catalogSection, defRow, defSection, dialog, expectTouchHeight, hitsAt, openCatalog, openDefinition, openDefinitions, panelTab, panelTabs, viewLink } from './flow'
 
 // 定義は、結線図と配置図の左のパネルの「足す」から見る。内容・登録・変更は、図の上のモーダル（?m=def…）
 const EMPTY = 'まだ、定義がありません'
@@ -100,7 +100,7 @@ test('直すと、内容が変わる。閉じると図に 1 度で戻り、「�
   const diagramId = await firstDiagram(page, placeId)
   // 配置図から、帯の「結線図」で結線図へ（「戻る」の行き先を、アプリの中の配置図にする）
   await page.goto(`/places/${placeId}/plan`)
-  await bar(page).getByRole('link', { name: '結線図', exact: true }).click()
+  await viewLink(page, '結線図').click()
   const diagramPath = new RegExp(`/places/${placeId}/diagrams/${diagramId}$`)
   await expect(page).toHaveURL(diagramPath)
 
@@ -189,12 +189,12 @@ test('古い URL（/definitions/{id}）を直接開くと、最後の図の上�
   await page.goto(path)
   await expect(dialog(page, '直接開く機器')).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${diagramId}\\?m=def:${id}$`))
-  // 後ろは図の画面
-  await expect(sidePanel(page)).toBeAttached()
+  // 後ろは図の画面（パネルのタブがある。幅 390 では、閉じたパネルは描かれないので、下の帯のタブで確かめる）
+  await expect(panelTabs(page)).toBeAttached()
 
   // 「探す」の古い URL は、「足す」のタブを開く
   await page.goto('/catalog')
-  await expect(sidePanel(page).getByRole('tab', { name: '足す', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(panelTab(page, '足す')).toHaveAttribute('aria-selected', 'true')
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${diagramId}$`))
 
   // id が正の整数でなければ、「ページが見つかりません」

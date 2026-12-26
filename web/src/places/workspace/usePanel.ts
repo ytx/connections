@@ -28,9 +28,10 @@ function writeOpen(open: boolean) {
 }
 
 // 左のパネルの開閉と、選んでいるタブ。
-// 幅 768 px 未満（下から引き出す形）では、閉じた形（タブの帯だけ）で始め、開閉を覚えない
+// 幅 768 px 未満（下から出す形）では、閉じた形（タブは下の帯）で始め、開閉を覚えない
 // （広い画面で開いたままにしていても、スマホで開くたびに図の半分を使わないように）。
-// 幅が境目をまたいだときも同じ：狭い側へ移ったら閉じ、広い側へ戻ったら、覚えた値に戻す
+// 幅が境目をまたいだとき：広い側へ移ったら、覚えた値に戻す。狭い側へ移ったら、前に狭い幅で使っていた開閉に戻す
+// （はじめは閉じた形。端末を回して戻ったときに、開いていたタブを開いたまま見せるため。タブは、幅によらず保つ）
 // 古い URL（/definitions、/catalog）から送られたときは、履歴の state（OPEN_TAB）が指すタブ（「足す」）を、開いた形で始める
 export function usePanel() {
   const sheet = useSheet()
@@ -38,9 +39,16 @@ export function usePanel() {
   const [requested] = useState(() => (state?.[OPEN_TAB] === 'add' ? ('add' as const) : null))
   const [open, setOpenState] = useState(() => requested !== null || (!sheet && readOpen()))
   const [shownSheet, setShownSheet] = useState(sheet)
+  // 狭い幅で最後に使っていた開閉（広い幅にいる間、覚えておく。localStorage には書かない）
+  const [sheetOpen, setSheetOpen] = useState(false)
   if (shownSheet !== sheet) {
     setShownSheet(sheet)
-    setOpenState(!sheet && readOpen())
+    if (sheet) {
+      setOpenState(sheetOpen)
+    } else {
+      setSheetOpen(open)
+      setOpenState(readOpen())
+    }
   }
   const [tab, setTab] = useState<PanelTabId>(requested ?? 'selection')
   const setOpen = useCallback((next: boolean) => {

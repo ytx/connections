@@ -105,7 +105,8 @@ const lanConnected = () => json({ connections: [lanAdded], item: null, definitio
 
 const panel = () => screen.getByRole('complementary', { name: 'パネル' })
 const frame = () => screen.getByRole('region', { name: '結線図' })
-const tab = (name: string) => within(panel()).getByRole('tab', { name })
+// タブは 1 組だけ。広い幅ではパネルの上、狭い幅では下の帯にある
+const tab = (name: string) => within(screen.getByRole('tablist', { name: 'パネルのタブ' })).getByRole('tab', { name })
 
 describe('Editor（結線図の、左のパネル）', () => {
   beforeEach(() => localStorage.clear())
@@ -186,11 +187,14 @@ describe('Editor（結線図の、左のパネル）', () => {
   test('狭い画面でパネルを閉じていても、つないだ線が選ばれると、パネルが開く', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
     const r = renderEditor({ 'POST /api/places/1/connections': connected }, joinedGraph)
-    expect(within(panel()).getByRole('button', { name: 'パネルを開く' })).toBeInTheDocument()
+    // 閉じている：中身は無く、下の帯の「選択」は aria-expanded="false"
+    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
+    expect(tab('選択')).toHaveAttribute('aria-expanded', 'false')
     await r.user.click(screen.getByRole('button', { name: 'PC の HDMI 出力からモニターの HDMI 入力へ引く' }))
     expect(await screen.findByText('選択 {"type":"line","key":"c9"}')).toBeInTheDocument()
     expect(within(panel()).getByRole('button', { name: 'パネルをたたむ' })).toBeInTheDocument()
     expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
+    expect(tab('選択')).toHaveAttribute('aria-expanded', 'true')
     expect(within(panel()).getByRole('heading', { name: '直接の線' })).toBeVisible()
   })
 

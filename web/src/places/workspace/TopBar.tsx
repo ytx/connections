@@ -3,6 +3,7 @@ import { BarPortal } from '../../app/AppShell'
 import { useModal } from '../../app/useModal'
 import { FAMILIES, familyLabel, useOnly, withOnly, type Family } from '../families'
 import { usePlacePaths } from '../placePaths'
+import { useSheet } from './media'
 import PickMenu from './PickMenu'
 
 // 帯のメニューに出す部屋と結線図
@@ -27,11 +28,28 @@ type Props = {
 // （いま見ているほうに aria-current="page"。それぞれの入口へ。入口は、最初の図・部屋へ移る）、いま見ているほうの中身を選ぶメニュー
 // （結線図では図、配置図では部屋。1 つも無ければ出さない。1 つでも出す）、種類で絞るメニュー。帯の右の端（アバター）は枠が描く。
 // 場所の中のリンクは、いまの絞り方（?only=）を引き継ぐ（usePlacePaths）。幅の狭い画面では、場所の名前を短く切る
+// 幅 768 px 未満（設計書 5.14）では、帯を上と下に分ける：上の帯には、場所の名前と絞り込みだけ。図・部屋のメニューは、その下の 1 行
+// （.app-bar-subrow。見た目は帯の下に、幅いっぱい）。「結線図」「配置図」の切り替えは、下の帯（BottomBar）へ移るので、ここには出さない
 export default function TopBar({ placeId, placeName, current, rooms = [], roomId = null, diagrams = [], diagramId = null }: Props) {
   const room = rooms.find((r) => r.id === roomId)
   const diagram = diagrams.find((d) => d.id === diagramId)
   const paths = usePlacePaths()
   const { open } = useModal()
+  const sheet = useSheet()
+  const pick =
+    current === 'diagram' && diagrams.length > 0 ? (
+      <PickMenu
+        label="結線図を選ぶ"
+        current={diagram?.name ?? '結線図を選ぶ'}
+        items={diagrams.map((d) => ({ key: d.id, text: d.name, to: paths.diagram(placeId, d.id), current: d.id === diagramId }))}
+      />
+    ) : current === 'plan' && rooms.length > 0 ? (
+      <PickMenu
+        label="部屋を選ぶ"
+        current={room?.name ?? '部屋を選ぶ'}
+        items={rooms.map((r) => ({ key: r.id, text: r.name, to: paths.plan(placeId, r.id), current: r.id === roomId }))}
+      />
+    ) : null
   return (
     <BarPortal>
       <nav className="app-bar-nav app-bar-nav-place" aria-label="場所">
@@ -42,28 +60,20 @@ export default function TopBar({ placeId, placeName, current, rooms = [], roomId
           </button>
         </h1>
         <span className="app-bar-tools">
-          <Link to={paths.diagram(placeId)} className="app-bar-view" aria-current={current === 'diagram' ? 'page' : undefined}>
-            結線図
-          </Link>
-          <Link to={paths.plan(placeId)} className="app-bar-view" aria-current={current === 'plan' ? 'page' : undefined}>
-            配置図
-          </Link>
-          {current === 'diagram' && diagrams.length > 0 && (
-            <PickMenu
-              label="結線図を選ぶ"
-              current={diagram?.name ?? '結線図を選ぶ'}
-              items={diagrams.map((d) => ({ key: d.id, text: d.name, to: paths.diagram(placeId, d.id), current: d.id === diagramId }))}
-            />
-          )}
-          {current === 'plan' && rooms.length > 0 && (
-            <PickMenu
-              label="部屋を選ぶ"
-              current={room?.name ?? '部屋を選ぶ'}
-              items={rooms.map((r) => ({ key: r.id, text: r.name, to: paths.plan(placeId, r.id), current: r.id === roomId }))}
-            />
+          {!sheet && (
+            <>
+              <Link to={paths.diagram(placeId)} className="app-bar-view" aria-current={current === 'diagram' ? 'page' : undefined}>
+                結線図
+              </Link>
+              <Link to={paths.plan(placeId)} className="app-bar-view" aria-current={current === 'plan' ? 'page' : undefined}>
+                配置図
+              </Link>
+              {pick}
+            </>
           )}
           <FilterMenu />
         </span>
+        {sheet && pick && <div className="app-bar-subrow">{pick}</div>}
       </nav>
     </BarPortal>
   )
@@ -72,7 +82,7 @@ export default function TopBar({ placeId, placeName, current, rooms = [], roomId
 // 幅の狭い画面で、帯のボタンに出す短い名前（帯を 1 行に収めるため。一覧の項目は、元の名前のまま）
 const SHORT_LABELS: Partial<Record<Family, string>> = { network: 'ネット', other: 'ほか' }
 
-// 種類で絞る（設計書 5.6）。項目は、いまのページに ?only= を付けたリンク（「すべて」は外したもの）。
+// 種類で絞る（設計書 5.6）。絞っているときは、ボタンの名前に「絞り込み中」、見た目に印（PickMenu の active）。項目は、いまのページに ?only= を付けたリンク（「すべて」は外したもの）。
 // 同じページの見え方を変えるだけなので、移っても履歴を足さない（replace）。いまの項目は aria-current="true"
 function FilterMenu() {
   const only = useOnly()
@@ -87,7 +97,7 @@ function FilterMenu() {
       prefix="絞る"
       className="filter-menu"
       current={only === null ? 'すべて' : <FamilyName family={only} />}
-      currentText={only === null ? 'すべて' : familyLabel(only)}
+      currentText={only === null ? 'すべて' : `${familyLabel(only)}（絞り込み中）`}
       items={items}
       currentKind="true"
       replace

@@ -83,6 +83,13 @@ export const banner = (page: Page) => page.getByRole('banner')
 // 上の帯の、ページの道具（場所の名前、結線図・配置図の切り替え、図や部屋のメニュー、絞り込み）
 export const bar = (page: Page) => page.getByRole('navigation', { name: '場所' })
 
+// 「結線図」「配置図」の切り替えのリンク。広い画面は上の帯（navigation「場所」）、幅 768 px 未満は下の帯（navigation「図の切り替え」）
+export const viewLink = (page: Page, name: '結線図' | '配置図') =>
+  page.getByRole('navigation', { name: /^(場所|図の切り替え)$/ }).getByRole('link', { name, exact: true })
+
+// 幅 768 px 未満の下の帯（切り替えと、パネルのタブ）。広い画面には無い
+export const bottomBar = (page: Page) => page.locator('.bottom-bar')
+
 // 帯の場所の名前のボタン（見出しの中。押すと場所のモーダル）
 export const placeButton = (page: Page) => bar(page).getByRole('heading', { level: 1 }).getByRole('button')
 
@@ -149,16 +156,27 @@ export async function tabUntil(page: Page, target: Locator, o: { back?: boolean;
 
 export const sidePanel = (page: Page) => page.getByRole('complementary', { name: 'パネル' })
 
-// 左のパネルのタブを開く（name は「選択」「一覧」「足す」）。たたんであれば、開いてから選ぶ。
-// 幅 768 px 未満（下から引き出す形）では、タブを押すと、パネルが開く
+// パネルのタブ（1 組だけ。広い画面はパネルの上の端、幅 768 px 未満は下の帯）
+export const panelTabs = (page: Page) => page.getByRole('tablist', { name: 'パネルのタブ' })
+export const panelTab = (page: Page, name: string) => panelTabs(page).getByRole('tab', { name, exact: true })
+
+// 左のパネルのタブを開く（name は「選択」「一覧」「足す」「管理」）。たたんであれば、開いてから選ぶ。
+// 幅 768 px 未満（下から出す形）では、タブを押すとパネルが開く。開いているタブを押すと閉じるので、そのときは押さない
 export async function openTab(page: Page, name: string) {
   const panel = sidePanel(page)
   const opener = panel.getByRole('button', { name: 'パネルを開く' })
-  const tab = panel.getByRole('tab', { name, exact: true })
+  const tab = panelTab(page, name)
   if ((await opener.isVisible()) && !(await tab.isVisible())) await opener.click()
-  await tab.click()
+  const shown = (await tab.getAttribute('aria-selected')) === 'true' && (await tab.getAttribute('aria-expanded')) !== 'false'
+  if (!shown) await tab.click()
   await expect(tab).toHaveAttribute('aria-selected', 'true')
   await expect(panel.getByRole('tabpanel', { name, exact: true })).toBeVisible()
+}
+
+// 幅 768 px 未満で、パネルが閉じている（選んだタブは保ったまま、aria-expanded="false"。中身は見えない）
+export async function expectSheetClosed(page: Page) {
+  await expect(panelTabs(page).getByRole('tab', { selected: true })).toHaveAttribute('aria-expanded', 'false')
+  await expect(sidePanel(page).getByRole('tabpanel')).toHaveCount(0)
 }
 
 // 線を引くと、すぐつながる。合う汎用のケーブルがあれば、サーバが自動ではさみ、その線が「選択」に出る。
@@ -170,14 +188,14 @@ export async function makeDirect(page: Page) {
   await expect(chosen).toHaveCount(0)
 }
 
-// 下から引き出したパネルを閉じる（幅 768 px 未満で、パネルが図の下半分を覆っているとき。図の中を押す前に使う）。
-// 横に置く形（広い画面）では、何もしない
+// 下から出したパネルを閉じる（幅 768 px 未満で、パネルが図の下半分を覆っているとき。図の中を押す前に使う）。
+// パネルの上の端の「パネルをたたむ」で閉じる。横に置く形（広い画面）では、何もしない
 export async function closeSheet(page: Page) {
   const viewport = page.viewportSize()
   if (!viewport || viewport.width >= 768) return
   const closer = sidePanel(page).getByRole('button', { name: 'パネルをたたむ' })
   if (await closer.isVisible()) await closer.click()
-  await expect(sidePanel(page).getByRole('button', { name: 'パネルを開く' })).toBeVisible()
+  await expectSheetClosed(page)
 }
 
 // 箱の中心が、図の枠（いまの大きさ）の中に見えていて、押せるか（その点の要素が、箱か、箱の中の要素）。
@@ -205,9 +223,8 @@ export async function expectDragKeepsPanel(
   o: { moved: () => Promise<void>; empty: string; heading: string },
 ) {
   const panel = sidePanel(page)
-  const opener = panel.getByRole('button', { name: 'パネルを開く' })
-  const listTab = panel.getByRole('tab', { name: '一覧', exact: true })
-  const selectionTab = panel.getByRole('tab', { name: '選択', exact: true })
+  const listTab = panelTab(page, '一覧')
+  const selectionTab = panelTab(page, '選択')
   const chosen = page.getByRole('region', { name: '選んだもの' })
   const narrow = (page.viewportSize()?.width ?? 0) < 768
   // 閉じたパネル（幅 390）か、「一覧」のタブ（広い画面）から始める
@@ -219,7 +236,7 @@ export async function expectDragKeepsPanel(
   await settle()
   await dragIn(page, frame, grip, { dx: 60, dy: 80 })
   await o.moved()
-  if (narrow) await expect(opener).toBeVisible()
+  if (narrow) await expectSheetClosed(page)
   else await expect(listTab).toHaveAttribute('aria-selected', 'true')
   await expect(chosen).toHaveCount(0)
   // 「選択」のタブを開いて見ると、選んでいない文

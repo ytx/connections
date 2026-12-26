@@ -682,7 +682,7 @@ describe('PlanEditor', () => {
       await r.user.click(within(panel).getByRole('button', { name: '90 度回す' }))
       await waitFor(() => expect(layoutPuts(calls)).toEqual([ROTATED]))
       expect(r.path()).toBe('/places/1/plan/4?only=power')
-      expect(screen.getByRole('button', { name: /^種類で絞る/ })).toHaveAccessibleName('種類で絞る：電源')
+      expect(screen.getByRole('button', { name: /^種類で絞る/ })).toHaveAccessibleName('種類で絞る：電源（絞り込み中）')
     })
 
     test('送っている最中に、もう一度押しても、1 回しか送らない', async () => {

@@ -42,6 +42,8 @@ export default function PickMenu({ label, current, currentText, items, currentKi
         <>
           {prefix && <span className="pick-menu-prefix">{prefix}</span>}
           <span className="pick-menu-current">{current}</span>
+          {/* 印（色だけでなく形でも分かるように。見せるのは幅 768 px 未満だけ。読み上げには、名前で伝える） */}
+          {active && <span className="pick-menu-dot" aria-hidden="true" />}
           <span aria-hidden="true">▾</span>
         </>
       }

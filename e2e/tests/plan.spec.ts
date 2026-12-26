@@ -35,6 +35,7 @@ import {
   pressable,
   showFrame,
   sidePanel,
+  viewLink,
   waitFitted,
 } from './flow'
 
@@ -174,11 +175,11 @@ test('部屋を作り、家具を足し、機器を置く。読み込み直し�
   const monitor = await addItem(page, placeId, { definition_id: monitorDef.id, x: 300 })
   // 帯の「配置図」を押すと、配置図の入口へ移る。部屋が無いので、図の枠に「部屋がありません」、「管理」のタブが開く。
   // 帯に部屋のメニューは出ない
-  await bar(page).getByRole('link', { name: '配置図' }).click()
+  await viewLink(page, '配置図').click()
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan$`))
   await expect(page.getByText('部屋がありません')).toBeVisible()
   await expect(page.getByRole('tab', { name: '管理' })).toHaveAttribute('aria-selected', 'true')
-  await expect(bar(page).getByRole('link', { name: '配置図' })).toHaveAttribute('aria-current', 'page')
+  await expect(viewLink(page, '配置図')).toHaveAttribute('aria-current', 'page')
   await expect(roomButton(page)).toHaveCount(0)
 
   // 部屋を作る（400 × 300）→ その部屋の配置図へ
@@ -289,7 +290,7 @@ test('配置図の「足す」で、定義から実物を作って部屋の真�
   await expect.poll(async () => (await getGraph(page, placeId)).items.map((i) => i.name).sort()).toEqual(['予備の PC', null].sort())
 
   // 結線図へ → 箱は無い。「足す」の「この図に無い実物」に 2 台（名前を変えた 1 台は、その名前）。載せると、箱が出る
-  await bar(page).getByRole('link', { name: '結線図', exact: true }).click()
+  await viewLink(page, '結線図').click()
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/\\d+$`))
   await expect(boxes(page)).toHaveCount(0)
   await openTab(page, '足す')
@@ -373,7 +374,7 @@ test('結線図でつないだケーブルの長さと直線距離。遠いと�
   await expect(line(page, 'PC の HDMI 出力 — モニター の HDMI 入力（ケーブル: HDMI ケーブル（2 m））')).toBeAttached()
 
   // 帯の「配置図」で、部屋の配置図へ（部屋が 1 つなので、その部屋）→ 線のラベルに長さと直線距離。足りる
-  await bar(page).getByRole('link', { name: '配置図' }).click()
+  await viewLink(page, '配置図').click()
   await expect(roomButton(page)).toHaveText(/書斎/)
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan/${roomId}$`))
   await expect(plan(page).getByText('HDMI ケーブル（2 m）／直線 1 m', { exact: true })).toBeVisible()
@@ -510,12 +511,12 @@ test('部屋を消すと、実物と結線は結線図に残り、新しい部�
   expect(graph.connections).toHaveLength(2)
 
   // 結線図には、実物も線も残る（帯の「結線図」で移る）
-  await bar(page).getByRole('link', { name: '結線図' }).click()
+  await viewLink(page, '結線図').click()
   await expect(diagram(page).getByRole('group', { name: /^機器: / })).toHaveCount(2)
   await expect(line(page, 'PC の HDMI 出力 — モニター の HDMI 入力（ケーブル: HDMI ケーブル（2 m））')).toBeAttached()
 
   // 新しい部屋を作る → 置けるものの一覧に、2 台とも「置いていません」で出る（ケーブルは出ない）
-  await bar(page).getByRole('link', { name: '配置図' }).click()
+  await viewLink(page, '配置図').click()
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan$`))
   await page.getByRole('textbox', { name: '部屋の名前' }).fill('居間')
   await page.getByRole('textbox', { name: '幅（cm）' }).fill('300')
@@ -631,7 +632,7 @@ test('最初の読み込みに、図のライブラリも、配置図のコー�
   expect(await having([...scripts], PLAN)).toEqual([])
 
   // 帯の「配置図」で配置図へ → 配置図のコードが、後から読み込まれる
-  await bar(page).getByRole('link', { name: '配置図' }).click()
+  await viewLink(page, '配置図').click()
   await expect(planBox(page, '実物: PC')).toBeVisible()
   const later = scripts.filter((u) => !first.includes(u) && !diagramScripts.includes(u))
   expect(later.length).toBeGreaterThan(0)

@@ -30,6 +30,8 @@ import {
   openDefinition,
   openDefinitions,
   openTab,
+  expectSheetClosed,
+  panelTab,
   pressable,
   showFrame,
   sidePanel,
@@ -156,7 +158,7 @@ test('置いて、つなぐ', async ({ page, signIn }) => {
   const ends = 'PC の HDMI 出力 — モニター の HDMI 入力'
   const status = page.getByRole('group', { name: '結線図の知らせ' }).getByRole('status')
   await dragTo(page, freePort(box(page, '機器: PC'), 'HDMI 出力'), freePort(box(page, '機器: モニター'), 'HDMI 入力'))
-  await expect(sidePanel(page).getByRole('tab', { name: '選択' })).toHaveAttribute('aria-selected', 'true')
+  await expect(panelTab(page, '選択')).toHaveAttribute('aria-selected', 'true')
   await expect(panel(page).getByRole('heading', { name: 'ケーブル: HDMI ケーブル' })).toBeVisible()
   await expect(status).toContainText('HDMI ケーブル をはさんでつなぎました')
   await expect(line(page, `${ends}（ケーブル: HDMI ケーブル）`)).toBeAttached()
@@ -247,9 +249,9 @@ test('直接つなぐと、警告', async ({ page, signIn }) => {
 
   // 結線の一覧の「外す」は、キーボードだけで使える（「選択」のタブ → → で「一覧」→ Tab → Tab → Enter）
   await openTab(page, '選択')
-  await sidePanel(page).getByRole('tab', { name: '選択' }).focus()
+  await panelTab(page, '選択').focus()
   await page.keyboard.press('ArrowRight')
-  await expect(sidePanel(page).getByRole('tab', { name: '一覧' })).toBeFocused()
+  await expect(panelTab(page, '一覧')).toBeFocused()
   await expect(page.getByRole('heading', { name: '実物と結線' })).toBeVisible()
   const row = listRows(page).filter({ hasText: SHAPE_WARNING })
   await page.keyboard.press('Tab')
@@ -682,7 +684,7 @@ test('幅 390：パネルを引き出しても、選んだ箱と、置いた箱�
   await addItem(page, placeId, { definition_id: ids[1].id, x: 0, y: 700 })
   await openDiagram(page, placeId, 2)
   const monitor = box(page, '機器: モニター')
-  await expect(sidePanel(page).getByRole('button', { name: 'パネルを開く' })).toBeVisible()
+  await expectSheetClosed(page)
 
   // 下の箱をタップして選ぶ → パネルが開く → 選んだ箱は、縮んだ枠の中に見えていて、押せる
   await monitor.getByText('モニター', { exact: true }).tap()
@@ -710,7 +712,7 @@ test('箱を引いて動かすだけでは、パネルを開かない。同じ�
   await openDiagram(page, placeId, 2)
   const pc = box(page, '機器: PC')
   const title = pc.getByText('PC', { exact: true })
-  const selectionTab = sidePanel(page).getByRole('tab', { name: '選択' })
+  const selectionTab = panelTab(page, '選択')
   const narrow = (page.viewportSize()?.width ?? 0) < 768
 
   // 引いて動かす → パネルは開かず、タブも変わらない。押すと、選ばれて、「選択」に切り替わる（幅 390 では開く）
