@@ -1,5 +1,7 @@
 import { useId, useRef, useState } from 'react'
-import { kindLabel } from '../../definitions/format'
+import KindIcon from '../../definitions/KindIcon'
+import IconButton from '../../ui/IconButton'
+import { IconSelect } from '../../ui/icons'
 import { FILTERED_EMPTY_TEXT } from '../families'
 import type { End, Graph } from '../types'
 import { cableLabel, itemTitle, warningTexts } from './labels'
@@ -19,7 +21,9 @@ type Props = {
 }
 
 // 図と同じ内容（開いている図に出ている実物と線、相手がこの図に無い線）を、文で読める形にしたもの。
-// 図を使わなくても（キーボードだけでも）読めて、外せて、選べる。左のパネルの「一覧」のタブの中に出す
+// 図を使わなくても（キーボードだけでも）読めて、外せて、選べる。左のパネルの「一覧」のタブの中に出す。
+// 「選ぶ」はアイコン（矢印）。行のボタンの名前には相手を入れる（同じ一覧に、同じ名前のボタンが並ばないように）。
+// 「外す」は結線の操作なので、文字のまま（名前に相手を入れる）
 export default function ConnectionList({ graph, boxes, lines, stubs, actions, onSelect, filtered = false }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
@@ -59,6 +63,7 @@ export default function ConnectionList({ graph, boxes, lines, stubs, actions, on
           <ul className="list-rows">
             {lines.map((line) => {
               const warnings = warningTexts(line)
+              const target = `${end(line.from)} と ${end(line.to)} の結線`
               return (
                 <li key={line.key}>
                   <span className="list-text" id={`${id}-${line.key}`}>
@@ -73,10 +78,20 @@ export default function ConnectionList({ graph, boxes, lines, stubs, actions, on
                     ))}
                   </span>
                   <span className="list-actions">
-                    <button type="button" aria-describedby={`${id}-${line.key}`} onClick={() => onSelect({ type: 'line', key: line.key })}>
-                      選ぶ
-                    </button>
-                    <button type="button" aria-describedby={`${id}-${line.key}`} aria-disabled={actions.busy} onClick={() => void unplug(line)}>
+                    <IconButton
+                      icon={IconSelect}
+                      label={`${target}を選ぶ`}
+                      title="選ぶ"
+                      describedBy={`${id}-${line.key}`}
+                      onClick={() => onSelect({ type: 'line', key: line.key })}
+                    />
+                    <button
+                      type="button"
+                      aria-label={`${target}を外す`}
+                      aria-describedby={`${id}-${line.key}`}
+                      aria-disabled={actions.busy}
+                      onClick={() => void unplug(line)}
+                    >
                       外す
                     </button>
                   </span>
@@ -90,9 +105,13 @@ export default function ConnectionList({ graph, boxes, lines, stubs, actions, on
                   <span>{`相手: （この図に無い）${stub.other.title}`}</span>
                 </span>
                 <span className="list-actions">
-                  <button type="button" aria-describedby={`${id}-${stub.key}`} onClick={() => onSelect({ type: 'stub', key: stub.key })}>
-                    選ぶ
-                  </button>
+                  <IconButton
+                    icon={IconSelect}
+                    label={`${end({ item_id: stub.itemId, port_id: stub.portId })} と ${stub.other.title}（この図に無い）の結線を選ぶ`}
+                    title="選ぶ"
+                    describedBy={`${id}-${stub.key}`}
+                    onClick={() => onSelect({ type: 'stub', key: stub.key })}
+                  />
                 </span>
               </li>
             ))}
@@ -114,11 +133,11 @@ export default function ConnectionList({ graph, boxes, lines, stubs, actions, on
               : { type: 'line', key: `k${item.id}` }
             return (
               <li key={item.id}>
-                <span className="list-text" id={`${id}-item-${item.id}`}>{`${title}（${kindLabel(d.kind)}）`}</span>
+                <span className="list-text list-text-kind" id={`${id}-item-${item.id}`}>
+                  <KindIcon kind={d.kind} /> {title}
+                </span>
                 <span className="list-actions">
-                  <button type="button" aria-describedby={`${id}-item-${item.id}`} onClick={() => onSelect(selection)}>
-                    選ぶ
-                  </button>
+                  <IconButton icon={IconSelect} label={`${title}を選ぶ`} title="選ぶ" describedBy={`${id}-item-${item.id}`} onClick={() => onSelect(selection)} />
                 </span>
               </li>
             )

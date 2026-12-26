@@ -3,6 +3,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { messageFor } from '../../api/session'
 import { codeOf } from '../../app/queryClient'
 import { useBusy } from '../../app/useBusy'
+import IconButton from '../../ui/IconButton'
+import { IconAdd, IconDelete, IconEdit } from '../../ui/icons'
 
 type Mode = 'view' | 'edit' | 'confirm' | 'create'
 
@@ -26,6 +28,8 @@ type Props = {
 }
 
 // 図の画面の「管理」のタブ（配置図の部屋、結線図の図で同じ並び）。いま開いているものの見出しと、変える・消す・足す。
+// 変える（鉛筆）と消す（赤いごみ箱）は、見出しの右に、アイコンだけ（見出しのものへの操作）。足すは、見出しの下に、アイコンと文字
+// （新しく作るもので、見出しのものへの操作ではないため。パネルの「足す」のタブの ＋ と取り違えないため）。
 // 開いているものの切り替えは、上の帯のメニュー。欄や確かめから戻ったとき、フォーカスを、開いたボタンに戻す
 export default function ManageList({ title, labels, confirmText, remove, onRemoved, onGone, renderEdit, renderCreate }: Props) {
   const [mode, setMode] = useState<Mode>('view')
@@ -70,18 +74,16 @@ export default function ManageList({ title, labels, confirmText, remove, onRemov
         <h2>{title}</h2>
         {mode === 'view' && (
           <span className="room-actions">
-            <button type="button" ref={editButton} onClick={() => open('edit')}>
-              {labels.edit}
-            </button>
-            <button type="button" ref={removeButton} className="danger-outline" onClick={() => open('confirm')}>
-              {labels.remove}
-            </button>
-            <button type="button" ref={addButton} onClick={() => open('create')}>
-              {labels.add}
-            </button>
+            <IconButton ref={editButton} icon={IconEdit} label={labels.edit} onClick={() => open('edit')} />
+            <IconButton ref={removeButton} icon={IconDelete} label={labels.remove} danger onClick={() => open('confirm')} />
           </span>
         )}
       </div>
+      {mode === 'view' && (
+        <div className="actions room-add">
+          <IconButton ref={addButton} icon={IconAdd} label={labels.add} showLabel onClick={() => open('create')} />
+        </div>
+      )}
       {mode === 'edit' && (
         <section className="room-panel" aria-label={labels.edit}>
           <Slot render={renderEdit} close={close} />

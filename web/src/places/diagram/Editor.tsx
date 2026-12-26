@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import IconButton from '../../ui/IconButton'
+import { IconClose } from '../../ui/icons'
 import type { Family } from '../families'
 import type { Graph, GraphDiagram } from '../types'
 import type { Panel, PanelTab } from '../workspace/usePanel'
@@ -210,9 +212,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
                     </li>
                   ))}
                 </ul>
-                <button type="button" onClick={actions.dismissNotice}>
-                  知らせを閉じる
-                </button>
+                <IconButton icon={IconClose} label="知らせを閉じる" onClick={actions.dismissNotice} />
               </>
             )}
           </div>

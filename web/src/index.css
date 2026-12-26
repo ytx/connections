@@ -141,12 +141,20 @@ main {
 .app-bar-view {
   display: inline-flex;
   flex: none;
+  gap: 0.35rem;
   align-items: center;
   min-height: 44px;
   padding: 0 0.6rem;
   color: var(--fg);
   text-decoration: none;
   border-bottom: 3px solid transparent;
+}
+
+/* アイコン（下の帯と同じもの）と文字 */
+.app-bar-view svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex: none;
 }
 
 /* いま見ているほう（結線図か配置図）は、下線つきの太字 */
@@ -600,6 +608,20 @@ textarea {
   text-decoration: none;
 }
 
+/* 文字のボタンに、アイコンを添える（取り込む、探す。主な操作で、文字を残すもの） */
+.button-with-icon {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  justify-content: center;
+}
+
+.button-with-icon svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+
 button.primary {
   color: var(--brand-ink);
   background: var(--brand);
@@ -792,7 +814,13 @@ input[type='radio'] {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+  align-items: center;
   margin-top: 0.75rem;
+}
+
+/* 消すは、行の右の端（上へ・下へ・複製と離す） */
+.port-actions .port-remove {
+  margin-left: auto;
 }
 
 /* 定義の表示 */
@@ -1236,6 +1264,10 @@ input[type='checkbox'] {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.room-add {
+  margin-top: 0.75rem;
 }
 
 .room-panel {
@@ -2029,6 +2061,18 @@ input[type='checkbox'] {
 .list-actions {
   display: flex;
   gap: 0.5rem;
+  align-items: center;
+}
+
+/* 行のアイコンのボタンは、隣の文字のボタン（「外す」）と同じ 44 px */
+.list-actions .icon-button {
+  width: 44px;
+  height: 44px;
+}
+
+/* 種類の印と名前（印は文の頭に、文と同じ行で） */
+.list-text.list-text-kind {
+  display: block;
 }
 
 /* ---- 図の画面の骨組み（設計書 5.12）。上の帯、左のパネル、残りの全部が図の枠。ページはスクロールしない ---- */
@@ -2111,11 +2155,25 @@ input[type='checkbox'] {
   font-weight: 600;
 }
 
-/* 種類で絞るメニュー。ボタンは「絞る」と、いまの絞り方。絞っているときは、色の付いた枠と背景で分かる */
-.pick-menu-prefix {
+/* 種類で絞るメニュー。ボタンは、じょうごのアイコン。絞っているときは、仲間の名前と点の印を足し、色の付いた枠と背景で分かる */
+.filter-menu {
   flex: none;
-  font-weight: 400;
+  min-width: 0;
+}
+
+.pick-menu-prefix {
+  display: inline-flex;
+  flex: none;
   color: var(--muted);
+}
+
+.pick-menu-prefix svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.filter-menu > button:not([data-active='true']) .pick-menu-current {
+  display: none;
 }
 
 .pick-menu > button[data-active='true'] {
@@ -2133,9 +2191,9 @@ input[type='checkbox'] {
   display: none;
 }
 
-/* 絞っていることの印（幅 768 px 未満のボタンでだけ出す。色だけでなく、点の形でも分かるように） */
+/* 絞っていることの印（色だけでなく、点の形でも分かるように） */
 .pick-menu-dot {
-  display: none;
+  display: inline-block;
   flex: none;
   width: 0.5rem;
   height: 0.5rem;
@@ -2176,6 +2234,7 @@ input[type='checkbox'] {
 }
 
 .side-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -2205,6 +2264,27 @@ input[type='checkbox'] {
   border-bottom-color: var(--accent);
 }
 
+/* 広い幅のタブ：アイコンと文字を横に並べる。右の端は「パネルをたたむ」の場所 */
+.side-panel:not(.side-panel-sheet) > .side-panel-tabs {
+  padding-right: 2.75rem;
+}
+
+.side-panel:not(.side-panel-sheet) > .side-panel-tabs [role='tab'] {
+  display: inline-flex;
+  gap: 0.3rem;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 0.25rem;
+  white-space: nowrap;
+}
+
+.side-panel:not(.side-panel-sheet) > .side-panel-tabs [role='tab'] svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex: none;
+}
+
 .side-panel-content {
   flex: 1;
   min-height: 0;
@@ -2216,13 +2296,12 @@ input[type='checkbox'] {
   display: none;
 }
 
-.side-panel-toggle {
-  display: inline-flex;
-  flex: none;
-  gap: 0.5rem;
-  align-items: center;
-  justify-content: flex-start;
-  margin: 0.5rem;
+/* 広い幅の「パネルをたたむ」：タブの並びの右の端（DOM は中身の後） */
+.side-panel-open:not(.side-panel-sheet) > .side-panel-toggle {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  border-color: transparent;
 }
 
 /* 横に置く形でたたんだとき：開くボタンだけを、図の左下に重ねる */
@@ -2236,6 +2315,7 @@ input[type='checkbox'] {
 }
 
 .side-panel-closed:not(.side-panel-sheet) .side-panel-toggle {
+  margin: 0.5rem;
   background: var(--bg);
 }
 
@@ -2341,10 +2421,6 @@ input[type='checkbox'] {
     bottom: var(--sheet-open-height);
   }
 
-  .pick-menu-dot {
-    display: inline-block;
-  }
-
   .family-long {
     display: none;
   }
@@ -2358,13 +2434,7 @@ input[type='checkbox'] {
     padding: 0 0.4rem;
   }
 
-  /* 「絞る」のボタンは短く：絞っていなければ「絞る」だけ、絞っていれば仲間の名前だけ */
-  .filter-menu {
-    min-width: 0;
-    flex: none;
-  }
-
-  .filter-menu > button:not([data-active='true']) .pick-menu-current,
+  /* 絞っているときは、幅を取らないよう、じょうごのアイコンを隠し、仲間の短い名前と印だけ */
   .filter-menu > button[data-active='true'] .pick-menu-prefix {
     display: none;
   }
@@ -2569,10 +2639,10 @@ input[type='checkbox'] {
   flex: none;
 }
 
-/* アイコンと文字（showLabel）。幅は中身に合わせる */
+/* アイコンと文字（showLabel）。幅は中身に合わせる。高さは、文字のボタンと同じ 44 px（並べたときに揃うように） */
 .icon-button.icon-button-labeled {
   width: auto;
-  min-height: 36px;
+  min-height: 44px;
   height: auto;
   gap: 0.4rem;
   padding: 0 0.75rem;
@@ -2765,6 +2835,7 @@ input[type='checkbox'] {
 }
 
 .def-kinds .icon-button.icon-button-labeled {
+  min-height: 36px;
   padding: 0 0.5rem;
 }
 

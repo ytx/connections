@@ -49,7 +49,7 @@ const graphWith = (connections: Graph['connections']) =>
 async function selectFirstLine(user: ReturnType<typeof renderAt>['user']) {
   await user.click(await screen.findByRole('tab', { name: '一覧' }))
   const row = within(await screen.findByRole('region', { name: '結線' })).getAllByRole('listitem')[0]
-  await user.click(within(row).getByRole('button', { name: '選ぶ' }))
+  await user.click(within(row).getByRole('button', { name: /の結線を選ぶ$/ }))
   return screen.getByRole('region', { name: '選んだもの' })
 }
 
@@ -102,7 +102,7 @@ describe('結線図の選択と、途中までの失敗', () => {
     stubApi({ 'GET /api/places/1/graph': () => json(graph) })
     const r = renderAt()
     const panel = await selectFirstLine(r.user)
-    expect(within(panel).getByRole('heading', { name: /^ケーブル: HDMI ケーブル/ })).toHaveFocus()
+    expect(within(panel).getByRole('heading', { name: /^ケーブル HDMI ケーブル/ })).toHaveFocus()
     graph = graphWith([])
     await r.client.invalidateQueries({ queryKey: placeKeys.graph(1) })
     await waitFor(() => expect(screen.getByText('選択 なし')).toBeInTheDocument())
@@ -119,7 +119,7 @@ describe('結線図の選択と、途中までの失敗', () => {
     stubApi({ 'GET /api/places/1/graph': () => json(graphWith(via(4))) })
     const r = renderAt()
     const panel = await selectFirstLine(r.user)
-    expect(within(panel).getByRole('heading', { name: /^ケーブル: HDMI ケーブル/ })).toBeInTheDocument()
+    expect(within(panel).getByRole('heading', { name: /^ケーブル HDMI ケーブル/ })).toBeInTheDocument()
     await r.user.click(screen.getByRole('button', { name: /^種類で絞る/ }))
     await r.user.click(within(screen.getByRole('list', { name: '種類で絞る' })).getByRole('link', { name: '電源' }))
     await waitFor(() => expect(screen.getByText('選択 なし')).toBeInTheDocument())
@@ -136,9 +136,9 @@ describe('結線図の選択と、途中までの失敗', () => {
     const rows = within(await screen.findByRole('region', { name: '実物' })).getAllByRole('listitem')
     const monitorRow = rows.find((li) => li.textContent?.includes('モニター'))
     if (!monitorRow) throw new Error('モニターの行がありません')
-    await r.user.click(within(monitorRow).getByRole('button', { name: '選ぶ' }))
+    await r.user.click(within(monitorRow).getByRole('button', { name: 'メーカー MON-27 モニターを選ぶ' }))
     const panel = screen.getByRole('region', { name: '選んだもの' })
-    expect(within(panel).getByRole('heading', { name: '機器: メーカー MON-27 モニター' })).toBeInTheDocument()
+    expect(within(panel).getByRole('heading', { name: '機器 メーカー MON-27 モニター' })).toBeInTheDocument()
     expect(screen.getByText('選択 {"type":"item","itemId":2}')).toBeInTheDocument()
   })
 })

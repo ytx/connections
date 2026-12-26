@@ -61,21 +61,43 @@ describe('ConnectionList', () => {
     expect(rows[0]).toHaveTextContent('ホストどうしをつないでいます')
   })
 
-  test('実物の一覧（種類つき。ケーブルは長さつき）', () => {
+  test('実物の一覧（種類の印つき。ケーブルは長さつき）', () => {
     renderList(graph)
     const rows = within(screen.getByRole('region', { name: '実物' })).getAllByRole('listitem')
-    expect(rows.map((li) => li.querySelector('.list-text')?.textContent)).toEqual([
-      'メーカー PC-1 パソコン（機器）',
-      'メーカー MON-27 モニター（機器）',
-      '予備の PC（機器）',
-      'HDMI ケーブル（2 m）（ケーブル）',
+    // 種類は、印（KindIcon。読み上げの名前「機器」など）で出す。文には書かない
+    expect(rows.map((li) => [within(li).getByRole('img').getAttribute('aria-label'), li.querySelector('.list-text')?.textContent?.trim()])).toEqual([
+      ['機器', 'メーカー PC-1 パソコン'],
+      ['機器', 'メーカー MON-27 モニター'],
+      ['機器', '予備の PC'],
+      ['ケーブル', 'HDMI ケーブル（2 m）'],
     ])
+  })
+
+  test('一覧のボタンは、行ごとに名前が違う（相手を名前に入れる）。「選ぶ」はアイコンだけ（title は「選ぶ」）', () => {
+    renderList(graph)
+    const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))
+    expect(new Set(names).size).toBe(names.length)
+    expect(names).toEqual([
+      'メーカー PC-1 パソコン — HDMI 出力 と メーカー MON-27 モニター — HDMI 入力 の結線を選ぶ',
+      'メーカー PC-1 パソコン — HDMI 出力 と メーカー MON-27 モニター — HDMI 入力 の結線を外す',
+      '予備の PC — LAN と メーカー MON-27 モニター — USB-C の結線を選ぶ',
+      '予備の PC — LAN と メーカー MON-27 モニター — USB-C の結線を外す',
+      'メーカー PC-1 パソコンを選ぶ',
+      'メーカー MON-27 モニターを選ぶ',
+      '予備の PCを選ぶ',
+      'HDMI ケーブル（2 m）を選ぶ',
+    ])
+    const select = screen.getByRole('button', { name: 'メーカー PC-1 パソコンを選ぶ' })
+    expect(select).toHaveAttribute('title', '選ぶ')
+    expect(select).not.toHaveTextContent('選ぶ')
+    // 「外す」は結線の操作なので、文字のまま
+    expect(screen.getByRole('button', { name: /^予備の PC — LAN と .* の結線を外す$/ })).toHaveTextContent('外す')
   })
 
   test('「外す」で、ケーブルをはさんだ 2 つの結線を消す', async () => {
     const r = renderList(graph, { 'DELETE /api/connections/1': () => json({ ok: true }), 'DELETE /api/connections/2': () => json({ ok: true }) })
     const row = within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')[0]
-    await r.user.click(within(row).getByRole('button', { name: '外す' }))
+    await r.user.click(within(row).getByRole('button', { name: /の結線を外す$/ }))
     await waitFor(() => expect(r.calls.map((c) => c.key)).toEqual(['DELETE /api/connections/1', 'DELETE /api/connections/2']))
     await waitFor(() => expect(r.refresh).toHaveBeenCalledTimes(1))
   })
@@ -83,10 +105,10 @@ describe('ConnectionList', () => {
   test('「選ぶ」で、その線や実物を選ぶ', async () => {
     const r = renderList(graph)
     const line = within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')[0]
-    await r.user.click(within(line).getByRole('button', { name: '選ぶ' }))
+    await r.user.click(within(line).getByRole('button', { name: /の結線を選ぶ$/ }))
     expect(r.onSelect).toHaveBeenLastCalledWith({ type: 'line', key: 'k4' })
     const item = within(screen.getByRole('region', { name: '実物' })).getAllByRole('listitem')[2]
-    await r.user.click(within(item).getByRole('button', { name: '選ぶ' }))
+    await r.user.click(within(item).getByRole('button', { name: '予備の PCを選ぶ' }))
     expect(r.onSelect).toHaveBeenLastCalledWith({ type: 'item', itemId: 3 })
   })
 

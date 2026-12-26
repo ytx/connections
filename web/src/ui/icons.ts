@@ -27,6 +27,8 @@ export {
   Languages as IconLanguage,
   SunMoon as IconTheme,
   Check as IconCheck,
+  ArrowUp as IconUp,
+  ArrowDown as IconDown,
 } from 'lucide-react'
 
 export type { LucideIcon as IconType } from 'lucide-react'

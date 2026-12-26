@@ -105,6 +105,23 @@ describe('SidePanel', () => {
     expect(screen.getByRole('complementary', { name: 'パネル' })).not.toHaveClass('side-panel-sheet')
   })
 
+  test('幅 1280：タブは、アイコン（読み上げない）と文字。「パネルをたたむ」はアイコンだけ（title つき）、たたんだ後の「パネルを開く」は、アイコンと文字', async () => {
+    stubWidth(1280)
+    const user = userEvent.setup()
+    render(<Harness />)
+    for (const tab of screen.getAllByRole('tab')) {
+      expect(tab.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+      expect(tab.textContent).not.toBe('')
+    }
+    const closer = screen.getByRole('button', { name: 'パネルをたたむ' })
+    expect(closer).toHaveAttribute('title', 'パネルをたたむ')
+    expect(closer.textContent).toBe('')
+    await user.click(closer)
+    const opener = screen.getByRole('button', { name: 'パネルを開く' })
+    expect(opener).toHaveTextContent('パネルを開く')
+    expect(opener.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+  })
+
   test('幅 767 では、下から引き出す形。閉じていてもタブの帯は見え、タブを押すと開く', async () => {
     stubWidth(767)
     const user = userEvent.setup()

@@ -52,7 +52,14 @@ export default function UnplacedList({ placeId, candidates, actions }: Props) {
                   </span>
                   <span className="small">{c.roomName === null ? '置いていません' : `${c.roomName}に置いてあります`}</span>
                 </span>
-                <button type="button" aria-disabled={actions.busy} aria-describedby={`${id}-${c.item.id}`} onClick={() => void place(c.item.id)}>
+                {/* 「置く」と「移す」は、同じ一覧に並ぶので文字のまま。名前には相手を入れる（同じ名前のボタンが並ばないように） */}
+                <button
+                  type="button"
+                  aria-label={c.roomName === null ? `${c.title}を置く` : `${c.title}を${c.roomName}から移す`}
+                  aria-disabled={actions.busy}
+                  aria-describedby={`${id}-${c.item.id}`}
+                  onClick={() => void place(c.item.id)}
+                >
                   {c.roomName === null ? '置く' : `${c.roomName}から移す`}
                 </button>
               </li>

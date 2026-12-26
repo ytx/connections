@@ -6,6 +6,8 @@ import ModalLink from '../app/ModalLink'
 import { codeOf } from '../app/queryClient'
 import { useBusy } from '../app/useBusy'
 import { useModal } from '../app/useModal'
+import IconButton from '../ui/IconButton'
+import { IconDelete, IconEdit, IconImport } from '../ui/icons'
 import Modal from '../ui/Modal'
 import { afterDelete, afterSave, copyDefinition, definitionKeys, deleteDefinition, getDefinition } from './api'
 import { tellBehind } from './behindNotice'
@@ -129,7 +131,8 @@ function ImportActions({ d }: { d: Detail }) {
         </p>
       )}
       {ids.length === 0 ? (
-        <button type="button" className="primary" onClick={start} aria-disabled={busy ? true : undefined}>
+        <button type="button" className="primary button-with-icon" onClick={start} aria-disabled={busy ? true : undefined}>
+          <IconImport aria-hidden="true" focusable="false" />
           取り込む
         </button>
       ) : (
@@ -274,13 +277,13 @@ function DefinitionView({ id }: { id: number }) {
         )}
         {d.mine && (
           <div className="actions">
-            <ModalLink to={{ kind: 'def-edit', id: d.id }} className="button-link">
-              変更する
+            {/* 変更と削除は、アイコンと文字（モーダルの上の、1 つずつの操作。アイコンだけより、伝わるため）。確かめのボタンは文字 */}
+            <ModalLink to={{ kind: 'def-edit', id: d.id }} className="icon-button icon-button-labeled">
+              <IconEdit aria-hidden="true" focusable="false" />
+              <span>変更する</span>
             </ModalLink>
             {!confirming && itemCount === 0 && (
-              <button type="button" ref={deleteRef} className="danger-outline" onClick={() => setConfirming(true)}>
-                削除する
-              </button>
+              <IconButton ref={deleteRef} icon={IconDelete} label="削除する" showLabel danger onClick={() => setConfirming(true)} />
             )}
           </div>
         )}

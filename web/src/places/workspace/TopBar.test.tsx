@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 import { signedIn, stubApi } from '../../test/definitions'
+import { expectUniqueNames } from '../../test/names'
 import { renderWithProviders } from '../../test/render'
 import TopBar from './TopBar'
 
@@ -97,6 +98,18 @@ describe('TopBar', () => {
     await r.user.click(links[1])
     expect(r.path()).toBe('/places/3/plan/5')
     expect(screen.queryByRole('list', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
+  })
+
+  test('「結線図」「配置図」は、アイコン（読み上げない）と文字。部屋の一覧に、同じ名前のリンクが 2 つ無い', async () => {
+    const r = renderBar({ current: 'plan', roomId: 4, route: '/places/3/plan/4' })
+    const bar = screen.getByRole('navigation', { name: '場所' })
+    for (const name of ['結線図', '配置図']) {
+      const link = within(bar).getByRole('link', { name })
+      expect(link).toHaveTextContent(name)
+      expect(link.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    }
+    await r.user.click(screen.getByRole('button', { name: /^部屋を選ぶ/ }))
+    expectUniqueNames(screen.getByRole('list', { name: '部屋を選ぶ' }))
   })
 
   test('部屋のメニュー：矢印キーで項目を移る。Esc で閉じてボタンへ戻る。外を押すと閉じる', async () => {
@@ -220,6 +233,20 @@ describe('TopBar', () => {
     const off = screen.getByRole('button', { name: /^種類で絞る/ })
     expect(off).toHaveAccessibleName('種類で絞る：すべて')
     expect(off.querySelector('.pick-menu-dot')).toBeNull()
+  })
+
+  test('絞り込みのボタンは、じょうごのアイコン（読み上げない）。絞っていないときは、説明（title）に「種類で絞る」。絞っているときは title を付けない（名前が見える）', () => {
+    const { unmount } = renderBar()
+    const off = screen.getByRole('button', { name: /^種類で絞る/ })
+    expect(off.querySelector('.pick-menu-prefix svg')).toHaveAttribute('aria-hidden', 'true')
+    expect(off).toHaveAttribute('title', '種類で絞る')
+    expect(off).not.toHaveTextContent('絞る')
+    unmount()
+    renderBar({ route: '/places/3?only=power' })
+    const on = screen.getByRole('button', { name: /^種類で絞る/ })
+    expect(on.querySelector('.pick-menu-prefix svg')).toHaveAttribute('aria-hidden', 'true')
+    expect(on).not.toHaveAttribute('title')
+    expect(on).toHaveTextContent('電源')
   })
 
   test('絞っていなければ「種類で絞る：すべて」。無い部屋を開いているときは「部屋を選ぶ」だけ', () => {

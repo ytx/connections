@@ -1,5 +1,7 @@
 import { useContext, useId, useState, type MouseEvent, type Ref } from 'react'
 import { Link } from 'react-router'
+import IconButton from '../../ui/IconButton'
+import { IconClose } from '../../ui/icons'
 import type { GraphDiagram } from '../types'
 import type { Box, Stub } from './model'
 import { usePlacePaths } from '../placePaths'
@@ -65,9 +67,7 @@ export function StubPanel({ stub, boxes, diagrams, placeId, actions, position, o
         <h2 ref={headingRef} tabIndex={-1}>
           {stubName(stub)}
         </h2>
-        <button type="button" onClick={onClose}>
-          選ぶのをやめる
-        </button>
+        <IconButton icon={IconClose} label="選ぶのをやめる" onClick={onClose} />
       </div>
       {error && (
         <p role="alert" className="error">

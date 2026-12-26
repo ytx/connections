@@ -63,12 +63,14 @@ export default function DefinitionsSection({ onPlace, busy, cannotPlace, onFindO
   }
 
   const shown = mine.data?.filter((d) => (kind === '' || d.kind === kind) && matchesQuery(d, query)) ?? []
+  // 種類の切り替え。「すべて」はアイコンと文字、3 つの種類はアイコンだけ（名前と title は種類の名前。下の一覧の行の印と同じアイコン）。
+  // 幅 360 px のパネルで 1 行に収めるため
   const kindButton = (k: Kind | '') => (
     <IconButton
       key={k || 'all'}
       icon={k === '' ? IconList : KIND_ICONS[k]}
       label={k === '' ? 'すべて' : kindLabel(k)}
-      showLabel
+      showLabel={k === ''}
       pressed={kind === k}
       onClick={() => setKind(k)}
     />

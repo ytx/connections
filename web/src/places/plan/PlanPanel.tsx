@@ -1,7 +1,9 @@
-import { useId, useState, type FormEvent, type Ref } from 'react'
+import { useId, useState, type FormEvent, type ReactNode, type Ref } from 'react'
 import { Link } from 'react-router'
 import ModalLink from '../../app/ModalLink'
-import { kindLabel } from '../../definitions/format'
+import KindIcon from '../../definitions/KindIcon'
+import IconButton from '../../ui/IconButton'
+import { IconClose, IconRotate } from '../../ui/icons'
 import DeleteButton from '../diagram/DeleteButton'
 import { usePlacePaths } from '../placePaths'
 import { unplacedText, type Outcome } from '../outcome'
@@ -118,9 +120,7 @@ function RotateFurniture({ furniture, plan, actions }: { furniture: Furniture; p
   return (
     <>
       <div className="actions">
-        <button type="button" aria-disabled={actions.busy} aria-describedby={described || undefined} onClick={() => void rotate()}>
-          90 度回す
-        </button>
+        <IconButton icon={IconRotate} label="90 度回す" busy={actions.busy} describedBy={described || undefined} onClick={() => void rotate()} />
         {riders > 0 && (
           <span id={`${id}-riders`} className="field-hint">
             上に載っている実物（{riders} 個）も、一緒に回ります
@@ -156,9 +156,7 @@ function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; 
       )}
       <div className="actions">
         <span>向き：{item.rotation} 度</span>
-        <button type="button" aria-disabled={actions.busy} onClick={() => void actions.rotateItem(item).then((o) => finish(o, false))}>
-          90 度回す
-        </button>
+        <IconButton icon={IconRotate} label="90 度回す" busy={actions.busy} onClick={() => void actions.rotateItem(item).then((o) => finish(o, false))} />
       </div>
       <HeightForm key={item.id} item={item} actions={actions} />
       <p className="field-hint">外しても、実物は消えません。結線図と結線は、そのまま残ります</p>
@@ -185,13 +183,18 @@ export default function PlanPanel({ graph, plan, selection, actions, onClose, pa
     else setError(outcome.ok ? null : unplacedText(outcome))
   }
 
-  let heading: string
+  // 見出し：実物は、種類の印（読み上げでは「機器」など）と名前。家具は「家具: 名前」（家具の印は無い）
+  let heading: ReactNode
   let body
   if (selection.type === 'item') {
     const placed = plan.placed.find((p) => p.item.id === selection.id)
     const def = placed && graph.definitions.find((d) => d.id === placed.item.definition_id)
     if (!placed || !def) return null
-    heading = `${kindLabel(def.kind)}: ${placed.title}`
+    heading = (
+      <>
+        <KindIcon kind={def.kind} /> {placed.title}
+      </>
+    )
     body = <ItemBody placeId={graph.place.id} placed={placed} def={def} actions={actions} finish={finish} />
   } else {
     const furniture = plan.furniture.find((f) => f.id === selection.id)
@@ -219,9 +222,7 @@ export default function PlanPanel({ graph, plan, selection, actions, onClose, pa
         <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
           {heading}
         </h2>
-        <button type="button" onClick={onClose}>
-          選ぶのをやめる
-        </button>
+        <IconButton icon={IconClose} label="選ぶのをやめる" onClick={onClose} />
       </div>
       {error && (
         <p role="alert" className="error">

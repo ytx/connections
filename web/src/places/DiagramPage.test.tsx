@@ -235,7 +235,7 @@ describe('DiagramPage', () => {
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
     expect(await screen.findByText('選択 {"type":"line","key":"k5"}')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'ケーブル: HDMI ケーブル（150 cm）' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'ケーブル HDMI ケーブル（150 cm）' })).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: '長さ（cm）' })).toBeInTheDocument()
     const notices = within(screen.getByRole('group', { name: '結線図の知らせ' }))
     expect(notices.getByText('HDMI ケーブル をはさんでつなぎました')).toBeInTheDocument()
@@ -313,8 +313,8 @@ describe('DiagramPage', () => {
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
     const item = within(await screen.findByRole('region', { name: '実物' })).getAllByRole('listitem')[0]
-    await r.user.click(within(item).getByRole('button', { name: '選ぶ' }))
-    expect(screen.getByRole('heading', { name: '機器: メーカー PC-1 パソコン' })).toHaveFocus()
+    await r.user.click(within(item).getByRole('button', { name: 'メーカー PC-1 パソコンを選ぶ' }))
+    expect(screen.getByRole('heading', { name: '機器 メーカー PC-1 パソコン' })).toHaveFocus()
     await r.user.click(screen.getByRole('button', { name: '実物を消す' }))
     await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('見つかりません。ほかの画面で消された可能性があります')
@@ -345,7 +345,7 @@ describe('DiagramPage', () => {
     await r.user.click(await screen.findByRole('button', { name: '実物 1 を動かす' }))
     await r.user.click(screen.getByRole('tab', { name: '一覧' }))
     const row = within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')[0]
-    await r.user.click(within(row).getByRole('button', { name: '外す' }))
+    await r.user.click(within(row).getByRole('button', { name: /の結線を外す$/ }))
     await waitFor(() => expect(calls.map((c) => c.key)).toContain('DELETE /api/connections/1'))
     // 保存が終わるまで、取り直さない
     await new Promise((res) => setTimeout(res, 20))

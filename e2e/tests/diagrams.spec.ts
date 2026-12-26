@@ -145,7 +145,7 @@ test('「この図から外す」は、実物を消さない。外した実物�
   await openTab(page, '足す')
   const off = sidePanel(page).getByRole('region', { name: 'この図に無い実物' })
   await expect(off.getByRole('listitem')).toHaveText([/ルーター/])
-  await off.getByRole('button', { name: '載せる', exact: true }).click()
+  await off.getByRole('button', { name: 'ルーターを載せる', exact: true }).click()
   await expect(off.getByText('この図に無い実物はありません')).toBeVisible()
   await expect(boxes(page)).toHaveCount(3)
   await expect(lines(page)).toHaveCount(2)
@@ -224,7 +224,7 @@ test('「管理」で結線図を作る、名前を変える、消す。最後�
   await expect(menuButton(page)).toHaveText(/新しい図/)
   // 新しい図には、まだ何も載っていない。「足す」から載せられる
   await openTab(page, '足す')
-  await sidePanel(page).getByRole('region', { name: 'この図に無い実物' }).getByRole('button', { name: '載せる', exact: true }).click()
+  await sidePanel(page).getByRole('region', { name: 'この図に無い実物' }).getByRole('button', { name: /を載せる$/ }).click()
   await expect(boxes(page)).toHaveCount(1)
 })
 

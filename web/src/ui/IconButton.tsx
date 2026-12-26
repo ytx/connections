@@ -1,4 +1,4 @@
-import type { MouseEventHandler } from 'react'
+import type { MouseEventHandler, Ref } from 'react'
 import { Link } from 'react-router'
 import type { IconType } from './icons'
 
@@ -24,17 +24,23 @@ type ButtonProps = Common & {
   pressed?: boolean
   // 説明（押せない理由など）を置いた要素の id（aria-describedby）。説明は、見える文字で置く（title だけにしない）
   describedBy?: string
+  // 開閉のボタンの、いまの状態（aria-expanded）
+  expanded?: boolean
+  // 焦点を戻す先として使う（確かめを閉じた後など）
+  ref?: Ref<HTMLButtonElement>
+  // ほかに足す class（置き場ごとの見た目）
+  className?: string
 }
 
 // リンクは、いつも押せる（busy、disabled、pressed は無い）。いま開いているページには current
-type LinkProps = Common & { as: 'link'; to: string; current?: 'page' | 'true' }
+type LinkProps = Common & { as: 'link'; to: string; current?: 'page' | 'true'; className?: string }
 
 export type IconButtonProps = ButtonProps | LinkProps
 
 // アイコンだけのボタン（設計書 5.14）。大きさは CSS（広い画面 36 px、幅 768 px 未満 44 px）
 export default function IconButton(props: IconButtonProps) {
   const { icon: Icon, label, showLabel = false, title = label, danger } = props
-  const className = ['icon-button', danger && 'icon-button-danger', showLabel && 'icon-button-labeled']
+  const className = ['icon-button', danger && 'icon-button-danger', showLabel && 'icon-button-labeled', props.className]
     .filter(Boolean)
     .join(' ')
   const content = (
@@ -52,13 +58,15 @@ export default function IconButton(props: IconButtonProps) {
       </Link>
     )
   }
-  const { onClick, busy, disabled, pressed, describedBy } = props
+  const { onClick, busy, disabled, pressed, describedBy, expanded, ref } = props
   const inert = busy === true || disabled === true
   return (
     <button
+      ref={ref}
       type="button"
       className={className}
       aria-pressed={pressed}
+      aria-expanded={expanded}
       aria-disabled={inert ? true : undefined}
       aria-describedby={describedBy}
       onClick={(e) => {

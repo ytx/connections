@@ -159,7 +159,7 @@ test('置いて、つなぐ', async ({ page, signIn }) => {
   const status = page.getByRole('group', { name: '結線図の知らせ' }).getByRole('status')
   await dragTo(page, freePort(box(page, '機器: PC'), 'HDMI 出力'), freePort(box(page, '機器: モニター'), 'HDMI 入力'))
   await expect(panelTab(page, '選択')).toHaveAttribute('aria-selected', 'true')
-  await expect(panel(page).getByRole('heading', { name: 'ケーブル: HDMI ケーブル' })).toBeVisible()
+  await expect(panel(page).getByRole('heading', { name: 'ケーブル HDMI ケーブル' })).toBeVisible()
   await expect(status).toContainText('HDMI ケーブル をはさんでつなぎました')
   await expect(line(page, `${ends}（ケーブル: HDMI ケーブル）`)).toBeAttached()
 
@@ -255,9 +255,9 @@ test('直接つなぐと、警告', async ({ page, signIn }) => {
   await expect(page.getByRole('heading', { name: '実物と結線' })).toBeVisible()
   const row = listRows(page).filter({ hasText: SHAPE_WARNING })
   await page.keyboard.press('Tab')
-  await expect(row.getByRole('button', { name: '選ぶ' })).toBeFocused()
+  await expect(row.getByRole('button', { name: /の結線を選ぶ$/ })).toBeFocused()
   await page.keyboard.press('Tab')
-  await expect(row.getByRole('button', { name: '外す' })).toBeFocused()
+  await expect(row.getByRole('button', { name: /の結線を外す$/ })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(listRows(page)).toHaveCount(2)
   await expect(line(page, shapeLine)).toHaveCount(0)
@@ -296,7 +296,7 @@ test('HDMI のメスどうしを引くと、汎用の HDMI ケーブルが入る
   await expect(diagram(page).getByText('HDMI ケーブル', { exact: true })).toBeVisible()
   await expect(status).toContainText('HDMI ケーブル をはさんでつなぎました')
   // 「選択」に、その線と、長さの欄。長さを入れて保存すると、ラベルに出る
-  await expect(panel(page).getByRole('heading', { name: 'ケーブル: HDMI ケーブル' })).toBeVisible()
+  await expect(panel(page).getByRole('heading', { name: 'ケーブル HDMI ケーブル' })).toBeVisible()
   await panel(page).getByRole('textbox', { name: '長さ（cm）' }).fill('150')
   await panel(page).getByRole('button', { name: '保存する' }).click()
   await expect(diagram(page).getByText('HDMI ケーブル（150 cm）', { exact: true })).toBeVisible()
@@ -440,7 +440,7 @@ test('ケーブルを替える、外す', async ({ page, signIn }) => {
   // 線を選ぶ →「ケーブルを替える」→ ラベルが変わり、元のケーブルが箱として現れる
   const ends = 'PC の HDMI 出力 — モニター の HDMI 入力'
   await selectLine(page, `${ends}（ケーブル: HDMI ケーブル（2 m））`)
-  await expect(panel(page).getByRole('heading', { name: 'ケーブル: HDMI ケーブル（2 m）' })).toBeVisible()
+  await expect(panel(page).getByRole('heading', { name: 'ケーブル HDMI ケーブル（2 m）' })).toBeVisible()
   await panel(page).getByRole('button', { name: 'ケーブルを替える' }).click()
   await panel(page).getByRole('button', { name: 'HDMI ケーブル 長い', exact: true }).click()
   await expect(line(page, `${ends}（ケーブル: HDMI ケーブル 長い（5 m））`)).toBeAttached()
@@ -555,7 +555,7 @@ test('定義を直すと、図に出る。別の場所へ移ると、その場�
 
   // 箱を選んだまま、別の場所の URL へ（読み込み直さずに）移る → その場所の図。前の場所の箱も、選択も残らない
   await pc.getByText('PC', { exact: true }).click()
-  await expect(panel(page).getByRole('heading', { name: '機器: PC' })).toBeVisible()
+  await expect(panel(page).getByRole('heading', { name: '機器 PC' })).toBeVisible()
   await page.evaluate((path) => {
     window.history.pushState(null, '', path)
     window.dispatchEvent(new PopStateEvent('popstate'))
@@ -580,7 +580,7 @@ test('実物を消す', async ({ page, signIn }) => {
 
   // 箱を押して選ぶ →「実物を消す」→ 確かめの文に結線の本数 → 箱と線が消える
   await box(page, '機器: PC').getByText('PC', { exact: true }).click()
-  await expect(panel(page).getByRole('heading', { name: '機器: PC' })).toBeVisible()
+  await expect(panel(page).getByRole('heading', { name: '機器 PC' })).toBeVisible()
   await panel(page).getByRole('button', { name: '実物を消す' }).click()
   await expect(panel(page).getByText('この実物の結線 2 本も消えます')).toBeVisible()
   await panel(page).getByRole('button', { name: '削除を確定する' }).click()
@@ -613,7 +613,7 @@ test('幅 390 のタッチで、端子を順にタップしてつなぐ', async 
   await expect(panel(page)).toHaveCount(0)
   await freePort(box(page, '機器: モニター'), 'HDMI 入力').tap()
   // すぐつながる（汎用の HDMI ケーブルが入る）。つないだ線は、下から引き出したパネル（「選択」のタブ）に出る
-  await expect(sidePanel(page).getByRole('region', { name: '選んだもの' }).getByRole('heading', { name: 'ケーブル: HDMI ケーブル' })).toBeVisible()
+  await expect(sidePanel(page).getByRole('region', { name: '選んだもの' }).getByRole('heading', { name: 'ケーブル HDMI ケーブル' })).toBeVisible()
   await expect(line(page, 'PC の HDMI 出力 — モニター の HDMI 入力（ケーブル: HDMI ケーブル）')).toBeAttached()
   await noSideScroll()
   await panel(page).getByRole('button', { name: '直接つなぐに変える' }).tap()
@@ -688,7 +688,7 @@ test('幅 390：パネルを引き出しても、選んだ箱と、置いた箱�
 
   // 下の箱をタップして選ぶ → パネルが開く → 選んだ箱は、縮んだ枠の中に見えていて、押せる
   await monitor.getByText('モニター', { exact: true }).tap()
-  await expect(panel(page).getByRole('heading', { name: '機器: モニター' })).toBeVisible()
+  await expect(panel(page).getByRole('heading', { name: '機器 モニター' })).toBeVisible()
   await center(monitor)
   expect(await pressable(diagram(page), monitor)).toBe(true)
 
@@ -728,7 +728,7 @@ test('箱を引いて動かすだけでは、パネルを開かない。同じ�
   else await openTab(page, '一覧')
   await title.click()
   await expect(selectionTab).toHaveAttribute('aria-selected', 'true')
-  await expect(panel(page).getByRole('heading', { name: '機器: PC' })).toBeVisible()
+  await expect(panel(page).getByRole('heading', { name: '機器 PC' })).toBeVisible()
 })
 
 test('横に 3 台：左の出力と右の入力の線は、真ん中の箱の上か下を回る', async ({ page, signIn }) => {

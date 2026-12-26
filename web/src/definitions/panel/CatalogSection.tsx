@@ -6,7 +6,7 @@ import { codeOf } from '../../app/queryClient'
 import { useBusy } from '../../app/useBusy'
 import { useModal } from '../../app/useModal'
 import IconButton from '../../ui/IconButton'
-import { IconAdd, IconImport } from '../../ui/icons'
+import { IconAdd, IconImport, IconSearch } from '../../ui/icons'
 import { afterSave, copyDefinition, definitionKeys, searchCatalog, type CatalogParams } from '../api'
 import { formatDate, kindLabel, titleOf } from '../format'
 import KindIcon from '../KindIcon'
@@ -46,7 +46,8 @@ function SearchForm({ initial, onSearch }: { initial: CatalogParams; onSearch: (
           ))}
         </select>
       </div>
-      <button type="submit" className="primary">
+      <button type="submit" className="primary button-with-icon">
+        <IconSearch aria-hidden="true" focusable="false" />
         探す
       </button>
     </form>

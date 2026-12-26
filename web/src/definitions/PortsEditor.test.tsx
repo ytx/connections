@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { describe, expect, test } from 'vitest'
 import { newPort, type PortRow } from './form'
 import PortsEditor from './PortsEditor'
+import { expectUniqueNames } from '../test/names'
 
 function Harness({ initial }: { initial: PortRow[] }) {
   const [ports, setPorts] = useState(initial)
@@ -17,6 +18,18 @@ const options = (select: HTMLElement) =>
     .map((o) => [(o as HTMLOptionElement).value, o.textContent])
 
 describe('PortsEditor', () => {
+  test('上へ・下へ・消すはアイコンだけ（名前はポートの番号つき、title は短い言葉）。ポートの一覧に、同じ名前のボタンが 2 つ無い', () => {
+    const { container } = render(<Harness initial={[row({ shape: 'hdmi' }), row({ shape: 'rj45' })]} />)
+    expectUniqueNames(container.querySelector('ol')!)
+    const up = screen.getByRole('button', { name: 'ポート 2 を上へ' })
+    expect(up).toHaveAttribute('title', '上へ')
+    expect(up.textContent).toBe('')
+    expect(screen.getByRole('button', { name: 'ポート 1 を下へ' })).toHaveAttribute('title', '下へ')
+    expect(screen.getByRole('button', { name: 'ポート 2 を消す' })).toHaveAttribute('title', '消す')
+    expect(screen.getByRole('button', { name: 'ポート 1 を複製' })).toHaveTextContent('複製')
+    expect(screen.getByRole('button', { name: 'ポートを足す' })).toHaveTextContent('ポートを足す')
+  })
+
   test('名前の欄が空の行に、作られる名前が手がかり（placeholder）として出る。番号は名前なしの行だけで数える', () => {
     render(
       <Harness

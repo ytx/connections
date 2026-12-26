@@ -59,7 +59,9 @@ test('「電源」に絞ると、HDMI の線が消えて電源の線が残る。
   await waitFitted(diagram(page))
   await expect(lines(page)).toHaveCount(2)
   await expect(diagram(page).getByRole('group', { name: hdmi })).toBeAttached()
-  await expect(filterButton(page)).toHaveText(/すべて|絞る/)
+  // 絞っていないときは、じょうごのアイコンだけ（名前は「種類で絞る：すべて」、説明は「種類で絞る」）
+  await expect(filterButton(page)).toHaveAccessibleName('種類で絞る：すべて')
+  await expect(filterButton(page)).toHaveAttribute('title', '種類で絞る')
   const monitorBox = box(page, '機器: モニター')
   const before = await boxAt(monitorBox)
 

@@ -1,4 +1,6 @@
 import { useId, type ReactNode } from 'react'
+import IconButton from '../../ui/IconButton'
+import { IconSelect } from '../../ui/icons'
 import { FILTERED_EMPTY_TEXT } from '../families'
 import { distanceText } from '../diagram/labels'
 import { SHORT_TEXT } from './lengths'
@@ -55,9 +57,7 @@ export default function PlanList({ plan, onSelect }: { plan: Plan; onSelect?: (s
           onSelect ? (
             <li key={p.item.id} className="plan-list-row">
               <span id={`${id}-${p.item.id}`}>{placedText(p)}</span>
-              <button type="button" aria-describedby={`${id}-${p.item.id}`} onClick={() => onSelect({ type: 'item', id: p.item.id })}>
-                選ぶ
-              </button>
+              <IconButton icon={IconSelect} label={`${p.title}を選ぶ`} title="選ぶ" describedBy={`${id}-${p.item.id}`} onClick={() => onSelect({ type: 'item', id: p.item.id })} />
             </li>
           ) : (
             <li key={p.item.id}>{placedText(p)}</li>

@@ -1,6 +1,8 @@
-import { useId, useState, type Ref } from 'react'
+import { useId, useState, type ReactNode, type Ref } from 'react'
 import ModalLink from '../../app/ModalLink'
-import { kindLabel } from '../../definitions/format'
+import KindIcon from '../../definitions/KindIcon'
+import IconButton from '../../ui/IconButton'
+import { IconClose, IconDelete } from '../../ui/icons'
 import type { Graph, SwapWith } from '../types'
 import CableChooser from './CableChooser'
 import DeleteButton from './DeleteButton'
@@ -45,11 +47,16 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
   const definition = item && graph.definitions.find((d) => d.id === item.definition_id)
   const box = selection.type === 'item' ? boxes.find((b) => b.itemId === selection.itemId) : undefined
 
-  let heading = ''
+  // 見出し：種類の印（読み上げでは「機器」など）と、名前
+  let heading: ReactNode = ''
   let body = null
   if (box && item && definition) {
     const count = box.ports.filter((p) => p.connectionId !== null).length
-    heading = `${kindLabel(box.kind)}: ${box.title}`
+    heading = (
+      <>
+        <KindIcon kind={box.kind} /> {box.title}
+      </>
+    )
     body = (
       <>
         <ItemForm key={item.id} item={item} definition={definition} withName actions={actions} onDraft={onDraft} />
@@ -80,7 +87,11 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
       </>
     )
   } else if (line && line.cableItemId !== null && item && definition) {
-    heading = `ケーブル: ${line.label}`
+    heading = (
+      <>
+        <KindIcon kind="cable" /> {line.label}
+      </>
+    )
     // 替えた後は、元の線が無くなるので、選択を消す（替わったケーブルの線は選び直さない）
     const swap = (pick: SwapWith) => void actions.swapCable(line, pick).then((o) => finish(o))
     // 両端が同じ実物なら、直接はつなげない（サーバも 422）
@@ -145,9 +156,14 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
               ケーブルをはさむ
             </button>
           )}
-          <button type="button" className="danger-outline" aria-disabled={actions.busy} onClick={() => void actions.disconnect(line.connectionIds).then((o) => finish(o))}>
-            線を消す
-          </button>
+          <IconButton
+            icon={IconDelete}
+            label="線を消す"
+            showLabel
+            danger
+            busy={actions.busy}
+            onClick={() => void actions.disconnect(line.connectionIds).then((o) => finish(o))}
+          />
         </div>
         {canInsert && swapping && (
           <div className="swap">
@@ -167,9 +183,7 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
         <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
           {heading}
         </h2>
-        <button type="button" onClick={onClose}>
-          選ぶのをやめる
-        </button>
+        <IconButton icon={IconClose} label="選ぶのをやめる" onClick={onClose} />
       </div>
       {error && (
         <p role="alert" className="error">

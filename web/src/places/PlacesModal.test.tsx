@@ -4,6 +4,7 @@ import { readLast, wasDeletedHere, writeLast } from '../app/lastOpened'
 import { useModal } from '../app/useModal'
 import { failure, json, signedIn, stubApi } from '../test/definitions'
 import { graphOf, placeOf } from '../test/places'
+import { expectUniqueNames } from '../test/names'
 import { renderWithProviders } from '../test/render'
 import { placeKeys } from './keys'
 import PlacesModal from './PlacesModal'
@@ -65,6 +66,8 @@ describe('PlacesModal', () => {
     expect(screen.queryByText('場所を作ると、機器を置いて、つなげます')).not.toBeInTheDocument()
     // 仮の入口（区切り 9 の Task 7 で消えた）は無い
     expect(within(dialog()).queryByRole('navigation', { name: '定義のページ' })).not.toBeInTheDocument()
+    // 場所の一覧に、同じ名前のボタンが 2 つ無い
+    expectUniqueNames(items[0].parentElement!)
   })
 
   test('URL が場所の外（定義のページ）なら、いまの場所の印は無い', async () => {

@@ -124,7 +124,7 @@ describe('Editor（結線図の、左のパネル）', () => {
     await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
     expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
     const selected = within(panel()).getByRole('region', { name: '選んだもの' })
-    expect(within(selected).getByRole('heading', { name: '機器: メーカー PC-1 パソコン' })).toBeVisible()
+    expect(within(selected).getByRole('heading', { name: '機器 メーカー PC-1 パソコン' })).toBeVisible()
     expect(within(selected).getByRole('textbox', { name: '名前' })).toBeVisible()
   })
 
@@ -207,7 +207,7 @@ describe('Editor（結線図の、左のパネル）', () => {
     expect(await notices.findByRole('alert')).toHaveTextContent(text)
     expect(screen.getByText('線 なし')).toBeInTheDocument()
     expect(screen.getByText('選択 {"type":"item","itemId":1}')).toBeInTheDocument()
-    expect(within(panel()).getByRole('heading', { name: '機器: メーカー PC-1 パソコン' })).toBeVisible()
+    expect(within(panel()).getByRole('heading', { name: '機器 メーカー PC-1 パソコン' })).toBeVisible()
   })
 
   test('失敗（409）も、知らせの場所に出る', async () => {
@@ -224,9 +224,9 @@ describe('Editor（結線図の、左のパネル）', () => {
     expect(within(panel()).getByRole('heading', { name: '実物と結線' })).toBeVisible()
     const rows = within(within(panel()).getByRole('region', { name: '実物' })).getAllByRole('listitem')
     expect(rows).toHaveLength(2)
-    await r.user.click(within(rows[1]).getByRole('button', { name: '選ぶ' }))
+    await r.user.click(within(rows[1]).getByRole('button', { name: 'メーカー MON-27 モニターを選ぶ' }))
     expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('heading', { name: '機器: メーカー MON-27 モニター' })).toHaveFocus()
+    expect(screen.getByRole('heading', { name: '機器 メーカー MON-27 モニター' })).toHaveFocus()
     expect(screen.getByText('選択 {"type":"item","itemId":2}')).toBeInTheDocument()
   })
 

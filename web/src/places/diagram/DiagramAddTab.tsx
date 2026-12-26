@@ -1,5 +1,7 @@
 import { useId, useState } from 'react'
-import { kindLabel } from '../../definitions/format'
+import KindIcon from '../../definitions/KindIcon'
+import IconButton from '../../ui/IconButton'
+import { IconAdd } from '../../ui/icons'
 import DefinitionPanels from '../../definitions/panel/DefinitionPanels'
 import type { Graph, Item } from '../types'
 import { cableLabel, itemTitle } from './labels'
@@ -52,7 +54,7 @@ function OffDiagramList({ graph, off, actions, positions }: Omit<Props, 'positio
   const titleOf = (item: Item) => {
     const d = definitions.get(item.definition_id)
     if (!d) return '？'
-    return `${d.kind === 'cable' ? cableLabel(item, d) : itemTitle(item, d)}（${kindLabel(d.kind)}）`
+    return d.kind === 'cable' ? cableLabel(item, d) : itemTitle(item, d)
   }
 
   return (
@@ -69,23 +71,27 @@ function OffDiagramList({ graph, off, actions, positions }: Omit<Props, 'positio
       ) : (
         <>
           <ul className="list-rows">
-            {off.map((item) => (
-              <li key={item.id}>
-                <span className="list-text" id={`${id}-item-${item.id}`}>
-                  {titleOf(item)}
-                </span>
-                <span className="list-actions">
-                  <button
-                    type="button"
-                    aria-describedby={`${id}-item-${item.id}`}
-                    aria-disabled={actions.busy}
-                    onClick={() => void putOn([item])}
-                  >
-                    載せる
-                  </button>
-                </span>
-              </li>
-            ))}
+            {off.map((item) => {
+              const kind = definitions.get(item.definition_id)?.kind
+              return (
+                <li key={item.id}>
+                  <span className="list-text list-text-kind" id={`${id}-item-${item.id}`}>
+                    {kind && <KindIcon kind={kind} />} {titleOf(item)}
+                  </span>
+                  <span className="list-actions">
+                    {/* 名前には相手を入れる（同じ一覧に、同じ名前のボタンが並ばないように） */}
+                    <IconButton
+                      icon={IconAdd}
+                      label={`${titleOf(item)}を載せる`}
+                      title="この図に載せる"
+                      busy={actions.busy}
+                      describedBy={`${id}-item-${item.id}`}
+                      onClick={() => void putOn([item])}
+                    />
+                  </span>
+                </li>
+              )
+            })}
           </ul>
           {chosen && (
             <div role="group" aria-labelledby={`${id}-rooms`} className="off-diagram-rooms">

@@ -1,7 +1,7 @@
 import { Activity, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import IconButton from '../../ui/IconButton'
-import { IconAdd, IconClose, IconList, IconManage, IconSelect, type IconType } from '../../ui/icons'
+import { IconAdd, IconClose, IconCollapse, IconExpand, IconList, IconManage, IconSelect, type IconType } from '../../ui/icons'
 import { useSheet } from './media'
 import type { PanelTab, PanelTabId } from './usePanel'
 
@@ -16,7 +16,7 @@ type Props = {
   tabSlot?: HTMLElement | null
 }
 
-// 下の帯のタブのアイコン（幅 768 px 未満だけ。広い幅のタブは、文字だけのまま）
+// タブのアイコン（どの幅でも、アイコンと文字。狭い幅は下の帯で、アイコンの下に小さな文字。広い幅は横に並べる）
 const TAB_ICONS: Record<PanelTabId, IconType> = { selection: IconSelect, list: IconList, add: IconAdd, manage: IconManage }
 
 // 左のパネル（幅 768 px 未満では、下の帯の上に、下から出る形）。タブの並び、選ばれたタブの中身、たたむボタン。
@@ -85,8 +85,8 @@ export default function SidePanel({ tabs, tab, onTab, open, onOpenChange, tabSlo
             tabIndex={t.id === tab ? 0 : -1}
             onClick={() => choose(t.id)}
           >
-            {sheet && <Icon aria-hidden="true" focusable="false" />}
-            {sheet ? <span>{t.label}</span> : t.label}
+            <Icon aria-hidden="true" focusable="false" />
+            <span>{t.label}</span>
           </button>
         )
       })}
@@ -116,13 +116,18 @@ export default function SidePanel({ tabs, tab, onTab, open, onOpenChange, tabSlo
           <IconButton icon={IconClose} label="パネルをたたむ" onClick={closeSheet} />
         </div>
       )}
+      {/* 広い幅の「たたむ」「開く」。見た目は、開いているときはタブの並びの右の端（アイコンだけ）、たたんだときは図の左下
+          （アイコンと文字。パネルが丸ごと消えるので、隅の小さなアイコンだけでは、戻し方に気付きにくいため）（CSS）。
+          DOM は中身の後（タブから Tab で、中身へ直に進めるように） */}
       {!sheet && (
-        <button type="button" className="side-panel-toggle" aria-expanded={open} onClick={() => onOpenChange(!open)}>
-          <span aria-hidden="true" className="side-panel-toggle-mark">
-            {open ? '‹' : '›'}
-          </span>
-          <span className="side-panel-toggle-text">{open ? 'パネルをたたむ' : 'パネルを開く'}</span>
-        </button>
+        <IconButton
+          icon={open ? IconCollapse : IconExpand}
+          label={open ? 'パネルをたたむ' : 'パネルを開く'}
+          showLabel={!open}
+          className="side-panel-toggle"
+          expanded={open}
+          onClick={() => onOpenChange(!open)}
+        />
       )}
     </aside>
   )

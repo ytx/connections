@@ -121,7 +121,7 @@ async function selectItem(page: Page, title: string) {
   const b = planBox(page, `実物: ${title}`)
   await centerIn(plan(page), b)
   await b.click()
-  await expect(panel(page).getByRole('heading', { name: `機器: ${title}` })).toBeVisible()
+  await expect(panel(page).getByRole('heading', { name: `機器 ${title}` })).toBeVisible()
 }
 
 // 家具の箱を押して選ぶ（selectItem と同じ。見出しは「家具: 名前」）
@@ -211,11 +211,11 @@ test('部屋を作り、家具を足し、機器を置く。読み込み直し�
   ] as const) {
     await openTab(page, '足す')
     const placed = responseOf(page, 'PUT', `/api/items/${added.item.id}/placement`)
-    await unplacedRow(page, title).getByRole('button', { name: '置く' }).click()
+    await unplacedRow(page, title).getByRole('button', { name: `${title}を置く`, exact: true }).click()
     expect((await placed).status()).toBe(200)
     await expect(planBox(page, `実物: ${title}`)).toBeVisible()
     // 置いた実物が選ばれて、「選択」のタブに出る
-    await expect(panel(page).getByRole('heading', { name: `機器: ${title}` })).toBeVisible()
+    await expect(panel(page).getByRole('heading', { name: `機器 ${title}` })).toBeVisible()
   }
   await openTab(page, '足す')
   await expect(unplaced(page).getByText('置けるものは、ありません')).toBeVisible()
@@ -265,7 +265,7 @@ test('配置図の「足す」で、定義から実物を作って部屋の真�
   await defRow(page, 'PC').getByRole('button', { name: 'PCを置く', exact: true }).click()
   expect((await created).status()).toBe(201)
   await expect(planBox(page, '実物: PC')).toBeVisible()
-  await expect(panel(page).getByRole('heading', { name: '機器: PC' })).toBeVisible()
+  await expect(panel(page).getByRole('heading', { name: '機器 PC' })).toBeVisible()
   const pcAt = itemBoxAt(200, 150, 45, 20)
   await expectBoxAt(planBox(page, '実物: PC'), pcAt.x, pcAt.y)
 
@@ -281,7 +281,7 @@ test('配置図の「足す」で、定義から実物を作って部屋の真�
   await defRow(page, 'PC').getByRole('button', { name: 'PCを置く', exact: true }).click()
   await expect(plan(page).getByRole('group', { name: '実物: PC', exact: true })).toHaveCount(2)
   const chosen = panel(page)
-  await expect(chosen.getByRole('heading', { name: '機器: PC' })).toBeVisible()
+  await expect(chosen.getByRole('heading', { name: '機器 PC' })).toBeVisible()
   await chosen.getByRole('textbox', { name: '名前' }).fill('予備の PC')
   await chosen.getByRole('button', { name: '保存する', exact: true }).click()
   await expect(chosen.getByText('保存しました')).toBeVisible()
@@ -296,10 +296,10 @@ test('配置図の「足す」で、定義から実物を作って部屋の真�
   await openTab(page, '足す')
   const off = sidePanel(page).getByRole('region', { name: 'この図に無い実物' })
   await expect(off.getByRole('listitem')).toHaveCount(2)
-  await off.getByRole('listitem').filter({ hasText: '予備の PC' }).getByRole('button', { name: '載せる', exact: true }).click()
+  await off.getByRole('listitem').filter({ hasText: '予備の PC' }).getByRole('button', { name: '予備の PCを載せる', exact: true }).click()
   await expect(box(page, '機器: 予備の PC')).toBeAttached()
   await expect(off.getByRole('listitem')).toHaveCount(1)
-  await off.getByRole('button', { name: '載せる', exact: true }).click()
+  await off.getByRole('button', { name: 'PCを載せる', exact: true }).click()
   await expect(off.getByText('この図に無い実物はありません')).toBeVisible()
   await expect(box(page, '機器: PC')).toBeAttached()
   expect((await getGraph(page, placeId)).diagram_items).toHaveLength(2)
@@ -368,7 +368,7 @@ test('結線図でつないだケーブルの長さと直線距離。遠いと�
   await expect(diagram(page).getByRole('group', { name: /^機器: / })).toHaveCount(2)
   await dragIn(page, diagram(page), freePort(box(page, '機器: PC'), 'HDMI 出力'), freePort(box(page, '機器: モニター'), 'HDMI 入力'))
   const chosen = page.getByRole('region', { name: '選んだもの' })
-  await expect(chosen.getByRole('heading', { name: 'ケーブル: HDMI ケーブル' })).toBeVisible()
+  await expect(chosen.getByRole('heading', { name: 'ケーブル HDMI ケーブル' })).toBeVisible()
   await chosen.getByRole('textbox', { name: '長さ（cm）' }).fill('200')
   await chosen.getByRole('button', { name: '保存する' }).click()
   await expect(line(page, 'PC の HDMI 出力 — モニター の HDMI 入力（ケーブル: HDMI ケーブル（2 m））')).toBeAttached()
@@ -527,7 +527,7 @@ test('部屋を消すと、実物と結線は結線図に残り、新しい部�
   await expect(unplaced(page).getByRole('listitem')).toHaveCount(2)
   for (const title of ['PC', 'モニター']) {
     await expect(unplacedRow(page, title)).toContainText('置いていません')
-    await expect(unplacedRow(page, title).getByRole('button', { name: '置く' })).toBeVisible()
+    await expect(unplacedRow(page, title).getByRole('button', { name: `${title}を置く`, exact: true })).toBeVisible()
   }
   await expect(plan(page).getByRole('group', { name: /^実物: / })).toHaveCount(0)
   graph = await getGraph(page, placeId)
@@ -655,18 +655,18 @@ test('幅 390 のタッチで、実物を置き、90 度回す', async ({ page, 
   // 「足す」のタブで「置く」をタップ → 部屋の真ん中に現れ、選ばれる。引き出したパネルで縮んだ図の枠の中に見えていて、押せる
   await page.getByRole('tab', { name: '足す' }).tap()
   const placed = responseOf(page, 'PUT', `/api/items/${pc.item.id}/placement`)
-  await unplacedRow(page, 'PC').getByRole('button', { name: '置く' }).tap()
+  await unplacedRow(page, 'PC').getByRole('button', { name: 'PCを置く', exact: true }).tap()
   expect((await placed).status()).toBe(200)
   const b = planBox(page, '実物: PC')
   await expect(b).toBeVisible()
-  await expect(panel(page).getByRole('heading', { name: '機器: PC' })).toBeVisible()
+  await expect(panel(page).getByRole('heading', { name: '機器 PC' })).toBeVisible()
   await expect.poll(() => pressable(plan(page), b), '置いた箱が、図の枠の中に見えて、押せる').toBe(true)
 
   // パネルを閉じて、箱をタップして選ぶ → パネルが開く →「90 度回す」をタップ
   await closeSheet(page)
   await centerIn(plan(page), b)
   await b.tap()
-  await expect(panel(page).getByRole('heading', { name: '機器: PC' })).toBeVisible()
+  await expect(panel(page).getByRole('heading', { name: '機器 PC' })).toBeVisible()
   await noSideScroll()
   const rotated = responseOf(page, 'PUT', `/api/items/${pc.item.id}/placement`)
   await panel(page).getByRole('button', { name: '90 度回す' }).tap()

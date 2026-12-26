@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 import { detailOf, failure, json, signedIn, stubApi, summaryOf } from '../../test/definitions'
+import { expectUniqueNames } from '../../test/names'
 import { renderWithProviders } from '../../test/render'
 import DefinitionPanels from './DefinitionPanels'
 
@@ -38,6 +39,15 @@ describe('「探して取り込む」', () => {
     expect(within(items[0]).getByRole('link', { name: 'メーカー X-1 HDMI ケーブル' })).toHaveAccessibleDescription('ポート 2・2026/01/01・取り込み 7 回')
     expect(calls.map((c) => c.key)).toContain('GET /api/catalog?page=1')
     expect(within(section()).getByRole('searchbox', { name: '探す言葉' })).toHaveValue('')
+  })
+
+  test('検索の結果の一覧に、同じ名前のボタン・リンクが 2 つ無い（取り込むは「（題名）を取り込む」）', async () => {
+    await renderCatalog({
+      'GET /api/catalog?page=1': () =>
+        page([summaryOf({ id: 4, mine: false, name: 'HDMI ケーブル' }), summaryOf({ id: 5, mine: false, name: 'LAN ケーブル' })]),
+    })
+    await within(section()).findAllByRole('listitem')
+    expectUniqueNames(within(section()).getByRole('list', { name: '検索の結果' }))
   })
 
   test('汎用の定義が先頭（サーバの並びのまま）。汎用には「汎用」の印、ほかには出さない。自分の定義には「自分の定義」で、取り込むボタンは無い', async () => {

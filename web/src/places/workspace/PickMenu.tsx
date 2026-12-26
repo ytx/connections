@@ -19,9 +19,11 @@ type Props = {
   replace?: boolean
   // ボタンの見た目の印（絞っている、など）。ボタンの data-active
   active?: boolean
-  // ボタンの、いまの名前の前に添える文（「絞る」）と、外側に足す class
-  prefix?: string
+  // ボタンの、いまの名前の前に添えるもの（絞り込みのアイコン）と、外側に足す class
+  prefix?: ReactNode
   className?: string
+  // ボタンの説明（title。いまの名前を見せないときに）
+  title?: string
 }
 
 // 帯の、いま見ているものの中身を選ぶメニュー（結線図の図、配置図の部屋）と、種類で絞るメニュー。
@@ -29,7 +31,7 @@ type Props = {
 // リンクなので、選べば移る。移ったら閉じる。開閉はアバターのメニューと同じ（MenuButton）
 // ボタンの名前は「label：いまの値」（aria-label が見える文を上書きするので、読み上げで、開かなくても、いまの値が分かるように）。
 // いまの値が label と同じ（無い部屋を開いている、など）ときは label だけ
-export default function PickMenu({ label, current, currentText, items, currentKind = 'page', replace = false, active = false, prefix, className }: Props) {
+export default function PickMenu({ label, current, currentText, items, currentKind = 'page', replace = false, active = false, prefix, className, title }: Props) {
   const value = currentText ?? (typeof current === 'string' ? current : '')
   const name = value === '' || value === label ? label : `${label}：${value}`
   return (
@@ -38,11 +40,12 @@ export default function PickMenu({ label, current, currentText, items, currentKi
       popupClassName="pick-menu-popup"
       buttonLabel={name}
       buttonActive={active}
+      buttonTitle={title}
       button={
         <>
           {prefix && <span className="pick-menu-prefix">{prefix}</span>}
           <span className="pick-menu-current">{current}</span>
-          {/* 印（色だけでなく形でも分かるように。見せるのは幅 768 px 未満だけ。読み上げには、名前で伝える） */}
+          {/* 印（色だけでなく形でも分かるように。読み上げには、名前で伝える） */}
           {active && <span className="pick-menu-dot" aria-hidden="true" />}
           <span aria-hidden="true">▾</span>
         </>

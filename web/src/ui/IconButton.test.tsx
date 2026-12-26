@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createRef } from 'react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, test, vi } from 'vitest'
 import { IconAdd } from './icons'
@@ -48,6 +49,15 @@ describe('IconButton', () => {
       </>,
     )
     expect(screen.getByRole('button', { name: '消す' })).toHaveAccessibleDescription('最後の場所は消せません')
+  })
+
+  test('expanded は aria-expanded、ref は button 要素、className は足される', () => {
+    const ref = createRef<HTMLButtonElement>()
+    render(<IconButton icon={IconAdd} label="開く" expanded={false} ref={ref} className="extra" onClick={() => {}} />)
+    const b = screen.getByRole('button', { name: '開く' })
+    expect(b).toHaveAttribute('aria-expanded', 'false')
+    expect(b).toHaveClass('icon-button', 'extra')
+    expect(ref.current).toBe(b)
   })
 
   test('busy でも disabled でもないときは、aria-disabled を付けない', () => {

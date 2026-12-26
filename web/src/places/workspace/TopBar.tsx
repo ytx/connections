@@ -3,6 +3,7 @@ import { BarPortal } from '../../app/AppShell'
 import { useModal } from '../../app/useModal'
 import { FAMILIES, familyLabel, useOnly, withOnly, type Family } from '../families'
 import { usePlacePaths } from '../placePaths'
+import { IconDiagram, IconFilter, IconPlan } from '../../ui/icons'
 import { useSheet } from './media'
 import PickMenu from './PickMenu'
 
@@ -63,9 +64,11 @@ export default function TopBar({ placeId, placeName, current, rooms = [], roomId
           {!sheet && (
             <>
               <Link to={paths.diagram(placeId)} className="app-bar-view" aria-current={current === 'diagram' ? 'page' : undefined}>
+                <IconDiagram aria-hidden="true" focusable="false" />
                 結線図
               </Link>
               <Link to={paths.plan(placeId)} className="app-bar-view" aria-current={current === 'plan' ? 'page' : undefined}>
+                <IconPlan aria-hidden="true" focusable="false" />
                 配置図
               </Link>
               {pick}
@@ -82,7 +85,8 @@ export default function TopBar({ placeId, placeName, current, rooms = [], roomId
 // 幅の狭い画面で、帯のボタンに出す短い名前（帯を 1 行に収めるため。一覧の項目は、元の名前のまま）
 const SHORT_LABELS: Partial<Record<Family, string>> = { network: 'ネット', other: 'ほか' }
 
-// 種類で絞る（設計書 5.6）。絞っているときは、ボタンの名前に「絞り込み中」、見た目に印（PickMenu の active）。項目は、いまのページに ?only= を付けたリンク（「すべて」は外したもの）。
+// 種類で絞る（設計書 5.6）。ボタンは、じょうごのアイコン。絞っているときは、仲間の名前と印（PickMenu の active）を足し、
+// ボタンの名前に「絞り込み中」。絞っていないときは、アイコンだけ（名前と title は「種類で絞る：すべて」）。項目は、いまのページに ?only= を付けたリンク（「すべて」は外したもの）。
 // 同じページの見え方を変えるだけなので、移っても履歴を足さない（replace）。いまの項目は aria-current="true"
 function FilterMenu() {
   const only = useOnly()
@@ -94,7 +98,8 @@ function FilterMenu() {
   return (
     <PickMenu
       label="種類で絞る"
-      prefix="絞る"
+      prefix={<IconFilter aria-hidden="true" focusable="false" />}
+      title={only === null ? '種類で絞る' : undefined}
       className="filter-menu"
       current={only === null ? 'すべて' : <FamilyName family={only} />}
       currentText={only === null ? 'すべて' : `${familyLabel(only)}（絞り込み中）`}

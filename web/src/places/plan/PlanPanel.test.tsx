@@ -61,11 +61,15 @@ describe('PlanPanel（実物）', () => {
     serverWith()
     renderPanel({ type: 'item', id: 1 })
     const panel = await screen.findByRole('region', { name: '選んだもの' })
-    expect(within(panel).getByRole('heading', { name: '機器: PC' })).toBeInTheDocument()
+    expect(within(panel).getByRole('heading', { name: '機器 PC' })).toBeInTheDocument()
     expect(within(panel).getByText('大きさ：60 × 30 × 10 cm')).toBeInTheDocument()
     expect(within(panel).queryByText('大きさの登録がありません')).not.toBeInTheDocument()
     expect(within(panel).getByText('向き：0 度')).toBeInTheDocument()
     expect(within(panel).getByRole('link', { name: '結線図で見る' })).toHaveAttribute('href', '/places/1')
+    // 「90 度回す」はアイコンだけ（名前と title）
+    const rotate = within(panel).getByRole('button', { name: '90 度回す' })
+    expect(rotate).toHaveAttribute('title', '90 度回す')
+    expect(rotate.textContent).toBe('')
   })
 
   test('種類で絞っているとき、「結線図で見る」は ?only= を引き継ぐ', async () => {
@@ -97,7 +101,7 @@ describe('PlanPanel（実物）', () => {
     await r.user.click(within(panel).getByRole('button', { name: '保存する' }))
     expect(await within(panel).findByText('保存しました')).toBeInTheDocument()
     expect(calls.filter((c) => c.key === 'PUT /api/items/1').map((c) => c.body)).toEqual([{ name: '書斎の PC', cable_length_cm: null }])
-    expect(await within(panel).findByRole('heading', { name: '機器: 書斎の PC' })).toBeInTheDocument()
+    expect(await within(panel).findByRole('heading', { name: '機器 書斎の PC' })).toBeInTheDocument()
     await r.user.clear(within(panel).getByRole('textbox', { name: '名前' }))
     await r.user.click(within(panel).getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(calls.filter((c) => c.key === 'PUT /api/items/1')).toHaveLength(2))

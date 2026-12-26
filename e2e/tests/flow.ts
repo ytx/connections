@@ -184,7 +184,7 @@ export async function expectSheetClosed(page: Page) {
 // 直接の線にしたいときは、続けて、これを呼ぶ（「直接つなぐに変える」。汎用のケーブルで、名前も長さも無いものは、一緒に消える）
 export async function makeDirect(page: Page) {
   const chosen = sidePanel(page).getByRole('region', { name: '選んだもの' })
-  await expect(chosen.getByRole('heading', { name: /^ケーブル: / })).toBeVisible()
+  await expect(chosen.getByRole('heading', { name: /^ケーブル / })).toBeVisible()
   await chosen.getByRole('button', { name: '直接つなぐに変える' }).click()
   await expect(chosen).toHaveCount(0)
 }

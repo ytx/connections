@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
 import { cableDefinition, connectionOf, furnitureOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, roomOf } from '../../test/places'
+import { expectUniqueNames } from '../../test/names'
 import PlanList from './PlanList'
 import { toPlan } from './planModel'
 
@@ -84,9 +85,24 @@ describe('PlanList', () => {
     })
     const onSelect = vi.fn()
     render(<PlanList plan={toPlan(graph, 1)} onSelect={onSelect} />)
-    const button = within(screen.getByRole('list', { name: '置いてあるもの' })).getByRole('button', { name: '選ぶ' })
+    const button = within(screen.getByRole('list', { name: '置いてあるもの' })).getByRole('button', { name: 'PCを選ぶ' })
     expect(button).toHaveAccessibleDescription('PC：左から 120 cm、奥から 80 cm、0 度、高さの指定なし、床')
+    // アイコンだけ（title は短く「選ぶ」）
+    expect(button).toHaveAttribute('title', '選ぶ')
+    expect(button).not.toHaveTextContent('選ぶ')
     await userEvent.click(button)
     expect(onSelect).toHaveBeenCalledWith({ type: 'item', id: 1 })
+  })
+
+  test('置いてあるものの一覧に、同じ名前のボタンが 2 つ無い（「（題名）を選ぶ」）', () => {
+    const graph = graphOf({
+      rooms: [roomOf({ id: 1 })],
+      items: [
+        itemOf({ id: 1, name: 'PC', room_id: 1, plan_x_cm: 120, plan_y_cm: 80 }),
+        itemOf({ id: 2, name: '予備の PC', room_id: 1, plan_x_cm: 200, plan_y_cm: 80 }),
+      ],
+    })
+    render(<PlanList plan={toPlan(graph, 1)} onSelect={() => {}} />)
+    expectUniqueNames(screen.getByRole('list', { name: '置いてあるもの' }))
   })
 })

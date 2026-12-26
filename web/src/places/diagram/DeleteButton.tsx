@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import IconButton from '../../ui/IconButton'
+import { IconDelete } from '../../ui/icons'
 
-// 消す前の確かめ。開くと、フォーカスは「やめる」へ。閉じると、開いたボタンへ戻す
+// 消す前の確かめ。開くと、フォーカスは「やめる」へ。閉じると、開いたボタンへ戻す。
+// 開くボタンは、赤いごみ箱と文字（パネルの下の、1 つだけの操作。アイコンだけより、伝わるため）。確かめのボタンは文字
 export default function DeleteButton({ label, confirmText, busy, onConfirm }: { label: string; confirmText: string; busy: boolean; onConfirm: () => void }) {
   const [open, setOpen] = useState(false)
   const opener = useRef<HTMLButtonElement>(null)
@@ -12,11 +15,7 @@ export default function DeleteButton({ label, confirmText, busy, onConfirm }: { 
     wasOpen.current = open
   }, [open])
   if (!open) {
-    return (
-      <button type="button" ref={opener} className="danger-outline" onClick={() => setOpen(true)}>
-        {label}
-      </button>
-    )
+    return <IconButton ref={opener} icon={IconDelete} label={label} showLabel danger onClick={() => setOpen(true)} />
   }
   return (
     <div

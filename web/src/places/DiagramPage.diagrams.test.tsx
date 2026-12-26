@@ -264,7 +264,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     const off = within(panel()).getByRole('region', { name: 'この図に無い実物' })
     const rows = within(off).getAllByRole('listitem')
     expect(rows.map((li) => li.textContent)).toEqual([expect.stringContaining('メーカー MON-27 モニター')])
-    await r.user.click(within(rows[0]).getByRole('button', { name: '載せる' }))
+    await r.user.click(within(rows[0]).getByRole('button', { name: 'メーカー MON-27 モニターを載せる' }))
     await waitFor(() => expect(calls.map((c) => c.key)).toContain('POST /api/diagrams/2/items'))
     const body = calls.find((c) => c.key === 'POST /api/diagrams/2/items')?.body as { items: { id: number; x: number; y: number }[] }
     expect(body.items).toHaveLength(1)
@@ -289,7 +289,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     const r = renderAt('/places/1/diagrams/2')
     await r.user.click(await screen.findByRole('tab', { name: '足す' }))
     const off = within(panel()).getByRole('region', { name: 'この図に無い実物' })
-    await r.user.click(within(within(off).getAllByRole('listitem')[0]).getByRole('button', { name: '載せる' }))
+    await r.user.click(within(within(off).getAllByRole('listitem')[0]).getByRole('button', { name: /を載せる$/ }))
     await waitFor(() => expect(calls.map((c) => c.key)).toContain('POST /api/diagrams/2/items'))
     expect(await within(panel()).findByText(/実物が見つかりません/)).toBeInTheDocument()
     await waitFor(() => expect(within(panel()).getByRole('region', { name: 'この図に無い実物' })).toHaveTextContent('この図に無い実物はありません'))
@@ -340,7 +340,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     const r = renderAt('/places/1/diagrams/1')
     await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
     const items = within(panel()).getByRole('region', { name: '実物' })
-    await r.user.click(within(within(items).getAllByRole('listitem')[1]).getByRole('button', { name: '選ぶ' }))
+    await r.user.click(within(within(items).getAllByRole('listitem')[1]).getByRole('button', { name: /を選ぶ$/ }))
     const selected = within(panel()).getByRole('region', { name: '選んだもの' })
     expect(within(selected).getByText('図から外しても、実物と結線は消えません（ほかの図と配置図に残ります）')).toBeInTheDocument()
     expect(within(selected).getByRole('button', { name: '実物を消す' })).toBeInTheDocument()
@@ -402,7 +402,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     expect(rows[0]).toHaveTextContent('相手: （この図に無い）メーカー MON-27 モニター')
     // 実物の一覧は、この図に載っているものだけ
     expect(within(within(panel()).getByRole('region', { name: '実物' })).getAllByRole('listitem')).toHaveLength(1)
-    await r.user.click(within(rows[0]).getByRole('button', { name: '選ぶ' }))
+    await r.user.click(within(rows[0]).getByRole('button', { name: /の結線を選ぶ$/ }))
     expect(within(panel()).getByRole('heading', { name: 'この図に無い相手: メーカー MON-27 モニター' })).toHaveFocus()
   })
 
@@ -471,6 +471,14 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     })
     const r = renderAt('/places/1/diagrams/2')
     await r.user.click(await screen.findByRole('tab', { name: '管理' }))
+    // 変える・消すは、アイコンだけ（名前と title）。消すは赤。足すは、アイコンと文字
+    for (const name of ['名前を変える', '結線図を消す']) {
+      const b = within(panel()).getByRole('button', { name })
+      expect(b).toHaveAttribute('title', name)
+      expect(b.textContent).toBe('')
+    }
+    expect(within(panel()).getByRole('button', { name: '結線図を消す' })).toHaveClass('icon-button-danger')
+    expect(within(panel()).getByRole('button', { name: '結線図を足す' })).toHaveTextContent('結線図を足す')
     await r.user.click(within(panel()).getByRole('button', { name: '結線図を消す' }))
     expect(within(panel()).getByText('結線図を消しても、実物と結線は消えません（ほかの図と配置図に残ります）')).toBeInTheDocument()
     expect(calls.some((c) => c.key === 'DELETE /api/diagrams/2')).toBe(false)
@@ -563,7 +571,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
       })
       const r = renderAt('/places/1/diagrams/2')
       await r.user.click(await screen.findByRole('tab', { name: '足す' }))
-      await r.user.click(within(panel()).getByRole('button', { name: '載せる' }))
+      await r.user.click(within(panel()).getByRole('button', { name: /を載せる$/ }))
       await expectMoved(r)
     })
 
