@@ -33,23 +33,32 @@ final class OpsController
     {
         $this->authorize($request);
         $migrator = new Migrator(($this->pdoFactory)(), $this->privateDir . '/migrations');
+        $generic = null;
         try {
-            $applied = $migrator->run();
+            // テーブルの変更の後に、毎回、汎用の定義を合わせる。同じロックの中で続けて行い、同時の migrate と重ならない。
+            // 失敗しても、流し直せば同じ結果になる
+            $applied = $migrator->run(function () use (&$generic): void {
+                $generic = $this->syncGeneric();
+            });
         } catch (MigrationRecordError $e) {
             throw new HttpError(500, 'MIGRATION_NOT_RECORDED', $e->migrationFile);
         } catch (MigrationError $e) {
             throw new HttpError(500, 'MIGRATION_FAILED', $e->migrationFile !== '' ? $e->migrationFile : $e->getMessage());
         }
         $version = $migrator->currentVersion();
-        // テーブルの変更の後に、毎回、汎用の定義を合わせる。失敗しても、流し直せば同じ結果になる
+        return Response::json(['applied' => $applied, 'version' => $version, 'generic' => $generic]);
+    }
+
+    /** @return array{created:int, updated:int, hidden:int} */
+    private function syncGeneric(): array
+    {
         try {
-            $generic = ($this->genericSync)();
+            return ($this->genericSync)();
         } catch (\Throwable $e) {
             // 汎用の定義の内容は利用者の情報ではないが、例外の種類と文だけを残す（スタックトレースは残さない）
             error_log(preg_replace('/[\r\n]+/', ' ', sprintf('generic sync failed: %s: %s', $e::class, $e->getMessage())) ?? 'generic sync failed');
             throw new HttpError(500, 'GENERIC_SYNC_FAILED', '汎用の定義を合わせられませんでした');
         }
-        return Response::json(['applied' => $applied, 'version' => $version, 'generic' => $generic]);
     }
 
     /** 共用サーバの実際の設定を、外から調べる。設定の値や、サーバ上のパスは返さない */

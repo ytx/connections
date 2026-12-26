@@ -133,13 +133,22 @@ final class MigrateEndpointTest extends TestCase
     {
         $dir = $this->privateDir();
         $logDir = $this->dirs[] = PrivateDir::create();
+        $other = TestDb::connect();
+        $lockFree = null;
         $prev = ini_set('error_log', $logDir . '/php.log');
         try {
-            $res = $this->kernel('secret-token', $dir, fn (): array => throw new \UnexpectedValueException('一覧が読めません'))
-                ->handle($this->post('secret-token'));
+            $kernel = $this->kernel('secret-token', $dir, function () use ($other, &$lockFree): array {
+                $lockFree = (int) $other->query("SELECT IS_FREE_LOCK('connections_migrate')")->fetchColumn();
+                throw new \UnexpectedValueException('一覧が読めません');
+            });
+            $res = $kernel->handle($this->post('secret-token'));
         } finally {
             ini_set('error_log', $prev === false ? '' : $prev);
         }
+        // 合わせる処理は、テーブルの変更と同じロックの中で走り、失敗しても、ロックは放される
+        $this->assertSame(0, $lockFree);
+        $this->assertSame(1, (int) $other->query("SELECT IS_FREE_LOCK('connections_migrate')")->fetchColumn());
+        unset($kernel);
         $this->assertSame(500, $res->status);
         $this->assertSame('GENERIC_SYNC_FAILED', $res->body['error']['code']);
         $this->assertStringContainsString('UnexpectedValueException', (string) file_get_contents($logDir . '/php.log'));
