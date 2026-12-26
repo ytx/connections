@@ -80,7 +80,7 @@ export const takenPort = (b: Locator, label: string) => b.getByTitle(`${label}�
 // 上の帯の全体（ロゴとアバターを含む）
 export const banner = (page: Page) => page.getByRole('banner')
 
-// 上の帯の、ページの道具（場所の名前、仮の入口、結線図・配置図の切り替え、図や部屋のメニュー、絞り込み）
+// 上の帯の、ページの道具（場所の名前、結線図・配置図の切り替え、図や部屋のメニュー、絞り込み）
 export const bar = (page: Page) => page.getByRole('navigation', { name: '場所' })
 
 // 帯の場所の名前のボタン（見出しの中。押すと場所のモーダル）
@@ -94,14 +94,6 @@ export async function openPlacesModal(page: Page): Promise<Locator> {
   await placeButton(page).click()
   await expect(placesDialog(page)).toBeVisible()
   return placesDialog(page)
-}
-
-// 定義のページへの仮の入口（「定義」「探す」。区切り 9 の Task 7 で無くなる）を押す。
-// 図の画面の幅 768 px 未満では、帯に入りきらないので、場所のモーダルの中にある
-export async function clickTempLink(page: Page, name: '定義' | '探す') {
-  const inBar = bar(page).getByRole('link', { name, exact: true })
-  if (await inBar.isVisible()) await inBar.click()
-  else await (await openPlacesModal(page)).getByRole('navigation', { name: '定義のページ' }).getByRole('link', { name, exact: true }).click()
 }
 
 // アバターのメニューを開いて、メニュー（role="menu"）を返す
@@ -241,4 +233,45 @@ export async function expectDragKeepsPanel(
   await expect(selectionTab).toHaveAttribute('aria-selected', 'true')
   await expect(chosen.getByRole('heading', { name: o.heading })).toBeVisible()
   if (narrow) await expect(panel.getByRole('button', { name: 'パネルをたたむ' })).toBeVisible()
+}
+
+// ---- 定義（左のパネルの「足す」の節と、図の上のモーダル。web/src/definitions/panel/、DefinitionModals.tsx） ----
+
+// 「足す」のタブの、自分の定義の節（「定義から置く」）と、ほかの人の定義の節（「探して取り込む」）
+export const defSection = (page: Page) => sidePanel(page).getByRole('region', { name: '定義から置く', exact: true })
+export const catalogSection = (page: Page) => sidePanel(page).getByRole('region', { name: '探して取り込む', exact: true })
+
+// 節の見出しのボタンで、節を開く（開いていれば、そのまま）
+async function unfold(section: Locator, name: string) {
+  const toggle = section.getByRole('button', { name, exact: true }).first()
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+}
+
+// 「足す」のタブを開き、「定義から置く」の節を返す（閉じていれば開く）
+export async function openDefinitions(page: Page): Promise<Locator> {
+  await openTab(page, '足す')
+  await unfold(defSection(page), '定義から置く')
+  return defSection(page)
+}
+
+// 「足す」のタブを開き、「探して取り込む」の節を開いて返す
+export async function openCatalog(page: Page): Promise<Locator> {
+  await openTab(page, '足す')
+  await unfold(catalogSection(page), '探して取り込む')
+  return catalogSection(page)
+}
+
+// 自分の定義の行（題名のリンクで探す）
+export const defRow = (page: Page, title: string) =>
+  defSection(page).getByRole('listitem').filter({ has: page.getByRole('link', { name: title, exact: true }) })
+
+// 図の上のモーダル（名前は見出し。定義の内容なら題名、登録なら「定義を登録」）
+export const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
+
+// 自分の定義の内容を、「足す」の一覧の題名から開く（モーダル）
+export async function openDefinition(page: Page, title: string): Promise<Locator> {
+  await (await openDefinitions(page)).getByRole('link', { name: title, exact: true }).click()
+  await expect(dialog(page, title)).toBeVisible()
+  return dialog(page, title)
 }

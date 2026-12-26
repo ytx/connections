@@ -14,10 +14,12 @@ import {
 } from './fixtures'
 import {
   box,
-  clickTempLink,
   boxAt,
   centerIn,
   closeSheet,
+  defRow,
+  defSection,
+  dialog,
   diagram,
   dragIn,
   expectBoxAt,
@@ -25,6 +27,8 @@ import {
   freePort,
   line,
   lines,
+  openDefinition,
+  openDefinitions,
   openTab,
   pressable,
   showFrame,
@@ -128,16 +132,14 @@ test('置いて、つなぐ', async ({ page, signIn }) => {
 
   await page.goto(`/places/${placeId}`)
   await expect(page.getByText('実物を置いてください')).toBeVisible()
-  // 左のパネルの「足す」のタブで、続けて 4 台置く。置くたびに、置いた箱の全体が図の枠の中に見えている
-  // （はみ出すなら、図が全体を収め直す）
-  await openTab(page, '足す')
-  const form = sidePanel(page).getByRole('region', { name: '実物を置く' })
+  // 左のパネルの「足す」のタブの「定義から置く」で、行の置くボタンを押して、続けて 4 台置く。
+  // 置くたびに、置いた箱の全体が図の枠の中に見えている（はみ出すなら、図が全体を収め直す）
+  const form = await openDefinitions(page)
   for (const [i, name] of ['PC', 'モニター', 'ゲーム機', 'レコーダー'].entries()) {
-    await form.getByRole('radio', { name: `機器 ${name}` }).check()
-    await form.getByRole('button', { name: '置く', exact: true }).click()
+    await defRow(page, name).getByRole('button', { name: `${name}を置く`, exact: true }).click()
     await expect(form.getByRole('status')).toHaveText(`置きました：${name}`)
-    // 置いた後は、選んだ定義が空に戻る（続けて置ける）
-    await expect(form.getByRole('radio', { name: `機器 ${name}` })).not.toBeChecked()
+    // 置いた後も、一覧はそのまま（続けて置ける）
+    await expect(defRow(page, name).getByRole('button', { name: `${name}を置く`, exact: true })).toBeVisible()
     const placed = box(page, `機器: ${name}`)
     await expect(placed).toBeVisible()
     await expect.poll(() => insideFrame(page, placed), `${name} が図の枠の中にある`).toBe(true)
@@ -274,11 +276,13 @@ test('HDMI のメスどうしを引くと、汎用の HDMI ケーブルが入る
   ]
   for (const [i, [x, y]] of at.entries()) await addItem(page, placeId, { definition_id: ids[i].id, x, y })
   const status = page.getByRole('group', { name: '結線図の知らせ' }).getByRole('status')
-  // 自分の定義の一覧（定義の画面）の「HDMI ケーブル（汎用）」（汎用の HDMI ケーブルの写し）の数
+  // 自分の定義の一覧（「足す」の「定義から置く」）の「HDMI ケーブル（汎用）」（汎用の HDMI ケーブルの写し）の数
+  // （読み込み直して数える。線を引いたときにサーバが作る写しを、一覧の取り直しに頼らずに見る）
   const copies = async () => {
-    await page.goto('/definitions')
-    await expect(page.getByRole('link', { name: 'ゲーム機', exact: true })).toBeVisible()
-    return page.getByRole('link', { name: 'HDMI ケーブル（汎用）', exact: true }).count()
+    await openDiagram(page, placeId, 4)
+    const list = await openDefinitions(page)
+    await expect(list.getByRole('link', { name: 'ゲーム機', exact: true })).toBeVisible()
+    return list.getByRole('link', { name: 'HDMI ケーブル（汎用）', exact: true }).count()
   }
   expect(await copies()).toBe(0)
 
@@ -489,25 +493,26 @@ test('使っているものは消せない', async ({ page, signIn }) => {
   const monitorItem = await addItem(page, placeId, { definition_id: monitorDef.id, x: 400, y: 0 })
   expect((await connect(page, placeId, portOf(pc1, 'HDMI 出力'), portOf(monitorItem, 'HDMI 入力'))).status).toBe(201)
 
-  // 定義の表示：実物の数が出て、「削除する」が無い
-  await page.goto(`/definitions/${pcDef.id}`)
-  await expect(page.getByRole('heading', { name: 'PC', exact: true })).toBeVisible()
-  await expect(page.getByText('この定義の実物が 2 個あります。実物を消すと、定義を消せます')).toBeVisible()
-  await expect(page.getByRole('button', { name: '削除する' })).toHaveCount(0)
+  // 定義の内容（図の上のモーダル）：実物の数が出て、「削除する」が無い
+  await openDiagram(page, placeId, 3)
+  const shown = await openDefinition(page, 'PC')
+  await expect(shown.getByText('この定義の実物が 2 個あります。実物を消すと、定義を消せます')).toBeVisible()
+  await expect(shown.getByRole('button', { name: '削除する' })).toHaveCount(0)
 
-  // 変更のページで、使っているポートを消して保存 → ポートの名前入りの文。入力は残る
-  await page.getByRole('link', { name: '変更する' }).click()
-  await expect(page.getByRole('heading', { name: '定義を変更' })).toBeVisible()
-  await page.getByLabel('製品名').fill('PC 改')
-  await page.getByRole('button', { name: 'ポート 1 を消す' }).click()
-  await page.getByRole('button', { name: '保存する' }).click()
-  const alert = page.getByRole('alert')
+  // 変更のモーダルで、使っているポートを消して保存 → ポートの名前入りの文。入力は残る
+  await shown.getByRole('link', { name: '変更する' }).click()
+  const form = dialog(page, '定義を変更')
+  await expect(form).toBeVisible()
+  await form.getByLabel('製品名').fill('PC 改')
+  await form.getByRole('button', { name: 'ポート 1 を消す' }).click()
+  await form.getByRole('button', { name: '保存する' }).click()
+  const alert = form.getByRole('alert')
   await expect(alert).toContainText('結線で使っているポートは消せません（HDMI 出力）')
   await expect(alert).toContainText('結線を外してから、消してください')
-  await expect(page.getByRole('heading', { name: '定義を変更' })).toBeVisible()
-  await expect(page.getByLabel('製品名')).toHaveValue('PC 改')
-  await expect(page.getByLabel('ポート 1 の表示名')).toHaveValue('LAN')
-  await expect(page.getByLabel('ポート 2 の表示名')).toHaveCount(0)
+  await expect(form).toBeVisible()
+  await expect(form.getByLabel('製品名')).toHaveValue('PC 改')
+  await expect(form.getByLabel('ポート 1 の表示名')).toHaveValue('LAN')
+  await expect(form.getByLabel('ポート 2 の表示名')).toHaveCount(0)
   // サーバの定義は変わっていない
   const saved = await getDefinition(page, pcDef.id)
   expect(saved.name).toBe('PC')
@@ -528,18 +533,19 @@ test('定義を直すと、図に出る。別の場所へ移ると、その場�
 
   // 図の画面の帯には、古いアプリ全体の見出し（navigation「メニュー」）は無い
   await expect(page.getByRole('navigation', { name: 'メニュー' })).toHaveCount(0)
-  // 画面の中のリンク（帯の、定義のページへの仮の入口）で、定義を直しに行く
-  await clickTempLink(page, '定義')
-  await page.getByRole('link', { name: 'PC', exact: true }).click()
-  await page.getByRole('link', { name: '変更する' }).click()
-  await page.getByLabel('ポート 1 の表示名').fill('HDMI 出力（背面）')
-  await page.getByRole('button', { name: '保存する' }).click()
-  await expect(page).toHaveURL(new RegExp(`/definitions/${pcDef.id}$`))
-  await expect(page.getByRole('cell', { name: 'HDMI 出力（背面）' })).toBeVisible()
+  // 左のパネルの「足す」から、定義の内容を開き（図の上のモーダル）、直す
+  const shown = await openDefinition(page, 'PC')
+  await shown.getByRole('link', { name: '変更する' }).click()
+  const form = dialog(page, '定義を変更')
+  await form.getByLabel('ポート 1 の表示名').fill('HDMI 出力（背面）')
+  await form.getByRole('button', { name: '保存する' }).click()
+  await expect(page).toHaveURL(new RegExp(`\\?m=def:${pcDef.id}$`))
+  await expect(dialog(page, 'PC').getByRole('cell', { name: 'HDMI 出力（背面）' })).toBeVisible()
 
-  // 結線図を開くと、新しい名前（帯の「結線図」は、最後に開いていた場所＝居間へ）
-  await page.getByRole('navigation', { name: '場所' }).getByRole('link', { name: '結線図', exact: true }).click()
+  // 閉じると、後ろの図は、もう新しい名前
+  await dialog(page, 'PC').getByRole('button', { name: '閉じる' }).click()
   await expect(page.getByRole('heading', { name: '居間', level: 1 })).toBeVisible()
+  await closeSheet(page)
   const pc = box(page, '機器: PC')
   await expect(pc.getByText('HDMI 出力（背面）', { exact: true })).toBeVisible()
   await expect(freePort(pc, 'HDMI 出力（背面）')).toBeAttached()
@@ -685,10 +691,8 @@ test('幅 390：パネルを引き出しても、選んだ箱と、置いた箱�
   expect(await pressable(diagram(page), monitor)).toBe(true)
 
   // パネルを開いたまま、「足す」から置く → 置いた箱は、枠の中に見えていて、押せる
-  await openTab(page, '足す')
-  const form = sidePanel(page).getByRole('region', { name: '実物を置く' })
-  await form.getByRole('radio', { name: '機器 ルーター' }).check()
-  await form.getByRole('button', { name: '置く', exact: true }).click()
+  const form = await openDefinitions(page)
+  await defRow(page, 'ルーター').getByRole('button', { name: 'ルーターを置く', exact: true }).click()
   await expect(form.getByRole('status')).toHaveText('置きました：ルーター')
   const router = box(page, '機器: ルーター')
   await expect(router).toBeVisible()
@@ -756,8 +760,6 @@ test('最初の読み込みに、図のライブラリが入らない', async ({
   test.skip(testInfo.project.name !== 'desktop', '幅によらない')
   await signIn(page)
   const pcDef = await createDefinition(page, PC)
-  const placeId = await createPlace(page, '居間')
-  await addItem(page, placeId, { definition_id: pcDef.id })
 
   // 読み込まれた JavaScript の URL を集める。e2e は、ビルドした dist を Apache で出す構成（compose.yaml の dist）
   const scripts: string[] = []
@@ -771,14 +773,20 @@ test('最初の読み込みに、図のライブラリが入らない', async ({
     return found
   }
 
-  await page.goto('/definitions')
-  await expect(page.getByRole('heading', { name: '定義', level: 1 })).toBeVisible()
+  // 図の画面でないページ（「ページが見つかりません」）から始める
+  await page.goto('/no-such-page')
+  await expect(page.getByRole('heading', { name: 'ページが見つかりません' })).toBeVisible()
   const first = [...scripts]
   expect(first.length).toBeGreaterThan(0)
   expect(await hasFlow(first)).toEqual([])
 
-  // 画面の中のリンク（帯の「結線図」。最後の図を覚えていなければ、いちばん新しい場所＝居間）で結線図へ → 図の分が、後から読み込まれる
-  await page.getByRole('navigation', { name: '場所' }).getByRole('link', { name: '結線図', exact: true }).click()
+  // 場所を作り、画面の中の移動（読み込み直さない）で結線図へ → 図の分が、後から読み込まれる
+  const placeId = await createPlace(page, '居間')
+  await addItem(page, placeId, { definition_id: pcDef.id })
+  await page.evaluate((path) => {
+    window.history.pushState(null, '', path)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }, `/places/${placeId}`)
   await expect(page.getByRole('heading', { name: '居間', level: 1 })).toBeVisible()
   await expect(box(page, '機器: PC')).toBeVisible()
   const later = scripts.filter((u) => !first.includes(u))

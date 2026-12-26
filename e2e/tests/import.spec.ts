@@ -1,11 +1,24 @@
 import type { Page } from '@playwright/test'
-import { test, expect, createDefinition, deleteDefinition, getDefinition, updateDefinition } from './fixtures'
+import { test, expect, createDefinition, createPlace, deleteDefinition, firstDiagram, getDefinition, updateDefinition } from './fixtures'
+import { catalogSection, defSection, dialog, openCatalog, openDefinitions } from './flow'
+
+// 探すと取り込むは、結線図の左のパネルの「足す」の「探して取り込む」。定義の内容は、図の上のモーダル（?m=def:{id}）
 
 // 2 つの幅が並行して動くので、検索の語は、テストごと・幅ごとに違うものにする
 const tagOf = (testInfo: { line: number; project: { name: string } }) => `tk${testInfo.line}${testInfo.project.name}`
 
 // 探すの結果の一覧の行（画面のほかの一覧の行を数えない）
-const resultItems = (page: Page) => page.getByRole('list', { name: '検索の結果' }).getByRole('listitem')
+const resultItems = (page: Page) => catalogSection(page).getByRole('list', { name: '検索の結果' }).getByRole('listitem')
+// 開いているモーダル（1 度に 1 つ）
+const modal = (page: Page) => page.getByRole('dialog')
+
+// 場所を作って、その結線図を開く。結線図の道（/places/{id}/diagrams/{id}）を返す
+async function openPlace(page: Page): Promise<string> {
+  const placeId = await createPlace(page, '居間')
+  const path = `/places/${placeId}/diagrams/${await firstDiagram(page, placeId)}`
+  await page.goto(path)
+  return path
+}
 
 // 画面の文と、title と aria-label の属性の値（目に見えない文も含めて、持ち主が出ないことを確かめる）
 async function visibleAndLabels(page: Page): Promise<string> {
@@ -16,21 +29,21 @@ async function visibleAndLabels(page: Page): Promise<string> {
   return [text, ...attrs].join('\n')
 }
 
-// 探すで語を入れて、1 件を開く
+// 「探して取り込む」で語を入れて、1 件を開く（内容のモーダル）
 async function findAndOpen(page: Page, tag: string, title: string) {
-  await page.goto('/catalog')
-  await page.getByRole('searchbox', { name: '探す言葉' }).fill(tag)
-  await page.getByRole('button', { name: '探す' }).click()
+  const section = await openCatalog(page)
+  await section.getByRole('searchbox', { name: '探す言葉' }).fill(tag)
+  await section.getByRole('button', { name: '探す', exact: true }).click()
   await expect(resultItems(page)).toHaveCount(1)
-  await page.getByRole('link', { name: title }).click()
-  await expect(page.getByRole('heading', { name: title })).toBeVisible()
+  await section.getByRole('link', { name: title }).click()
+  await expect(dialog(page, title)).toBeVisible()
 }
 
-// 開いている相手の定義を取り込み、写しの id を返す
+// 開いている相手の定義を取り込み、写しの id を返す（写しの内容のモーダルに置き換わる）
 async function importOpened(page: Page): Promise<number> {
-  await page.getByRole('button', { name: '取り込む' }).click()
-  await expect(page.getByRole('link', { name: '変更する' })).toBeVisible()
-  const m = new URL(page.url()).pathname.match(/^\/definitions\/(\d+)$/)
+  await modal(page).getByRole('button', { name: '取り込む', exact: true }).click()
+  await expect(modal(page).getByRole('link', { name: '変更する' })).toBeVisible()
+  const m = new URL(page.url()).search.match(/^\?m=def:(\d+)$/)
   expect(m).not.toBeNull()
   return Number(m?.[1])
 }
@@ -41,17 +54,21 @@ test('探して、取り込む', async ({ page, other, signIn }, testInfo) => {
   await signIn(page)
   await other.signIn()
   await createDefinition(other.page, { name: title })
+  const path = await openPlace(page)
 
   await findAndOpen(page, tag, title)
   // ほかの人の定義なので、「変更する」は無く、「取り込む」がある
-  await expect(page.getByRole('link', { name: '変更する' })).toHaveCount(0)
+  await expect(modal(page).getByRole('link', { name: '変更する' })).toHaveCount(0)
   const copyId = await importOpened(page)
-  await expect(page.getByRole('heading', { name: title })).toBeVisible()
-  await expect(page.getByRole('table').getByRole('row')).toHaveCount(3)
+  await expect(dialog(page, title)).toBeVisible()
+  await expect(modal(page).getByRole('table').getByRole('row')).toHaveCount(3)
 
-  await page.goto('/definitions')
-  await expect(page.getByRole('link', { name: title })).toHaveCount(1)
-  await expect(page.getByRole('link', { name: title })).toHaveAttribute('href', `/definitions/${copyId}`)
+  // 閉じると、「定義から置く」の一覧に写しが出ている。「探して取り込む」の行は「取り込み済み」
+  await modal(page).getByRole('button', { name: '閉じる' }).click()
+  await expect(resultItems(page).first()).toContainText('取り込み済み')
+  const list = await openDefinitions(page)
+  await expect(list.getByRole('link', { name: title })).toHaveCount(1)
+  await expect(list.getByRole('link', { name: title })).toHaveAttribute('href', `${path}?m=def:${copyId}`)
 })
 
 test('持ち主が出ない', async ({ page, other, signIn }, testInfo) => {
@@ -61,18 +78,21 @@ test('持ち主が出ない', async ({ page, other, signIn }, testInfo) => {
   await other.signIn()
   const { id } = await createDefinition(other.page, { name: title })
 
-  // 2 つの画面が呼んだ API の応答を集める
+  const path = await openPlace(page)
+  // 画面が呼んだ API の応答を集める
   const bodies: Promise<string>[] = []
   page.on('response', (res) => {
     if (res.url().includes('/api/')) bodies.push(res.text().catch(() => '（読めなかった応答）'))
   })
 
-  await findAndOpen(page, tag, title) // 探す画面を経て、表示へ
-  const shown = new URL(page.url()).pathname
-  expect(shown).toBe(`/definitions/${id}`)
+  await findAndOpen(page, tag, title) // 探すの結果から、内容のモーダルへ
+  const shown = new URL(page.url())
+  expect(shown.pathname + shown.search).toBe(`${path}?m=def:${id}`)
 
   const texts = [await visibleAndLabels(page)]
+  // 「戻る」でモーダルが閉じ、探すの結果が残っている
   await page.goBack()
+  await expect(modal(page)).toHaveCount(0)
   await expect(resultItems(page)).toHaveCount(1)
   texts.push(await visibleAndLabels(page))
 
@@ -97,16 +117,18 @@ test('更新を選んで取り込む', async ({ page, other, signIn }, testInfo)
   await signIn(page)
   await other.signIn()
   const src = await createDefinition(other.page, { name: title })
+  await openPlace(page)
 
   await findAndOpen(page, tag, title)
   const copyId = await importOpened(page)
 
   // 写しのメモを自分で書く
-  await page.getByRole('link', { name: '変更する' }).click()
-  await page.getByLabel('メモ', { exact: true }).fill('自分のメモ')
-  await page.getByRole('button', { name: '保存する' }).click()
-  await expect(page).toHaveURL(new RegExp(`/definitions/${copyId}$`))
-  await expect(page.getByText('自分のメモ')).toBeVisible()
+  await modal(page).getByRole('link', { name: '変更する' }).click()
+  await modal(page).getByLabel('メモ', { exact: true }).fill('自分のメモ')
+  await modal(page).getByRole('button', { name: '保存する' }).click()
+  await expect(page).toHaveURL(new RegExp(`\\?m=def:${copyId}$`))
+  await expect(modal(page).getByText('自分のメモ')).toBeVisible()
+  await modal(page).getByRole('button', { name: '閉じる' }).click()
 
   // 2 人目が、製品名を変え、メモを書き、ポートを 1 個足す
   const before = await getDefinition(other.page, src.id)
@@ -116,32 +138,36 @@ test('更新を選んで取り込む', async ({ page, other, signIn }, testInfo)
     ports: [...before.ports, { label: 'USB-A 前面', shape: 'usb-a', gender: 'female', standard: '' }],
   })
 
-  await page.goto('/definitions')
-  await page.getByRole('link', { name: '更新があります' }).click()
-  await expect(page.getByRole('heading', { name: '取り込む' })).toBeVisible()
+  // 読み込み直して、「足す」の一覧の「更新があります」から、差分のモーダルへ
+  await page.reload()
+  await (await openDefinitions(page)).getByRole('link', { name: '更新があります' }).click()
+  const merge = dialog(page, '取り込む')
+  await expect(merge).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`\\?m=def-merge:${copyId}&other=${src.id}$`))
   // 差分に、製品名、メモ、足すポート
-  await expect(page.getByRole('region', { name: '項目の違い' })).toBeVisible()
-  await expect(page.getByRole('checkbox', { name: '製品名', exact: true })).toBeVisible()
-  await expect(page.getByRole('checkbox', { name: 'メモ', exact: true })).toBeVisible()
-  await expect(page.getByRole('region', { name: '相手にだけあるポート' }).getByRole('checkbox', { name: 'USB-A 前面' })).toBeVisible()
+  await expect(merge.getByRole('region', { name: '項目の違い' })).toBeVisible()
+  await expect(merge.getByRole('checkbox', { name: '製品名', exact: true })).toBeVisible()
+  await expect(merge.getByRole('checkbox', { name: 'メモ', exact: true })).toBeVisible()
+  await expect(merge.getByRole('region', { name: '相手にだけあるポート' }).getByRole('checkbox', { name: 'USB-A 前面' })).toBeVisible()
 
   // 製品名と、足すポートだけを選ぶ
-  await page.getByRole('checkbox', { name: '製品名', exact: true }).check()
-  await page.getByRole('checkbox', { name: 'USB-A 前面' }).check()
-  await expect(page.getByRole('checkbox', { name: 'メモ', exact: true })).not.toBeChecked()
-  await page.getByRole('button', { name: '選んだものを取り込む' }).click()
+  await merge.getByRole('checkbox', { name: '製品名', exact: true }).check()
+  await merge.getByRole('checkbox', { name: 'USB-A 前面' }).check()
+  await expect(merge.getByRole('checkbox', { name: 'メモ', exact: true })).not.toBeChecked()
+  await merge.getByRole('button', { name: '選んだものを取り込む' }).click()
 
-  await expect(page).toHaveURL(new RegExp(`/definitions/${copyId}$`))
-  await expect(page.getByRole('heading', { name: newTitle })).toBeVisible()
-  await expect(page.getByRole('cell', { name: 'USB-A 前面' })).toBeVisible()
-  await expect(page.getByRole('table').getByRole('row')).toHaveCount(4)
-  await expect(page.getByText('自分のメモ')).toBeVisible()
-  await expect(page.getByText('相手のメモ')).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`\\?m=def:${copyId}$`))
+  const after = dialog(page, newTitle)
+  await expect(after).toBeVisible()
+  await expect(after.getByRole('cell', { name: 'USB-A 前面' })).toBeVisible()
+  await expect(after.getByRole('table').getByRole('row')).toHaveCount(4)
+  await expect(after.getByText('自分のメモ')).toBeVisible()
+  await expect(after.getByText('相手のメモ')).toHaveCount(0)
 
   // 一覧の「更新があります」が消えている（メモは取り込まなかったが、確認済みになる）
-  await page.goto('/definitions')
-  await expect(page.getByRole('link', { name: newTitle })).toBeVisible()
-  await expect(page.getByRole('link', { name: '更新があります' })).toHaveCount(0)
+  await after.getByRole('button', { name: '閉じる' }).click()
+  await expect(defSection(page).getByRole('link', { name: newTitle })).toBeVisible()
+  await expect(defSection(page).getByRole('link', { name: '更新があります' })).toHaveCount(0)
 })
 
 test('元が消えても、写しは残る', async ({ page, other, signIn }, testInfo) => {
@@ -150,19 +176,23 @@ test('元が消えても、写しは残る', async ({ page, other, signIn }, tes
   await signIn(page)
   await other.signIn()
   const src = await createDefinition(other.page, { name: title })
+  await openPlace(page)
 
   await findAndOpen(page, tag, title)
   const copyId = await importOpened(page)
-  await expect(page.getByRole('region', { name: '取り込み元' })).toBeVisible()
+  await expect(modal(page).getByRole('region', { name: '取り込み元' })).toBeVisible()
 
   await deleteDefinition(other.page, src.id)
 
-  await page.goto('/definitions')
-  await expect(page.getByRole('link', { name: title })).toHaveCount(1)
-  await page.getByRole('link', { name: title }).click()
-  await expect(page).toHaveURL(new RegExp(`/definitions/${copyId}$`))
-  await expect(page.getByRole('heading', { name: title })).toBeVisible()
-  await expect(page.getByRole('region', { name: '取り込み元' })).toHaveCount(0)
+  await page.reload()
+  await expect(modal(page)).toHaveCount(1)
+  await modal(page).getByRole('button', { name: '閉じる' }).click()
+  const list = await openDefinitions(page)
+  await expect(list.getByRole('link', { name: title })).toHaveCount(1)
+  await list.getByRole('link', { name: title }).click()
+  await expect(page).toHaveURL(new RegExp(`\\?m=def:${copyId}$`))
+  await expect(dialog(page, title)).toBeVisible()
+  await expect(modal(page).getByRole('region', { name: '取り込み元' })).toHaveCount(0)
 })
 
 test('取り込み済みの定義', async ({ page, other, signIn }, testInfo) => {
@@ -171,24 +201,32 @@ test('取り込み済みの定義', async ({ page, other, signIn }, testInfo) =>
   await signIn(page)
   await other.signIn()
   const src = await createDefinition(other.page, { name: title })
+  const path = await openPlace(page)
 
   await findAndOpen(page, tag, title)
   const copyId = await importOpened(page)
 
+  // 古い URL で元を開く → 図の上のモーダル
   await page.goto(`/definitions/${src.id}`)
-  await expect(page.getByText('この定義は、取り込み済みです')).toBeVisible()
-  await expect(page.getByRole('button', { name: '取り込む', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('link', { name: '写しを開く' })).toHaveAttribute('href', `/definitions/${copyId}`)
-  await page.getByRole('link', { name: '写しを開く' }).click()
-  await expect(page).toHaveURL(new RegExp(`/definitions/${copyId}$`))
-  await expect(page.getByRole('link', { name: '変更する' })).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`\\?m=def:${src.id}$`))
+  await expect(modal(page).getByText('この定義は、取り込み済みです')).toBeVisible()
+  await expect(modal(page).getByRole('button', { name: '取り込む', exact: true })).toHaveCount(0)
+  await expect(modal(page).getByRole('link', { name: '写しを開く' })).toHaveAttribute('href', `${path}?m=def:${copyId}`)
+  await modal(page).getByRole('link', { name: '写しを開く' }).click()
+  await expect(page).toHaveURL(new RegExp(`\\?m=def:${copyId}$`))
+  await expect(modal(page).getByRole('link', { name: '変更する' })).toBeVisible()
+  // モーダルからモーダルへは置き換え。閉じると、図に 1 度で戻る
+  await modal(page).getByRole('button', { name: '閉じる' }).click()
+  await expect(modal(page)).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`${path}$`))
 })
 
 test('汎用の定義を探して、取り込む', async ({ page, signIn }) => {
   await signIn(page)
-  await page.goto('/catalog')
-  await page.getByRole('searchbox', { name: '探す言葉' }).fill('HDMI ケーブル')
-  await page.getByRole('button', { name: '探す' }).click()
+  const path = await openPlace(page)
+  const section = await openCatalog(page)
+  await section.getByRole('searchbox', { name: '探す言葉' }).fill('HDMI ケーブル')
+  await section.getByRole('button', { name: '探す', exact: true }).click()
   // ほかのテストが同じ名前の定義を作っても、「汎用」の印のある行は 1 つ。汎用の定義は先頭に並ぶ
   const generic = resultItems(page)
     .filter({ has: page.getByText('汎用', { exact: true }) })
@@ -196,17 +234,18 @@ test('汎用の定義を探して、取り込む', async ({ page, signIn }) => {
   await expect(generic).toHaveCount(1)
   await expect(resultItems(page).first()).toContainText('汎用')
   await generic.getByRole('link', { name: 'HDMI ケーブル', exact: true }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'HDMI ケーブル' })).toBeVisible()
-  await expect(page.getByText('汎用', { exact: true })).toBeVisible()
-  await expect(page.getByRole('link', { name: '変更する' })).toHaveCount(0)
+  await expect(dialog(page, 'HDMI ケーブル')).toBeVisible()
+  await expect(modal(page).getByText('汎用', { exact: true })).toBeVisible()
+  await expect(modal(page).getByRole('link', { name: '変更する' })).toHaveCount(0)
 
   const copyId = await importOpened(page)
-  await expect(page.getByRole('heading', { level: 1, name: 'HDMI ケーブル' })).toBeVisible()
+  await expect(dialog(page, 'HDMI ケーブル')).toBeVisible()
   // 写しは自分の定義。「汎用」の印は付かない
-  await expect(page.getByText('汎用', { exact: true })).toHaveCount(0)
-  await expect(page.getByRole('table').getByRole('row')).toHaveCount(3)
+  await expect(modal(page).getByText('汎用', { exact: true })).toHaveCount(0)
+  await expect(modal(page).getByRole('table').getByRole('row')).toHaveCount(3)
 
-  await page.goto('/definitions')
-  await expect(page.getByRole('link', { name: 'HDMI ケーブル（汎用）', exact: true })).toHaveCount(1)
-  await expect(page.getByRole('link', { name: 'HDMI ケーブル（汎用）', exact: true })).toHaveAttribute('href', `/definitions/${copyId}`)
+  await modal(page).getByRole('button', { name: '閉じる' }).click()
+  const list = await openDefinitions(page)
+  await expect(list.getByRole('link', { name: 'HDMI ケーブル（汎用）', exact: true })).toHaveCount(1)
+  await expect(list.getByRole('link', { name: 'HDMI ケーブル（汎用）', exact: true })).toHaveAttribute('href', `${path}?m=def:${copyId}`)
 })

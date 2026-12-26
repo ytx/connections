@@ -1,49 +1,63 @@
-import { test, expect, createDefinition } from './fixtures'
+import { test, expect, createDefinition, createPlace, firstDiagram } from './fixtures'
+import { bar, defSection, dialog, openDefinition, openDefinitions, sidePanel } from './flow'
 
+// 定義は、結線図と配置図の左のパネルの「足す」から見る。内容・登録・変更は、図の上のモーダル（?m=def…）
 const EMPTY = 'まだ、定義がありません'
 
 test('登録して、一覧に出る', async ({ page, signIn }) => {
   await signIn(page)
-  await page.goto('/definitions')
-  await expect(page.getByText(EMPTY)).toBeVisible()
+  const placeId = await createPlace(page, '居間')
+  const diagramId = await firstDiagram(page, placeId)
+  await page.goto(`/places/${placeId}`)
+  const section = await openDefinitions(page)
+  await expect(section.getByText(EMPTY)).toBeVisible()
 
-  await page.getByRole('link', { name: '新しく登録する' }).click()
-  await expect(page.getByRole('heading', { name: '定義を登録' })).toBeVisible()
-  await page.getByRole('radio', { name: '機器' }).check()
-  await page.getByLabel('製品名').fill('通し ドック')
+  await section.getByRole('button', { name: '新しく登録する' }).click()
+  const form = dialog(page, '定義を登録')
+  await expect(form).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${diagramId}\\?m=def-new$`))
+  await form.getByRole('radio', { name: '機器' }).check()
+  await form.getByLabel('製品名').fill('通し ドック')
 
-  await page.getByRole('button', { name: 'ポートを足す' }).click()
-  await page.getByLabel('ポート 1 の表示名').fill('HDMI 1')
-  await page.getByLabel('ポート 1 の形').selectOption({ label: 'HDMI' })
-  await page.getByLabel('ポート 1 のオスとメス').selectOption({ label: 'メス' })
-  await page.getByRole('button', { name: 'ポートを足す' }).click()
-  await page.getByLabel('ポート 2 の表示名').fill('LAN')
-  await page.getByLabel('ポート 2 の形').selectOption({ label: 'LAN（RJ45）' })
-  await page.getByLabel('ポート 2 のオスとメス').selectOption({ label: 'メス' })
-  await page.getByRole('button', { name: '登録する' }).click()
+  await form.getByRole('button', { name: 'ポートを足す' }).click()
+  await form.getByLabel('ポート 1 の表示名').fill('HDMI 1')
+  await form.getByLabel('ポート 1 の形').selectOption({ label: 'HDMI' })
+  await form.getByLabel('ポート 1 のオスとメス').selectOption({ label: 'メス' })
+  await form.getByRole('button', { name: 'ポートを足す' }).click()
+  await form.getByLabel('ポート 2 の表示名').fill('LAN')
+  await form.getByLabel('ポート 2 の形').selectOption({ label: 'LAN（RJ45）' })
+  await form.getByLabel('ポート 2 のオスとメス').selectOption({ label: 'メス' })
+  await form.getByRole('button', { name: '登録する' }).click()
 
-  // 表示のページ
-  await expect(page).toHaveURL(/\/definitions\/\d+$/)
-  await expect(page.getByRole('heading', { name: '通し ドック' })).toBeVisible()
-  const rows = page.getByRole('table').getByRole('row')
+  // 内容のモーダルに置き換わる
+  const shown = dialog(page, '通し ドック')
+  await expect(shown).toBeVisible()
+  await expect(page).toHaveURL(/\?m=def:\d+$/)
+  const rows = shown.getByRole('table').getByRole('row')
   await expect(rows).toHaveCount(3) // 見出し + ポート 2 行
-  await expect(page.getByRole('cell', { name: 'HDMI 1' })).toBeVisible()
-  await expect(page.getByRole('cell', { name: 'LAN', exact: true })).toBeVisible()
+  await expect(shown.getByRole('cell', { name: 'HDMI 1' })).toBeVisible()
+  await expect(shown.getByRole('cell', { name: 'LAN', exact: true })).toBeVisible()
 
-  // 一覧に 1 行。再読み込みしても出る
+  // 閉じると、図に戻る。「足す」の一覧に 1 行。再読み込みしても出る
+  await shown.getByRole('button', { name: '閉じる' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${diagramId}$`))
   for (const reload of [false, true]) {
     if (reload) await page.reload()
-    else await page.goto('/definitions')
-    await expect(page.getByRole('link', { name: '通し ドック' })).toHaveCount(1)
-    await expect(page.getByText(EMPTY)).toHaveCount(0)
+    const list = await openDefinitions(page)
+    await expect(list.getByRole('link', { name: '通し ドック' })).toHaveCount(1)
+    await expect(list.getByText(EMPTY)).toHaveCount(0)
   }
 })
 
 test('型番だけ、ポートの名前なしで登録すると、型番の見出しと、作られたポートの名前が出る', async ({ page, signIn }) => {
   await signIn(page)
-  await page.goto('/definitions/new')
-  await expect(page.getByLabel('製品名')).toHaveAccessibleDescription('空なら、型番を名前として使います')
-  await page.getByLabel('型番').fill('E2E-100')
+  const placeId = await createPlace(page, '居間')
+  await page.goto(`/places/${placeId}`)
+  await (await openDefinitions(page)).getByRole('button', { name: '新しく登録する' }).click()
+  const form = dialog(page, '定義を登録')
+  await expect(form.getByLabel('製品名')).toHaveAccessibleDescription('空なら、型番を名前として使います')
+  await form.getByLabel('型番').fill('E2E-100')
 
   // 名前なしの HDMI 入力を 2 つと、USB-A のホスト
   for (const [n, shape, direction] of [
@@ -51,95 +65,142 @@ test('型番だけ、ポートの名前なしで登録すると、型番の見�
     [2, 'HDMI', '入力'],
     [3, 'USB-A', 'ホスト'],
   ] as const) {
-    await page.getByRole('button', { name: 'ポートを足す' }).click()
-    await page.getByLabel(`ポート ${n} の形`).selectOption({ label: shape })
-    await page.getByLabel(`ポート ${n} のオスとメス`).selectOption({ label: 'メス' })
-    await page.getByLabel(`ポート ${n} の向き`).selectOption({ label: direction })
+    await form.getByRole('button', { name: 'ポートを足す' }).click()
+    await form.getByLabel(`ポート ${n} の形`).selectOption({ label: shape })
+    await form.getByLabel(`ポート ${n} のオスとメス`).selectOption({ label: 'メス' })
+    await form.getByLabel(`ポート ${n} の向き`).selectOption({ label: direction })
   }
-  await expect(page.getByLabel('ポート 1 の表示名')).toHaveAttribute('placeholder', 'HDMI 入力 1')
-  await expect(page.getByLabel('ポート 3 の表示名')).toHaveAttribute('placeholder', 'USB-A ホスト')
-  await page.getByRole('button', { name: '登録する' }).click()
+  await expect(form.getByLabel('ポート 1 の表示名')).toHaveAttribute('placeholder', 'HDMI 入力 1')
+  await expect(form.getByLabel('ポート 3 の表示名')).toHaveAttribute('placeholder', 'USB-A ホスト')
+  await form.getByRole('button', { name: '登録する' }).click()
 
-  await expect(page).toHaveURL(/\/definitions\/\d+$/)
-  await expect(page.getByRole('heading', { level: 1, name: 'E2E-100' })).toBeVisible()
-  const rows = page.getByRole('table').getByRole('row')
+  await expect(page).toHaveURL(/\?m=def:\d+$/)
+  const shown = dialog(page, 'E2E-100')
+  await expect(shown).toBeVisible()
+  const rows = shown.getByRole('table').getByRole('row')
   await expect(rows).toHaveCount(4) // 見出し + ポート 3 行
   await expect(rows.nth(1).getByRole('cell').first()).toHaveText('HDMI 入力 1')
   await expect(rows.nth(2).getByRole('cell').first()).toHaveText('HDMI 入力 2')
   await expect(rows.nth(3).getByRole('cell').first()).toHaveText('USB-A ホスト')
   await expect(rows.nth(3).getByRole('cell').nth(3)).toHaveText('ホスト')
 
-  // 一覧にも、型番の名前で出る
-  await page.goto('/definitions')
-  await expect(page.getByRole('link', { name: 'E2E-100' })).toHaveCount(1)
+  // 一覧にも、型番の名前で出る（モーダルの後ろで、もう新しくなっている）
+  await shown.getByRole('button', { name: '閉じる' }).click()
+  await expect(defSection(page).getByRole('link', { name: 'E2E-100' })).toHaveCount(1)
 })
 
-test('直すと、内容が変わる', async ({ page, signIn }) => {
+test('直すと、内容が変わる。閉じると図に 1 度で戻り、「戻る」でモーダルが開き直さない', async ({ page, signIn }) => {
   await signIn(page)
   const { id } = await createDefinition(page, { name: '直す前の名前' })
+  const placeId = await createPlace(page, '居間')
+  const diagramId = await firstDiagram(page, placeId)
+  // 配置図から、帯の「結線図」で結線図へ（「戻る」の行き先を、アプリの中の配置図にする）
+  await page.goto(`/places/${placeId}/plan`)
+  await bar(page).getByRole('link', { name: '結線図', exact: true }).click()
+  const diagramPath = new RegExp(`/places/${placeId}/diagrams/${diagramId}$`)
+  await expect(page).toHaveURL(diagramPath)
 
-  await page.goto(`/definitions/${id}`)
-  await page.getByRole('link', { name: '変更する' }).click()
-  await expect(page.getByRole('heading', { name: '定義を変更' })).toBeVisible()
-  await page.getByLabel('製品名').fill('直した後の名前')
-  await page.getByRole('button', { name: 'ポート 2 を消す' }).click()
-  await page.getByRole('button', { name: '保存する' }).click()
+  const shown = await openDefinition(page, '直す前の名前')
+  await expect(page).toHaveURL(new RegExp(`\\?m=def:${id}$`))
+  await shown.getByRole('link', { name: '変更する' }).click()
+  const form = dialog(page, '定義を変更')
+  await expect(form).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`\\?m=def-edit:${id}$`))
+  await form.getByLabel('製品名').fill('直した後の名前')
+  await form.getByRole('button', { name: 'ポート 2 を消す' }).click()
+  await form.getByRole('button', { name: '保存する' }).click()
 
-  await expect(page).toHaveURL(new RegExp(`/definitions/${id}$`))
-  await expect(page.getByRole('heading', { name: '直した後の名前' })).toBeVisible()
-  await expect(page.getByRole('table').getByRole('row')).toHaveCount(2) // 見出し + ポート 1 行
-  await expect(page.getByRole('cell', { name: 'HDMI 1' })).toBeVisible()
-  await expect(page.getByRole('cell', { name: 'LAN', exact: true })).toHaveCount(0)
+  const after = dialog(page, '直した後の名前')
+  await expect(after).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`\\?m=def:${id}$`))
+  await expect(after.getByRole('table').getByRole('row')).toHaveCount(2) // 見出し + ポート 1 行
+  await expect(after.getByRole('cell', { name: 'HDMI 1' })).toBeVisible()
+  await expect(after.getByRole('cell', { name: 'LAN', exact: true })).toHaveCount(0)
+
+  // × で 1 度閉じると、図。後ろの一覧は新しい名前
+  await after.getByRole('button', { name: '閉じる' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page).toHaveURL(diagramPath)
+  await expect(defSection(page).getByRole('link', { name: '直した後の名前', exact: true })).toBeVisible()
+  // 「戻る」は、モーダルを開く前のページ（配置図）へ。モーダルは開き直さない
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan(/\\d+)?$`))
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
 test('入力の誤りが、欄に出る', async ({ page, signIn }) => {
   await signIn(page)
-  await page.goto('/definitions/new')
+  const placeId = await createPlace(page, '居間')
+  await page.goto(`/places/${placeId}`)
+  await (await openDefinitions(page)).getByRole('button', { name: '新しく登録する' }).click()
+  const form = dialog(page, '定義を登録')
 
   // 型番と製品名の両方が空
-  await page.getByRole('button', { name: '登録する' }).click()
-  await expect(page.getByLabel('製品名')).toHaveAccessibleDescription(/型番か製品名の、どちらかを入れてください/)
-  await expect(page.getByText('型番か製品名の、どちらかを入れてください')).toBeVisible()
+  await form.getByRole('button', { name: '登録する' }).click()
+  await expect(form.getByLabel('製品名')).toHaveAccessibleDescription(/型番か製品名の、どちらかを入れてください/)
+  await expect(form.getByText('型番か製品名の、どちらかを入れてください')).toBeVisible()
 
   // 購入のリンクが、リンクの形でない
-  await page.getByLabel('製品名').fill('誤りのある機器')
-  await page.getByLabel('購入のリンク').fill('javascript:alert(1)')
-  await page.getByRole('button', { name: '登録する' }).click()
-  await expect(page.getByLabel('購入のリンク')).toHaveAccessibleDescription(/https:\/\/ で始まる URL を入れてください/)
-  await expect(page.getByText('http:// か https:// で始まる URL を入れてください')).toBeVisible()
-  await expect(page).toHaveURL(/\/definitions\/new$/)
+  await form.getByLabel('製品名').fill('誤りのある機器')
+  await form.getByLabel('購入のリンク').fill('javascript:alert(1)')
+  await form.getByRole('button', { name: '登録する' }).click()
+  await expect(form.getByLabel('購入のリンク')).toHaveAccessibleDescription(/https:\/\/ で始まる URL を入れてください/)
+  await expect(form.getByText('http:// か https:// で始まる URL を入れてください')).toBeVisible()
+  await expect(page).toHaveURL(/\?m=def-new$/)
 
-  // 一覧は空のまま
-  await page.goto('/definitions')
-  await expect(page.getByText(EMPTY)).toBeVisible()
+  // 書きかけなので、閉じる前に確かめる。捨てて閉じると、一覧は空のまま
+  await form.getByRole('button', { name: '閉じる' }).click()
+  await form.getByRole('button', { name: '書きかけを捨てて閉じる' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(defSection(page).getByText(EMPTY)).toBeVisible()
 })
 
 test('消す', async ({ page, signIn }) => {
   await signIn(page)
-  const { id } = await createDefinition(page, { name: '消す機器' })
+  await createDefinition(page, { name: '消す機器' })
+  const placeId = await createPlace(page, '居間')
+  const diagramId = await firstDiagram(page, placeId)
+  await page.goto(`/places/${placeId}`)
 
-  await page.goto(`/definitions/${id}`)
-  await page.getByRole('button', { name: '削除する' }).click()
-  await expect(page.getByText('この定義を消します。元に戻せません')).toBeVisible()
-  await page.getByRole('button', { name: '削除を確定する' }).click()
+  const shown = await openDefinition(page, '消す機器')
+  await shown.getByRole('button', { name: '削除する' }).click()
+  await expect(shown.getByText('この定義を消します。元に戻せません')).toBeVisible()
+  await shown.getByRole('button', { name: '削除を確定する' }).click()
 
-  await expect(page).toHaveURL(/\/definitions$/)
-  await expect(page.getByText(EMPTY)).toBeVisible()
-  await expect(page.getByRole('link', { name: '消す機器' })).toHaveCount(0)
+  // モーダルは閉じ、知らせは後ろの「足す」に出る
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${diagramId}$`))
+  await expect(defSection(page).getByRole('status')).toHaveText('「消す機器」を消しました')
+  await expect(defSection(page).getByText(EMPTY)).toBeVisible()
+  await expect(defSection(page).getByRole('link', { name: '消す機器' })).toHaveCount(0)
 })
 
-test('深いパスを直接開ける', async ({ page, context, signIn }) => {
+test('古い URL（/definitions/{id}）を直接開くと、最後の図の上に、内容のモーダル', async ({ page, context, signIn }) => {
   await signIn(page)
   const { id } = await createDefinition(page, { name: '直接開く機器' })
+  const placeId = await createPlace(page, '居間')
+  const diagramId = await firstDiagram(page, placeId)
   const path = `/definitions/${id}`
 
   await page.goto(path)
-  await expect(page.getByRole('heading', { name: '直接開く機器' })).toBeVisible()
+  await expect(dialog(page, '直接開く機器')).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${diagramId}\\?m=def:${id}$`))
+  // 後ろは図の画面
+  await expect(sidePanel(page)).toBeAttached()
+
+  // 「探す」の古い URL は、「足す」のタブを開く
+  await page.goto('/catalog')
+  await expect(sidePanel(page).getByRole('tab', { name: '足す', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${diagramId}$`))
+
+  // id が正の整数でなければ、「ページが見つかりません」
+  await page.goto('/definitions/abc')
+  await expect(page.getByRole('heading', { name: 'ページが見つかりません' })).toBeVisible()
 
   // 未ログイン（Cookie を消す）で同じパスを開くと、ログインの画面。パスは変わらない
   await context.clearCookies()
   await page.goto(path)
   await expect(page.getByText('このサーバでは、Google ログインが設定されていません')).toBeVisible()
-  await expect(page.getByRole('heading', { name: '直接開く機器' })).toHaveCount(0)
+  await expect(dialog(page, '直接開く機器')).toHaveCount(0)
   expect(new URL(page.url()).pathname).toBe(path)
 })

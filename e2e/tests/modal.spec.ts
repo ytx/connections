@@ -118,8 +118,9 @@ test('知らない m では、何も開かず、落ちない。m が外れる', 
 
 test('画面から開いたモーダルで、Esc を素早く 2 度押しても、図のページに残る（前の画面まで戻らない）', async ({ page, signIn }) => {
   await signIn(page)
-  await page.goto('/definitions')
-  await expect(page.getByRole('heading', { name: '定義', level: 1 })).toBeVisible()
+  // 前のページは、図の画面でないページ（「ページが見つかりません」）
+  await page.goto('/no-such-page')
+  await expect(page.getByRole('heading', { name: 'ページが見つかりません' })).toBeVisible()
   const url = await openDiagram(page)
   // アバターのメニューの「設定」で開く（履歴を 1 つ足す）
   await openSettings(page)
@@ -132,7 +133,7 @@ test('画面から開いたモーダルで、Esc を素早く 2 度押しても�
   await expect(settings(page)).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`${url}$`))
   await expect(page.getByRole('heading', { name: '居間', level: 1 })).toBeVisible()
-  // 戻った先は図のページ（1 つだけ戻った）。その前は、定義の一覧
+  // 戻った先は図のページ（1 つだけ戻った）。その前は、図の画面でないページ
   await page.goBack()
-  await expect(page).toHaveURL(/\/definitions$/)
+  await expect(page).toHaveURL(/\/no-such-page$/)
 })
