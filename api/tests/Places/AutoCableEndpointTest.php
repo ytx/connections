@@ -282,6 +282,57 @@ final class AutoCableEndpointTest extends PlaceCase
         $this->assertSame(0, $this->rows('connections'));
     }
 
+    public function testWrongDiagramMakesNoCopy(): void
+    {
+        // 別の場所の図・無い図は、写しを作る前に断る
+        $this->syncGeneric();
+        [$a, $b] = $this->tvMonitor();
+        $other = $this->place($this->a['cookies'], '実家');
+        $before = $this->ownDefinitions($this->a['id']);
+        foreach ([$this->wholeOf($other['id']), 999999] as $diagram) {
+            $res = $this->auto($a, $b, ['diagram_id' => $diagram]);
+            $this->assertInvalid($res, ['diagram_id' => 'この場所の結線図を選んでください']);
+        }
+        $this->assertSame($before, $this->ownDefinitions($this->a['id']));
+        $this->assertSame([], $this->copiesOf($this->a['id'], $this->genericId('cable-hdmi')));
+        $this->assertSame(0, $this->rows('connections'));
+    }
+
+    public function testWrongDiagramIsReportedBeforeTooManyDefinitions(): void
+    {
+        $this->syncGeneric();
+        $this->pdo->prepare(
+            'INSERT INTO definitions (owner_id, kind, maker, model, name, memo, created_at, updated_at)
+             WITH RECURSIVE seq (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < ?)
+             SELECT ?, \'device\', \'\', \'\', \'Dock\', \'\', \'2026-01-01 00:00:00\', \'2026-01-01 00:00:00\' FROM seq'
+        )->execute([Definitions::MAX_PER_OWNER - $this->ownDefinitions($this->a['id']), $this->a['id']]);
+        $other = $this->place($this->a['cookies'], '実家');
+
+        [$a, $b] = $this->tvMonitor();
+        $res = $this->auto($a, $b, ['diagram_id' => $this->wholeOf($other['id'])]);
+        $this->assertInvalid($res, ['diagram_id' => 'この場所の結線図を選んでください']);
+        $this->assertSame(Definitions::MAX_PER_OWNER, $this->ownDefinitions($this->a['id']));
+    }
+
+    public function testTooManyItemsLeavesNoCableNorConnection(): void
+    {
+        $this->syncGeneric();
+        // 実物を上限まで（いまの 2 個に、足りない分を DB に直接）
+        $this->pdo->prepare(
+            'INSERT INTO items (place_id, definition_id, created_at, updated_at)
+             WITH RECURSIVE seq (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < ?)
+             SELECT ?, ?, \'2026-01-01 00:00:00\', \'2026-01-01 00:00:00\' FROM seq'
+        )->execute([\App\Places\Items::MAX_PER_PLACE - $this->rows('items'), $this->place['id'], $this->monitor['id']]);
+        $before = [$this->rows('items'), $this->rows('connections'), $this->rows('diagram_items')];
+        $this->assertSame(\App\Places\Items::MAX_PER_PLACE, $before[0]);
+
+        [$a, $b] = $this->tvMonitor();
+        $res = $this->auto($a, $b);
+        $this->assertError($res, 409, 'TOO_MANY');
+        $this->assertSame('1 つの場所に置ける実物は 300 個までです', $res->body['error']['message']);
+        $this->assertSame($before, [$this->rows('items'), $this->rows('connections'), $this->rows('diagram_items')]);
+    }
+
     public function testViaShapeIsStrict(): void
     {
         $this->syncGeneric();
@@ -310,7 +361,8 @@ final class AutoCableEndpointTest extends PlaceCase
 
         [$a, $b] = $this->tvMonitor();
         $this->assertError($this->auto($a, $b), 409, 'PORT_TAKEN');
-        // ケーブルの実物は残らない（写しは、自分の定義に残ってよい）
+        // ケーブルの道を通った（写しが 1 つできた）うえで、作りかけたケーブルの実物は巻き戻されて残らない
+        $this->assertCount(1, $this->copiesOf($this->a['id'], $this->genericId('cable-hdmi')));
         $this->assertSame($before, [$this->rows('items'), $this->rows('connections'), $this->rows('diagram_items')]);
     }
 

@@ -88,6 +88,11 @@ final class ConnectionController
         }
 
         if (isset($via['auto'])) {
+            // 写しを作る前に、図がこの場所のものかを、ロックなしで 1 回読んで確かめる（誤った図で、写しだけができないように）。
+            // 読んだ後に図が消される場合は、connect が場所の行のロックの後に、もう一度確かめる
+            if ($diagramId === null || !$this->connections->diagramLooksInPlace($diagramId, $place['id'])) {
+                throw ItemInput::invalid(['diagram_id' => ItemInput::DIAGRAM_MESSAGE]);
+            }
             // 合う汎用のケーブルを選び、自分の写しを用意する（場所のトランザクションの外で、先に）。null は直接
             try {
                 $cable = $this->autoCable->via($place['id'], $viewerId, $a, $b);

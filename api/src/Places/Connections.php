@@ -101,6 +101,15 @@ final class Connections
     }
 
     /**
+     * 図が、その場所のものに見えるか。ロックなしの 1 回の読み（場所のトランザクションの外での、先の確かめ）。
+     * 読んだ後に図が消されることがあるので、connect などは、場所の行のロックの後に、もう一度確かめる
+     */
+    public function diagramLooksInPlace(int $diagramId, int $placeId): bool
+    {
+        return $this->diagramItems()->placeIdOfDiagram($diagramId) === $placeId;
+    }
+
+    /**
      * 結線を作る。via が null なら A と B を直接。via があれば、ケーブルの実物をはさんで 2 つ（A → ケーブル、ケーブル → B）。
      * ケーブルを作る場合も含めて、1 つのトランザクション（途中で失敗したら、実物も結線も残らない）。
      * 本文の形（整数か、両端が同じでないか、など）は、呼ぶ側が確かめてから呼ぶ。

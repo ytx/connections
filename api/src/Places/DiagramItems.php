@@ -120,6 +120,15 @@ final class DiagramItems
     }
 
     /**
+     * 図の場所の id（Diagrams::placeIdOf と同じ。ロックなしの読み。無ければ null）。
+     * トランザクションの外での、先の確かめに使う。判断の最後は、場所の行を押さえた後の diagramInLockedPlace で行う
+     */
+    public function placeIdOfDiagram(int $diagramId): ?int
+    {
+        return $this->diagrams->placeIdOf($diagramId);
+    }
+
+    /**
      * 作ったばかりの実物を、図に載せる（実物を作る API、ケーブルをはさむ API が、同じトランザクションの中で使う）。
      * 呼ぶ側が、トランザクションを開き、Places::ownedBy($placeId, $ownerId, true) で場所の行を押さえてから呼ぶ
      *
