@@ -183,7 +183,8 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
         <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
           {heading}
         </h2>
-        <IconButton icon={IconClose} label="選ぶのをやめる" onClick={onClose} />
+        {/* × と文字（幅 768 px 未満では、すぐ上のパネルの端に「パネルをたたむ」の × があり、× だけでは取り違えるため） */}
+        <IconButton icon={IconClose} label="選ぶのをやめる" showLabel onClick={onClose} />
       </div>
       {error && (
         <p role="alert" className="error">

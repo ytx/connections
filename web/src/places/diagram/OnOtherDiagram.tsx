@@ -67,7 +67,7 @@ export function StubPanel({ stub, boxes, diagrams, placeId, actions, position, o
         <h2 ref={headingRef} tabIndex={-1}>
           {stubName(stub)}
         </h2>
-        <IconButton icon={IconClose} label="選ぶのをやめる" onClick={onClose} />
+        <IconButton icon={IconClose} label="選ぶのをやめる" showLabel onClick={onClose} />
       </div>
       {error && (
         <p role="alert" className="error">

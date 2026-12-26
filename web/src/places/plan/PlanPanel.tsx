@@ -222,7 +222,7 @@ export default function PlanPanel({ graph, plan, selection, actions, onClose, pa
         <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
           {heading}
         </h2>
-        <IconButton icon={IconClose} label="選ぶのをやめる" onClick={onClose} />
+        <IconButton icon={IconClose} label="選ぶのをやめる" showLabel onClick={onClose} />
       </div>
       {error && (
         <p role="alert" className="error">

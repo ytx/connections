@@ -40,11 +40,11 @@ function renderPanel(selection: Selection, handlers: Record<string, (body: unkno
 }
 
 describe('SelectionPanel：箱', () => {
-  test('「選ぶのをやめる」は ×（アイコンだけ。名前と title）。「実物を消す」は、赤いごみ箱と文字', () => {
+  test('「選ぶのをやめる」は × と文字（狭い幅の「パネルをたたむ」の × と取り違えないように）。「実物を消す」は、赤いごみ箱と文字', () => {
     renderPanel({ type: 'item', itemId: 1 })
     const close = screen.getByRole('button', { name: '選ぶのをやめる' })
-    expect(close).toHaveAttribute('title', '選ぶのをやめる')
-    expect(close.textContent).toBe('')
+    expect(close).toHaveTextContent('選ぶのをやめる')
+    expect(close.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     const remove = screen.getByRole('button', { name: '実物を消す' })
     expect(remove).toHaveTextContent('実物を消す')
     expect(remove).toHaveClass('icon-button-danger')
