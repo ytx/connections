@@ -2266,7 +2266,9 @@ input[type='checkbox'] {
   color: var(--muted);
 }
 
-/* アイコンだけのボタン（IconButton）。広い画面は 36 px 四方、幅 768 px 未満は 44 px 四方 */
+/* アイコンだけのボタン（IconButton）。広い画面は 36 px 四方、幅 768 px 未満は 44 px 四方。
+   押せない形（aria-disabled）と焦点の輪は、button の共通の規則を使う。danger は既存の button.danger（赤い地）と別の名前にして、
+   赤い枠と赤いアイコン、地は透明（button.danger-outline と同じ見え方） */
 .icon-button {
   display: inline-flex;
   align-items: center;
@@ -2290,31 +2292,37 @@ input[type='checkbox'] {
   flex: none;
 }
 
-.icon-button[aria-pressed='true'] {
+/* アイコンと文字（showLabel）。幅は中身に合わせる */
+.icon-button.icon-button-labeled {
+  width: auto;
+  min-height: 36px;
+  height: auto;
+  gap: 0.4rem;
+  padding: 0 0.75rem;
+}
+
+.icon-button[aria-pressed='true'],
+.icon-button[aria-current] {
   color: var(--brand-ink);
   background: var(--brand);
   border-color: var(--brand);
 }
 
-.icon-button[aria-disabled='true'] {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.icon-button.danger {
+.icon-button.icon-button-danger {
   color: var(--danger);
   border-color: var(--danger);
-}
-
-.icon-button:focus-visible {
-  outline: 3px solid var(--accent);
-  outline-offset: 2px;
 }
 
 @media (max-width: 767.98px) {
   .icon-button {
     width: 44px;
     height: 44px;
+  }
+
+  .icon-button.icon-button-labeled {
+    width: auto;
+    height: auto;
+    min-height: 44px;
   }
 }
 

@@ -6,9 +6,16 @@ type Common = {
   icon: IconType
   // 読み上げの名前（必須）。アイコンだけのボタンの、唯一の名前
   label: string
-  // ホバーの説明。既定は label と同じ
+  // ホバーの説明。既定は label と同じ（showLabel のときは付けない）
   title?: string
   danger?: boolean
+  // 真のとき、アイコンの隣に label を見える文字で出す（見える文字が名前になる。aria-label と title は付けない）
+  showLabel?: boolean
+}
+
+type ButtonProps = Common & {
+  as?: 'button'
+  onClick: MouseEventHandler<HTMLButtonElement>
   // 送信中。aria-disabled にして、押しても呼ばれない
   busy?: boolean
   // 押せない。焦点は入る（理由を読めるように）が、押しても呼ばれない
@@ -17,39 +24,46 @@ type Common = {
   pressed?: boolean
 }
 
-type ButtonProps = Common & { as?: 'button'; onClick: MouseEventHandler<HTMLButtonElement> }
-type LinkProps = Common & { as: 'link'; to: string }
+// リンクは、いつも押せる（busy、disabled、pressed は無い）。いま開いているページには current
+type LinkProps = Common & { as: 'link'; to: string; current?: 'page' | 'true' }
 
 export type IconButtonProps = ButtonProps | LinkProps
 
 // アイコンだけのボタン（設計書 5.14）。大きさは CSS（広い画面 36 px、幅 768 px 未満 44 px）
 export default function IconButton(props: IconButtonProps) {
-  const { icon: Icon, label, title = label, danger, busy, disabled, pressed } = props
-  const inert = busy === true || disabled === true
-  const className = danger ? 'icon-button danger' : 'icon-button'
-  const icon = <Icon aria-hidden="true" focusable="false" />
+  const { icon: Icon, label, showLabel = false, title = label, danger } = props
+  const className = ['icon-button', danger && 'icon-button-danger', showLabel && 'icon-button-labeled']
+    .filter(Boolean)
+    .join(' ')
+  const content = (
+    <>
+      <Icon aria-hidden="true" focusable="false" />
+      {showLabel && <span>{label}</span>}
+    </>
+  )
+  const name = showLabel ? {} : { 'aria-label': label, title }
 
   if (props.as === 'link') {
     return (
-      <Link to={props.to} className={className} aria-label={label} title={title}>
-        {icon}
+      <Link to={props.to} className={className} aria-current={props.current} {...name}>
+        {content}
       </Link>
     )
   }
-  const { onClick } = props
+  const { onClick, busy, disabled, pressed } = props
+  const inert = busy === true || disabled === true
   return (
     <button
       type="button"
       className={className}
-      aria-label={label}
-      title={title}
       aria-pressed={pressed}
       aria-disabled={inert ? true : undefined}
       onClick={(e) => {
         if (!inert) onClick(e)
       }}
+      {...name}
     >
-      {icon}
+      {content}
     </button>
   )
 }
