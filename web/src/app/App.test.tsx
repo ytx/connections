@@ -5,10 +5,22 @@ import { apiFetch } from '../api/client'
 import type { Me } from '../api/session'
 import App from '../App'
 import { renderWithProviders } from '../test/render'
+import { detailOf } from '../test/definitions'
 
 const user = { id: 1, email: 'user@example.com', name: '利用者', picture_url: null }
 const signedIn: Me = { user, google_client_id: '', dev_login: false }
 const signedOut: Me = { user: null, google_client_id: '', dev_login: false }
+// 結線図が 1 枚も無い場所（図を描かずに、枠と「まだありません」だけが出る）
+const emptyGraph = {
+  place: { id: 1, name: '自宅' },
+  definitions: [],
+  items: [],
+  connections: [],
+  rooms: [],
+  furniture: [],
+  diagrams: [],
+  diagram_items: [],
+}
 
 type Handler = () => Response | Promise<Response>
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
@@ -18,8 +30,6 @@ function stubApi(handlers: Record<string, Handler>) {
   const calls: string[] = []
   const all: Record<string, Handler> = {
     'GET /api/health': () => json({ ok: true, db: true, release: 'r1' }),
-    // /definitions を開くと、一覧のページが自分の定義を問い合わせる
-    'GET /api/definitions': () => json({ definitions: [] }),
     // / と /places を開くと、場所の一覧を問い合わせる
     'GET /api/places': () => json({ places: [] }),
     ...handlers,
@@ -46,44 +56,68 @@ describe('App', () => {
     expect(r.path()).toBe('/definitions/5')
   })
 
-  test('起動したら「確認中…」。ログインしていれば / は /places に移り、「場所」が今のページ', async () => {
-    stubApi({ 'GET /api/me': () => json(signedIn) })
-    const r = renderWithProviders(<App />, { route: '/' })
-    expect(screen.getByText('確認中…')).toBeInTheDocument()
-    // 移った後の状態を待つ（移る前のナビを拾わないように）
-    await screen.findByRole('link', { name: '場所', current: 'page' })
-    expect(r.path()).toBe('/places')
-    // ナビの並び
-    const nav = screen.getByRole('navigation', { name: 'メニュー' })
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['場所', '定義', '探す', 'アカウント'])
-    expect(screen.getByRole('link', { name: '定義' })).not.toHaveAttribute('aria-current')
-    expect(screen.getByRole('link', { name: '探す' })).not.toHaveAttribute('aria-current')
-    expect(screen.getByRole('link', { name: 'アカウント' })).not.toHaveAttribute('aria-current')
-    expect(await screen.findByText('release: r1')).toBeInTheDocument()
+  test('図のページの ?m=manage は、枠が、結線図の管理のモーダルを開く（配置図のページでは、部屋の管理）', async () => {
+    stubApi({
+      'GET /api/me': () => json(signedIn),
+      'GET /api/places/1/graph': () => json(emptyGraph),
+    })
+    const r = renderWithProviders(<App />, { route: '/places/1?m=manage' })
+    expect(await screen.findByRole('dialog', { name: '結線図を管理' })).toBeInTheDocument()
+    expect(await within(screen.getByRole('dialog')).findByText('まだありません')).toBeInTheDocument()
+    await r.user.click(screen.getByRole('button', { name: '閉じる' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(r.path()).toBe('/places/1')
+    r.unmount()
+    renderWithProviders(<App />, { route: '/places/1/plan?m=manage' })
+    expect(await screen.findByRole('dialog', { name: '部屋を管理' })).toBeInTheDocument()
   })
 
-  test('知らないパスは「ページが見つかりません」と、定義の一覧へのリンク', async () => {
+  test('起動したら「確認中…」。ログインしていれば / は、最後に開いていた図（覚えていなければ、いちばん新しい場所の結線図）へ移る。枠に、ロゴとアバター', async () => {
+    stubApi({
+      'GET /api/me': () => json(signedIn),
+      'GET /api/places': () => json({ places: [{ id: 1, name: '自宅', item_count: 0, updated_at: '2026-01-01T12:00:00Z' }] }),
+      'GET /api/places/1/graph': () => json(emptyGraph),
+    })
+    const r = renderWithProviders(<App />, { route: '/' })
+    expect(screen.getByText('確認中…')).toBeInTheDocument()
+    expect(await screen.findByText('まだありません')).toBeInTheDocument()
+    expect(r.path()).toBe('/places/1')
+    const banner = screen.getByRole('banner')
+    expect(within(banner).getByRole('link', { name: 'Connections（図へ戻る）' })).toHaveAttribute('href', '/')
+    expect(within(banner).getByRole('button', { name: 'アカウントのメニュー' })).toBeInTheDocument()
+    // 版は、画面の下ではなく、アバターのメニューの中
+    expect(screen.queryByText(/^release:/)).not.toBeInTheDocument()
+  })
+
+  test('知らないパスは「ページが見つかりません」と、図へ戻るリンク（/）', async () => {
     stubApi({})
     renderWithProviders(<App />, { route: '/nowhere', me: signedIn })
     expect(await screen.findByRole('heading', { name: 'ページが見つかりません' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '定義の一覧へ' })).toHaveAttribute('href', '/definitions')
-    await screen.findByText('release: r1')
+    expect(screen.getByRole('link', { name: '図へ戻る' })).toHaveAttribute('href', '/')
+    expect(screen.getByRole('button', { name: 'アカウントのメニュー' })).toBeInTheDocument()
   })
 
-  test('/account に名前とメールアドレス。ログアウトするとログインの画面になり、ほかの問い合わせは捨てる', async () => {
-    const calls = stubApi({ 'POST /api/auth/logout': () => json({ ok: true }) })
+  test('/account は設定のモーダル（名前とメールアドレス）', async () => {
+    stubApi({})
     const r = renderWithProviders(<App />, { route: '/account', me: signedIn })
-    expect(await screen.findByText('利用者')).toBeInTheDocument()
-    expect(screen.getByText('user@example.com')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'アカウント' })).toHaveAttribute('aria-current', 'page')
-    await screen.findByText('release: r1')
+    const dialog = await screen.findByRole('dialog', { name: '設定' })
+    expect(within(dialog).getByText('利用者')).toBeInTheDocument()
+    expect(within(dialog).getByText('user@example.com')).toBeInTheDocument()
+    expect(r.path()).toBe('/?m=settings')
+  })
+
+  test('アバターのメニューでログアウトするとログインの画面になり、ほかの問い合わせは捨てる', async () => {
+    const calls = stubApi({ 'POST /api/auth/logout': () => json({ ok: true }) })
+    const r = renderWithProviders(<App />, { route: '/', me: signedIn })
+    await screen.findByText('場所がありません')
     r.client.setQueryData(['definitions', 'list'], ['前の利用者のデータ'])
 
-    await r.user.click(screen.getByRole('button', { name: 'ログアウト' }))
+    await r.user.click(screen.getByRole('button', { name: 'アカウントのメニュー' }))
+    await r.user.click(screen.getByRole('menuitem', { name: 'ログアウト' }))
 
     expect(await screen.findByText('このサーバでは、Google ログインが設定されていません')).toBeInTheDocument()
     expect(calls).toContain('POST /api/auth/logout')
-    expect(r.path()).toBe('/account')
+    expect(r.path()).toBe('/')
     await waitFor(() => expect(r.client.getQueryData(['definitions', 'list'])).toBeUndefined())
     expect(r.client.getQueryData(['me'])).toEqual(signedOut)
   })
@@ -91,11 +125,11 @@ describe('App', () => {
   test('退会しても、ログインの画面になり、ほかの問い合わせは捨てる', async () => {
     const calls = stubApi({ 'DELETE /api/me': () => json({ ok: true }) })
     const r = renderWithProviders(<App />, { route: '/account', me: signedIn })
-    await screen.findByText('release: r1')
+    const dialog = await screen.findByRole('dialog', { name: '設定' })
     r.client.setQueryData(['definitions', 'list'], ['前の利用者のデータ'])
 
-    await r.user.click(screen.getByRole('button', { name: '退会する' }))
-    await r.user.click(screen.getByRole('button', { name: '退会を確定する' }))
+    await r.user.click(within(dialog).getByRole('button', { name: '退会する' }))
+    await r.user.click(within(dialog).getByRole('button', { name: '退会を確定する' }))
 
     expect(await screen.findByText('このサーバでは、Google ログインが設定されていません')).toBeInTheDocument()
     expect(calls).toContain('DELETE /api/me')
@@ -106,17 +140,18 @@ describe('App', () => {
     let listCalls = 0
     let finish!: (r: Response) => void
     stubApi({
-      'GET /api/definitions': () => {
+      'GET /api/definitions/5': () => {
         listCalls++
-        if (listCalls === 1) return json({ definitions: [] })
+        if (listCalls === 1) return json({ definition: detailOf({ id: 5 }) })
         return new Promise<Response>((res) => (finish = res))
       },
     })
-    const r = renderWithProviders(<App />, { route: '/definitions', me: signedIn })
-    await screen.findByText('release: r1')
+    // 定義の内容のモーダル（?m=def:5）が、定義を問い合わせる
+    const r = renderWithProviders(<App />, { route: '/?m=def:5', me: signedIn })
+    await screen.findByRole('dialog', { name: 'メーカー X-1 USB ハブ' })
     await waitFor(() => expect(listCalls).toBe(1))
-    // 一覧のページが使っている問い合わせと、使われていない問い合わせ
-    r.client.setQueryData(['definitions', 'detail', 5], { name: '前の利用者のデータ' })
+    // モーダルが使っている問い合わせと、使われていない問い合わせ
+    r.client.setQueryData(['definitions', 'detail', 6], { name: '前の利用者のデータ' })
 
     const other: Me = { ...signedIn, user: { ...user, id: 2, email: 'other@example.com', name: '別の利用者' } }
     act(() => r.client.setQueryData(['me'], other))
@@ -126,14 +161,14 @@ describe('App', () => {
     const left = r.client.getQueryCache().findAll({ queryKey: ['definitions'] })
     expect(left.length).toBeGreaterThan(0)
     for (const q of left) expect(q.state.isInvalidated).toBe(true)
-    expect(r.client.getQueryData(['definitions', 'detail', 5])).toBeUndefined()
-    await act(async () => finish(json({ definitions: [] })))
+    expect(r.client.getQueryData(['definitions', 'detail', 6])).toBeUndefined()
+    await act(async () => finish(json({ definition: detailOf({ id: 5 }) })))
   })
 
   test('どこかの問い合わせが 401 UNAUTHENTICATED なら、ログインの画面になる', async () => {
     stubApi({ 'GET /api/definitions': () => json({ error: { code: 'UNAUTHENTICATED', message: 'x' } }, 401) })
-    const r = renderWithProviders(<App />, { route: '/definitions', me: signedIn })
-    await screen.findByText('release: r1')
+    const r = renderWithProviders(<App />, { route: '/', me: signedIn })
+    await screen.findByText('場所がありません')
 
     await act(() =>
       r.client
@@ -142,13 +177,13 @@ describe('App', () => {
     )
 
     expect(await screen.findByText('このサーバでは、Google ログインが設定されていません')).toBeInTheDocument()
-    expect(r.path()).toBe('/definitions')
+    expect(r.path()).toBe('/')
   })
 
   test('更新が 401 UNAUTHENTICATED でも、ログインの画面になる', async () => {
     stubApi({ 'POST /api/definitions': () => json({ error: { code: 'UNAUTHENTICATED', message: 'x' } }, 401) })
-    const r = renderWithProviders(<App />, { route: '/definitions', me: signedIn })
-    await screen.findByText('release: r1')
+    const r = renderWithProviders(<App />, { route: '/', me: signedIn })
+    await screen.findByText('場所がありません')
 
     const m = new MutationObserver(r.client, { mutationFn: () => apiFetch('/definitions', { method: 'POST' }) })
     await act(() => m.mutate().catch(() => undefined))
@@ -162,8 +197,8 @@ describe('App', () => {
         throw new TypeError('network')
       },
     })
-    const r = renderWithProviders(<App />, { route: '/definitions', me: signedIn })
-    await screen.findByText('release: r1')
+    const r = renderWithProviders(<App />, { route: '/', me: signedIn })
+    await screen.findByText('場所がありません')
 
     const m = new MutationObserver(r.client, { mutationFn: () => apiFetch('/definitions', { method: 'POST' }) })
     const err = await act(() => m.mutate().catch((e: unknown) => e))
@@ -187,6 +222,5 @@ describe('App', () => {
     fail = false
     await r.user.click(screen.getByRole('button', { name: 'やり直す' }))
     expect(await screen.findByText('user@example.com')).toBeInTheDocument()
-    await screen.findByText('release: r1')
   })
 })

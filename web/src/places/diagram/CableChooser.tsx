@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useId } from 'react'
-import { Link } from 'react-router'
+import ModalLink from '../../app/ModalLink'
 import { messageFor } from '../../api/session'
 import { codeOf } from '../../app/queryClient'
 import { definitionKeys, listMine } from '../../definitions/api'
@@ -29,9 +29,9 @@ export default function CableChooser({ graph, busy, onPick }: Props) {
     return (
       <div className="cable-chooser">
         <p>2 つのポートを持つケーブルの定義がありません</p>
-        <Link to="/definitions/new" className="button-link">
+        <ModalLink to={{ kind: 'def-new' }} className="button-link">
           定義を登録する
-        </Link>
+        </ModalLink>
       </div>
     )
   }

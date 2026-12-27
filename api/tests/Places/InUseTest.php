@@ -248,8 +248,9 @@ final class InUseTest extends PlaceCase
         $this->assertSame(0, $count('SELECT COUNT(*) FROM definitions WHERE owner_id = ?'));
         $this->assertSame(0, $this->rows('items'));
         $this->assertSame(0, $this->rows('connections'));
-        // ほかの人の写しと場所は残る（取り込み元は無くなる）
-        $this->assertSame(1, $this->rows('places'));
+        // ほかの人の写しと場所（ログインのときにできた「自宅」と、作った場所）は残る（取り込み元は無くなる）
+        $this->assertSame(['自宅', 'B の部屋'], $this->pdo->query('SELECT name FROM places ORDER BY id')->fetchAll(\PDO::FETCH_COLUMN));
+        $this->assertSame(2, $this->rows('places'));
         $copy = $this->call('GET', "/definitions/$copyId", null, $this->b['cookies']);
         $this->assertSame(200, $copy->status);
         $this->assertNull($copy->body['definition']['source']);

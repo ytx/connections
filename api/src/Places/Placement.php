@@ -15,12 +15,14 @@ namespace App\Places;
 final class Placement
 {
     public const CABLE_MESSAGE = 'ケーブルは置けません';
+    /** 配置図から実物を作るとき、ケーブルの定義を選んだ（definition_id の欄） */
+    public const CABLE_DEFINITION_MESSAGE = 'ケーブルは、部屋には置けません';
     public const FURNITURE_NOT_IN_ROOM_MESSAGE = 'この部屋に無い家具があります。読み込み直してください';
     public const ITEMS_NOT_IN_ROOM_MESSAGE = 'この部屋に置いていない実物があります。読み込み直してください';
 
     /**
      * @param Places $places 場所の持ち主の確かめと、場所の行のロックに使う（同じ PDO のもの）
-     * @param Items $items 実物の場所の id を、トランザクションの前に読むのに使う（同じ PDO のもの）
+     * @param Items $items 実物の場所の id を、トランザクションの前に読むのと、配置図から実物を作るのに使う（同じ PDO のもの）
      * @param Rooms $rooms 部屋の読み直しに使う（同じ PDO のもの）
      */
     public function __construct(
@@ -72,18 +74,67 @@ final class Placement
             if ($st->fetchColumn() === 'cable') {
                 throw new InvalidPlacement('room_id', self::CABLE_MESSAGE);
             }
-            $room = $this->rooms->inLockedPlace($spot['room_id'], $placeId)
-                ?? throw new InvalidPlacement('room_id', PlacementInput::ROOM_MESSAGE);
-            if (!self::centerFits($spot['x_cm'], $spot['y_cm'], $room['width_cm'], $room['depth_cm'])) {
-                // 横（x の向き）に外れるなら x_cm、縦だけなら y_cm
-                $field = $spot['x_cm'] < 0 || $spot['x_cm'] > $room['width_cm'] ? 'x_cm' : 'y_cm';
-                throw new OutOfRoom($field, Furniture::OUTSIDE_MESSAGE);
-            }
-            $height = $spot['height_cm'] === null ? null : number_format($spot['height_cm'], 1, '.', '');
-            $this->pdo->prepare('UPDATE items SET room_id = ?, plan_x_cm = ?, plan_y_cm = ?, rotation = ?, height_cm = ? WHERE id = ? AND place_id = ?')
-                ->execute([$room['id'], $spot['x_cm'], $spot['y_cm'], $spot['rotation'], $height, $itemId, $placeId]);
+            $this->placeInLockedPlace($itemId, $placeId, $spot);
             return true;
         });
+    }
+
+    /**
+     * 配置図から実物を作る：実物を置き、同じトランザクションで、部屋 $spot に置く。どの結線図にも載せない（区切り 9）。
+     * 確かめる順は、場所の行のロック → 定義（自分のものか、ケーブルでないか。FOR SHARE）→ 実物の数（Items::insertInLockedPlace）
+     * → 部屋 → 位置。部屋と位置の検査は、place と同じ処理（placeInLockedPlace）。どこかで断れば、実物も作らない
+     *
+     * @param array{room_id:int, x_cm:int, y_cm:int, rotation:int, height_cm:?float} $spot
+     * @return int 新しい実物の id
+     * @throws \OutOfBoundsException その人の場所が無い
+     * @throws \DomainException その人の定義が無い
+     * @throws TooManyItems 場所の実物が、すでに上限の数ある
+     * @throws InvalidPlacement ケーブルの定義（definition_id の欄）、部屋がその場所のものでない・無い（room_id の欄）
+     * @throws OutOfRoom 中心が部屋の外（x_cm か y_cm の欄）
+     */
+    public function create(int $placeId, int $ownerId, int $definitionId, ?string $name, array $spot): int
+    {
+        return $this->transaction(function () use ($placeId, $ownerId, $definitionId, $name, $spot): int {
+            if ($this->places->ownedBy($placeId, $ownerId, true) === null) {
+                throw new \OutOfBoundsException('場所がありません');
+            }
+            // ロックの後に、定義の種類を読み直す（実物の無い定義は、確かめた後にケーブルへ変えられうる）
+            $st = $this->pdo->prepare('SELECT kind FROM definitions WHERE id = ? AND owner_id = ? FOR SHARE');
+            $st->execute([$definitionId, $ownerId]);
+            $kind = $st->fetchColumn();
+            if ($kind === false) {
+                throw new \DomainException('定義がありません');
+            }
+            if ($kind === 'cable') {
+                throw new InvalidPlacement('definition_id', self::CABLE_DEFINITION_MESSAGE);
+            }
+            // ケーブルでないので、長さは持たない（ItemInput::cableLength と同じ）
+            $id = $this->items->insertInLockedPlace($placeId, $ownerId, $definitionId, $name, null);
+            $this->placeInLockedPlace($id, $placeId, $spot);
+            return $id;
+        });
+    }
+
+    /**
+     * 実物を部屋に置く処理のうち、場所の行を押さえ、実物がケーブルでないと確かめた後の部分（部屋の読み直し、位置の検査、書き込み）。
+     * place と create が使う（判定を 1 か所に持つ）
+     *
+     * @param array{room_id:int, x_cm:int, y_cm:int, rotation:int, height_cm:?float} $spot
+     * @throws InvalidPlacement 部屋がその場所のものでない・無い（room_id の欄）
+     * @throws OutOfRoom 中心が部屋の外（横に外れれば x_cm、縦だけなら y_cm の欄）
+     */
+    private function placeInLockedPlace(int $itemId, int $placeId, array $spot): void
+    {
+        $room = $this->rooms->inLockedPlace($spot['room_id'], $placeId)
+            ?? throw new InvalidPlacement('room_id', PlacementInput::ROOM_MESSAGE);
+        if (!self::centerFits($spot['x_cm'], $spot['y_cm'], $room['width_cm'], $room['depth_cm'])) {
+            // 横（x の向き）に外れるなら x_cm、縦だけなら y_cm
+            $field = $spot['x_cm'] < 0 || $spot['x_cm'] > $room['width_cm'] ? 'x_cm' : 'y_cm';
+            throw new OutOfRoom($field, Furniture::OUTSIDE_MESSAGE);
+        }
+        $height = $spot['height_cm'] === null ? null : number_format($spot['height_cm'], 1, '.', '');
+        $this->pdo->prepare('UPDATE items SET room_id = ?, plan_x_cm = ?, plan_y_cm = ?, rotation = ?, height_cm = ? WHERE id = ? AND place_id = ?')
+            ->execute([$room['id'], $spot['x_cm'], $spot['y_cm'], $spot['rotation'], $height, $itemId, $placeId]);
     }
 
     /**

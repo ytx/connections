@@ -9,7 +9,7 @@ import {
   onDiagram,
 } from '../../test/places'
 import type { Connection, Graph } from '../types'
-import { handleId, itemIdOfNode, layoutPositions, narrow, nodeId, offDiagram, toDiagram as toDiagramOn } from './model'
+import { handleId, itemIdOfNode, layoutPositions, narrow, nodeId, offDiagram, selectionKey, toDiagram as toDiagramOn } from './model'
 
 // これまでのテストは、すべての実物が「全体」（id 1）に載っている図で確かめる
 const toDiagram = (graph: Graph) => toDiagramOn(graph, 1)
@@ -478,5 +478,13 @@ describe('portIdOfHandle', () => {
     expect(portIdOfHandle('port-0')).toBeNull()
     expect(portIdOfHandle('item-3')).toBeNull()
     expect(portIdOfHandle(null)).toBeNull()
+  })
+})
+
+describe('selectionKey（選んでいるものを見分ける文字。Editor と一覧で共用）', () => {
+  test('実物は i と id、線と印は key のまま', () => {
+    expect(selectionKey({ type: 'item', itemId: 3 })).toBe('i3')
+    expect(selectionKey({ type: 'line', key: 'k4' })).toBe('k4')
+    expect(selectionKey({ type: 'stub', key: 's1-11' })).toBe('s1-11')
   })
 })

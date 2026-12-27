@@ -104,12 +104,14 @@ final class Kernel
         $this->router->add('POST', '/definitions/{id}/merge', $this->authed($imports, fn (ImportController $c, Request $r, array $p): Response => $c->merge($r, $p['id'])));
 
         $places = self::lazy(fn (): PlaceController => new PlaceController($placeRepo(), $auth));
+        $placementRepo = self::lazy(fn (): Placement => new Placement(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $roomRepo()));
         $items = self::lazy(fn (): ItemController => new ItemController(
             $itemRepo(),
             $placeRepo(),
             $repo(),
             new Graph(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $connectionRepo(), $roomRepo(), $furnitureRepo(), $diagramRepo()),
             $auth,
+            $placementRepo(),
         ));
         $connections = self::lazy(fn (): ConnectionController => new ConnectionController($connectionRepo(), $itemRepo(), $placeRepo(), $repo(), $auth, new AutoCable(($this->sharedPdo)(), $repo())));
         $rooms = self::lazy(fn (): RoomController => new RoomController($roomRepo(), $placeRepo(), $auth));
@@ -117,7 +119,7 @@ final class Kernel
         $diagramItems = self::lazy(fn (): DiagramItemController => new DiagramItemController($diagramItemRepo(), $diagramRepo(), $placeRepo(), $auth));
         $furniture = self::lazy(fn (): FurnitureController => new FurnitureController($furnitureRepo(), $roomRepo(), $placeRepo(), $auth));
         $placement = self::lazy(fn (): PlacementController => new PlacementController(
-            new Placement(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $roomRepo()),
+            $placementRepo(),
             $itemRepo(),
             $roomRepo(),
             $placeRepo(),

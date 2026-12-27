@@ -11,8 +11,10 @@ type Props = {
   lines: Line[]
   stubs: Stub[]
   actions: DiagramActions
-  // 行の「選ぶ」（Editor が「選択」のタブへ切り替える）
+  // 行の名前を押した（Editor が「詳細」に出す）
   onSelect: (selection: Selection) => void
+  // 選んでいるもの（その行に印）
+  selected: Selection | null
   // 種類で絞っている仲間（lines と stubs は、もう絞ってある）
   only: Family | null
 }

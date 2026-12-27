@@ -10,11 +10,11 @@ import type { End, Graph, ItemUpdate, NewItem, Position, SwapWith } from '../typ
 import { putOnDiagram, takeOffDiagram } from './diagramApi'
 import { familyLabel, type Family } from '../families'
 import { allLines, type Line } from './model'
-import { CLOSED, NOT_FOUND_TEXT, SKIPPED, unplacedText, type Outcome } from '../outcome'
+import { CLOSED, MAX_ITEMS, NOT_FOUND_TEXT, SKIPPED, TOO_MANY_ITEMS_TEXT, unplacedText, type Outcome } from '../outcome'
 import { connectNotices, info, joinedNotices, warning, type Notice } from './notices'
 
 // 結果の形と、文のまとめ方は、配置図と共通（../outcome）。これまでどおり、ここからも使える
-export { unplacedText, type Outcome } from '../outcome'
+export { TOO_MANY_ITEMS_TEXT, unplacedText, type Outcome } from '../outcome'
 
 export type DiagramActions = {
   // 送っている最中（ボタンを無効にする）
@@ -37,7 +37,7 @@ export type DiagramActions = {
   // at は、ケーブルが入ったときに、その実物を開いている図に載せる位置。失敗の文は、ページの知らせの場所（message）に出す
   connect: (ends: { a: End; b: End }, at: { x: number; y: number }) => Promise<Outcome>
   // つないだばかりの結線の id（ケーブルが入れば 2 つ）。図が、取り直した後に、その線を選び終えたら clearJoined() で消す。
-  // 選ばなかった（「選択」に書きかけがある）ときは clearJoined(true)：そのことを知らせに足す
+  // 選ばなかった（「詳細」に書きかけがある）ときは clearJoined(true)：そのことを知らせに足す
   joined: number[] | null
   clearJoined: (kept?: boolean) => void
   updateItem: (itemId: number, input: ItemUpdate) => Promise<Outcome>
@@ -52,17 +52,15 @@ export type DiagramActions = {
   insertCable: (line: Line, pick: SwapWith, at: { x: number; y: number }) => Promise<Outcome>
 }
 
-// サーバの上限（Items::MAX_PER_PLACE、Definitions::MAX_PER_OWNER）
-const MAX_ITEMS = 300
+// サーバの上限（Definitions::MAX_PER_OWNER。実物の数は ../outcome）
 const MAX_DEFINITIONS = 500
-// サーバの TOO_MANY は、場所の数（20 個）と実物の数（300 個）で同じコード。ここは実物
-export const TOO_MANY_ITEMS_TEXT = `この場所の実物は ${MAX_ITEMS} 個までです`
+// サーバの TOO_MANY は、場所の数（20 個）と実物の数（300 個）で同じコード。ここは実物（TOO_MANY_ITEMS_TEXT。../outcome）
 // 線を引いてつなぐ（自動）ときの TOO_MANY は、実物の数か、定義の数（汎用のケーブルの写しを作るとき）。
 // 画面からは、どちらの上限かが確実には分からない（取り違えると、要らない定義を消しに行かせてしまう）ので、両方に当てはまる文にする
 export const TOO_MANY_JOIN_TEXT = `実物（1 つの場所に ${MAX_ITEMS} 個まで）か、定義（${MAX_DEFINITIONS} 個まで）が上限です。どちらかを減らしてから、もう一度つないでください`
 
-// 「選択」に書きかけがあるので、つないだ線を選ばなかった
-export const JOINED_KEPT_TEXT = 'つなぎました。「選択」の書きかけを残すため、つないだ線は選んでいません'
+// 「詳細」に書きかけがあるので、つないだ線を選ばなかった
+export const JOINED_KEPT_TEXT = 'つなぎました。「詳細」の書きかけを残すため、つないだ線は選んでいません'
 
 // 種類で絞っている間に、その仲間でない端子どうしをつないだ（つないだ線が、いまの図に出ない）
 export const hiddenByFilterText = (only: Family) => `つなぎました。いまの絞り込み（${familyLabel(only)}）では表示されません`
@@ -141,11 +139,13 @@ export function useDiagramActions(
         if ('diagram_id' in fields) recheck()
         // 載せる実物が、ほかの画面で消されていた（「足す」の一覧に残さない）
         else if ('items' in fields) refresh()
+        // 載せる・はさむ定義が、ほかの画面で消されていた（「足す」の一覧に残さない）
+        if ('definition_id' in fields) void client.invalidateQueries({ queryKey: definitionKeys.mine() })
         return { ok: false, fields, top: null, closed: false }
       }
       return { ok: false, fields: {}, top: code === 'TOO_MANY' ? tooManyText : messageFor(code), closed: false }
     },
-    [refresh, recheck],
+    [refresh, recheck, client],
   )
 
   const perform = useCallback(

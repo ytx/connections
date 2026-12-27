@@ -155,4 +155,83 @@ final class PlacementLockOrderTest extends PlaceCase
         }
         $this->assertFalse($second->inTransaction());
     }
+
+    public function testCreateInRoomLocksPlaceFirst(): void
+    {
+        // 配置図から実物を作る（Placement::create）も、トランザクションの最初の文で、場所の行を押さえる
+        $a = $this->login('a@example.com');
+        $place = $this->place($a['cookies']);
+        $room = $this->room($a['cookies'], $place['id']);
+        $def = $this->create($a['cookies']);
+        $before = $this->snapshot();
+
+        $second = RecordingPdo::open();
+        $second->exec('SET SESSION innodb_lock_wait_timeout = 1');
+        $repo = $this->repo($second);
+
+        $this->pdo->beginTransaction();
+        $this->pdo->prepare('SELECT id FROM places WHERE id = ? FOR UPDATE')->execute([$place['id']]);
+        $second->sqls = [];
+        try {
+            $repo->create($place['id'], $a['id'], $def['id'], null, ['room_id' => $room['id'], 'x_cm' => 10, 'y_cm' => 10, 'rotation' => 0, 'height_cm' => null]);
+            $this->fail('ロックの待ちにならない');
+        } catch (\PDOException $e) {
+            $this->assertSame(1205, $e->errorInfo[1] ?? null, $e->getMessage());
+        }
+        $this->assertSame('BEGIN', $second->sqls[0] ?? null, implode("\n", $second->sqls));
+        $inTransaction = array_slice($second->sqls, 1);
+        $this->assertCount(1, $inTransaction, implode("\n", $inTransaction));
+        $this->assertMatchesRegularExpression('/FROM places p WHERE p\.id = \? AND p\.owner_id = \? FOR UPDATE/', $inTransaction[0]);
+        // 1 本目は、定義と部屋の行を待たずに押さえられる
+        $this->pdo->query('SELECT id FROM definitions FOR UPDATE NOWAIT')->fetchAll();
+        $this->pdo->query('SELECT id FROM rooms FOR UPDATE NOWAIT')->fetchAll();
+        $this->pdo->rollBack();
+
+        $this->assertSame($before, $this->snapshot());
+        $this->assertFalse($second->inTransaction());
+    }
+
+    public function testCreateInRoomRemovedBeforeLockLeavesNoItem(): void
+    {
+        // 確かめた後に部屋が消された：置くのに失敗し、置かれていない実物も残らない
+        $a = $this->login('a@example.com');
+        $place = $this->place($a['cookies']);
+        $room = $this->room($a['cookies'], $place['id']);
+        $def = $this->create($a['cookies']);
+        $second = RecordingPdo::open();
+        $repo = $this->repo($second);
+        $second->beforeBegin = function () use ($room): void {
+            $this->pdo->prepare('DELETE FROM rooms WHERE id = ?')->execute([$room['id']]);
+        };
+        try {
+            $repo->create($place['id'], $a['id'], $def['id'], null, ['room_id' => $room['id'], 'x_cm' => 10, 'y_cm' => 10, 'rotation' => 0, 'height_cm' => null]);
+            $this->fail('断られない');
+        } catch (\App\Places\InvalidPlacement $e) {
+            $this->assertSame('room_id', $e->field);
+        }
+        $this->assertFalse($second->inTransaction());
+        $this->assertSame(0, $this->rows('items'));
+    }
+
+    public function testCreateWithDefinitionTurnedCableBeforeLockIsRejected(): void
+    {
+        // 確かめた後に、定義がケーブルに変えられた（実物の無い定義は、種類を変えられる）：ロックの後に読み直して断る
+        $a = $this->login('a@example.com');
+        $place = $this->place($a['cookies']);
+        $room = $this->room($a['cookies'], $place['id']);
+        $def = $this->create($a['cookies']);
+        $second = RecordingPdo::open();
+        $repo = $this->repo($second);
+        $second->beforeBegin = function () use ($def): void {
+            $this->pdo->prepare("UPDATE definitions SET kind = 'cable' WHERE id = ?")->execute([$def['id']]);
+        };
+        try {
+            $repo->create($place['id'], $a['id'], $def['id'], null, ['room_id' => $room['id'], 'x_cm' => 10, 'y_cm' => 10, 'rotation' => 0, 'height_cm' => null]);
+            $this->fail('断られない');
+        } catch (\App\Places\InvalidPlacement $e) {
+            $this->assertSame(['definition_id', 'ケーブルは、部屋には置けません'], [$e->field, $e->getMessage()]);
+        }
+        $this->assertFalse($second->inTransaction());
+        $this->assertSame(0, $this->rows('items'));
+    }
 }

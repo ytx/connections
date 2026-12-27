@@ -6,6 +6,7 @@ import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, moni
 import { renderWithProviders } from '../test/render'
 import DiagramPage from './DiagramPage'
 import { placeKeys } from './keys'
+import { rememberDeleted } from '../app/lastOpened'
 import type { DiagramProps } from './diagram/Diagram'
 
 // jsdom では React Flow の大きさを測れないので、図はにせものに替える。
@@ -60,7 +61,8 @@ describe('DiagramPage', () => {
     expect(await screen.findByRole('heading', { name: '自宅' })).toBeInTheDocument()
     expect(await screen.findByRole('list', { name: 'にせものの図' })).toBeInTheDocument()
     expect(boxTexts()).toEqual(['メーカー PC-1 パソコン 0,0', 'メーカー MON-27 モニター 300,0'])
-    expect(screen.getByRole('link', { name: '場所の一覧へ' })).toHaveAttribute('href', '/places')
+    // 帯の場所の名前は、場所のモーダルを開くボタン（場所の一覧へ移る道）
+    expect(screen.getByRole('button', { name: '自宅' })).toHaveAttribute('aria-haspopup', 'dialog')
   })
 
   test('帯に「結線図」（aria-current）と「配置図」のリンク。部屋のメニューは出さない', async () => {
@@ -76,6 +78,27 @@ describe('DiagramPage', () => {
     renderAt('/places/9')
     expect(await screen.findByRole('heading', { name: '場所が見つかりません' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '場所の一覧へ' })).toHaveAttribute('href', '/places')
+  })
+
+  test('この画面で消した場所の 404 は、「見つかりません」を出さずに、入口（/）へ置き換えで移る。ほかの 404 は、これまでどおり', async () => {
+    stubApi({
+      'GET /api/places/77/graph': () => failure(404, 'NOT_FOUND'),
+      'GET /api/places/78/graph': () => failure(404, 'NOT_FOUND'),
+    })
+    rememberDeleted(77)
+    const r = renderWithProviders(
+      <Routes>
+        <Route path="/" element={<p>入口</p>} />
+        <Route path="/places/:id" element={<DiagramPage />} />
+      </Routes>,
+      { route: '/places/77', me: signedIn },
+    )
+    expect(await screen.findByText('入口')).toBeInTheDocument()
+    expect(r.path()).toBe('/')
+    expect(screen.queryByRole('heading', { name: '場所が見つかりません' })).not.toBeInTheDocument()
+    r.unmount()
+    renderAt('/places/78')
+    expect(await screen.findByRole('heading', { name: '場所が見つかりません' })).toBeInTheDocument()
   })
 
   test('数でない id は、問い合わせずに「場所が見つかりません」', async () => {
@@ -171,8 +194,7 @@ describe('DiagramPage', () => {
     })
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('tab', { name: '足す' }))
-    await r.user.click(await screen.findByRole('radio', { name: '機器 メーカー PC-1 パソコン' }))
-    await r.user.click(screen.getByRole('button', { name: '置く' }))
+    await r.user.click(await screen.findByRole('button', { name: 'メーカー PC-1 パソコンを置く' }))
     expect(await screen.findByText('置きました：メーカー PC-1 パソコン')).toBeInTheDocument()
     const body = calls.find((c) => c.key === 'POST /api/places/1/items')?.body as { x: number; y: number }
     expect(Number.isInteger(body.x) && Number.isInteger(body.y)).toBe(true)
@@ -213,7 +235,7 @@ describe('DiagramPage', () => {
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('button', { name: 'PC の LAN とモニターの USB-C をつなぐ' }))
     expect(await screen.findByText('選択 {"type":"line","key":"k5"}')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'ケーブル: HDMI ケーブル（150 cm）' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'ケーブル HDMI ケーブル（150 cm）' })).toBeInTheDocument()
     expect(screen.getByRole('textbox', { name: '長さ（cm）' })).toBeInTheDocument()
     const notices = within(screen.getByRole('group', { name: '結線図の知らせ' }))
     expect(notices.getByText('HDMI ケーブル をはさんでつなぎました')).toBeInTheDocument()
@@ -291,8 +313,8 @@ describe('DiagramPage', () => {
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
     const item = within(await screen.findByRole('region', { name: '実物' })).getAllByRole('listitem')[0]
-    await r.user.click(within(item).getByRole('button', { name: '選ぶ' }))
-    expect(screen.getByRole('heading', { name: '機器: メーカー PC-1 パソコン' })).toHaveFocus()
+    await r.user.click(within(item).getByRole('button', { name: '機器 メーカー PC-1 パソコン' }))
+    expect(screen.getByRole('heading', { name: '機器 メーカー PC-1 パソコン' })).toBeInTheDocument()
     await r.user.click(screen.getByRole('button', { name: '実物を消す' }))
     await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('見つかりません。ほかの画面で消された可能性があります')
@@ -323,7 +345,7 @@ describe('DiagramPage', () => {
     await r.user.click(await screen.findByRole('button', { name: '実物 1 を動かす' }))
     await r.user.click(screen.getByRole('tab', { name: '一覧' }))
     const row = within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')[0]
-    await r.user.click(within(row).getByRole('button', { name: '外す' }))
+    await r.user.click(within(row).getByRole('button', { name: /の結線を外す$/ }))
     await waitFor(() => expect(calls.map((c) => c.key)).toContain('DELETE /api/connections/1'))
     // 保存が終わるまで、取り直さない
     await new Promise((res) => setTimeout(res, 20))

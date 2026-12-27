@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { z } from 'zod/mini'
-import { ApiFailure, apiFetch } from '../api/client'
+import { apiFetch, parse } from '../api/client'
 import { isGraphKey } from '../places/keys'
 import { Detail, DiffResponse, Summary, type DefinitionInput, type Kind, type MergeBody } from './types'
 
@@ -14,18 +14,13 @@ export const definitionKeys = {
   detail: (id: number) => ['definitions', 'detail', id] as const,
   catalog: (params: CatalogParams) => ['definitions', 'catalog', params] as const,
   diff: (id: number, otherId: number) => ['definitions', 'diff', id, otherId] as const,
+  // 定義の書き込み（作る、変える、消す、写す、取り込む）の mutationKey。送っている間、モーダルを閉じない（useIsMutating）
+  writing: ['definitions', 'write'] as const,
 }
 
 const ListBody = z.object({ definitions: z.array(Summary) })
 const DetailBody = z.object({ definition: Detail })
 const CatalogBody = z.object({ definitions: z.array(Summary), page: z.int(), has_more: z.boolean() })
-
-// 応答の形を確かめる。違えば UNKNOWN（場所の API も使う）
-export function parse<T>(schema: z.ZodMiniType<T>, body: unknown): T {
-  const r = schema.safeParse(body)
-  if (!r.success) throw new ApiFailure({ status: 200, code: 'UNKNOWN', message: '', fields: {} })
-  return r.data
-}
 
 export async function listMine(): Promise<Summary[]> {
   return parse(ListBody, await apiFetch<unknown>('/definitions')).definitions

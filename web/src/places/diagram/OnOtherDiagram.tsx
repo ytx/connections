@@ -1,12 +1,14 @@
 import { useContext, useId, useState, type MouseEvent, type Ref } from 'react'
 import { Link } from 'react-router'
+import IconButton from '../../ui/IconButton'
+import { IconClose } from '../../ui/icons'
 import type { GraphDiagram } from '../types'
 import type { Box, Stub } from './model'
 import { usePlacePaths } from '../placePaths'
 import { StubContext, stubName } from './stubContext'
 import { unplacedText, type DiagramActions } from './useDiagramActions'
 
-// 相手がこの図に無い線の印（設計書 5.6）と、それを選んだときの「選択」の中身
+// 相手がこの図に無い線の印（設計書 5.6）と、それを選んだときの「詳細」の中身
 
 // 箱の端子の横に出す印。短い線と、相手の名前。押すと選ぶ（箱は選ばない）。引いても箱は動かない（nodrag）
 export function StubMark({ stub, side }: { stub: Stub; side: 'left' | 'right' }) {
@@ -44,7 +46,7 @@ type Props = {
   headingRef?: Ref<HTMLHeadingElement>
 }
 
-// 印を選んだときの「選択」のタブの中身。相手の名前、「この図に載せる」、相手が載っている図へのリンク。
+// 印を選んだときの「詳細」の中身。相手の名前、「この図に載せる」、相手が載っている図へのリンク。
 // 載せると、印は線に変わる（印の選択は消える。載せた箱は、見えていなければ図が見せる）
 export function StubPanel({ stub, boxes, diagrams, placeId, actions, position, onClose, panelRef, headingRef }: Props) {
   const id = useId()
@@ -65,9 +67,7 @@ export function StubPanel({ stub, boxes, diagrams, placeId, actions, position, o
         <h2 ref={headingRef} tabIndex={-1}>
           {stubName(stub)}
         </h2>
-        <button type="button" onClick={onClose}>
-          選ぶのをやめる
-        </button>
+        <IconButton icon={IconClose} label="選ぶのをやめる" showLabel onClick={onClose} />
       </div>
       {error && (
         <p role="alert" className="error">

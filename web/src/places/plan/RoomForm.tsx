@@ -11,6 +11,8 @@ type Props = {
   onCancel?: () => void
   // 開いたときに、名前の欄へフォーカスを移す
   focusOnOpen?: boolean
+  // 書きかけの有無が変わったとき（モーダルの、閉じる前の確かめ）
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 // 部屋の名前と大きさ（幅、奥行き。cm の整数）のフォーム。作るときと変えるときに使う（結線図の名前のフォームと同じ部品）

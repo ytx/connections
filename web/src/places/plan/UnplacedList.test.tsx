@@ -33,7 +33,12 @@ describe('UnplacedList', () => {
     const list = await screen.findByRole('list', { name: '置けるもの' })
     const rows = within(list).getAllByRole('listitem')
     expect(rows.map((r) => r.textContent)).toEqual(['PC置いていません置く', 'モニター居間に置いてあります居間から移す'])
-    expect(within(rows[1]).getByRole('button', { name: '居間から移す' })).toHaveAccessibleDescription('モニター')
+    expect(within(rows[1]).getByRole('button', { name: 'モニターを居間から移す' })).toHaveAccessibleDescription('モニター')
+    // 名前には相手を入れる（同じ一覧に、同じ名前のボタンが並ばないように）。見える文字は「置く」「（部屋）から移す」のまま
+    const names = within(list).getAllByRole('button').map((b) => b.getAttribute('aria-label'))
+    expect(names).toEqual(['PCを置く', 'モニターを居間から移す'])
+    expect(new Set(names).size).toBe(names.length)
+    expect(within(rows[0]).getByRole('button', { name: 'PCを置く' })).toHaveTextContent('置く')
     expect(screen.queryByText(/HDMI ケーブル/)).not.toBeInTheDocument()
   })
 
@@ -43,7 +48,7 @@ describe('UnplacedList', () => {
       'PUT /api/items/1/placement': () => json({ item: itemOf({ id: 1, name: 'PC', room_id: 4, plan_x_cm: 201, plan_y_cm: 151 }) }),
     })
     const r = renderList()
-    await r.user.click(await screen.findByRole('button', { name: '置く' }))
+    await r.user.click(await screen.findByRole('button', { name: 'PCを置く' }))
     await waitFor(() => expect(calls.some((c) => c.key === 'PUT /api/items/1/placement')).toBe(true))
     expect(calls.find((c) => c.key === 'PUT /api/items/1/placement')?.body).toEqual({ room_id: 4, x_cm: 201, y_cm: 151, rotation: 0, height_cm: null })
   })
@@ -54,7 +59,7 @@ describe('UnplacedList', () => {
       'PUT /api/items/2/placement': () => json({ item: itemOf({ id: 2, definition_id: 2, room_id: 4, plan_x_cm: 201, plan_y_cm: 151 }) }),
     })
     const r = renderList()
-    await r.user.click(await screen.findByRole('button', { name: '居間から移す' }))
+    await r.user.click(await screen.findByRole('button', { name: 'モニターを居間から移す' }))
     await waitFor(() => expect(calls.some((c) => c.key === 'PUT /api/items/2/placement')).toBe(true))
     expect(calls.find((c) => c.key === 'PUT /api/items/2/placement')?.body).toEqual({ room_id: 4, x_cm: 201, y_cm: 151, rotation: 0, height_cm: null })
   })

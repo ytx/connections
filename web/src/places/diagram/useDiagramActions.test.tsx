@@ -256,3 +256,29 @@ describe('useDiagramActions：直接つなぐに変える、ケーブルをは�
     expect(r.sent('POST /api/connections/3/via')[1].body).toEqual({ item_id: 5, diagram_id: 1 })
   })
 })
+
+describe('定義から載せる（addItem）の失敗', () => {
+  test('422 の欄が definition_id（別のタブで定義が消されていた）なら、欄の文を返し、自分の定義の一覧を取り直す', async () => {
+    const r = renderActions({
+      'POST /api/places/1/items': () => failure(422, 'VALIDATION', { definition_id: 'その定義は見つかりません' }),
+    })
+    r.client.setQueryData(definitionKeys.mine(), [])
+    let outcome: unknown = null
+    await act(async () => {
+      outcome = await r.actions().addItem({ definition_id: 7, x: 0, y: 0 })
+    })
+    expect(outcome).toMatchObject({ ok: false, fields: { definition_id: 'その定義は見つかりません' } })
+    await waitFor(() => expect(r.client.getQueryState(definitionKeys.mine())?.isInvalidated).toBe(true))
+  })
+
+  test('ほかの欄の 422 では、自分の定義の一覧を取り直さない', async () => {
+    const r = renderActions({
+      'POST /api/places/1/items': () => failure(422, 'VALIDATION', { name: '名前は 100 文字までです' }),
+    })
+    r.client.setQueryData(definitionKeys.mine(), [])
+    await act(async () => {
+      await r.actions().addItem({ definition_id: 7, x: 0, y: 0 })
+    })
+    expect(r.client.getQueryState(definitionKeys.mine())?.isInvalidated).toBe(false)
+  })
+})

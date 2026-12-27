@@ -14,6 +14,7 @@ use App\Http\Response;
  * 実物の API（置く、名前と長さを変える、消す）と、場所の内容の取得。結線図での位置の保存は DiagramItemController。
  * ほかの人の場所と実物は、あることも教えない（無いものと同じ 404）。
  * 持ち主を確かめてから本文を読む（ほかの人のものに誤った本文を送っても 404）。
+ * 実物を作るときは、結線図に載せる（diagram_id、x、y）か、配置図の部屋に置く（placement。区切り 9 から）かの、どちらか 1 つ。
  *
  * @phpstan-import-type Found from Items
  * @phpstan-import-type Item from Items
@@ -26,6 +27,7 @@ final class ItemController
         private readonly Definitions $definitions,
         private readonly Graph $graph,
         private readonly AuthController $auth,
+        private readonly Placement $placement,
     ) {
     }
 
@@ -56,14 +58,24 @@ final class ItemController
                 $extra['cable_length_cm'] = $e->getMessage();
             }
         }
-        $input = ItemInput::create($body, $extra);
-        // ItemInput::create は、$extra があれば投げる。型を絞るために書く
+        // 本文に placement があれば、配置図から作る（部屋に置き、図には載せない）。無ければ、これまでどおり結線図に載せる
+        $placed = array_key_exists('placement', $body);
+        if ($placed && $definition !== null && $definition['kind'] === 'cable') {
+            $extra['definition_id'] = Placement::CABLE_DEFINITION_MESSAGE;
+        }
+        if (!$placed && !array_key_exists('diagram_id', $body)) {
+            $extra['body'] = ItemInput::ONE_OF_MESSAGE;
+        }
+        $input = $placed ? ItemInput::createPlaced($body, $extra) : ItemInput::create($body, $extra);
+        // ItemInput は、$extra があれば投げる。型を絞るために書く
         if ($definition === null) {
             throw ItemInput::invalid(['definition_id' => ItemInput::DEFINITION_MESSAGE]);
         }
 
         try {
-            $id = $this->items->create($place['id'], $viewerId, $definition['id'], $input['name'], $length, $input['diagram_id'], $input['x'], $input['y']);
+            $id = isset($input['placement'])
+                ? $this->placement->create($place['id'], $viewerId, $definition['id'], $input['name'], $input['placement'])
+                : $this->items->create($place['id'], $viewerId, $definition['id'], $input['name'], $length, $input['diagram_id'], $input['x'], $input['y']);
         } catch (\OutOfBoundsException) {
             throw self::notFound();
         } catch (\DomainException) {
@@ -71,8 +83,8 @@ final class ItemController
             throw ItemInput::invalid(['definition_id' => ItemInput::DEFINITION_MESSAGE]);
         } catch (TooManyItems) {
             throw new HttpError(409, 'TOO_MANY', Items::TOO_MANY_MESSAGE);
-        } catch (InvalidPlacement $e) {
-            // 図が、この場所のものでない・無い（ほかの人の図も、同じ文）
+        } catch (InvalidPlacement | OutOfRoom $e) {
+            // 図・部屋が、この場所のものでない・無い（ほかの人の図・部屋も、同じ文）。部屋の外の位置。ロックの後に分かったケーブルの定義
             throw ItemInput::invalid([$e->field => $e->getMessage()]);
         }
         $item = $this->items->find($id) ?? throw self::notFound();

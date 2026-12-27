@@ -182,7 +182,7 @@ export default function Diagram(props: DiagramProps) {
 
   useRevealPlaced(view.reveal, nodes, reveal, onRevealed)
 
-  // 箱の中の印を押したとき：印を選ぶ（箱は選ばない。「選択」に相手の名前と、載せる操作が出る）
+  // 箱の中の印を押したとき：印を選ぶ（箱は選ばない。「詳細」に相手の名前と、載せる操作が出る）
   const stubContext = useMemo(
     () => ({
       pick: (key: string) => {

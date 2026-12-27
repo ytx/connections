@@ -1,8 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
-import { beforeAll, describe, expect, test } from 'vitest'
-import { failure, json, signedIn, stubApi } from '../../test/definitions'
-import { furnitureOf, graphOf, itemOf, roomOf } from '../../test/places'
+import { beforeAll, describe, expect, test, vi } from 'vitest'
+import { failure, json, signedIn, stubApi, summaryOf } from '../../test/definitions'
+import { furnitureOf, graphOf, itemOf, monitorDefinition, roomOf } from '../../test/places'
 import { renderWithProviders } from '../../test/render'
 import type { Graph } from '../types'
 import PlanPage from './PlanPage'
@@ -50,6 +50,8 @@ const ROOM_GONE = '部屋が見つかりません。ほかの画面で消され�
 const sidePanel = () => screen.getByRole('complementary', { name: 'パネル' })
 const tab = (name: string) => within(sidePanel()).getByRole('tab', { name })
 const shownTab = () => within(sidePanel()).getByRole('tabpanel')
+// 広い幅の、パネルの下の段（詳細）
+const detail = () => within(sidePanel()).getByRole('region', { name: '詳細' })
 const roomButton = () => screen.getByRole('button', { name: /^部屋を選ぶ/ })
 // 帯の部屋のメニューを開いて、部屋のリンクを返す（閉じるときは Esc）
 async function roomLinks(r: { user: { click: (e: Element) => Promise<void> } }) {
@@ -83,14 +85,14 @@ describe('PlanEditor', () => {
     })
     const r = renderAt('/places/1/plan/4')
     const panel = await pick(r.container, 'furniture-8')
-    expect(within(panel).getByRole('heading', { name: '家具: 机' })).toBeInTheDocument()
+    expect(within(panel).getByRole('heading', { name: '家具 机' })).toBeInTheDocument()
     await r.user.click(within(panel).getByRole('button', { name: '家具を消す' }))
     await r.user.click(within(panel).getByRole('button', { name: '削除を確定する' }))
     await waitFor(() => expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument())
     await waitFor(() => expect(r.container.querySelector('.react-flow__node[data-id="furniture-8"]')).toBeNull())
     expect(graphCalls(calls)).toBe(2)
     // 欄の中にあったフォーカスは、何も選んでいないときの文へ移る（行き場を失わない）
-    await waitFor(() => expect(screen.getByText('図の中の家具か実物を選んでください')).toHaveFocus())
+    await waitFor(() => expect(screen.getByText('図の中の家具か実物を選んでください').closest('p')).toHaveFocus())
   })
 
   test('別のタブで消された実物を回す（404）→ 文を出して取り直し、選択が消える', async () => {
@@ -132,7 +134,7 @@ describe('PlanEditor', () => {
     expect(planNotice().getByRole('alert')).toHaveTextContent(ROOM_GONE)
   })
 
-  test('実物を回すときに部屋が消されていた（422 room_id）→ 理由の文を出して、入口へ。部屋が残っていなければ、作るフォームと文', async () => {
+  test('実物を回すときに部屋が消されていた（422 room_id）→ 理由の文を出して、入口へ。部屋が残っていなければ、「まだありません」と「部屋を作る」と文', async () => {
     let gone = false
     stubApi({
       'GET /api/places/1/graph': () => json(gone ? graphOf({ items: [itemOf({ id: 1, name: 'PC' }), full().items[1]] }) : full()),
@@ -145,8 +147,8 @@ describe('PlanEditor', () => {
     const panel = await pick(r.container, 'item-1')
     await r.user.click(within(panel).getByRole('button', { name: '90 度回す' }))
     await waitFor(() => expect(r.path()).toBe('/places/1/plan'))
-    expect(await screen.findByText('部屋がありません')).toBeInTheDocument()
-    expect(await within(shownTab()).findByRole('button', { name: '部屋を作る' })).toBeVisible()
+    expect(await screen.findByText('まだありません')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '部屋を作る' })).toHaveAttribute('aria-haspopup', 'dialog')
     expect(planNotice().getByRole('alert')).toHaveTextContent(ROOM_GONE)
   })
 
@@ -192,17 +194,19 @@ describe('PlanEditor', () => {
     await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled', 'true'))
   })
 
-  test('タブは「選択」「一覧」「足す」「管理」。何も選んでいないときの「選択」は、部屋の名前と大きさと、選び方の案内', async () => {
+  test('上の段のタブは「一覧」「足す」（はじめは「一覧」。「管理」のタブは無い）。何も選んでいないとき、詳細は空（部屋の名前と大きさを出さない。案内は読み上げだけ）', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(full()) })
     renderAt('/places/1/plan/4')
     await screen.findByRole('region', { name: '配置図' })
-    expect(within(sidePanel()).getAllByRole('tab').map((t) => t.textContent)).toEqual(['選択', '一覧', '足す', '管理'])
-    expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
-    expect(within(shownTab()).getByRole('heading', { name: '書斎　400 × 300 cm' })).toBeInTheDocument()
-    expect(within(shownTab()).getByText('図の中の家具か実物を選んでください')).toBeInTheDocument()
+    expect(within(sidePanel()).getAllByRole('tab').map((t) => t.textContent)).toEqual(['一覧', '足す'])
+    expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
+    expect(within(detail()).queryByRole('heading')).not.toBeInTheDocument()
+    expect(within(detail()).queryByText(/400 × 300/)).not.toBeInTheDocument()
+    expect(within(detail()).getByText('図の中の家具か実物を選んでください')).toHaveClass('visually-hidden')
+    expect(detail().textContent).toBe('図の中の家具か実物を選んでください')
   })
 
-  test('「一覧」：置いてあるもの、ケーブル、別の部屋へ。行の「選ぶ」で、「選択」に切り替わり、見出しへフォーカス。図でも選ばれる', async () => {
+  test('「一覧」：置いてあるもの、ケーブル、別の部屋へ。広い画面で行の名前を押すと、詳細に出て、焦点は行のボタンに残る（上の段は「一覧」のまま）。図でも選ばれる。もう一度押しても選んだまま', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(full()) })
     const r = renderAt('/places/1/plan/4')
     await screen.findByRole('region', { name: '配置図' })
@@ -211,36 +215,62 @@ describe('PlanEditor', () => {
     expect(within(list).getByRole('heading', { name: '置いてあるもの' })).toBeInTheDocument()
     expect(within(list).getByRole('heading', { name: 'ケーブル' })).toBeInTheDocument()
     expect(within(list).getByRole('heading', { name: '別の部屋へ' })).toBeInTheDocument()
-    await r.user.click(within(list).getByRole('button', { name: '選ぶ' }))
-    expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
-    const heading = await within(screen.getByRole('region', { name: '選んだもの' })).findByRole('heading', { name: '機器: PC' })
-    await waitFor(() => expect(heading).toHaveFocus())
+    await r.user.click(within(list).getByRole('button', { name: 'PC' }))
+    expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
+    await within(within(detail()).getByRole('region', { name: '選んだもの' })).findByRole('heading', { name: '機器 PC' })
     await waitFor(() => expect(nodeOf(r.container, 'item-1')).toHaveClass('selected'))
+    expect(within(list).getByRole('button', { name: 'PC' })).toHaveAttribute('aria-current', 'true')
+    expect(within(list).getByRole('button', { name: 'PC' })).toHaveFocus()
+    await r.user.click(within(list).getByRole('button', { name: 'PC' }))
+    expect(within(list).getByRole('button', { name: 'PC' })).toHaveAttribute('aria-current', 'true')
+    expect(within(within(detail()).getByRole('region', { name: '選んだもの' })).getByRole('heading', { name: '機器 PC' })).toBeInTheDocument()
   })
 
-  test('「一覧」のタブを開いたまま、図で家具を選ぶと、「選択」に切り替わる。選ぶのをやめても、タブは変えない', async () => {
+  test('狭い画面：一覧で名前を押すと、「詳細」のタブに切り替わって開き、見出しへフォーカス', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
     stubApi({ 'GET /api/places/1/graph': () => json(full()) })
     const r = renderAt('/places/1/plan/4')
     await screen.findByRole('region', { name: '配置図' })
-    await openTab(r, '一覧')
-    const panel = await pick(r.container, 'furniture-8')
-    expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
-    expect(within(panel).getByRole('heading', { name: '家具: 机' })).toBeInTheDocument()
-    await r.user.click(within(panel).getByRole('button', { name: '選ぶのをやめる' }))
-    expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByText('図の中の家具か実物を選んでください')).toHaveFocus()
+    // 狭い画面のタブは、下の帯にある（パネルの外）
+    const barTab = (name: string) => screen.getByRole('tab', { name })
+    await r.user.click(barTab('一覧'))
+    expect(barTab('一覧')).toHaveAttribute('aria-selected', 'true')
+    await r.user.click(within(screen.getByRole('tabpanel', { name: '一覧' })).getByRole('button', { name: 'PC' }))
+    expect(barTab('詳細')).toHaveAttribute('aria-selected', 'true')
+    const panel = within(screen.getByRole('tabpanel', { name: '詳細' })).getByRole('region', { name: '選んだもの' })
+    expect(panel).toBeVisible()
+    const heading = within(panel).getByRole('heading', { name: '機器 PC' })
+    await waitFor(() => expect(heading).toHaveFocus())
   })
 
-  test('選んでいる箱を、「一覧」のタブから押し直すと、「選択」に切り替わる', async () => {
+  test('「足す」のタブを開いたまま、図で家具を選ぶと、詳細に出る（上の段は「足す」のまま）。選ぶのをやめると、詳細は空', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(full()) })
+    const r = renderAt('/places/1/plan/4')
+    await screen.findByRole('region', { name: '配置図' })
+    await openTab(r, '足す')
+    const panel = await pick(r.container, 'furniture-8')
+    expect(detail()).toContainElement(panel)
+    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
+    expect(within(panel).getByRole('heading', { name: '家具 机' })).toBeInTheDocument()
+    await r.user.click(within(panel).getByRole('button', { name: '選ぶのをやめる' }))
+    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
+    expect(within(detail()).queryByRole('heading')).not.toBeInTheDocument()
+    expect(screen.getByText('図の中の家具か実物を選んでください').closest('p')).toHaveFocus()
+  })
+
+  test('選んでいる箱を、たたんだ状態から押し直すと、開いて詳細に出る（上の段のタブは変えない）', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(full()) })
     const r = renderAt('/places/1/plan/4')
     await pick(r.container, 'item-1')
-    await openTab(r, '一覧')
+    await openTab(r, '足す')
+    await r.user.click(within(sidePanel()).getByRole('button', { name: 'パネルをたたむ' }))
+    expect(screen.queryByRole('region', { name: '詳細' })).not.toBeInTheDocument()
     fireEvent.click(nodeOf(r.container, 'item-1')!)
-    expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
+    expect(within(detail()).getByRole('region', { name: '選んだもの' })).toBeVisible()
+    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
   })
 
-  test('「足す」：家具を足す → 部屋の真ん中に足し、取り直す。足した家具が選ばれて「選択」に切り替わる。足す欄は空に戻る', async () => {
+  test('「足す」：家具を足す → 部屋の真ん中に足し、取り直す。足した家具が選ばれて詳細に出る（上の段は「足す」のまま）。足す欄は空に戻る', async () => {
     let added = false
     const shelf = furnitureOf({ id: 9, room_id: 4, name: '棚', x_cm: 160, y_cm: 130, width_cm: 80, depth_cm: 40 })
     const calls = stubApi({
@@ -260,15 +290,14 @@ describe('PlanEditor', () => {
     await r.user.click(within(form).getByRole('button', { name: '家具を足す' }))
     await waitFor(() => expect(nodeOf(r.container, 'furniture-9')).not.toBeNull())
     expect(calls.find((c) => c.key === 'POST /api/rooms/4/furniture')?.body).toEqual({ name: '棚', x_cm: 160, y_cm: 130, width_cm: 80, depth_cm: 40 })
-    await waitFor(() => expect(tab('選択')).toHaveAttribute('aria-selected', 'true'))
-    const heading = await within(screen.getByRole('region', { name: '選んだもの' })).findByRole('heading', { name: '家具: 棚' })
+    const heading = await within(detail()).findByRole('heading', { name: '家具 棚' })
     await waitFor(() => expect(heading).toHaveFocus())
+    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
     await waitFor(() => expect(nodeOf(r.container, 'furniture-9')).toHaveClass('selected'))
-    await openTab(r, '足す')
     expect(within(screen.getByRole('region', { name: '家具を足す' })).getByLabelText('家具の名前')).toHaveValue('')
   })
 
-  test('「足す」：「置く」→ 置いて取り直す。図に箱が現れ、置けるものから消える。置いた実物が選ばれて「選択」に切り替わる', async () => {
+  test('「足す」：「置く」→ 置いて取り直す。図に箱が現れ、置けるものから消える。置いた実物が選ばれて詳細に出る', async () => {
     let placed = false
     stubApi({
       'GET /api/places/1/graph': () =>
@@ -281,12 +310,92 @@ describe('PlanEditor', () => {
     const r = renderAt('/places/1/plan/4')
     await screen.findByRole('region', { name: '配置図' })
     await openTab(r, '足す')
-    await r.user.click(screen.getByRole('button', { name: '置く' }))
+    await r.user.click(screen.getByRole('button', { name: 'モニターを置く' }))
     await waitFor(() => expect(nodeOf(r.container, 'item-2')).not.toBeNull())
-    await waitFor(() => expect(tab('選択')).toHaveAttribute('aria-selected', 'true'))
-    expect(await within(screen.getByRole('region', { name: '選んだもの' })).findByRole('heading', { name: '機器: モニター' })).toBeInTheDocument()
-    await openTab(r, '足す')
+    expect(await within(detail()).findByRole('heading', { name: '機器 モニター' })).toBeInTheDocument()
+    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByText('置けるものは、ありません')).toBeInTheDocument()
+  })
+
+  test('「足す」の並び：家具を足す、定義から置く、探して取り込む、置けるもの', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(full()), 'GET /api/definitions': () => json({ definitions: [] }) })
+    const r = renderAt('/places/1/plan/4')
+    await screen.findByRole('region', { name: '配置図' })
+    await openTab(r, '足す')
+    const names = within(shownTab())
+      .getAllByRole('region')
+      .map((el) => document.getElementById(el.getAttribute('aria-labelledby') ?? '')?.textContent)
+    expect(names).toEqual(['家具を足す', '定義から置く', '探して取り込む', '置けるもの'])
+  })
+
+  test('「定義から置く」→ placement つきで作り（いまの部屋の真ん中、向き 0、高さなし。結線図には載せない）、取り直す。図に箱が現れ、選ばれて詳細に出る', async () => {
+    let created = false
+    const made = itemOf({ id: 7, definition_id: 2, room_id: 4, plan_x_cm: 200, plan_y_cm: 150 })
+    const calls = stubApi({
+      'GET /api/places/1/graph': () => json(created ? { ...full(), items: [...full().items, made] } : full()),
+      'GET /api/definitions': () =>
+        json({
+          definitions: [
+            summaryOf({ id: 2, maker: 'メーカー', model: 'MON-27', name: 'モニター' }),
+            summaryOf({ id: 3, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル' }),
+          ],
+        }),
+      'GET /api/places': () => json({ places: [] }),
+      'POST /api/places/1/items': () => {
+        created = true
+        return json({ item: made, definition: monitorDefinition() }, 201)
+      },
+    })
+    const r = renderAt('/places/1/plan/4')
+    await screen.findByRole('region', { name: '配置図' })
+    await openTab(r, '足す')
+    const section = screen.getByRole('region', { name: '定義から置く' })
+    // ケーブルには、置くボタンを出さない（理由の文）
+    expect(await within(section).findByText('ケーブルは、部屋には置けません')).toBeInTheDocument()
+    expect(within(section).queryByRole('button', { name: 'HDMI ケーブルを置く' })).not.toBeInTheDocument()
+    await r.user.click(within(section).getByRole('button', { name: 'メーカー MON-27 モニターを置く' }))
+    await waitFor(() => expect(calls.map((c) => c.key)).toContain('POST /api/places/1/items'))
+    // 書斎は 400 × 300。真ん中は (200, 150)
+    expect(calls.find((c) => c.key === 'POST /api/places/1/items')?.body).toEqual({
+      definition_id: 2,
+      name: null,
+      placement: { room_id: 4, x_cm: 200, y_cm: 150, rotation: 0, height_cm: null },
+    })
+    await waitFor(() => expect(nodeOf(r.container, 'item-7')).not.toBeNull())
+    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
+    expect(await within(detail()).findByRole('heading', { name: '機器 メーカー MON-27 モニター' })).toBeInTheDocument()
+  })
+
+  test('「定義から置く」が 409 TOO_MANY → 「この場所の実物は 300 個までです」（家具の文ではない）', async () => {
+    stubApi({
+      'GET /api/places/1/graph': () => json(full()),
+      'GET /api/definitions': () => json({ definitions: [summaryOf({ id: 2, maker: 'メーカー', model: 'MON-27', name: 'モニター' })] }),
+      'POST /api/places/1/items': () => failure(409, 'TOO_MANY'),
+    })
+    const r = renderAt('/places/1/plan/4')
+    await screen.findByRole('region', { name: '配置図' })
+    await openTab(r, '足す')
+    const section = screen.getByRole('region', { name: '定義から置く' })
+    await r.user.click(await within(section).findByRole('button', { name: 'メーカー MON-27 モニターを置く' }))
+    expect(await within(section).findByRole('alert')).toHaveTextContent('この場所の実物は 300 個までです')
+  })
+
+  test('「定義から置く」で部屋が消されていた（422 room_id）→ 取り直して、入口へ移り、理由の文', async () => {
+    let gone = false
+    stubApi({
+      'GET /api/places/1/graph': () => json(gone ? { ...full(), rooms: [full().rooms[1]], furniture: [], items: [itemOf({ id: 1, name: 'PC' }), full().items[1]] } : full()),
+      'GET /api/definitions': () => json({ definitions: [summaryOf({ id: 2, maker: 'メーカー', model: 'MON-27', name: 'モニター' })] }),
+      'POST /api/places/1/items': () => {
+        gone = true
+        return failure(422, 'VALIDATION', { room_id: 'この場所の部屋を選んでください' })
+      },
+    })
+    const r = renderAt('/places/1/plan/4')
+    await screen.findByRole('region', { name: '配置図' })
+    await openTab(r, '足す')
+    await r.user.click(await within(screen.getByRole('region', { name: '定義から置く' })).findByRole('button', { name: 'メーカー MON-27 モニターを置く' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'))
+    expect(await planNotice().findByText(ROOM_GONE)).toBeInTheDocument()
   })
 
   test('位置の保存のときに部屋が消されていた（404）→ 入口へ移り、理由の文', async () => {
@@ -310,42 +419,6 @@ describe('PlanEditor', () => {
     await waitFor(() => expect(node).toHaveClass('selected'))
     for (let i = 0; i < 4; i++) fireEvent.keyDown(node, { key: 'ArrowRight' })
     await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'), { timeout: 3000 })
-    expect(await waitFor(() => planNotice().getByRole('alert'))).toHaveTextContent(ROOM_GONE)
-  })
-
-  test('部屋の名前を変えるときに部屋が消されていた（404）→ 入口へ移り、理由の文', async () => {
-    let gone = false
-    stubApi({
-      'GET /api/places/1/graph': () => json(gone ? { ...full(), rooms: [full().rooms[1]], furniture: [], items: [itemOf({ id: 1, name: 'PC' }), full().items[1]] } : full()),
-      'PUT /api/rooms/4': () => {
-        gone = true
-        return failure(404, 'NOT_FOUND')
-      },
-    })
-    const r = renderAt('/places/1/plan/4')
-    await screen.findByRole('region', { name: '配置図' })
-    await openTab(r, '管理')
-    await r.user.click(screen.getByRole('button', { name: '名前と大きさを変える' }))
-    await r.user.click(screen.getByRole('button', { name: '保存する' }))
-    await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'))
-    expect(await waitFor(() => planNotice().getByRole('alert'))).toHaveTextContent(ROOM_GONE)
-  })
-
-  test('部屋を消すときに部屋が消されていた（404）→ 入口へ移り、理由の文', async () => {
-    let gone = false
-    stubApi({
-      'GET /api/places/1/graph': () => json(gone ? { ...full(), rooms: [full().rooms[1]], furniture: [], items: [itemOf({ id: 1, name: 'PC' }), full().items[1]] } : full()),
-      'DELETE /api/rooms/4': () => {
-        gone = true
-        return failure(404, 'NOT_FOUND')
-      },
-    })
-    const r = renderAt('/places/1/plan/4')
-    await screen.findByRole('region', { name: '配置図' })
-    await openTab(r, '管理')
-    await r.user.click(screen.getByRole('button', { name: '部屋を消す' }))
-    await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
-    await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'))
     expect(await waitFor(() => planNotice().getByRole('alert'))).toHaveTextContent(ROOM_GONE)
   })
 
@@ -374,17 +447,17 @@ describe('PlanEditor', () => {
     const after = () => ({ ...full(), rooms: [full().rooms[1]], furniture: [], items: [itemOf({ id: 1, name: 'PC', room_id: 5, plan_x_cm: 100, plan_y_cm: 80 }), full().items[1]] })
     stubApi({
       'GET /api/places/1/graph': () => json(gone ? after() : full()),
-      'PUT /api/rooms/4': () => {
+      'DELETE /api/furniture/8': () => {
         gone = true
         return failure(404, 'NOT_FOUND')
       },
       'PUT /api/rooms/5/layout': () => failure(500, 'SERVER_ERROR'),
     })
     const r = renderAt('/places/1/plan/4')
-    await screen.findByRole('region', { name: '配置図' })
-    await openTab(r, '管理')
-    await r.user.click(screen.getByRole('button', { name: '名前と大きさを変える' }))
-    await r.user.click(screen.getByRole('button', { name: '保存する' }))
+    // 家具を消すときに、部屋が消されていた（404）→ 入口から、残った部屋へ移り、理由の文
+    const panel = await pick(r.container, 'furniture-8')
+    await r.user.click(within(panel).getByRole('button', { name: '家具を消す' }))
+    await r.user.click(within(panel).getByRole('button', { name: '削除を確定する' }))
     await waitFor(() => expect(r.path()).toBe('/places/1/plan/5'))
     const node = await waitFor(() => {
       const n = nodeOf(r.container, 'item-1')
@@ -438,7 +511,7 @@ describe('PlanEditor', () => {
       // 図も回る（幅 60 cm = 120 px、奥行き 120 cm = 240 px）。家具は選ばれたまま。大きさの欄も新しい値
       await waitFor(() => expect(nodeOf(r.container, 'furniture-8')).toHaveStyle({ width: '120px', height: '240px' }))
       expect(nodeOf(r.container, 'furniture-8')).toHaveClass('selected')
-      expect(within(screen.getByRole('region', { name: '選んだもの' })).getByRole('heading', { name: '家具: 机' })).toBeInTheDocument()
+      expect(within(screen.getByRole('region', { name: '選んだもの' })).getByRole('heading', { name: '家具 机' })).toBeInTheDocument()
       expect(screen.getByLabelText('幅（cm）')).toHaveValue('60')
       expect(screen.getByLabelText('奥行き（cm）')).toHaveValue('120')
       expect(button).toHaveFocus()
@@ -601,7 +674,7 @@ describe('PlanEditor', () => {
       await r.user.click(within(panel).getByRole('button', { name: '90 度回す' }))
       await waitFor(() => expect(layoutPuts(calls)).toEqual([ROTATED]))
       expect(r.path()).toBe('/places/1/plan/4?only=power')
-      expect(screen.getByRole('button', { name: /^種類で絞る/ })).toHaveAccessibleName('種類で絞る：電源')
+      expect(screen.getByRole('button', { name: /^種類で絞る/ })).toHaveAccessibleName('種類で絞る：電源（絞り込み中）')
     })
 
     test('送っている最中に、もう一度押しても、1 回しか送らない', async () => {

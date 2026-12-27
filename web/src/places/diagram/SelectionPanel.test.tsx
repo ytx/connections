@@ -40,6 +40,17 @@ function renderPanel(selection: Selection, handlers: Record<string, (body: unkno
 }
 
 describe('SelectionPanel：箱', () => {
+  test('「選ぶのをやめる」は × と文字（狭い幅の「パネルをたたむ」の × と取り違えないように）。「実物を消す」は、赤いごみ箱と文字', () => {
+    renderPanel({ type: 'item', itemId: 1 })
+    const close = screen.getByRole('button', { name: '選ぶのをやめる' })
+    expect(close).toHaveTextContent('選ぶのをやめる')
+    expect(close.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    const remove = screen.getByRole('button', { name: '実物を消す' })
+    expect(remove).toHaveTextContent('実物を消す')
+    expect(remove).toHaveClass('icon-button-danger')
+    expect(remove.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+  })
+
   test('「この図から外す」の説明は、ボタンの上（ボタンと一緒に目に入る）', () => {
     renderPanel({ type: 'item', itemId: 1 })
     const button = screen.getByRole('button', { name: 'この図から外す' })
@@ -51,13 +62,16 @@ describe('SelectionPanel：箱', () => {
   test('機器：名前を変える（長さの欄は無い）。両方のキーを送る', async () => {
     const r = renderPanel({ type: 'item', itemId: 1 }, { 'PUT /api/items/1': itemBody })
     const panel = screen.getByRole('region', { name: '選んだもの' })
-    expect(within(panel).getByRole('heading')).toHaveTextContent('機器: メーカー PC-1 パソコン')
+    // 見出しは、種類の印（読み上げでは「機器」）と名前
+    expect(within(panel).getByRole('heading', { name: '機器 メーカー PC-1 パソコン' })).toHaveTextContent('メーカー PC-1 パソコン')
+    expect(within(within(panel).getByRole('heading')).getByRole('img', { name: '機器' })).toBeInTheDocument()
     expect(within(panel).queryByRole('textbox', { name: '長さ（cm）' })).not.toBeInTheDocument()
     await r.user.type(within(panel).getByRole('textbox', { name: '名前' }), '書斎の PC')
     await r.user.click(within(panel).getByRole('button', { name: '保存する' }))
     await waitFor(() => expect(r.sent('PUT /api/items/1')).toHaveLength(1))
     expect(r.sent('PUT /api/items/1')[0].body).toEqual({ name: '書斎の PC', cable_length_cm: null })
-    expect(within(panel).getByRole('link', { name: '定義を見る' })).toHaveAttribute('href', '/definitions/1')
+    // 定義の内容のモーダルを開くリンク（いまの URL に ?m=def:{id}）
+    expect(within(panel).getByRole('link', { name: '定義を見る' })).toHaveAttribute('href', '/?m=def:1')
   })
 
   test('「実物を消す」→ 結線の本数を示して確かめる → 消す', async () => {
@@ -110,7 +124,8 @@ describe('SelectionPanel：ケーブルの線', () => {
       },
     )
     const panel = screen.getByRole('region', { name: '選んだもの' })
-    expect(within(panel).getByRole('heading')).toHaveTextContent('ケーブル: HDMI ケーブル（150 cm）')
+    expect(within(panel).getByRole('heading', { name: 'ケーブル HDMI ケーブル（150 cm）' })).toBeInTheDocument()
+    expect(within(within(panel).getByRole('heading')).getByRole('img', { name: 'ケーブル' })).toBeInTheDocument()
     expect(within(panel).queryByRole('textbox', { name: '名前' })).not.toBeInTheDocument()
     // 長さ（名前は、いまの値のまま送る）
     await r.user.type(within(panel).getByRole('textbox', { name: '長さ（cm）' }), '300')
@@ -257,7 +272,7 @@ describe('SelectionPanel：ケーブルをはさむ', () => {
     await r.user.click(screen.getByRole('button', { name: 'ケーブルをはさむ' }))
     const panel = screen.getByRole('region', { name: '選んだもの' })
     expect(await within(panel).findByText('2 つのポートを持つケーブルの定義がありません')).toBeInTheDocument()
-    expect(within(panel).getByRole('link', { name: '定義を登録する' })).toHaveAttribute('href', '/definitions/new')
+    expect(within(panel).getByRole('link', { name: '定義を登録する' })).toHaveAttribute('href', '/?m=def-new')
     expect(r.sent('POST /api/connections/3/via')).toHaveLength(0)
   })
 

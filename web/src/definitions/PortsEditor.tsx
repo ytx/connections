@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react'
+import { IconAdd, IconDelete, IconDown, IconUp } from '../ui/icons'
 import { directionWord } from './directionWords'
 import { duplicatePort, movePort, newPort, removePort, rowErrorKey, type FieldErrors, type PortRow } from './form'
 import { portNames } from './portNames'
@@ -193,30 +194,42 @@ export default function PortsEditor({ ports, errors, onChange }: Props) {
                     {rowError}
                   </p>
                 )}
+                {/* 上へ・下へ・消すは、アイコンだけ（名前と title は、ポートの番号つき）。端では押せない（disabled のまま）。
+                    消す（赤いごみ箱）は、行の右の端に離して置く。複製は、表に無いので文字のまま（幅 390 px で 1 行に収まるよう、短く「複製」） */}
                 <div className="port-actions">
                   <button
                     type="button"
+                    className="icon-button"
                     aria-label={`ポート ${n} を上へ`}
+                    title="上へ"
                     data-focus={`${p.key}:up`}
                     disabled={i === 0}
                     onClick={() => move(i, -1)}
                   >
-                    上へ
+                    <IconUp aria-hidden="true" focusable="false" />
                   </button>
                   <button
                     type="button"
+                    className="icon-button"
                     aria-label={`ポート ${n} を下へ`}
+                    title="下へ"
                     data-focus={`${p.key}:down`}
                     disabled={i === ports.length - 1}
                     onClick={() => move(i, 1)}
                   >
-                    下へ
+                    <IconDown aria-hidden="true" focusable="false" />
                   </button>
                   <button type="button" aria-label={`ポート ${n} を複製`} onClick={() => duplicate(i)}>
-                    このポートを複製
+                    複製
                   </button>
-                  <button type="button" className="danger-outline" aria-label={`ポート ${n} を消す`} onClick={() => remove(i)}>
-                    消す
+                  <button
+                    type="button"
+                    className="icon-button icon-button-danger port-remove"
+                    aria-label={`ポート ${n} を消す`}
+                    title="消す"
+                    onClick={() => remove(i)}
+                  >
+                    <IconDelete aria-hidden="true" focusable="false" />
                   </button>
                 </div>
               </fieldset>
@@ -235,8 +248,10 @@ export default function PortsEditor({ ports, errors, onChange }: Props) {
         onClick={add}
         data-invalid={listError ? true : undefined}
         aria-describedby={listError ? `${id}-list-error` : undefined}
+        className="icon-button icon-button-labeled"
       >
-        ポートを足す
+        <IconAdd aria-hidden="true" focusable="false" />
+        <span>ポートを足す</span>
       </button>
       <datalist id={datalistId}>
         {STANDARDS.map((s) => (

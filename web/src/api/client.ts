@@ -14,6 +14,13 @@ export class ApiFailure extends Error {
 
 type Init = { method?: string; body?: unknown }
 
+// 応答の形を確かめる。違えば UNKNOWN（定義の API も場所の API も使う）
+export function parse<T>(schema: z.ZodMiniType<T>, body: unknown): T {
+  const r = schema.safeParse(body)
+  if (!r.success) throw new ApiFailure({ status: 200, code: 'UNKNOWN', message: '', fields: {} })
+  return r.data
+}
+
 // このアプリの誤りの形 {"error":{"code","message","fields"?}}
 const ErrorBody = z.object({
   error: z.object({

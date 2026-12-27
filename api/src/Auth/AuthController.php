@@ -8,6 +8,7 @@ use App\Http\HttpError;
 use App\Http\Request;
 use App\Http\Response;
 use App\Net\HttpFetch;
+use App\Places\Places;
 
 /** ログイン、ログアウト、退会。DB には、必要になるまでつながない */
 final class AuthController
@@ -144,6 +145,7 @@ final class AuthController
         if ($user['suspended']) {
             throw new HttpError(403, 'SUSPENDED', 'このアカウントは停止されています');
         }
+        $this->ensureFirstPlace($user['id']);
         // 古い Cookie の合言葉は、使い回さずに捨てる
         $old = $this->sessionToken($request);
         if ($old !== null) {
@@ -152,6 +154,20 @@ final class AuthController
         $token = $this->sessions()->create($user['id']);
         return Response::json(['user' => self::publicUser($user)])
             ->withCookie($this->cookieName(), $token, Sessions::TTL_SECONDS, $this->cookieSecure());
+    }
+
+    /**
+     * 場所が 1 つも無ければ、最初の場所（「自宅」と結線図「全体」）を作る（区切り 9）。
+     * 利用者の行の保存とは別のトランザクション。失敗しても、ログインは続ける（場所の無い利用者は、次のログインで作り直す）。
+     * ログには、利用者を特定できる情報（id、名前、メールアドレス）も、例外の文（値が入りうる）も書かない
+     */
+    private function ensureFirstPlace(int $userId): void
+    {
+        try {
+            (new Places($this->pdo(), $this->clock))->ensureFirst($userId);
+        } catch (\Throwable $e) {
+            error_log('login: 最初の場所を作れませんでした: ' . get_class($e) . ' ' . $e->getCode());
+        }
     }
 
     private function isAllowed(string $email): bool

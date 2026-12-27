@@ -1,7 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { z } from 'zod/mini'
-import { apiFetch } from '../api/client'
-import { parse } from '../definitions/api'
+import { apiFetch, parse } from '../api/client'
 import { placeKeys } from './keys'
 import { Place } from './placeTypes'
 
@@ -9,6 +8,13 @@ import { Place } from './placeTypes'
 
 const ListBody = z.object({ places: z.array(Place) })
 const PlaceBody = z.object({ place: Place })
+
+// いちばん新しく変えた場所（Landing の送り先と、いまの場所を消した後の移り先）。
+// updated_at は、サーバが同じ形（ISO 8601、UTC）で返すので、文字の比べで新しさが分かる。同じ時刻（秒まで）なら、後に作った場所
+export function newestPlace(places: Place[]): Place | null {
+  const newer = (p: Place, a: Place) => p.updated_at > a.updated_at || (p.updated_at === a.updated_at && p.id > a.id)
+  return places.reduce<Place | null>((a, p) => (a === null || newer(p, a) ? p : a), null)
+}
 
 export async function listPlaces(): Promise<Place[]> {
   return parse(ListBody, await apiFetch<unknown>('/places')).places

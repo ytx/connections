@@ -17,6 +17,8 @@ type Props = {
   onSubmit: (input: DefinitionInput) => Promise<unknown>
   // 409（ほかの画面で変更されている）のときに出す「読み込み直す」
   onReload?: () => void
+  // 書きかけ（欄を 1 つでも、最初の内容から変えた）かを知らせる。モーダルの閉じる前の確かめに使う
+  onDirty?: (dirty: boolean) => void
 }
 
 // 欄の下に文を出せる、上の欄の名前。これ以外（種類、版番号など。画面の操作では起きない）と、
@@ -38,10 +40,16 @@ const PLACED = new Set([
 type TextKey = 'maker' | 'model' | 'name' | 'purchase_url' | 'manual_url' | 'width_cm' | 'depth_cm' | 'height_cm' | 'cable_length_cm'
 
 // 定義の登録と変更のフォーム。送る前に画面で確かめるのは、型番と製品名の両方が空と、数値でない大きさだけ
-export default function DefinitionForm({ initial, submitLabel, error, onSubmit, onReload }: Props) {
+export default function DefinitionForm({ initial, submitLabel, error, onSubmit, onReload, onDirty }: Props) {
   const id = useId()
   const { busy, run } = useBusy()
   const [state, setState] = useState(initial)
+  // 書きかけ：最初の内容と違う（変えて元に戻したら、書きかけではない）
+  const [first] = useState(() => JSON.stringify(initial))
+  const dirty = JSON.stringify(state) !== first
+  useEffect(() => {
+    onDirty?.(dirty)
+  }, [dirty, onDirty])
   // 画面で見つけた誤り。送るたびに作り直す（null なら、サーバの誤りを出す）
   const [clientErrors, setClientErrors] = useState<FieldErrors | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
@@ -205,7 +213,7 @@ export default function DefinitionForm({ initial, submitLabel, error, onSubmit, 
       </fieldset>
 
       <div className="actions">
-        <button type="submit" className="primary" disabled={busy}>
+        <button type="submit" className="primary" aria-disabled={busy ? true : undefined}>
           {submitLabel}
         </button>
       </div>

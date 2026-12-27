@@ -13,6 +13,8 @@ final class Places
 {
     public const MAX_PER_OWNER = 20;
     public const NAME_MAX = 60;
+    /** ログインのときに、場所が 1 つも無い利用者に用意する場所の名前（区切り 9） */
+    public const FIRST_NAME = '自宅';
 
     private const COLUMNS = 'p.id, p.owner_id, p.name, p.updated_at,
         (SELECT COUNT(*) FROM items i WHERE i.place_id = p.id) AS item_count';
@@ -60,21 +62,24 @@ final class Places
     public function create(int $ownerId, string $name): int
     {
         return $this->transaction(function () use ($ownerId, $name): int {
-            // 持ち主の行をロックしてから数える。同じ人の同時の登録は、ここで順に並ぶ
-            $this->pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$ownerId]);
-            $st = $this->pdo->prepare('SELECT COUNT(*) FROM places WHERE owner_id = ?');
-            $st->execute([$ownerId]);
-            if ((int) $st->fetchColumn() >= self::MAX_PER_OWNER) {
+            if ($this->lockOwnerAndCount($ownerId) >= self::MAX_PER_OWNER) {
                 throw new TooManyPlaces('場所の数が上限です');
             }
-            $now = $this->now();
-            $this->pdo->prepare('INSERT INTO places (owner_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
-                ->execute([$ownerId, $name, $now, $now]);
-            $id = (int) $this->pdo->lastInsertId();
-            // 場所を作ると、同じトランザクションで「全体」の図が 1 枚できる
-            $this->pdo->prepare('INSERT INTO diagrams (place_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
-                ->execute([$id, Diagrams::DEFAULT_NAME, $now, $now]);
-            return $id;
+            return $this->insertWithWholeDiagram($ownerId, $name);
+        });
+    }
+
+    /**
+     * 持ち主の場所が 1 つも無ければ、最初の場所（FIRST_NAME）と、その「全体」の結線図を作る。あれば何もしない。
+     * ログインのときに呼ぶ（新しい利用者にも、区切り 8 までに場所を全部消した利用者にも効く）。
+     * 利用者の行を押さえてから数えるので、同じ人の同時のログインでも、2 つはできない
+     */
+    public function ensureFirst(int $ownerId): void
+    {
+        $this->transaction(function () use ($ownerId): void {
+            if ($this->lockOwnerAndCount($ownerId) === 0) {
+                $this->insertWithWholeDiagram($ownerId, self::FIRST_NAME);
+            }
         });
     }
 
@@ -91,12 +96,54 @@ final class Places
         return $st->rowCount() > 0 || $this->ownedBy($id, $ownerId) !== null;
     }
 
-    /** @return bool 消したか（実物と結線は、外部キーで一緒に消える）。ほかの人の場所は消さない */
+    /**
+     * 利用者の行を押さえてから、その人の場所を読み、最後の 1 つでなければ消す（順は、利用者 → 場所。create と同じ）。
+     * 同じ人が同時に 2 つの場所を消しても、ここで順に並ぶので、0 個にはならない
+     *
+     * @return bool 消したか（実物と結線は、外部キーで一緒に消える）。ほかの人の場所・無い場所は消さない（false）
+     * @throws LastPlace その人の最後の場所
+     */
     public function delete(int $id, int $ownerId): bool
     {
-        $st = $this->pdo->prepare('DELETE FROM places WHERE id = ? AND owner_id = ?');
-        $st->execute([$id, $ownerId]);
-        return $st->rowCount() > 0;
+        return $this->transaction(function () use ($id, $ownerId): bool {
+            $this->pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$ownerId]);
+            $st = $this->pdo->prepare('SELECT id FROM places WHERE owner_id = ?');
+            $st->execute([$ownerId]);
+            $ids = array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
+            if (!in_array($id, $ids, true)) {
+                return false;
+            }
+            if (count($ids) === 1) {
+                throw new LastPlace('最後の場所です');
+            }
+            $st = $this->pdo->prepare('DELETE FROM places WHERE id = ? AND owner_id = ?');
+            $st->execute([$id, $ownerId]);
+            return $st->rowCount() > 0;
+        });
+    }
+
+    /**
+     * 持ち主の行を FOR UPDATE で押さえてから、その人の場所の数を読む。同じ人の同時の登録・削除は、ここで順に並ぶ。
+     * 呼ぶ側がトランザクションを始め、その最初の文として呼ぶ
+     */
+    private function lockOwnerAndCount(int $ownerId): int
+    {
+        $this->pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$ownerId]);
+        $st = $this->pdo->prepare('SELECT COUNT(*) FROM places WHERE owner_id = ?');
+        $st->execute([$ownerId]);
+        return (int) $st->fetchColumn();
+    }
+
+    /** 場所を足し、同じトランザクションで「全体」の図を 1 枚作る @return int 新しい場所の id */
+    private function insertWithWholeDiagram(int $ownerId, string $name): int
+    {
+        $now = $this->now();
+        $this->pdo->prepare('INSERT INTO places (owner_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
+            ->execute([$ownerId, $name, $now, $now]);
+        $id = (int) $this->pdo->lastInsertId();
+        $this->pdo->prepare('INSERT INTO diagrams (place_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
+            ->execute([$id, Diagrams::DEFAULT_NAME, $now, $now]);
+        return $id;
     }
 
     /** @param array<string,mixed> $r @return Row */

@@ -10,7 +10,8 @@ type Props = {
   definition: GraphDefinition
   // 名前の欄を出すか（ケーブルの線では、長さだけ）
   withName: boolean
-  actions: DiagramActions
+  // 結線図（useDiagramActions）と配置図（usePlanActions）の、どちらの操作でもよい
+  actions: Pick<DiagramActions, 'busy' | 'updateItem'>
   // 書きかけ（いまの値と違う入力）があるか。入力のたび、保存できたときに知らせる
   onDraft?: (dirty: boolean) => void
 }

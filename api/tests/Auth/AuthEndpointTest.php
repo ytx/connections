@@ -553,4 +553,102 @@ final class AuthEndpointTest extends TestCase
             $this->assertStringNotContainsString($secret, $out);
         }
     }
+
+    /** その人の場所と、場所ごとの結線図の名前 @return list<array{0:string, 1:list<string>}> */
+    private function placesOf(int $userId): array
+    {
+        $st = $this->pdo->prepare('SELECT id, name FROM places WHERE owner_id = ? ORDER BY id');
+        $st->execute([$userId]);
+        $out = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $p) {
+            $d = $this->pdo->prepare('SELECT name FROM diagrams WHERE place_id = ? ORDER BY id');
+            $d->execute([(int) $p['id']]);
+            $out[] = [(string) $p['name'], array_map('strval', $d->fetchAll(\PDO::FETCH_COLUMN))];
+        }
+        return $out;
+    }
+
+    private function userIdOf(Response $res): int
+    {
+        return (int) $res->body['user']['id'];
+    }
+
+    public function testFirstLoginPreparesOnePlace(): void
+    {
+        $this->assertSame('自宅', \App\Places\Places::FIRST_NAME);
+        $k = $this->kernel();
+        $res = $this->dev($k, 'new@example.com', '新しい人');
+        $this->assertSame(200, $res->status);
+        $id = $this->userIdOf($res);
+        // GET /places に「自宅」が 1 つ。その場所に、結線図「全体」が 1 枚
+        $list = $k->handle($this->req('GET', '/places', null, [self::COOKIE => $this->tokenOf($res)]));
+        $this->assertSame(200, $list->status);
+        $this->assertSame(['自宅'], array_column($list->body['places'], 'name'));
+        $this->assertSame([['自宅', ['全体']]], $this->placesOf($id));
+        // 2 度ログインしても、増えない
+        $this->assertSame(200, $this->dev($k, 'new@example.com', '新しい人')->status);
+        $this->assertSame([['自宅', ['全体']]], $this->placesOf($id));
+        // Google のログインの道でも、同じ
+        $this->login($k);
+        $googleUser = (int) $this->pdo->query("SELECT id FROM users WHERE google_sub = '1234567890'")->fetchColumn();
+        $this->assertSame([['自宅', ['全体']]], $this->placesOf($googleUser));
+    }
+
+    public function testLoginKeepsExistingPlaces(): void
+    {
+        $k = $this->kernel();
+        $res = $this->dev($k, 'has@example.com', '持っている人');
+        $id = $this->userIdOf($res);
+        $cookies = [self::COOKIE => $this->tokenOf($res)];
+        $this->pdo->prepare('UPDATE places SET name = ? WHERE owner_id = ?')->execute(['実家', $id]);
+        $this->assertSame(201, $k->handle($this->req('POST', '/places', json_encode(['name' => '事務所']), $cookies))->status);
+        $this->assertSame(200, $this->dev($k, 'has@example.com', '持っている人')->status);
+        $this->assertSame([['実家', ['全体']], ['事務所', ['全体']]], $this->placesOf($id));
+    }
+
+    public function testLoginPreparesPlaceForUserWithoutPlaces(): void
+    {
+        // 区切り 8 までに場所を全部消した利用者（行を直接消して作る）
+        $k = $this->kernel();
+        $id = $this->userIdOf($this->dev($k, 'empty@example.com', '空の人'));
+        $this->pdo->prepare('DELETE FROM places WHERE owner_id = ?')->execute([$id]);
+        $this->assertSame([], $this->placesOf($id));
+        $this->assertSame(200, $this->dev($k, 'empty@example.com', '空の人')->status);
+        $this->assertSame([['自宅', ['全体']]], $this->placesOf($id));
+    }
+
+    public function testLoginSucceedsWhenPlaceCannotBeMade(): void
+    {
+        // 起きないはずの失敗をまねる（結線図のテーブルが無いので、場所を作るトランザクションが取り消される）
+        $log = $this->logPath = $this->dir . '/captured.log';
+        $k = $this->kernel();
+        error_log('canary');
+        $this->pdo->exec('RENAME TABLE diagrams TO diagrams_away');
+        try {
+            $res = $this->dev($k, 'unlucky@example.com', '運の悪い人');
+        } finally {
+            $this->pdo->exec('RENAME TABLE diagrams_away TO diagrams');
+        }
+        $this->assertSame(200, $res->status);
+        $id = $this->userIdOf($res);
+        $this->assertNotNull($this->me($k, $this->tokenOf($res))->body['user']);
+        $this->assertSame([], $this->placesOf($id));
+        $out = (string) file_get_contents($log);
+        $this->assertStringContainsString('canary', $out);
+        $this->assertStringContainsString('最初の場所を作れませんでした', $out);
+        foreach (['unlucky@example.com', '運の悪い人'] as $secret) {
+            $this->assertStringNotContainsString($secret, $out);
+        }
+        // 次のログインで、作り直す
+        $this->assertSame(200, $this->dev($k, 'unlucky@example.com', '運の悪い人')->status);
+        $this->assertSame([['自宅', ['全体']]], $this->placesOf($id));
+    }
+
+    public function testNoPlaceForRejectedLogins(): void
+    {
+        // 停止された利用者、絞り込みで断られた人には、場所を作らない
+        $k = $this->kernel(['auth' => ['allowed_emails' => 'only@example.com']]);
+        $this->assertError($this->dev($k, 'other@example.com', 'x'), 403, 'NOT_ALLOWED');
+        $this->assertSame(0, $this->rows('places'));
+    }
 }

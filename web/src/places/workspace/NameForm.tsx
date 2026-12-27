@@ -52,12 +52,14 @@ type Props = {
   onCancel?: () => void
   // 開いたときに、名前の欄へフォーカスを移す
   focusOnOpen?: boolean
+  // 書きかけ（初めの値と違う。作るときは、どれかの欄に何か入っている）の有無が変わったとき（モーダルの、閉じる前の確かめに使う）
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 // 名前のフォーム（結線図）と、名前と大きさ（幅、奥行き。cm の整数）のフォーム（部屋）。作るときと変えるときに使う。
-// 図の画面の「管理」のタブ（ManageList）で使う
+// 結線図・部屋の管理のモーダル（ManageModal）で使う
 export default function NameForm(props: Props) {
-  const { nameLabel, tooManyText, withSize = false, initial, submitLabel, save, onCancel, focusOnOpen = false } = props
+  const { nameLabel, tooManyText, withSize = false, initial, submitLabel, save, onCancel, focusOnOpen = false, onDirtyChange } = props
   const id = useId()
   const [name, setName] = useState(initial?.name ?? '')
   const [width, setWidth] = useState(initial?.width_cm === undefined ? '' : String(initial.width_cm))
@@ -69,6 +71,18 @@ export default function NameForm(props: Props) {
   useEffect(() => {
     if (focusOnOpen) nameInput.current?.focus()
   }, [focusOnOpen])
+
+  // 書きかけの有無を知らせる（名前は前後の空白を除いて比べる）
+  const dirty =
+    name.trim() !== (initial?.name ?? '') ||
+    (withSize && (width !== (initial?.width_cm === undefined ? '' : String(initial.width_cm)) || depth !== (initial?.depth_cm === undefined ? '' : String(initial.depth_cm))))
+  const dirtyChange = useRef(onDirtyChange)
+  useEffect(() => {
+    dirtyChange.current = onDirtyChange
+  })
+  useEffect(() => {
+    dirtyChange.current?.(dirty)
+  }, [dirty])
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -111,6 +125,8 @@ export default function NameForm(props: Props) {
       onSubmit={submit}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && onCancel && !busy) {
+          // 欄だけを閉じる（モーダルの中では、モーダルを閉じない。Modal は、preventDefault された Esc を見ない）
+          e.preventDefault()
           e.stopPropagation()
           onCancel()
         }

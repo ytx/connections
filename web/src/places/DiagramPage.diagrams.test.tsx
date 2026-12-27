@@ -4,6 +4,8 @@ import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { failure, json, signedIn, stubApi, summaryOf } from '../test/definitions'
 import { connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, onDiagram, roomOf } from '../test/places'
+import { ManageHarness } from '../test/manage'
+import { expectUniqueNames } from '../test/names'
 import { renderWithProviders } from '../test/render'
 import DiagramPage from './DiagramPage'
 import type { DiagramProps } from './diagram/Diagram'
@@ -79,6 +81,19 @@ const renderAt = (route: string) =>
     { route, me: signedIn },
   )
 
+// ページと、管理のモーダル（本物の枠の Modals と同じ条件で描く）
+const renderManage = (route: string) =>
+  renderWithProviders(
+    <>
+      <Routes>
+        <Route path="/places/:id" element={<DiagramPage />} />
+        <Route path="/places/:id/diagrams/:diagramId" element={<DiagramPage />} />
+      </Routes>
+      <ManageHarness />
+    </>,
+    { route, me: signedIn, root: true },
+  )
+
 const boxTexts = () => within(screen.getByRole('list', { name: 'にせものの図' })).queryAllByRole('listitem').map((li) => li.textContent)
 const panel = () => screen.getByRole('complementary', { name: 'パネル' })
 const notice = () => screen.getByRole('group', { name: '結線図の知らせ' })
@@ -103,7 +118,10 @@ async function openMenu(r: ReturnType<typeof renderAt>) {
 
 describe('DiagramPage（結線図が何枚でも）', () => {
   beforeEach(() => localStorage.clear())
-  afterEach(() => localStorage.clear())
+  afterEach(() => {
+    localStorage.clear()
+    document.getElementById('root')?.remove()
+  })
 
   test('/places/:id は、最初の図へ移る（履歴を残さない）', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(twoDiagrams()) })
@@ -228,8 +246,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     })
     const r = renderAt('/places/1/diagrams/2')
     await r.user.click(await screen.findByRole('tab', { name: '足す' }))
-    await r.user.click(await screen.findByRole('radio', { name: '機器 メーカー PC-1 パソコン' }))
-    await r.user.click(screen.getByRole('button', { name: '置く' }))
+    await r.user.click(await screen.findByRole('button', { name: 'メーカー PC-1 パソコンを置く' }))
     await waitFor(() => expect(calls.map((c) => c.key)).toContain('POST /api/places/1/items'))
     expect(calls.find((c) => c.key === 'POST /api/places/1/items')?.body).toMatchObject({ diagram_id: 2, definition_id: 1 })
     await waitFor(() => expect(boxTexts()).toHaveLength(2))
@@ -251,6 +268,20 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     })
   })
 
+  test('「この図に無い実物」の一覧に、同じ名前のボタンが 2 つ無い（「（題名）を載せる」）。種類は印', async () => {
+    stubApi({
+      'GET /api/places/1/graph': () => json(twoDiagrams({ diagram_items: [onDiagram(1, 0, 0), onDiagram(2, 300, 0)] })),
+      'GET /api/places': () => json({ places: [] }),
+      'GET /api/definitions': () => json({ definitions: [] }),
+    })
+    const r = renderAt('/places/1/diagrams/2')
+    await r.user.click(await screen.findByRole('tab', { name: '足す' }))
+    const list = within(within(panel()).getByRole('region', { name: 'この図に無い実物' })).getAllByRole('list')[0]
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(list).getAllByRole('img', { name: '機器' })).toHaveLength(2)
+    expectUniqueNames(list)
+  })
+
   test('「足す」に、この図に無い実物。1 つ載せると、見えている範囲の空いている所に置き、取り直す', async () => {
     let n = 0
     const calls = stubApi({
@@ -265,7 +296,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     const off = within(panel()).getByRole('region', { name: 'この図に無い実物' })
     const rows = within(off).getAllByRole('listitem')
     expect(rows.map((li) => li.textContent)).toEqual([expect.stringContaining('メーカー MON-27 モニター')])
-    await r.user.click(within(rows[0]).getByRole('button', { name: '載せる' }))
+    await r.user.click(within(rows[0]).getByRole('button', { name: 'メーカー MON-27 モニターを載せる' }))
     await waitFor(() => expect(calls.map((c) => c.key)).toContain('POST /api/diagrams/2/items'))
     const body = calls.find((c) => c.key === 'POST /api/diagrams/2/items')?.body as { items: { id: number; x: number; y: number }[] }
     expect(body.items).toHaveLength(1)
@@ -290,7 +321,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     const r = renderAt('/places/1/diagrams/2')
     await r.user.click(await screen.findByRole('tab', { name: '足す' }))
     const off = within(panel()).getByRole('region', { name: 'この図に無い実物' })
-    await r.user.click(within(within(off).getAllByRole('listitem')[0]).getByRole('button', { name: '載せる' }))
+    await r.user.click(within(within(off).getAllByRole('listitem')[0]).getByRole('button', { name: /を載せる$/ }))
     await waitFor(() => expect(calls.map((c) => c.key)).toContain('POST /api/diagrams/2/items'))
     expect(await within(panel()).findByText(/実物が見つかりません/)).toBeInTheDocument()
     await waitFor(() => expect(within(panel()).getByRole('region', { name: 'この図に無い実物' })).toHaveTextContent('この図に無い実物はありません'))
@@ -327,7 +358,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     expect(apart).toBe(true)
   })
 
-  test('「選択」の「この図から外す」：実物を消さずに図から外す（実物を消すのは別のボタン）。外すと「足す」に戻り、相手の箱に印', async () => {
+  test('「詳細」の「この図から外す」：実物を消さずに図から外す（実物を消すのは別のボタン）。外すと「足す」に戻り、相手の箱に印', async () => {
     let removed = false
     const calls = stubApi({
       'GET /api/places/1/graph': () => json(removed ? twoDiagrams({ diagram_items: [onDiagram(1), onDiagram(1, 40, 50, 2)] }) : twoDiagrams()),
@@ -341,7 +372,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     const r = renderAt('/places/1/diagrams/1')
     await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
     const items = within(panel()).getByRole('region', { name: '実物' })
-    await r.user.click(within(within(items).getAllByRole('listitem')[1]).getByRole('button', { name: '選ぶ' }))
+    await r.user.click(within(within(items).getAllByRole('listitem')[1]).getByRole('button', { name: /^機器 / }))
     const selected = within(panel()).getByRole('region', { name: '選んだもの' })
     expect(within(selected).getByText('図から外しても、実物と結線は消えません（ほかの図と配置図に残ります）')).toBeInTheDocument()
     expect(within(selected).getByRole('button', { name: '実物を消す' })).toBeInTheDocument()
@@ -362,7 +393,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     expect(within(selected).getByRole('link', { name: '全体' })).toHaveAttribute('href', '/places/1/diagrams/1?only=video')
   })
 
-  test('相手の印を選ぶと、「選択」に相手の名前、「この図に載せる」、相手が載っている図へのリンク。載せると印が線に変わる', async () => {
+  test('相手の印を選ぶと、「詳細」に相手の名前、「この図に載せる」、相手が載っている図へのリンク。載せると印が線に変わる', async () => {
     let n = 0
     const calls = stubApi({
       'GET /api/places/1/graph': () =>
@@ -401,13 +432,24 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]).toHaveTextContent('メーカー PC-1 パソコン — HDMI 出力')
     expect(rows[0]).toHaveTextContent('相手: （この図に無い）メーカー MON-27 モニター')
+    // 名前のボタンの読み上げの名前は、見える文字の順（WCAG 2.5.3）
+    expect(within(rows[0]).getByRole('button', { name: 'メーカー PC-1 パソコン — HDMI 出力、相手: （この図に無い）メーカー MON-27 モニター の結線' })).toBeInTheDocument()
     // 実物の一覧は、この図に載っているものだけ
     expect(within(within(panel()).getByRole('region', { name: '実物' })).getAllByRole('listitem')).toHaveLength(1)
-    await r.user.click(within(rows[0]).getByRole('button', { name: '選ぶ' }))
-    expect(within(panel()).getByRole('heading', { name: 'この図に無い相手: メーカー MON-27 モニター' })).toHaveFocus()
+    await r.user.click(within(rows[0]).getByRole('button', { name: /の結線$/ }))
+    expect(within(panel()).getByRole('heading', { name: 'この図に無い相手: メーカー MON-27 モニター' })).toBeInTheDocument()
+    // 広い画面では、焦点は行のボタンに残る
+    expect(within(rows[0]).getByRole('button', { name: /の結線$/ })).toHaveFocus()
   })
 
-  test('「管理」：図を作ると、その図へ移る', async () => {
+  // 管理のモーダル（ManageModal。細かい動きは ManageModal.test）を、帯のメニューから開いて、ページと通して確かめる
+  async function openManage(r: ReturnType<typeof renderManage>) {
+    await r.user.click(await screen.findByRole('button', { name: /^結線図を選ぶ/ }))
+    await r.user.click(screen.getByRole('button', { name: '結線図を管理…' }))
+    return screen.findByRole('dialog', { name: '結線図を管理' })
+  }
+
+  test('帯のメニューの「結線図を管理…」で、管理のモーダル。図を作ると、その図へ移って閉じる（帯のメニューも、その図）', async () => {
     let created = false
     const calls = stubApi({
       'GET /api/places/1/graph': () => json(created ? graphOf({ diagrams: [{ id: 1, name: '全体' }, { id: 7, name: '居間' }] }) : graphOf()),
@@ -416,18 +458,20 @@ describe('DiagramPage（結線図が何枚でも）', () => {
         return json({ diagram: { id: 7, name: '居間' } }, 201)
       },
     })
-    const r = renderAt('/places/1/diagrams/1')
-    await r.user.click(await screen.findByRole('tab', { name: '管理' }))
-    expect(within(panel()).getByRole('heading', { name: '全体' })).toBeInTheDocument()
-    await r.user.click(within(panel()).getByRole('button', { name: '結線図を足す' }))
-    await r.user.type(within(panel()).getByRole('textbox', { name: '結線図の名前' }), '居間')
-    await r.user.click(within(panel()).getByRole('button', { name: '結線図を作る' }))
+    const r = renderManage('/places/1/diagrams/1')
+    const d = await openManage(r)
+    expect(r.path()).toBe('/places/1/diagrams/1?m=manage')
+    // 左のパネルに「管理」のタブは無い
+    expect(within(panel()).queryByRole('tab', { name: '管理' })).not.toBeInTheDocument()
+    await r.user.type(within(d).getByRole('textbox', { name: '結線図の名前' }), '居間')
+    await r.user.click(within(d).getByRole('button', { name: '結線図を作る' }))
     await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/7'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(calls.find((c) => c.key === 'POST /api/places/1/diagrams')?.body).toEqual({ name: '居間' })
     expect(await screen.findByRole('button', { name: /^結線図を選ぶ/ })).toHaveTextContent('居間')
   })
 
-  test('「管理」：名前を変える', async () => {
+  test('管理のモーダルで名前を変えると、帯のメニューの名前も変わる', async () => {
     let renamed = false
     const calls = stubApi({
       'GET /api/places/1/graph': () => json(graphOf({ diagrams: [{ id: 1, name: renamed ? '書斎の机' : '全体' }] })),
@@ -436,32 +480,19 @@ describe('DiagramPage（結線図が何枚でも）', () => {
         return json({ diagram: { id: 1, name: '書斎の机' } })
       },
     })
-    const r = renderAt('/places/1/diagrams/1')
-    await r.user.click(await screen.findByRole('tab', { name: '管理' }))
-    await r.user.click(within(panel()).getByRole('button', { name: '名前を変える' }))
-    const input = within(panel()).getByRole('textbox', { name: '結線図の名前' })
+    const r = renderManage('/places/1/diagrams/1')
+    const d = await openManage(r)
+    await r.user.click(await within(d).findByRole('button', { name: '全体の名前を変える' }))
+    const input = within(d).getAllByRole('textbox', { name: '結線図の名前' })[0]
     await r.user.clear(input)
     await r.user.type(input, '書斎の机')
-    await r.user.click(within(panel()).getByRole('button', { name: '保存する' }))
-    await waitFor(() => expect(within(panel()).getByRole('heading', { name: '書斎の机' })).toBeInTheDocument())
+    await r.user.click(within(d).getByRole('button', { name: '保存する' }))
+    expect(await within(d).findByRole('button', { name: '書斎の机' })).toBeInTheDocument()
     expect(calls.find((c) => c.key === 'PUT /api/diagrams/1')?.body).toEqual({ name: '書斎の机' })
     expect(screen.getByRole('button', { name: /^結線図を選ぶ/ })).toHaveTextContent('書斎の机')
   })
 
-  test('「管理」：20 枚を超えると、その旨の文', async () => {
-    stubApi({
-      'GET /api/places/1/graph': () => json(graphOf()),
-      'POST /api/places/1/diagrams': () => failure(409, 'TOO_MANY'),
-    })
-    const r = renderAt('/places/1/diagrams/1')
-    await r.user.click(await screen.findByRole('tab', { name: '管理' }))
-    await r.user.click(within(panel()).getByRole('button', { name: '結線図を足す' }))
-    await r.user.type(within(panel()).getByRole('textbox', { name: '結線図の名前' }), '居間')
-    await r.user.click(within(panel()).getByRole('button', { name: '結線図を作る' }))
-    expect(await within(panel()).findByRole('alert')).toHaveTextContent('1 つの場所の結線図は 20 枚までです')
-  })
-
-  test('開いている図を消すと（確認の後）、最初の図へ移る。「実物と結線は消えません」と添える', async () => {
+  test('開いている図を管理のモーダルで消すと（確認の後）、最初の図へ移る。モーダルは開いたまま', async () => {
     let deleted = false
     const calls = stubApi({
       'GET /api/places/1/graph': () => json(deleted ? graphOf() : twoDiagrams()),
@@ -470,17 +501,18 @@ describe('DiagramPage（結線図が何枚でも）', () => {
         return json({ ok: true })
       },
     })
-    const r = renderAt('/places/1/diagrams/2')
-    await r.user.click(await screen.findByRole('tab', { name: '管理' }))
-    await r.user.click(within(panel()).getByRole('button', { name: '結線図を消す' }))
-    expect(within(panel()).getByText('結線図を消しても、実物と結線は消えません（ほかの図と配置図に残ります）')).toBeInTheDocument()
+    const r = renderManage('/places/1/diagrams/2')
+    const d = await openManage(r)
+    await r.user.click(await within(d).findByRole('button', { name: '書斎を消す' }))
+    expect(within(d).getByText('結線図を消しても、実物と結線は消えません（ほかの図と配置図に残ります）')).toBeInTheDocument()
     expect(calls.some((c) => c.key === 'DELETE /api/diagrams/2')).toBe(false)
-    await r.user.click(within(panel()).getByRole('button', { name: '削除を確定する' }))
-    await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/1'))
+    await r.user.click(within(d).getByRole('button', { name: '削除を確定する' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/1?m=manage'))
+    expect(screen.getByRole('dialog', { name: '結線図を管理' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: /^結線図を選ぶ/ })).toHaveTextContent('全体')
   })
 
-  test('最後の 1 枚を消すと、図の無い状態の画面（「管理」で図を作る）', async () => {
+  test('最後の 1 枚を消すと、図の無い状態の画面（「まだありません」と「結線図を作る」。押すと管理のモーダル）。左のパネルは無く、帯のメニューは出る', async () => {
     let deleted = false
     stubApi({
       'GET /api/places/1/graph': () => json(deleted ? graphOf({ diagrams: [], diagram_items: [] }) : graphOf()),
@@ -489,15 +521,29 @@ describe('DiagramPage（結線図が何枚でも）', () => {
         return json({ ok: true })
       },
     })
-    const r = renderAt('/places/1/diagrams/1')
-    await r.user.click(await screen.findByRole('tab', { name: '管理' }))
-    await r.user.click(within(panel()).getByRole('button', { name: '結線図を消す' }))
-    await r.user.click(within(panel()).getByRole('button', { name: '削除を確定する' }))
-    await waitFor(() => expect(r.path()).toBe('/places/1'))
-    expect(await screen.findByText('結線図がありません')).toBeInTheDocument()
-    expect(within(panel()).getByRole('heading', { name: '結線図を作る' })).toBeInTheDocument()
-    expect(within(panel()).getByRole('textbox', { name: '結線図の名前' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^結線図を選ぶ/ })).not.toBeInTheDocument()
+    const r = renderManage('/places/1/diagrams/1')
+    const d = await openManage(r)
+    await r.user.click(await within(d).findByRole('button', { name: '全体を消す' }))
+    await r.user.click(within(d).getByRole('button', { name: '削除を確定する' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1?m=manage'))
+    await r.user.click(screen.getByRole('button', { name: '閉じる' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(r.path()).toBe('/places/1')
+    expect(await screen.findByText('まだありません')).toBeInTheDocument()
+    expect(screen.queryByRole('complementary', { name: 'パネル' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '結線図を選ぶ' })).toHaveTextContent('結線図を選ぶ')
+    const create = screen.getByRole('button', { name: '結線図を作る' })
+    expect(create).toHaveAttribute('aria-haspopup', 'dialog')
+    await r.user.click(create)
+    expect(r.path()).toBe('/places/1?m=manage')
+    expect(await screen.findByRole('dialog', { name: '結線図を管理' })).toBeInTheDocument()
+  })
+
+  test('入口から最初の図へ移るとき、管理のモーダル（?m=manage）は運ばない（作った後に閉じる移動と競って、開き直さない）', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(twoDiagrams()) })
+    const r = renderManage('/places/1?m=manage')
+    await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/1'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   test('無い図の id を開くと「結線図が見つかりません」と、入口へのリンク', async () => {
@@ -529,32 +575,6 @@ describe('DiagramPage（結線図が何枚でも）', () => {
       await expectMoved(r)
     })
 
-    test('名前を変える（404）', async () => {
-      let n = 0
-      stubApi({
-        'GET /api/places/1/graph': () => json(++n === 1 ? twoDiagrams() : gone()),
-        'PUT /api/diagrams/2': () => failure(404, 'NOT_FOUND'),
-      })
-      const r = renderAt('/places/1/diagrams/2')
-      await r.user.click(await screen.findByRole('tab', { name: '管理' }))
-      await r.user.click(within(panel()).getByRole('button', { name: '名前を変える' }))
-      await r.user.click(within(panel()).getByRole('button', { name: '保存する' }))
-      await expectMoved(r)
-    })
-
-    test('消す（404）', async () => {
-      let n = 0
-      stubApi({
-        'GET /api/places/1/graph': () => json(++n === 1 ? twoDiagrams() : gone()),
-        'DELETE /api/diagrams/2': () => failure(404, 'NOT_FOUND'),
-      })
-      const r = renderAt('/places/1/diagrams/2')
-      await r.user.click(await screen.findByRole('tab', { name: '管理' }))
-      await r.user.click(within(panel()).getByRole('button', { name: '結線図を消す' }))
-      await r.user.click(within(panel()).getByRole('button', { name: '削除を確定する' }))
-      await expectMoved(r)
-    })
-
     test('載せる（404）', async () => {
       let n = 0
       stubApi({
@@ -564,7 +584,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
       })
       const r = renderAt('/places/1/diagrams/2')
       await r.user.click(await screen.findByRole('tab', { name: '足す' }))
-      await r.user.click(within(panel()).getByRole('button', { name: '載せる' }))
+      await r.user.click(within(panel()).getByRole('button', { name: /を載せる$/ }))
       await expectMoved(r)
     })
 
@@ -589,8 +609,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
       })
       const r = renderAt('/places/1/diagrams/2')
       await r.user.click(await screen.findByRole('tab', { name: '足す' }))
-      await r.user.click(await screen.findByRole('radio', { name: '機器 メーカー PC-1 パソコン' }))
-      await r.user.click(screen.getByRole('button', { name: '置く' }))
+      await r.user.click(await screen.findByRole('button', { name: 'メーカー PC-1 パソコンを置く' }))
       await expectMoved(r)
     })
 
@@ -604,7 +623,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
       await r.user.click(await screen.findByRole('button', { name: '実物 1 を動かす' }))
       await waitFor(() => expect(r.path()).toBe('/places/1'))
       expect(await within(notice()).findByText(goneText)).toBeInTheDocument()
-      expect(screen.getByText('結線図がありません')).toBeInTheDocument()
+      expect(screen.getByText('まだありません')).toBeInTheDocument()
     })
   })
 })

@@ -1,11 +1,15 @@
-import { useId, useState, type FormEvent, type Ref } from 'react'
+import { useId, useState, type FormEvent, type ReactNode, type Ref } from 'react'
 import { Link } from 'react-router'
-import { kindLabel } from '../../definitions/format'
+import ModalLink from '../../app/ModalLink'
+import KindIcon from '../../definitions/KindIcon'
+import IconButton from '../../ui/IconButton'
+import { IconClose, IconFurniture, IconRotate } from '../../ui/icons'
 import DeleteButton from '../diagram/DeleteButton'
 import { usePlacePaths } from '../placePaths'
 import { unplacedText, type Outcome } from '../outcome'
 import type { Furniture, Graph, GraphDefinition, Item } from '../types'
 import type { PlanSelection } from './Plan'
+import ItemForm from '../diagram/ItemForm'
 import FurnitureForm from './FurnitureForm'
 import { HEIGHT_MESSAGE, MAX_HEIGHT, parseHeight } from './height'
 import { useDraft } from './useDraft'
@@ -116,9 +120,8 @@ function RotateFurniture({ furniture, plan, actions }: { furniture: Furniture; p
   return (
     <>
       <div className="actions">
-        <button type="button" aria-disabled={actions.busy} aria-describedby={described || undefined} onClick={() => void rotate()}>
-          90 度回す
-        </button>
+        {/* アイコンと文字（↻ だけでは「読み込み直す」とも読める。家具には向きの値が無い＝回すと幅と奥行きが入れ替わるので、「向き」は出さない） */}
+        <IconButton icon={IconRotate} label="90 度回す" showLabel busy={actions.busy} describedBy={described || undefined} onClick={() => void rotate()} />
         {riders > 0 && (
           <span id={`${id}-riders`} className="field-hint">
             上に載っている実物（{riders} 個）も、一緒に回ります
@@ -140,11 +143,13 @@ function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; 
   const paths = usePlacePaths()
   return (
     <>
+      {/* 名前（結線図の「詳細」と同じ欄。同じ定義から置いた実物を見分ける） */}
+      <ItemForm key={item.id} item={item} definition={def} withName actions={actions} />
       {size === null ? (
         <>
           <p>大きさの登録がありません</p>
           <p className="field-hint">
-            図では、直径 {MARK_CM} cm の丸で描きます。<Link to={`/definitions/${def.id}/edit`}>定義に大きさを入れる</Link>
+            図では、直径 {MARK_CM} cm の丸で描きます。<ModalLink to={{ kind: 'def-edit', id: def.id }}>定義に大きさを入れる</ModalLink>
           </p>
         </>
       ) : (
@@ -152,9 +157,7 @@ function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; 
       )}
       <div className="actions">
         <span>向き：{item.rotation} 度</span>
-        <button type="button" aria-disabled={actions.busy} onClick={() => void actions.rotateItem(item).then((o) => finish(o, false))}>
-          90 度回す
-        </button>
+        <IconButton icon={IconRotate} label="90 度回す" showLabel busy={actions.busy} onClick={() => void actions.rotateItem(item).then((o) => finish(o, false))} />
       </div>
       <HeightForm key={item.id} item={item} actions={actions} />
       <p className="field-hint">外しても、実物は消えません。結線図と結線は、そのまま残ります</p>
@@ -170,7 +173,7 @@ function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; 
   )
 }
 
-// 選んだもの（家具か、置いた実物）の操作。左のパネルの「選択」のタブに出す
+// 選んだもの（家具か、置いた実物）の操作。左のパネルの「詳細」に出す
 export default function PlanPanel({ graph, plan, selection, actions, onClose, panelRef, headingRef }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
@@ -181,18 +184,30 @@ export default function PlanPanel({ graph, plan, selection, actions, onClose, pa
     else setError(outcome.ok ? null : unplacedText(outcome))
   }
 
-  let heading: string
+  // 見出し：印（読み上げでは「機器」「家具」など）と名前
+  let heading: ReactNode
   let body
   if (selection.type === 'item') {
     const placed = plan.placed.find((p) => p.item.id === selection.id)
     const def = placed && graph.definitions.find((d) => d.id === placed.item.definition_id)
     if (!placed || !def) return null
-    heading = `${kindLabel(def.kind)}: ${placed.title}`
+    heading = (
+      <>
+        <KindIcon kind={def.kind} /> {placed.title}
+      </>
+    )
     body = <ItemBody placeId={graph.place.id} placed={placed} def={def} actions={actions} finish={finish} />
   } else {
     const furniture = plan.furniture.find((f) => f.id === selection.id)
     if (!furniture) return null
-    heading = `家具: ${furniture.name}`
+    heading = (
+      <>
+        <span className="kind-icon" role="img" aria-label="家具" title="家具">
+          <IconFurniture aria-hidden="true" focusable="false" />
+        </span>{' '}
+        {furniture.name}
+      </>
+    )
     body = (
       <>
         <FurnitureForm key={furniture.id} room={plan.room} furniture={furniture} actions={actions} />
@@ -215,9 +230,7 @@ export default function PlanPanel({ graph, plan, selection, actions, onClose, pa
         <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
           {heading}
         </h2>
-        <button type="button" onClick={onClose}>
-          選ぶのをやめる
-        </button>
+        <IconButton icon={IconClose} label="選ぶのをやめる" showLabel onClick={onClose} />
       </div>
       {error && (
         <p role="alert" className="error">

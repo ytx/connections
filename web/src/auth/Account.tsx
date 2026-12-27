@@ -1,44 +1,77 @@
-import { useState } from 'react'
-import type { User } from '../api/session'
+import { useEffect, useRef, useState } from 'react'
+import { deleteAccount, messageFor } from '../api/session'
+import Avatar from '../app/Avatar'
+import { codeOf } from '../app/queryClient'
+import { useBusy } from '../app/useBusy'
+import { useLeave } from '../app/useLeave'
+import { useMe } from '../app/useMe'
 
-type Props = {
-  user: User
-  busy: boolean
-  onSignOut: () => void
-  onDelete: () => void
-}
-
-export default function Account({ user, busy, onSignOut, onDelete }: Props) {
+// アカウントの中身（名前、メールアドレス、写真（読めなければ頭の 1 文字）、退会）。設定のモーダルで使う（ログアウトは、アバターのメニューにある）
+export default function Account() {
+  const user = useMe().data?.user
+  // 退会の後始末は、ログアウトと同じ（useLeave）
+  const leave = useLeave()
+  // 送信中のボタンは aria-disabled（焦点を残す。確かめの中の Esc を、確かめが受け続けられる）。二重の送信は useBusy で防ぐ
+  const sending = useBusy()
+  const busy = sending.busy || leave.isPending
+  const send = (action: () => Promise<void>) => void sending.run(() => leave.mutateAsync(action))
   const [confirming, setConfirming] = useState(false)
-  const picture = user.picture_url?.startsWith('https://') ? user.picture_url : null
+  // 確かめを開くと「やめる」へ、閉じると「退会する」へ焦点（DeleteButton と同じ）
+  const opener = useRef<HTMLButtonElement>(null)
+  const cancel = useRef<HTMLButtonElement>(null)
+  const wasConfirming = useRef(false)
+  useEffect(() => {
+    if (confirming) cancel.current?.focus()
+    else if (wasConfirming.current) opener.current?.focus()
+    wasConfirming.current = confirming
+  }, [confirming])
+
+  if (!user) return null
+  const failed = leave.error && codeOf(leave.error) !== 'UNAUTHENTICATED'
 
   return (
     <section>
+      {failed && (
+        <p role="alert" className="error">
+          {messageFor(codeOf(leave.error))}
+        </p>
+      )}
       <div className="profile">
-        {picture && <img src={picture} alt="" referrerPolicy="no-referrer" width={48} height={48} />}
+        <Avatar user={user} large />
         <div>
           <p className="name">{user.name}</p>
           <p className="small">{user.email}</p>
         </div>
       </div>
       <div className="actions">
-        <button type="button" onClick={onSignOut} disabled={busy}>
-          ログアウト
-        </button>
         {!confirming && (
-          <button type="button" className="danger-outline" onClick={() => setConfirming(true)} disabled={busy}>
+          <button
+            type="button"
+            ref={opener}
+            className="danger-outline"
+            onClick={() => !busy && setConfirming(true)}
+            aria-disabled={busy || undefined}
+          >
             退会する
           </button>
         )}
       </div>
       {confirming && (
-        <div className="confirm">
+        <div
+          className="confirm"
+          onKeyDown={(e) => {
+            // Esc は、確かめだけを閉じる（モーダルの中なら、モーダルは閉じない）
+            if (e.key !== 'Escape') return
+            e.preventDefault()
+            if (!busy) setConfirming(false)
+          }}
+        >
           <p>退会すると、登録した内容がすべて消えます。元に戻せません</p>
           <div className="actions">
-            <button type="button" className="danger" onClick={onDelete} disabled={busy}>
+            <button type="button" className="danger" onClick={() => send(deleteAccount)} aria-disabled={busy || undefined}>
               退会を確定する
             </button>
-            <button type="button" onClick={() => setConfirming(false)} disabled={busy}>
+            <button type="button" ref={cancel} onClick={() => !busy && setConfirming(false)} aria-disabled={busy || undefined}>
               やめる
             </button>
           </div>

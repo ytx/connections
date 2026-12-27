@@ -70,6 +70,7 @@ const MESSAGES: Record<string, string> = {
   DEFINITION_IN_USE: 'この定義の実物があるので、消せません',
   KIND_IN_USE: 'この定義の実物があるので、ケーブルと、ほかの種類の間では変えられません',
   PORT_TAKEN: 'そのポートは、すでにつながっています',
+  LAST_PLACE: '場所は、1 つ以上が要ります。最後の場所は消せません',
 }
 
 // 誤りのコードから、画面に出す文。サーバの message は使わない

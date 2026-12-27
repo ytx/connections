@@ -21,8 +21,15 @@ final class ItemInput
     /** 載せる結線図の誤り。形の誤りも、ほかの人の図・別の場所の図・無い図も、同じ文（あるかどうかを教えない） */
     public const DIAGRAM_MESSAGE = 'この場所の結線図を選んでください';
 
+    /** 実物を作る本文で、載せる結線図（diagram_id）と置く部屋（placement）が、両方ある・どちらも無い（body の欄） */
+    public const ONE_OF_MESSAGE = '載せる結線図（diagram_id）か、置く部屋（placement）の、どちらか 1 つを送ってください';
+    /** placement が、キーと値の組（JSON のオブジェクト）でない（placement の欄） */
+    public const PLACEMENT_MESSAGE = '部屋に置く位置を送ってください';
+
     /** 実物を置く本文の、一番上の段のキー（name と cable_length_cm は省いてもよい） */
     private const CREATE_KEYS = ['diagram_id', 'definition_id', 'name', 'x', 'y', 'cable_length_cm'];
+    /** 配置図から作る本文の、一番上の段のキー（name と cable_length_cm は省いてもよい。x、y は結線図の位置なので、送れない） */
+    private const CREATE_PLACED_KEYS = ['placement', 'definition_id', 'name', 'cable_length_cm'];
 
     /**
      * 図の位置。JSON の整数だけを受ける（1.5、"10"、1e3 は誤り。1e3 は PHP では float になる）
@@ -107,6 +114,55 @@ final class ItemInput
             throw self::invalid($e);
         }
         return ['definition_id' => $definitionId, 'name' => $name, 'x' => $x, 'y' => $y, 'diagram_id' => $diagramId];
+    }
+
+    /**
+     * 配置図から実物を作る本文（placement つき）のうち、DB を見ずに確かめられるもの。cable_length_cm は含めない。
+     * placement は PUT /items/{id}/placement の本文と同じ形で、誤りの欄の名前も同じ（room_id、x_cm、y_cm、rotation、height_cm）。
+     * ただし、部屋から外す形（{"room_id": null}）は room_id の誤り。placement の中の知らないキーと、
+     * placement がオブジェクトでないときは placement の欄。diagram_id も一緒に送ったときは body の欄（ONE_OF_MESSAGE）。
+     * 一番上の段の知らないキー（x、y を含む）は body の欄
+     *
+     * @param array<string,mixed> $body
+     * @param array<string,string> $extra 呼ぶ側が見つけた誤り（あれば一緒に投げる）
+     * @return array{definition_id:int, name:?string, placement:array{room_id:int, x_cm:int, y_cm:int, rotation:int, height_cm:?float}}
+     * @throws HttpError 422
+     */
+    public static function createPlaced(array $body, array $extra = []): array
+    {
+        $e = [];
+        $definitionId = $body['definition_id'] ?? null;
+        if (!is_int($definitionId) || $definitionId < 1) {
+            $e['definition_id'] = self::DEFINITION_MESSAGE;
+        }
+        $name = self::field($e, 'name', static fn (): ?string => self::name($body['name'] ?? null));
+        $spot = null;
+        $raw = $body['placement'] ?? null;
+        if (!is_array($raw) || ($raw !== [] && array_is_list($raw))) {
+            $e['placement'] = self::PLACEMENT_MESSAGE;
+        } else {
+            try {
+                $spot = PlacementInput::placement($raw);
+                if ($spot === null) {
+                    $e['room_id'] = PlacementInput::ROOM_MESSAGE;
+                }
+            } catch (HttpError $ex) {
+                foreach ($ex->fields as $key => $message) {
+                    $e[$key === 'body' ? 'placement' : $key] = $message;
+                }
+            }
+        }
+        $keys = array_map('strval', array_keys($body));
+        if (in_array('diagram_id', $keys, true)) {
+            $e['body'] = self::ONE_OF_MESSAGE;
+        } elseif (array_diff($keys, self::CREATE_PLACED_KEYS) !== []) {
+            $e['body'] = ConnectionController::UNKNOWN_KEY_MESSAGE;
+        }
+        $e += $extra;
+        if ($e !== [] || !is_int($definitionId) || $spot === null) {
+            throw self::invalid($e);
+        }
+        return ['definition_id' => $definitionId, 'name' => $name, 'placement' => $spot];
     }
 
     /** @param array<string,string> $fields */

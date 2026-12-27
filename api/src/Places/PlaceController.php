@@ -17,6 +17,8 @@ use App\Http\Response;
  */
 final class PlaceController
 {
+    public const LAST_PLACE_MESSAGE = '場所は、1 つ以上が要ります。最後の場所は消せません';
+
     public function __construct(
         private readonly Places $places,
         private readonly AuthController $auth,
@@ -59,7 +61,12 @@ final class PlaceController
     {
         $viewerId = $this->viewer($request);
         $row = $this->owned(Ids::path($id), $viewerId);
-        if (!$this->places->delete($row['id'], $viewerId)) {
+        try {
+            $deleted = $this->places->delete($row['id'], $viewerId);
+        } catch (LastPlace) {
+            throw new HttpError(409, 'LAST_PLACE', self::LAST_PLACE_MESSAGE);
+        }
+        if (!$deleted) {
             throw self::notFound();
         }
         return Response::json(['ok' => true]);
