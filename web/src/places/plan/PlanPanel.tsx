@@ -193,6 +193,7 @@ function pickCable(onSelect: ((s: PlanSelection) => void) | undefined) {
 
 type BodyProps = { graph: Graph; room: Room; actions: PlanActions; finish: (o: Outcome, close: boolean) => void; onSelect?: (s: PlanSelection) => void }
 
+// 置いてある実物の、名前の欄より下（名前の欄は PlanPanel が、置いてある・無いの枝の外に出す）
 function ItemBody({ graph, room, placed, def, actions, finish, onSelect }: BodyProps & { placed: PlacedItem; def: GraphDefinition }) {
   const { item } = placed
   const placeId = graph.place.id
@@ -201,8 +202,6 @@ function ItemBody({ graph, room, placed, def, actions, finish, onSelect }: BodyP
   const { links, free } = itemLinks(graph, item.id)
   return (
     <>
-      {/* 名前（結線図の「詳細」と同じ欄。同じ定義から置いた実物を見分ける） */}
-      <ItemForm key={item.id} item={item} definition={def} withName actions={actions} />
       {size === null ? (
         <>
           <p>大きさの登録がありません</p>
@@ -232,7 +231,7 @@ function ItemBody({ graph, room, placed, def, actions, finish, onSelect }: BodyP
   )
 }
 
-// この部屋に無い機器・アダプタ（ほかの部屋にある、どこにも置いていない）。名前の欄、定義を見る、つながり、
+// この部屋に無い機器・アダプタ（ほかの部屋にある、どこにも置いていない）。名前の欄より下：定義を見る、つながり、
 // 「この部屋へ移す」（ほかの部屋）か「この部屋に置く」。どちらも、この部屋の真ん中に置き、選んだまま（図の箱も選ばれる）
 function OffRoomBody({ graph, room, item, def, actions, finish, onSelect }: BodyProps & { item: Item; def: GraphDefinition }) {
   const id = useId()
@@ -240,7 +239,7 @@ function OffRoomBody({ graph, room, item, def, actions, finish, onSelect }: Body
   const roomName = item.room_id === null || item.room_id === room.id ? null : (graph.rooms.find((r) => r.id === item.room_id)?.name ?? null)
   const place = () => void actions.placeItem(item.id).then((o) => finish(o, false))
   return (
-    <ItemDetail item={item} definition={def} actions={actions} links={links} free={free} linkExtra={(link) => whereText(graph, room, item, link)} {...pickCable(onSelect)}>
+    <ItemDetail form={false} item={item} definition={def} actions={actions} links={links} free={free} linkExtra={(link) => whereText(graph, room, item, link)} {...pickCable(onSelect)}>
       {roomName !== null ? (
         // 説明は、ボタンの上（「部屋から外す」と同じ並べ方）
         <div className="take-off">
@@ -275,11 +274,19 @@ function CableBody({ graph, whole, item, def, actions }: { graph: Graph; whole: 
   }
   const line = allLines(graph).find((l) => l.cableItemId === item.id)
   const link = whole.links.find((l) => l.cableItemId === item.id)
-  const connected = graph.connections.some((c) => c.a.item_id === item.id || c.b.item_id === item.id)
+  // 線にならないケーブルの両端：片方だけつながっていれば、その相手と「（つながっていません）」。どこにもなければ「つながっていません」
+  const ends = graph.connections.flatMap((c) => (c.a.item_id === item.id ? [c.b.item_id] : c.b.item_id === item.id ? [c.a.item_id] : []))
+  const endsText = line
+    ? `${titleOf(line.from.item_id)} — ${titleOf(line.to.item_id)}`
+    : ends.length === 0
+      ? 'つながっていません'
+      : ends.length === 1
+        ? `${titleOf(ends[0])} — （つながっていません）`
+        : null
   return (
     <>
       <ItemForm key={item.id} item={item} definition={def} withName={false} actions={actions} />
-      {line ? <p>{`${titleOf(line.from.item_id)} — ${titleOf(line.to.item_id)}`}</p> : !connected && <p>つながっていません</p>}
+      {endsText !== null && <p>{endsText}</p>}
       {link ? (
         <>
           <p>{distanceText(link.distance_cm)}</p>
@@ -334,10 +341,13 @@ export default function PlanPanel({ graph, plan, whole = plan, selection, action
     body =
       def.kind === 'cable' ? (
         <CableBody graph={graph} whole={whole} item={item} def={def} actions={actions} />
-      ) : placed ? (
-        <ItemBody {...props} placed={placed} def={def} />
       ) : (
-        <OffRoomBody {...props} item={item} def={def} />
+        <>
+          {/* 名前（結線図の「詳細」と同じ欄）。置いてある・無いの枝の外の、同じ位置・同じ key に置く
+              （部屋に無い実物を置いた・移した後も、書きかけが残る）。分けるのは、その下だけ */}
+          <ItemForm key={item.id} item={item} definition={def} withName actions={actions} />
+          {placed ? <ItemBody {...props} placed={placed} def={def} /> : <OffRoomBody {...props} item={item} def={def} />}
+        </>
       )
   } else {
     const furniture = plan.furniture.find((f) => f.id === selection.id)

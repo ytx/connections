@@ -213,6 +213,18 @@ describe('planRows', () => {
     })
   })
 
+  test('長さの分からないケーブルは、文の後ろに「、長さの指定なし」', () => {
+    const unknown = {
+      ...graph,
+      definitions: graph.definitions.map((d) => (d.kind === 'cable' ? { ...d, cable_length_cm: null } : d)),
+    }
+    expect(planRows(unknown, toPlan(unknown, 1), 1).find((r) => r.itemId === 5)).toMatchObject({
+      title: 'HDMI ケーブル',
+      note: 'PC — モニター、直線 216.3 cm、長さの指定なし',
+      warning: null,
+    })
+  })
+
   test('この部屋に線が無いケーブル（片方が別の部屋、つながっていない）は「この部屋に線がありません」。ボタンはいつも無い', () => {
     expect(byId(6)).toMatchObject({ shown: false, note: 'この部屋に線がありません', warning: null, action: null })
     expect(byId(7)).toMatchObject({ shown: false, note: 'この部屋に線がありません', warning: null, action: null })

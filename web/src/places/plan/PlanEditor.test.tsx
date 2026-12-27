@@ -819,6 +819,39 @@ describe('PlanEditor', () => {
       expect(selectedPanel().getByRole('heading', { name: '機器 古いモニター' })).toBeInTheDocument()
     })
 
+    test('部屋に無い実物の名前を書きかけたまま、一覧のその行の「この部屋に置く」→ 書きかけは残り、図の箱も選ばれる', async () => {
+      listServer()
+      const r = renderAt('/places/1/plan/4')
+      await screen.findByRole('region', { name: '配置図' })
+      await openTab(r, '一覧')
+      await r.user.click(listTab().getByRole('button', { name: /^機器 古いモニター/ }))
+      await selectedPanel().findByRole('heading', { name: '機器 古いモニター' })
+      await r.user.clear(selectedPanel().getByLabelText('名前'))
+      await r.user.type(selectedPanel().getByLabelText('名前'), '書きかけ')
+      await r.user.click(listTab().getByRole('button', { name: '古いモニターをこの部屋に置く' }))
+      await waitFor(() => expect(nodeOf(r.container, 'item-6')).toHaveClass('selected'))
+      expect(selectedPanel().getByRole('button', { name: '部屋から外す' })).toBeInTheDocument()
+      expect(selectedPanel().getByLabelText('名前')).toHaveValue('書きかけ')
+    })
+
+    test.each([['この部屋に置く', '古いモニター', 6], ['この部屋へ移す', '予備の PC', 3]] as const)(
+      '部屋に無い実物の名前を書きかけたまま、詳細の「%s」→ 書きかけは残る',
+      async (button, title, id) => {
+        listServer()
+        const r = renderAt('/places/1/plan/4')
+        await screen.findByRole('region', { name: '配置図' })
+        await openTab(r, '一覧')
+        await r.user.click(listTab().getByRole('button', { name: new RegExp(`^機器 ${title}`) }))
+        await selectedPanel().findByRole('heading', { name: `機器 ${title}` })
+        await r.user.clear(selectedPanel().getByLabelText('名前'))
+        await r.user.type(selectedPanel().getByLabelText('名前'), '書きかけ')
+        await r.user.click(selectedPanel().getByRole('button', { name: button }))
+        await waitFor(() => expect(nodeOf(r.container, `item-${id}`)).toHaveClass('selected'))
+        expect(selectedPanel().getByRole('button', { name: '部屋から外す' })).toBeInTheDocument()
+        expect(selectedPanel().getByLabelText('名前')).toHaveValue('書きかけ')
+      },
+    )
+
     test('ケーブルの行を選ぶと、詳細に、名前、長さの欄、両端、距離、短いときの警告、「定義を見る」「結線図で開く」。図の線に印。「実物を消す」と結線の操作は無い', async () => {
       listServer()
       const r = renderAt('/places/1/plan/4')

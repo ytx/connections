@@ -354,6 +354,34 @@ describe('PlanPanel：つながり', () => {
     expect(screen.queryByRole('region', { name: 'つながり' })).not.toBeInTheDocument()
   })
 
+  test('ケーブルの詳細：片方だけつながったケーブルは「（実物）— （つながっていません）」', async () => {
+    stubApi({
+      'GET /api/places/1/graph': () =>
+        json(
+          graphOf({
+            rooms: [roomOf({ id: 4 })],
+            definitions: [graphDefinitionOf(), cableDefinition()],
+            items: [itemOf({ id: 1, name: 'PC', room_id: 4, plan_x_cm: 100, plan_y_cm: 80 }), itemOf({ id: 4, definition_id: 3 })],
+            connections: [connectionOf({ id: 1, a: { item_id: 1, port_id: 11 }, b: { item_id: 4, port_id: 31 } })],
+          }),
+        ),
+    })
+    renderPicking({ type: 'item', id: 4 })
+    expect(await screen.findByRole('heading', { name: 'ケーブル HDMI ケーブル（150 cm）' })).toBeInTheDocument()
+    expect(screen.getByText('PC — （つながっていません）')).toBeInTheDocument()
+    expect(screen.getByText('この部屋に線がありません')).toBeInTheDocument()
+  })
+
+  test('ケーブルの詳細：どこにもつながっていないケーブルは「つながっていません」', async () => {
+    stubApi({
+      'GET /api/places/1/graph': () =>
+        json(graphOf({ rooms: [roomOf({ id: 4 })], definitions: [graphDefinitionOf(), cableDefinition()], items: [itemOf({ id: 4, definition_id: 3 })], connections: [] })),
+    })
+    renderPicking({ type: 'item', id: 4 })
+    expect(await screen.findByRole('heading', { name: 'ケーブル HDMI ケーブル（150 cm）' })).toBeInTheDocument()
+    expect(screen.getByText('つながっていません')).toBeInTheDocument()
+  })
+
   test('家具の詳細には出さない', async () => {
     linkServer()
     renderPanel({ type: 'furniture', id: 8 })

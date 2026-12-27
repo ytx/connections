@@ -24,15 +24,17 @@ type Props = {
   children?: ReactNode
   // 「実物を消す」（渡さなければ出さない。配置図では実物を消さない）
   remove?: { confirmText: string; onConfirm: () => void }
+  // 名前の欄を出すか（既定は出す）。配置図は、置いてある・無いの枝の外に名前の欄を出すので、出さない
+  form?: boolean
 }
 
 // 実物の詳細の、図によらない部分（結線図の箱・箱の無い実物、配置図の部屋に無い実物で共通）：
 // 名前の欄、「定義を見る」、つながり、図ごとの操作（children）、実物を消す。
 // 名前の欄は、いつも同じ位置・同じ key に置く（詳細の中で枝が替わっても、例えば載せた・置いた後も、書きかけが残る）
-export default function ItemDetail({ item, definition, actions, onDraft, links, free, linkNote, linkExtra, onPick, canPick, children, remove }: Props) {
+export default function ItemDetail({ item, definition, actions, onDraft, links, free, linkNote, linkExtra, onPick, canPick, children, remove, form = true }: Props) {
   return (
     <>
-      <ItemForm key={item.id} item={item} definition={definition} withName actions={actions} onDraft={onDraft} />
+      {form && <ItemForm key={item.id} item={item} definition={definition} withName actions={actions} onDraft={onDraft} />}
       <div className="actions">
         <ModalLink to={{ kind: 'def', id: definition.id }} className="button-link">
           定義を見る

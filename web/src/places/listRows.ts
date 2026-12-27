@@ -117,7 +117,10 @@ export function planRows(graph: Graph, plan: Plan, roomId: number): ListRow[] {
         kind: d.kind,
         title: cableLabel(item, d),
         shown: link !== undefined,
-        note: link ? `${titleOf(link.fromItemId)} — ${titleOf(link.toItemId)}、${distanceText(link.distance_cm)}` : NO_LINE_NOTE,
+        // 長さの分からないケーブル（名前にも長さが入らない）は、そのことを添える
+        note: link
+          ? `${titleOf(link.fromItemId)} — ${titleOf(link.toItemId)}、${distanceText(link.distance_cm)}${link.length_cm === null ? '、長さの指定なし' : ''}`
+          : NO_LINE_NOTE,
         warning,
         action: null,
       })
