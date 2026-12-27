@@ -3,12 +3,14 @@ import ModalLink from '../../app/ModalLink'
 import KindIcon from '../../definitions/KindIcon'
 import IconButton from '../../ui/IconButton'
 import { IconClose, IconDelete } from '../../ui/icons'
+import { itemLinks, type ItemLink } from '../links'
 import type { Graph, SwapWith } from '../types'
+import LinkList from '../workspace/LinkList'
 import CableChooser from './CableChooser'
 import DeleteButton from './DeleteButton'
 import ItemForm from './ItemForm'
 import { lineText } from './labels'
-import type { Box, Line, Selection } from './model'
+import { stubKey, type Box, type Line, type Selection, type Stub } from './model'
 import { cableMidpoint } from './placement'
 import { unplacedText, type DiagramActions, type Outcome } from './useDiagramActions'
 
@@ -16,9 +18,13 @@ type Props = {
   graph: Graph
   boxes: Box[]
   lines: Line[]
+  // 相手がこの図に無い線の印（「つながり」の行から選ぶ）。boxes、lines と同じく、種類で絞った後のもの
+  stubs: Stub[]
   selection: Selection
   actions: DiagramActions
   onClose: () => void
+  // 選び直す（「つながり」の行を押した。Editor が、一覧から選ぶのと同じ道を渡す）
+  onSelect: (selection: Selection) => void
   // 実物のフォームに書きかけがあるか（入力のたびに来る）
   onDraft?: (dirty: boolean) => void
   panelRef?: Ref<HTMLElement>
@@ -28,7 +34,7 @@ type Props = {
 
 // 選んだもの（箱、ケーブルの線、直接の線）の操作。左のパネルの「詳細」の中に出す。
 // 箱は「この図から外す」（実物は残る）と「実物を消す」（すべての図から消える）を、別のボタンにする
-export default function SelectionPanel({ graph, boxes, lines, selection, actions, onClose, onDraft, panelRef, headingRef }: Props) {
+export default function SelectionPanel({ graph, boxes, lines, stubs, selection, actions, onClose, onSelect, onDraft, panelRef, headingRef }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
   // ケーブルを選ぶ一覧を開いているか（ケーブルの線では「替える」、直接の線では「はさむ」）
@@ -52,6 +58,14 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
   let body = null
   if (box && item && definition) {
     const count = box.ports.filter((p) => p.connectionId !== null).length
+    const { links, free } = itemLinks(graph, item.id)
+    // 行から選ぶもの：いまの図に見えている線、無ければ、この箱の端子の印。どちらも見えていなければ（種類で絞っている）、選べない
+    const target = (link: ItemLink): Selection | null => {
+      if (lines.some((l) => l.key === link.key)) return { type: 'line', key: link.key }
+      const key = stubKey(item.id, link.portId)
+      return stubs.some((s) => s.key === key) ? { type: 'stub', key } : null
+    }
+    const onBoard = (itemId: number) => boxes.some((b) => b.itemId === itemId)
     heading = (
       <>
         <KindIcon kind={box.kind} /> {box.title}
@@ -65,6 +79,16 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
             定義を見る
           </ModalLink>
         </div>
+        <LinkList
+          links={links}
+          free={free}
+          note={(link) => (onBoard(link.other.itemId) ? null : '（この図に無い）')}
+          canPick={(link) => target(link) !== null}
+          onPick={(link) => {
+            const next = target(link)
+            if (next) onSelect(next)
+          }}
+        />
         {/* 説明は、ボタンの上（配置図の「部屋から外す」と同じ並べ方。狭い画面でも、ボタンと一緒に目に入る） */}
         <div className="take-off">
           <p id={`${id}-take-off`} className="field-hint">

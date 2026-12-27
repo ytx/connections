@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import { failure, json, signedIn, stubApi } from '../../test/definitions'
 import { PlanHarness } from '../../test/plan'
-import { furnitureOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, roomOf } from '../../test/places'
+import { cableDefinition, connectionOf, furnitureOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, roomOf } from '../../test/places'
 import { renderWithProviders } from '../../test/render'
 import type { Item } from '../types'
 import PlanPanel from './PlanPanel'
@@ -254,5 +254,66 @@ describe('PlanPanel（家具）', () => {
     const r = renderPanel({ type: 'item', id: 1 })
     await r.user.click(await screen.findByRole('button', { name: '90 度回す' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('部屋の外に出ます')
+  })
+})
+
+describe('PlanPanel：つながり', () => {
+  // 書斎（部屋 4）に PC（1、(100, 80)）とモニター（2、(300, 200)）。予備の PC（3）は寝室（部屋 5）、モニター（6）は置いていない。
+  // PC の HDMI 出力 — ケーブル 4（150 cm）— モニターの HDMI 入力。PC の LAN — 予備の PC の LAN。モニターの USB-C — モニター 6 の USB-C
+  function linkServer(cableCm: number | null = null) {
+    const graph = graphOf({
+      rooms: [roomOf({ id: 4 }), roomOf({ id: 5, name: '寝室' })],
+      furniture: [furnitureOf({ id: 8, room_id: 4 })],
+      definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()],
+      items: [
+        itemOf({ id: 1, name: 'PC', room_id: 4, plan_x_cm: 100, plan_y_cm: 80 }),
+        itemOf({ id: 2, definition_id: 2, name: 'モニター', room_id: 4, plan_x_cm: 300, plan_y_cm: 200 }),
+        itemOf({ id: 3, name: '予備の PC', room_id: 5, plan_x_cm: 10, plan_y_cm: 10 }),
+        itemOf({ id: 4, definition_id: 3, cable_length_cm: cableCm }),
+        itemOf({ id: 6, definition_id: 2, name: '古いモニター' }),
+      ],
+      connections: [
+        connectionOf({ id: 1, a: { item_id: 1, port_id: 11 }, b: { item_id: 4, port_id: 31 } }),
+        connectionOf({ id: 2, a: { item_id: 4, port_id: 32 }, b: { item_id: 2, port_id: 21 } }),
+        connectionOf({ id: 3, a: { item_id: 1, port_id: 12 }, b: { item_id: 3, port_id: 12 } }),
+        connectionOf({ id: 5, a: { item_id: 2, port_id: 22 }, b: { item_id: 6, port_id: 22 } }),
+      ],
+    })
+    stubApi({ 'GET /api/places/1/graph': () => json(graph) })
+  }
+  const linksOf = async () => within(await screen.findByRole('region', { name: 'つながり' }))
+
+  test('相手がこの部屋に置いてあれば距離。ケーブルが短ければ警告。別の部屋なら部屋の名前。ボタンにはならない', async () => {
+    linkServer()
+    renderPanel({ type: 'item', id: 1 })
+    const links = await linksOf()
+    const rows = links.getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('HDMI 出力 → モニター — HDMI 入力')
+    expect(rows[0]).toHaveTextContent('HDMI ケーブル（150 cm）')
+    // (100, 80) と (300, 200) の直線 233.2 cm。ケーブルは 150 cm
+    expect(rows[0]).toHaveTextContent('直線 233.2 cm')
+    expect(within(rows[0]).getByText('足りないかもしれません').closest('.line-warning')).not.toBeNull()
+    expect(rows[1]).toHaveTextContent('LAN → 予備の PC — LAN')
+    expect(rows[1]).toHaveTextContent('寝室に置いてあります')
+    expect(rows[1]).not.toHaveTextContent('直線')
+    expect(links.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  test('長さが足りるケーブルには警告を出さない。置いていない相手は「置いていません」', async () => {
+    linkServer(300)
+    renderPanel({ type: 'item', id: 2 })
+    const rows = (await linksOf()).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('HDMI 入力 → PC — HDMI 出力')
+    expect(rows[0]).toHaveTextContent('直線 233.2 cm')
+    expect(rows[0]).not.toHaveTextContent('足りないかもしれません')
+    expect(rows[1]).toHaveTextContent('USB-C → 古いモニター — USB-C')
+    expect(rows[1]).toHaveTextContent('置いていません')
+  })
+
+  test('家具の詳細には出さない', async () => {
+    linkServer()
+    renderPanel({ type: 'furniture', id: 8 })
+    await screen.findByRole('heading', { name: '家具 机' })
+    expect(screen.queryByRole('region', { name: 'つながり' })).not.toBeInTheDocument()
   })
 })

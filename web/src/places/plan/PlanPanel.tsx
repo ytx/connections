@@ -5,9 +5,11 @@ import KindIcon from '../../definitions/KindIcon'
 import IconButton from '../../ui/IconButton'
 import { IconClose, IconFurniture, IconRotate } from '../../ui/icons'
 import DeleteButton from '../diagram/DeleteButton'
+import { distanceText } from '../diagram/labels'
+import { itemLinks, type ItemLink } from '../links'
 import { usePlacePaths } from '../placePaths'
 import { unplacedText, type Outcome } from '../outcome'
-import type { Furniture, Graph, GraphDefinition, Item } from '../types'
+import type { Furniture, Graph, GraphDefinition, Item, Room } from '../types'
 import type { PlanSelection } from './Plan'
 import ItemForm from '../diagram/ItemForm'
 import FurnitureForm from './FurnitureForm'
@@ -15,6 +17,8 @@ import { HEIGHT_MESSAGE, MAX_HEIGHT, parseHeight } from './height'
 import { useDraft } from './useDraft'
 import { MARK_CM, carried, type Plan, type PlacedItem } from './planModel'
 import type { PlanActions } from './usePlanActions'
+import LinkList from '../workspace/LinkList'
+import { SHORT_TEXT, distanceCm, isShort } from './lengths'
 
 type Props = {
   graph: Graph
@@ -137,10 +141,41 @@ function RotateFurniture({ furniture, plan, actions }: { furniture: Furniture; p
   )
 }
 
-function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; placed: PlacedItem; def: GraphDefinition; actions: PlanActions; finish: (o: Outcome, close: boolean) => void }) {
+// 実物の「つながり」に添える、相手の居場所。この部屋に置いてあれば直線の距離（ケーブルが短ければ警告）、
+// 別の部屋なら部屋の名前、置いていなければ「置いていません」。相手がケーブル（片側だけつながったもの）なら、何も添えない（部屋に置けない）。
+// 種類で絞る前の graph から作る（plan.links は、絞ると減るため）
+function whereText(graph: Graph, room: Room, item: Item, link: ItemLink): ReactNode {
+  const definitions = new Map(graph.definitions.map((d) => [d.id, d]))
+  const other = graph.items.find((i) => i.id === link.other.itemId)
+  const otherDef = other && definitions.get(other.definition_id)
+  if (!other || !otherDef || otherDef.kind === 'cable') return null
+  if (other.room_id === room.id && other.plan_x_cm !== null && other.plan_y_cm !== null) {
+    const distance = distanceCm(item, other)
+    const cable = link.cable && graph.items.find((i) => i.id === link.cable?.itemId)
+    const cableDef = cable && definitions.get(cable.definition_id)
+    const length = cable && cableDef ? (cable.cable_length_cm ?? cableDef.cable_length_cm) : null
+    return (
+      <>
+        <span className="small">{distanceText(distance)}</span>
+        {isShort(length, distance) && (
+          <span className="line-warning">
+            <span aria-hidden="true">⚠ </span>
+            {SHORT_TEXT}
+          </span>
+        )}
+      </>
+    )
+  }
+  const roomName = other.room_id === null ? null : (graph.rooms.find((r) => r.id === other.room_id)?.name ?? null)
+  return <span className="small">{roomName === null ? '置いていません' : `${roomName}に置いてあります`}</span>
+}
+
+function ItemBody({ graph, room, placed, def, actions, finish }: { graph: Graph; room: Room; placed: PlacedItem; def: GraphDefinition; actions: PlanActions; finish: (o: Outcome, close: boolean) => void }) {
   const { item } = placed
+  const placeId = graph.place.id
   const size = sizeText(def)
   const paths = usePlacePaths()
+  const { links, free } = itemLinks(graph, item.id)
   return (
     <>
       {/* 名前（結線図の「詳細」と同じ欄。同じ定義から置いた実物を見分ける） */}
@@ -160,6 +195,8 @@ function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; 
         <IconButton icon={IconRotate} label="90 度回す" showLabel busy={actions.busy} onClick={() => void actions.rotateItem(item).then((o) => finish(o, false))} />
       </div>
       <HeightForm key={item.id} item={item} actions={actions} />
+      {/* 文だけ（行から選ぶ道は、配置図の一覧を作り替えるときに足す） */}
+      <LinkList links={links} free={free} extra={(link) => whereText(graph, room, item, link)} />
       <p className="field-hint">外しても、実物は消えません。結線図と結線は、そのまま残ります</p>
       <div className="actions">
         <button type="button" aria-disabled={actions.busy} onClick={() => void actions.unplaceItem(item.id).then((o) => finish(o, true))}>
@@ -196,7 +233,7 @@ export default function PlanPanel({ graph, plan, selection, actions, onClose, pa
         <KindIcon kind={def.kind} /> {placed.title}
       </>
     )
-    body = <ItemBody placeId={graph.place.id} placed={placed} def={def} actions={actions} finish={finish} />
+    body = <ItemBody graph={graph} room={plan.room} placed={placed} def={def} actions={actions} finish={finish} />
   } else {
     const furniture = plan.furniture.find((f) => f.id === selection.id)
     if (!furniture) return null

@@ -158,6 +158,9 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
           selection={current}
           actions={actions}
           onClose={selected.close}
+          // 「つながり」の行から選ぶ。押した行は、詳細が選んだ線・印に替わって無くなるので、
+          // 広い画面でも、選んだものの見出しへフォーカスを移す（chooseFromList は、行にフォーカスを残す）
+          onSelect={selected.choose}
           onDraft={onDraft}
           headingRef={selected.headingRef}
           paneRef={selected.paneRef}

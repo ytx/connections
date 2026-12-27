@@ -2759,6 +2759,29 @@ input[type='checkbox'] {
   margin: 0 0 0.25rem;
 }
 
+/* 実物の詳細の「つながり」（設計書 5.15）。文は切らずに折り返す（幅 240 px でも読める）。
+   ボタンにならない行も、ボタンの行と同じ所から文を始める */
+.link-list {
+  margin-top: 0.75rem;
+}
+
+.link-list > .small {
+  margin: 0.25rem 0 0;
+}
+
+.link-rows li {
+  flex-wrap: nowrap;
+  padding: 0.125rem 0;
+}
+
+.link-rows li > .link-text {
+  padding: 0.25rem 0.5rem;
+}
+
+.link-main {
+  overflow-wrap: anywhere;
+}
+
 /* 結線図の「足す」の、この図に無い実物と、部屋の実物をまとめて載せる */
 .off-diagram-rooms {
   margin-top: 0.75rem;

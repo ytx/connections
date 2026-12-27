@@ -18,6 +18,8 @@ type Props = {
   selection: Selection | null
   actions: DiagramActions
   onClose: () => void
+  // 選び直す（詳細の「つながり」の行。Editor が、一覧から選ぶのと同じ道を渡す）
+  onSelect: (selection: Selection) => void
   // 実物のフォームに書きかけがあるか（入力のたびに来る。Editor が、つないだ線を選ぶかを決めるのに使う）
   onDraft?: (dirty: boolean) => void
   // 選んだものの見出し、選んだものの欄、何も選んでいないときの文（Editor がフォーカスを移す先）
@@ -64,9 +66,11 @@ export default function DiagramSelectionTab(props: Props) {
           graph={graph}
           boxes={boxes}
           lines={lines}
+          stubs={stubs}
           selection={selection}
           actions={actions}
           onClose={props.onClose}
+          onSelect={props.onSelect}
           onDraft={props.onDraft}
           panelRef={paneRef}
           headingRef={headingRef}

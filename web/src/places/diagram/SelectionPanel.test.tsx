@@ -2,9 +2,10 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import { failure, json, stubApi, summaryOf } from '../../test/definitions'
 import { renderWithActions } from '../../test/diagram'
-import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition } from '../../test/places'
+import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, onDiagram } from '../../test/places'
+import type { Family } from '../families'
 import type { Graph } from '../types'
-import { toDiagram, type Selection } from './model'
+import { narrow, toDiagram, type Selection } from './model'
 import SelectionPanel from './SelectionPanel'
 
 // 1 PC、2 モニター、3 予備の PC、4 ケーブル（1 と 2 のあいだ。線 k4）、5 と 6 は空いているケーブル（箱）。
@@ -28,15 +29,21 @@ const graph = graphOf({
 const ok = () => json({ ok: true })
 const itemBody = (body: unknown) => json({ item: { ...itemOf(), ...(body as object) } })
 
-function renderPanel(selection: Selection, handlers: Record<string, (body: unknown) => Response | Promise<Response>> = {}, g: Graph = graph) {
+function renderPanel(
+  selection: Selection,
+  handlers: Record<string, (body: unknown) => Response | Promise<Response>> = {},
+  g: Graph = graph,
+  only: Family | null = null,
+) {
   const calls = stubApi({ 'GET /api/definitions': () => json({ definitions: [] }), ...handlers })
   const onClose = vi.fn()
-  const { boxes, lines } = toDiagram(g, 1)
+  const onSelect = vi.fn()
+  const { boxes, lines, stubs } = narrow(toDiagram(g, 1), only)
   const r = renderWithActions(g, (actions) => (
-    <SelectionPanel graph={g} boxes={boxes} lines={lines} selection={selection} actions={actions} onClose={onClose} />
+    <SelectionPanel graph={g} boxes={boxes} lines={lines} stubs={stubs} selection={selection} actions={actions} onClose={onClose} onSelect={onSelect} />
   ))
   const sent = (key: string) => calls.filter((c) => c.key === key)
-  return { ...r, calls, sent, onClose }
+  return { ...r, calls, sent, onClose, onSelect }
 }
 
 describe('SelectionPanel：箱', () => {
@@ -64,7 +71,7 @@ describe('SelectionPanel：箱', () => {
     const panel = screen.getByRole('region', { name: '選んだもの' })
     // 見出しは、種類の印（読み上げでは「機器」）と名前
     expect(within(panel).getByRole('heading', { name: '機器 メーカー PC-1 パソコン' })).toHaveTextContent('メーカー PC-1 パソコン')
-    expect(within(within(panel).getByRole('heading')).getByRole('img', { name: '機器' })).toBeInTheDocument()
+    expect(within(within(panel).getByRole('heading', { level: 2 })).getByRole('img', { name: '機器' })).toBeInTheDocument()
     expect(within(panel).queryByRole('textbox', { name: '長さ（cm）' })).not.toBeInTheDocument()
     await r.user.type(within(panel).getByRole('textbox', { name: '名前' }), '書斎の PC')
     await r.user.click(within(panel).getByRole('button', { name: '保存する' }))
@@ -335,5 +342,58 @@ describe('SelectionPanel：直接の線', () => {
     const r = renderPanel({ type: 'line', key: 'c3' })
     await r.user.click(screen.getByRole('button', { name: '選ぶのをやめる' }))
     expect(r.onClose).toHaveBeenCalled()
+  })
+})
+
+describe('SelectionPanel：つながり', () => {
+  // 予備の PC（3）だけ、図に載っていない。モニター（2）は、HDMI 入力がケーブル 4 で PC へ（線 k4）、USB-C が予備の PC へ（印 s2-22）
+  const partial: Graph = { ...graph, diagram_items: [onDiagram(1), onDiagram(2, 300), onDiagram(4, 150), onDiagram(5, 0, 300), onDiagram(6, 300, 300)] }
+  const linksOf = () => screen.getByRole('region', { name: 'つながり' })
+
+  test('箱を選ぶと「つながり」が出る。「定義を見る」の下、「この図から外す」の上', () => {
+    renderPanel({ type: 'item', itemId: 2 }, {}, partial)
+    const section = linksOf()
+    const rows = within(section).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('HDMI 入力 → メーカー PC-1 パソコン — HDMI 出力')
+    expect(rows[0]).toHaveTextContent('HDMI ケーブル（150 cm）')
+    expect(rows[0]).not.toHaveTextContent('（この図に無い）')
+    expect(rows[1]).toHaveTextContent('USB-C → 予備の PC — LAN')
+    expect(rows[1]).toHaveTextContent('（この図に無い）')
+    const def = screen.getByRole('link', { name: '定義を見る' })
+    const takeOff = screen.getByRole('button', { name: 'この図から外す' })
+    expect(def.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(section.compareDocumentPosition(takeOff) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  test('行を押すと、その線が選ばれる。相手がこの図に無い行は、相手の印が選ばれる', async () => {
+    const r = renderPanel({ type: 'item', itemId: 2 }, {}, partial)
+    await r.user.click(within(linksOf()).getByRole('button', { name: 'HDMI 入力のつながりを選ぶ: メーカー PC-1 パソコン' }))
+    expect(r.onSelect).toHaveBeenLastCalledWith({ type: 'line', key: 'k4' })
+    await r.user.click(within(linksOf()).getByRole('button', { name: 'USB-Cのつながりを選ぶ: 予備の PC' }))
+    expect(r.onSelect).toHaveBeenLastCalledWith({ type: 'stub', key: 's2-22' })
+  })
+
+  test('種類で絞って、線も印も見えていない行は、ボタンにならない（文は出る）', () => {
+    // ネットワークで絞る：ケーブルの線 k4（HDMI）は見えない。予備の PC への印（LAN と USB-C）は見える
+    renderPanel({ type: 'item', itemId: 2 }, {}, partial, 'network')
+    const section = linksOf()
+    expect(within(section).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['USB-Cのつながりを選ぶ: 予備の PC'])
+    expect(within(section).getAllByRole('listitem')[0]).toHaveTextContent('HDMI 入力 → メーカー PC-1 パソコン — HDMI 出力')
+  })
+
+  test('つながりの無い実物は「つながっていません」と空きの数。片側だけつながったケーブルの箱にも出る', () => {
+    const { unmount } = renderPanel({ type: 'item', itemId: 5 })
+    expect(within(linksOf()).getByText('つながっていません')).toBeInTheDocument()
+    expect(within(linksOf()).getByText('空き 2')).toBeInTheDocument()
+    unmount()
+    const oneSided: Graph = { ...graph, connections: [connectionOf({ id: 7, a: { item_id: 1, port_id: 12 }, b: { item_id: 5, port_id: 31 } })] }
+    renderPanel({ type: 'item', itemId: 5 }, {}, oneSided)
+    expect(within(linksOf()).getAllByRole('listitem')[0]).toHaveTextContent('端 1 → メーカー PC-1 パソコン — LAN')
+    expect(within(linksOf()).getByText('空き 1')).toBeInTheDocument()
+  })
+
+  test('線の詳細には出さない', () => {
+    renderPanel({ type: 'line', key: 'k4' })
+    expect(screen.queryByRole('region', { name: 'つながり' })).not.toBeInTheDocument()
   })
 })

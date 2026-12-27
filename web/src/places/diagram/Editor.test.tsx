@@ -278,6 +278,16 @@ describe('Editor（結線図の、左のパネル）', () => {
     expect(within(detail()).getByRole('textbox', { name: '名前' })).not.toHaveValue('書きかけ')
   })
 
+  test('詳細の「つながり」の行を押すと、その線を選ぶ。押した行は無くなるので、焦点は選んだ線の見出しへ', async () => {
+    const r = renderEditor({}, cableGraph, { start: cableGraph })
+    await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
+    const links = within(detail()).getByRole('region', { name: 'つながり' })
+    await r.user.click(within(links).getByRole('button', { name: 'HDMI 出力のつながりを選ぶ: メーカー MON-27 モニター' }))
+    expect(screen.getByText('選択 {"type":"line","key":"k4"}')).toBeInTheDocument()
+    expect(within(detail()).getByRole('heading', { name: 'ケーブル HDMI ケーブル（150 cm）' })).toHaveFocus()
+    expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
+  })
+
   test('「選ぶのをやめる」→ 詳細は空になり、フォーカスは詳細の読み上げの文へ', async () => {
     const r = renderEditor()
     await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
