@@ -61,7 +61,10 @@ final class ReviewController
         ]);
     }
 
-    /** POST /review/definitions/{id}/decide。本文 {"decision": "publish"|"reject", "reason": string} */
+    /**
+     * POST /review/definitions/{id}/decide。本文 {"decision": "publish"|"reject", "reason": string, "content_hash": string}。
+     * content_hash は、一覧で見た中身のハッシュ（64 文字の 16 進）。いまの中身と違えば 409 CHANGED
+     */
     public function decide(Request $request, string $rawId): Response
     {
         $this->requireAdmin($request);
@@ -84,14 +87,21 @@ final class ReviewController
                 $errors['reason'] = '理由は ' . ClaudeReviewer::REASON_MAX . ' 文字以内で入れてください';
             }
         }
+        $hash = $body['content_hash'] ?? null;
+        if (!is_string($hash) || preg_match('/\A[0-9a-f]{64}\z/', $hash) !== 1) {
+            $errors['content_hash'] = '見た内容のハッシュが正しくありません';
+        }
         if ($errors !== []) {
             throw new HttpError(422, 'VALIDATION', '入力を確かめてください', $errors);
         }
+        /** @var string $hash */
         $reviews = ($this->reviews)();
         try {
-            $reviews->decide($id, $decision === 'publish', $reason);
+            $reviews->decide($id, $hash, $decision === 'publish', $reason);
         } catch (NotRequested) {
-            throw new HttpError(409, 'NOT_REQUESTED', '公開を申し込まれていない定義です（持ち主が公開をやめました）');
+            throw new HttpError(409, 'NOT_REQUESTED', 'いまは、公開を申し込まれていません');
+        } catch (ContentChanged) {
+            throw new HttpError(409, 'CHANGED', '持ち主が、内容を直しました。一覧を読み直して、もう一度、確かめてください');
         } catch (\OutOfBoundsException) {
             throw self::notFound();
         }

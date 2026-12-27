@@ -31,6 +31,7 @@ function rowOf(over: Partial<ReviewRow> = {}, publish: Partial<ReviewRow['publis
       { label: '', shape: 'usb-a', gender: 'female', standard: '', direction: 'none' },
     ],
     publish: { state: 'pending', reason: null, decided_by: null, decided_at: null, requested_at: '2026-01-01T00:01:00Z', ...publish },
+    content_hash: 'a'.repeat(64),
     ...over,
   }
 }
@@ -156,7 +157,7 @@ describe('管理のモーダル', () => {
     const row = (await within(dialog()).findAllByRole('article'))[0]
     await r.user.click(within(row).getByRole('button', { name: '公開する' }))
     await waitFor(() => expect(within(dialog()).queryAllByRole('article')).toHaveLength(0))
-    expect(r.calls.find((c) => c.key === 'POST /api/review/definitions/12/decide')?.body).toEqual({ decision: 'publish' })
+    expect(r.calls.find((c) => c.key === 'POST /api/review/definitions/12/decide')?.body).toEqual({ decision: 'publish', content_hash: 'a'.repeat(64) })
     expect(within(dialog()).getByRole('status')).toHaveTextContent('「Anker A8381 USB ハブ」を公開しました')
   })
 
@@ -188,7 +189,11 @@ describe('管理のモーダル', () => {
     await r.user.type(within(row).getByRole('textbox', { name: '公開しない理由' }), ' 宣伝の文があります ')
     await r.user.click(within(row).getByRole('button', { name: '公開しないと決める' }))
     await waitFor(() => expect(r.calls.some((c) => c.key === 'POST /api/review/definitions/12/decide')).toBe(true))
-    expect(r.calls.find((c) => c.key === 'POST /api/review/definitions/12/decide')?.body).toEqual({ decision: 'reject', reason: '宣伝の文があります' })
+    expect(r.calls.find((c) => c.key === 'POST /api/review/definitions/12/decide')?.body).toEqual({
+      decision: 'reject',
+      reason: '宣伝の文があります',
+      content_hash: 'a'.repeat(64),
+    })
   })
 
   test('公開中の行には「公開する」を出さない。公開しない、の行には「公開しない」を出さない（決め直しはできる）', async () => {
@@ -223,6 +228,31 @@ describe('管理のモーダル', () => {
     await r.user.click(within(row).getByRole('button', { name: '公開する' }))
     expect(await within(dialog()).findByRole('alert')).toHaveTextContent('いまは、公開を申し込まれていません')
     await waitFor(() => expect(listed).toBe(2))
+  })
+
+  test('見た後に、持ち主が内容を直していた（409 CHANGED）：文で知らせ、一覧を取り直す。読み直した一覧のハッシュで送り直せる', async () => {
+    let listed = 0
+    const r = renderModal(admin(false), {
+      'GET /api/review/definitions?state=pending&page=1': () => {
+        listed += 1
+        return json(listBody([rowOf({ content_hash: (listed === 1 ? 'a' : 'b').repeat(64) })]))
+      },
+      'POST /api/review/definitions/12/decide': () =>
+        listed === 1 ? failure(409, 'CHANGED') : json({ definition: rowOf({}, { state: 'published', decided_by: 'admin' }) }),
+    })
+    const row = (await within(dialog()).findAllByRole('article'))[0]
+    await r.user.click(within(row).getByRole('button', { name: '公開する' }))
+    expect(await within(dialog()).findByRole('alert')).toHaveTextContent(
+      '持ち主が、内容を直しました。一覧を読み直して、もう一度、確かめてください',
+    )
+    await waitFor(() => expect(listed).toBe(2))
+    await waitFor(() => expect(within(rows()[0]).getByRole('button', { name: '公開する' })).not.toHaveAttribute('aria-disabled'))
+    await r.user.click(within(rows()[0]).getByRole('button', { name: '公開する' }))
+    await waitFor(() => expect(r.calls.filter((c) => c.key === 'POST /api/review/definitions/12/decide')).toHaveLength(2))
+    expect(r.calls.filter((c) => c.key === 'POST /api/review/definitions/12/decide').map((c) => c.body)).toEqual([
+      { decision: 'publish', content_hash: 'a'.repeat(64) },
+      { decision: 'publish', content_hash: 'b'.repeat(64) },
+    ])
   })
 
   test('「まとめて確認する」は、Claude が使えて（review_ai）、確認待ちが 1 件以上のときだけ', async () => {

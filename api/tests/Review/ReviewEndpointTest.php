@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace Tests\Review;
 
+use App\Definitions\DefinitionInput;
+use App\Definitions\Definitions;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -11,7 +13,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 final class ReviewEndpointTest extends ReviewCase
 {
     private const ROW_KEYS = ['id', 'kind', 'maker', 'model', 'name', 'purchase_url', 'manual_url', 'memo',
-        'width_cm', 'depth_cm', 'height_cm', 'cable_length_cm', 'ports', 'publish'];
+        'width_cm', 'depth_cm', 'height_cm', 'cable_length_cm', 'ports', 'publish', 'content_hash'];
 
     public function testReviewCallsTableHasNoDefinitionOrContent(): void
     {
@@ -128,6 +130,8 @@ final class ReviewEndpointTest extends ReviewCase
         $row = $res->body['definitions'][0];
         $this->assertSame(self::ROW_KEYS, array_keys($row));
         $this->assertSame('古い', $row['name']);
+        // 中身のハッシュ（決めるときに送り返す。Claude の道と同じ計算）
+        $this->assertSame(Definitions::contentHash($this->definitionsRepo()->find((int) $first['id']) ?? []), $row['content_hash']);
         $this->assertSame("机の下\n左側", $row['memo']);
         $this->assertSame(12.5, $row['width_cm']);
         $this->assertSame(4.0, $row['depth_cm']);
@@ -232,12 +236,24 @@ final class ReviewEndpointTest extends ReviewCase
             [['decision' => 'publish', 'reason' => ['x']], 'reason'],
             [['decision' => 'approve', 'reason' => ''], 'decision'],
             [['reason' => 'x'], 'decision'],
+            // 見た中身のハッシュ（64 文字の 16 進。小文字）
+            [['decision' => 'publish', 'content_hash' => null], 'content_hash'],
+            [['decision' => 'publish', 'content_hash' => 'x'], 'content_hash'],
+            [['decision' => 'publish', 'content_hash' => str_repeat('a', 63)], 'content_hash'],
+            [['decision' => 'publish', 'content_hash' => str_repeat('a', 65)], 'content_hash'],
+            [['decision' => 'publish', 'content_hash' => str_repeat('g', 64)], 'content_hash'],
+            [['decision' => 'publish', 'content_hash' => str_repeat('A', 64)], 'content_hash'],
+            [['decision' => 'publish', 'content_hash' => 5], 'content_hash'],
         ];
         foreach ($cases as [$body, $field]) {
             $res = $this->decide($id, $body);
             $this->assertError($res, 422, 'VALIDATION');
             $this->assertArrayHasKey($field, $res->body['error']['fields'], json_encode($body, JSON_UNESCAPED_UNICODE) ?: '');
         }
+        // 省いても 422
+        $res = $this->decide($id, ['decision' => 'publish'], false);
+        $this->assertError($res, 422, 'VALIDATION');
+        $this->assertArrayHasKey('content_hash', $res->body['error']['fields']);
         $this->assertSame('pending', $this->state($id)['publish_state']);
         // 200 文字ちょうどは通る
         $res = $this->decide($id, ['decision' => 'reject', 'reason' => str_repeat('あ', 200)]);
@@ -489,8 +505,41 @@ final class ReviewEndpointTest extends ReviewCase
         $a = $this->loginAs('a');
         $id = (int) $this->pendingOf('a')['id'];
         $this->assertSame(200, $this->call('DELETE', "/definitions/$id/publish", null, $a['cookies'])->status);
-        $this->assertError($this->decide($id, ['decision' => 'publish']), 409, 'NOT_REQUESTED');
+        $res = $this->decide($id, ['decision' => 'publish']);
+        $this->assertError($res, 409, 'NOT_REQUESTED');
+        $this->assertSame('いまは、公開を申し込まれていません', $res->body['error']['message']);
         $this->assertSame('private', $this->state($id)['publish_state']);
+    }
+
+    public function testDecideAfterOwnerEditedIs409(): void
+    {
+        // 管理者が一覧を開いた後に、持ち主が中身を直した（確認待ちのまま、中身だけが変わる）
+        $a = $this->loginAs('a');
+        $id = (int) $this->pendingOf('a')['id'];
+        $seen = $this->call('GET', '/review/definitions', null, $this->admin['cookies'])->body['definitions'][0];
+        $this->assertSame($id, $seen['id']);
+        $now = $this->call('GET', "/definitions/$id", null, $a['cookies'])->body['definition'];
+        $body = array_intersect_key($now, array_flip([...DefinitionInput::FIELDS, 'version']));
+        $body['ports'] = $now['ports'];
+        $body['memo'] = '直した後のメモ';
+        $this->assertSame(200, $this->call('PUT', "/definitions/$id", $body, $a['cookies'])->status);
+        $this->assertSame('pending', $this->state($id)['publish_state']);
+
+        foreach ([['decision' => 'publish'], ['decision' => 'reject', 'reason' => '宣伝です']] as $decision) {
+            $res = $this->decide($id, [...$decision, 'content_hash' => $seen['content_hash']]);
+            $this->assertError($res, 409, 'CHANGED');
+            $this->assertSame('持ち主が、内容を直しました。一覧を読み直して、もう一度、確かめてください', $res->body['error']['message']);
+            $this->assertSame(['publish_state' => 'pending', 'publish_reason' => null, 'publish_decided_by' => null], array_intersect_key(
+                $this->state($id) ?? [],
+                array_flip(['publish_state', 'publish_reason', 'publish_decided_by']),
+            ));
+        }
+        // 読み直した一覧のハッシュなら、通る
+        $again = $this->call('GET', '/review/definitions', null, $this->admin['cookies'])->body['definitions'][0];
+        $this->assertNotSame($seen['content_hash'], $again['content_hash']);
+        $res = $this->decide($id, ['decision' => 'publish', 'content_hash' => $again['content_hash']]);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame('published', $this->state($id)['publish_state']);
     }
 
     public function testLogsHaveNoKeyContentOrReason(): void

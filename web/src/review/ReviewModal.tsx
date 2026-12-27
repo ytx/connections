@@ -234,7 +234,7 @@ export default function ReviewModal() {
   const decide = useMutation({
     mutationKey: [...reviewKeys.all, 'decide'],
     mutationFn: ({ row, decision, reason }: { row: ReviewRow; decision: 'publish' | 'reject'; reason?: string }) =>
-      decideReview(row.id, decision, reason),
+      decideReview(row, decision, reason),
   })
   const busy = useIsMutating({ mutationKey: [...reviewKeys.all, 'decide'] }) > 0
   // 行の操作と「まとめて確認する」を止める間（送っている間と、その後の取り直しの間）
@@ -252,7 +252,9 @@ export default function ReviewModal() {
       ok = true
     } catch (e) {
       const code = codeOf(e)
-      if (code !== 'UNAUTHENTICATED') setError(messageFor(code))
+      // 見た後に、持ち主が直した：下で一覧を取り直す（この文は、この画面だけで使うので、共通の文の表に入れない）
+      if (code === 'CHANGED') setError('持ち主が、内容を直しました。一覧を読み直して、もう一度、確かめてください')
+      else if (code !== 'UNAUTHENTICATED') setError(messageFor(code))
     }
     await refresh().catch(() => undefined)
     setSettling(false)

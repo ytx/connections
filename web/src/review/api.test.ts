@@ -17,6 +17,7 @@ const row = (id: number) => ({
   cable_length_cm: null,
   ports: [],
   publish: { state: 'pending', reason: null, decided_by: null, decided_at: null, requested_at: null },
+  content_hash: '0'.repeat(64),
 })
 
 describe('listAllPending', () => {

@@ -37,6 +37,8 @@ export const ReviewRow = z.object({
     decided_at: z.nullable(z.string()),
     requested_at: z.nullable(z.string()),
   }),
+  // 中身のハッシュ。決めるときに送り返す（見た後に持ち主が直していたら、サーバが 409 CHANGED で断る）
+  content_hash: z.string(),
 })
 export type ReviewRow = z.infer<typeof ReviewRow>
 
@@ -75,10 +77,10 @@ export async function listAllPending(limit = 200): Promise<number[]> {
   }
 }
 
-// 管理者が決める。公開しない（reject）ときは、理由が要る
-export async function decideReview(id: number, decision: 'publish' | 'reject', reason?: string): Promise<ReviewRow> {
-  const body = decision === 'reject' ? { decision, reason } : { decision }
-  return parse(DecideBody, await apiFetch<unknown>(`/review/definitions/${id}/decide`, { method: 'POST', body })).definition
+// 管理者が決める。公開しない（reject）ときは、理由が要る。見た行の中身のハッシュを添える
+export async function decideReview(row: ReviewRow, decision: 'publish' | 'reject', reason?: string): Promise<ReviewRow> {
+  const body = decision === 'reject' ? { decision, reason, content_hash: row.content_hash } : { decision, content_hash: row.content_hash }
+  return parse(DecideBody, await apiFetch<unknown>(`/review/definitions/${row.id}/decide`, { method: 'POST', body })).definition
 }
 
 // Claude に 1 件を確かめさせる（1 件に、最大 25 秒ほどかかる）

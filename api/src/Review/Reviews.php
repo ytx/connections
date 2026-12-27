@@ -13,7 +13,7 @@ use App\Definitions\DefinitionShape;
  * ロックの順：状態を書く所は、トランザクションの最初の文で定義の行を FOR UPDATE で押さえ、状態（と、Claude の答えでは中身）を
  * その後に読み直してから書く。Claude を呼ぶ間は、トランザクションも、行のロックも持たない（呼ぶ側の ReviewController）
  *
- * @phpstan-type ReviewRow array{id:int, kind:string, maker:string, model:string, name:string, purchase_url:?string, manual_url:?string, memo:string, width_cm:?float, depth_cm:?float, height_cm:?float, cable_length_cm:?float, ports:list<array{label:string, shape:string, gender:string, standard:string, direction:string}>, publish:array{state:string, reason:?string, decided_by:?string, decided_at:?string, requested_at:?string}}
+ * @phpstan-type ReviewRow array{id:int, kind:string, maker:string, model:string, name:string, purchase_url:?string, manual_url:?string, memo:string, width_cm:?float, depth_cm:?float, height_cm:?float, cable_length_cm:?float, ports:list<array{label:string, shape:string, gender:string, standard:string, direction:string}>, publish:array{state:string, reason:?string, decided_by:?string, decided_at:?string, requested_at:?string}, content_hash:string}
  */
 final class Reviews
 {
@@ -75,17 +75,25 @@ final class Reviews
 
     /**
      * 管理者が決める。公開していない（持ち主が申し込んでいない・やめた）は NotRequested。
+     * 管理者が見た中身のハッシュ（一覧の content_hash）が、行を押さえた後のいまの中身と違えば ContentChanged
+     * （見た後に、持ち主が直した。だれも見ていない中身を、公開しない）。
      * publish は理由を消し、reject は理由を書く。決めたのは admin
      *
      * @throws NotRequested
+     * @throws ContentChanged
      * @throws \OutOfBoundsException 無い、汎用の定義
      */
-    public function decide(int $id, bool $publish, ?string $reason): void
+    public function decide(int $id, string $seenHash, bool $publish, ?string $reason): void
     {
-        $this->transaction(function () use ($id, $publish, $reason): void {
+        $this->transaction(function () use ($id, $seenHash, $publish, $reason): void {
             $state = $this->lockState($id) ?? throw new \OutOfBoundsException('定義がありません');
             if ($state === 'private') {
                 throw new NotRequested('公開を申し込まれていません');
+            }
+            // 行を押さえた後の読み（中身を変える保存も、定義の行を FOR UPDATE で押さえるので、ここで止まる）
+            $row = $this->definitions->find($id) ?? throw new \OutOfBoundsException('定義がありません');
+            if (!hash_equals(Definitions::contentHash($row), $seenHash)) {
+                throw new ContentChanged('見た後に、中身が変わりました');
             }
             $this->writeDecision($id, $publish ? 'published' : 'rejected', $publish ? null : $reason, 'admin');
         });
@@ -218,6 +226,8 @@ final class Reviews
                 'decided_at' => self::isoTime($r['publish_decided_at']),
                 'requested_at' => self::isoTime($r['publish_requested_at']),
             ];
+            // 中身のハッシュ（管理者が決めるとき、見た中身として送り返す）。行と同じ形（ポートの属性）から計算する
+            $row['content_hash'] = Definitions::contentHash($row);
             $out[] = $row;
         }
         /** @var list<ReviewRow> */

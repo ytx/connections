@@ -58,7 +58,10 @@ final class ReviewLockOrderTest extends ReviewCase
         $tx = $this->writingTransaction();
         $log = implode("\n", $tx);
         $this->assertMatchesRegularExpression('/FROM definitions WHERE id = \? AND generic_key IS NULL FOR UPDATE/', $tx[0], $log);
-        $this->assertCount(2, $tx, $log);
+        // 見た中身と同じかの読み直し（定義の行とポート）は、ロックの後、書く前
+        $this->assertMatchesRegularExpression('/SELECT \* FROM definitions WHERE id = \?$/', $tx[1], $log);
+        $this->assertMatchesRegularExpression('/FROM definition_ports WHERE definition_id = \?/', $tx[2], $log);
+        $this->assertCount(4, $tx, $log);
         // 場所の行と、利用者の行は、押さえない
         $this->assertSame([], preg_grep('/(places|users)[^;]*FOR (UPDATE|SHARE)/s', $tx), $log);
     }

@@ -147,7 +147,19 @@ export async function updateDefinition(page: Page, id: number, version: number, 
 export async function publishByAdmin(owner: Page, admin: Page, id: number) {
   const asked = await owner.request.post(`/api/definitions/${id}/publish`, { headers: HEADERS })
   expect(asked.status()).toBe(200)
-  const decided = await admin.request.post(`/api/review/definitions/${id}/decide`, { headers: HEADERS, data: { decision: 'publish' } })
+  // 管理者は、一覧で見た中身のハッシュを添えて決める（確認待ちの一覧を、その定義が見つかるまで読む）
+  let contentHash: string | undefined
+  for (let page = 1; contentHash === undefined; page++) {
+    const listed = await admin.request.get(`/api/review/definitions?state=pending&page=${page}`, { headers: HEADERS })
+    expect(listed.status()).toBe(200)
+    const body = (await listed.json()) as { definitions: { id: number; content_hash: string }[] }
+    expect(body.definitions.length).toBeGreaterThan(0)
+    contentHash = body.definitions.find((d) => d.id === id)?.content_hash
+  }
+  const decided = await admin.request.post(`/api/review/definitions/${id}/decide`, {
+    headers: HEADERS,
+    data: { decision: 'publish', content_hash: contentHash },
+  })
   expect(decided.status()).toBe(200)
   expect((await decided.json()).definition.publish.state).toBe('published')
 }

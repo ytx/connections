@@ -121,9 +121,18 @@ abstract class ReviewCase extends ApiCase
         return $this->call('POST', "/review/definitions/$id/ask", null, $this->admin['cookies']);
     }
 
-    /** @param array<string,mixed> $body */
-    protected function decide(int $id, array $body): \App\Http\Response
+    /**
+     * 管理者が決める。本文に content_hash が無ければ、いまの中身のハッシュを足す（一覧を開いたばかりの管理者）。
+     * $withHash が false なら、本文をそのまま送る
+     *
+     * @param array<string,mixed> $body
+     */
+    protected function decide(int $id, array $body, bool $withHash = true): \App\Http\Response
     {
+        if ($withHash && !array_key_exists('content_hash', $body)) {
+            $row = $this->definitionsRepo()->find($id);
+            $body['content_hash'] = $row === null ? str_repeat('0', 64) : \App\Definitions\Definitions::contentHash($row);
+        }
         return $this->call('POST', "/review/definitions/$id/decide", $body, $this->admin['cookies']);
     }
 }
