@@ -13,8 +13,8 @@ type Props = {
   selectedId: number | null
   // 行の名前を押した
   onSelect: (row: ListRow) => void
-  // 行の右のボタンを押した（action のある行だけ）
-  onAction: (row: ListRow) => void
+  // 行の右のボタンを押した（action のある行だけ）。Promise を返すときは、送り終えたら、うまくいったか（真偽）
+  onAction: (row: ListRow) => void | Promise<boolean>
   // 右のボタンの名前（実物の名前を入れる。同じ一覧に、同じ名前のボタンを並べない）
   actionLabel: (row: ListRow) => string
   // 送っている最中（右のボタンを押せない）
@@ -43,17 +43,26 @@ export default function ItemList({ rows, sort, onSort, selectedId, onSelect, onA
     listRef.current?.querySelector<HTMLElement>(`li[data-item-id="${selectedId}"]`)?.scrollIntoView?.({ block: 'nearest' })
   }, [selectedId])
 
-  // 右のボタンで載せた・置いた行は、ボタンが消える。焦点が行き場を失ったら、その行の名前のボタンへ
+  // 右のボタンで載せた・置いた行は、ボタンが消える（取り直しは、送り終えた後に届く）。焦点が行き場を失ったら、その行の名前のボタンへ。
+  // 失敗したら、覚えた行を消す（失敗の後に、別の道でボタンが消えても、焦点を動かさない）。行が無くなっても消す
   const refocus = useRef<number | null>(null)
   useEffect(() => {
     const itemId = refocus.current
-    if (itemId === null || busy) return
+    if (itemId === null) return
     const row = rows.find((r) => r.itemId === itemId)
     if (row && row.action !== null) return
     refocus.current = null
     const lost = document.activeElement === null || document.activeElement === document.body
     if (row && lost) listRef.current?.querySelector<HTMLElement>(`li[data-item-id="${itemId}"] .list-select`)?.focus()
-  }, [rows, busy])
+  }, [rows])
+  const act = (row: ListRow) => {
+    refocus.current = row.itemId
+    const done = onAction(row)
+    if (done)
+      void done.then((ok) => {
+        if (!ok && refocus.current === row.itemId) refocus.current = null
+      })
+  }
 
   // 並べ替えの切り替えは、ラジオボタンの組（選んでいるものだけが Tab で入り、矢印で替わる。端で回る）
   const onSortKey = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -134,10 +143,7 @@ export default function ItemList({ rows, sort, onSort, selectedId, onSelect, onA
                       label={actionLabel(row)}
                       title={row.action === 'put' ? 'この図に載せる' : 'この部屋に置く'}
                       busy={busy}
-                      onClick={() => {
-                        refocus.current = row.itemId
-                        onAction(row)
-                      }}
+                      onClick={() => act(row)}
                     />
                   </span>
                 )}

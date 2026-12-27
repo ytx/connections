@@ -337,6 +337,8 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     expect(screen.getByText('線 c1')).toBeInTheDocument()
     expect(within(screen.getByRole('list', { name: '相手の印' })).queryAllByRole('listitem')).toHaveLength(0)
     await waitFor(() => expect(off()).toHaveLength(0))
+    // 押したボタンは消えるので、焦点は、その行の名前のボタンへ（取り直しは、送り終えた後に届く）
+    expect(within(list).getByRole('button', { name: '機器 メーカー MON-27 モニター' })).toHaveFocus()
   })
 
   test('載せるのが 422 の items（ほかの画面で実物が消されていた）→ 文を出し、取り直す（一覧に消えた実物を残さない）', async () => {

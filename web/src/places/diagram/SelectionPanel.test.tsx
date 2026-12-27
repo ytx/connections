@@ -453,7 +453,7 @@ describe('SelectionPanel：箱が無い実物（この図に無い、線とし�
   test('載せられない実物（線として描くケーブル）には、「この図に載せる」を出さない', () => {
     renderOff({ type: 'item', itemId: 4 }, undefined, () => false)
     const panel = screen.getByRole('region', { name: '選んだもの' })
-    expect(within(panel).getByRole('heading', { name: 'ケーブル HDMI ケーブル' })).toBeInTheDocument()
+    expect(within(panel).getByRole('heading', { name: 'ケーブル HDMI ケーブル（150 cm）' })).toBeInTheDocument()
     expect(within(panel).queryByRole('button', { name: 'この図に載せる' })).not.toBeInTheDocument()
     expect(within(panel).getByRole('button', { name: '実物を消す' })).toBeInTheDocument()
   })

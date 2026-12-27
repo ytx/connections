@@ -270,7 +270,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
     >
       {boxes.length === 0 ? (
         <p className="empty workspace-empty">
-          {graph.items.length === 0 ? '実物を置いてください' : 'この図に載っている実物はありません。「足す」のタブから載せてください'}
+          {graph.items.length === 0 ? '実物を置いてください' : 'この図に載っている実物はありません。「一覧」から載せるか、「足す」で新しく作ってください'}
         </p>
       ) : (
         <div className="diagram-box" tabIndex={-1}>

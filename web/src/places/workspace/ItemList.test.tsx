@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { useState, type ComponentProps } from 'react'
@@ -137,23 +137,73 @@ describe('ItemList', () => {
   test('選んでいる行が変わったら、見える所へ寄せる（block: nearest）', () => {
     const scroll = vi.fn()
     Element.prototype.scrollIntoView = scroll
-    const { rerender } = renderList({ selectedId: null })
-    expect(scroll).not.toHaveBeenCalled()
-    const props = {
-      rows: [pc, spare, cable, router],
-      sort: 'name' as const,
-      onSort: () => {},
-      onSelect: () => {},
-      onAction: () => {},
-      actionLabel: () => '',
-      busy: false,
+    try {
+      const { rerender } = renderList({ selectedId: null })
+      expect(scroll).not.toHaveBeenCalled()
+      const props = {
+        rows: [pc, spare, cable, router],
+        sort: 'name' as const,
+        onSort: () => {},
+        onSelect: () => {},
+        onAction: () => {},
+        actionLabel: () => '',
+        busy: false,
+      }
+      rerender(<ItemList {...props} selectedId={5} />)
+      expect(scroll).toHaveBeenCalledTimes(1)
+      expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
+      expect(scroll.mock.contexts[0]).toBe(rows()[3])
+    } finally {
+      // @ts-expect-error jsdom には無いので、元に戻す
+      delete Element.prototype.scrollIntoView
     }
-    rerender(<ItemList {...props} selectedId={5} />)
-    expect(scroll).toHaveBeenCalledTimes(1)
-    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
-    expect(scroll.mock.contexts[0]).toBe(rows()[3])
-    // @ts-expect-error jsdom には無いので、元に戻す
-    delete Element.prototype.scrollIntoView
+  })
+
+  test('載せるのが失敗してボタンが残ったら、後で別の道でボタンが消えても、焦点は勝手に移らない', async () => {
+    function Harness() {
+      const [list, setList] = useState<ListRow[]>([pc, spare])
+      const [busy, setBusy] = useState(false)
+      return (
+        <>
+          <ItemList
+            rows={list}
+            sort="name"
+            onSort={() => {}}
+            selectedId={null}
+            onSelect={() => {}}
+            // 送って、失敗する（行は変わらない）
+            onAction={() => {
+              setBusy(true)
+              return new Promise<boolean>((resolve) =>
+                setTimeout(() => {
+                  setBusy(false)
+                  resolve(false)
+                }, 0),
+              )
+            }}
+            actionLabel={(row) => `${row.title}をこの図に載せる`}
+            busy={busy}
+          />
+          <button
+            type="button"
+            onClick={(e) => {
+              // 焦点を外してから行を替える（焦点が行き場を失った状態で、ボタンが消える）
+              e.currentTarget.blur()
+              setList((xs) => xs.map((x) => (x.itemId === 3 ? { ...x, shown: true, note: null, action: null } : x)))
+            }}
+          >
+            ほかの画面で載せる
+          </button>
+        </>
+      )
+    }
+    const user = userEvent.setup()
+    render(<Harness />)
+    await user.click(screen.getByRole('button', { name: '予備の PCをこの図に載せる' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '予備の PCをこの図に載せる' })).not.toHaveAttribute('aria-disabled'))
+    await user.click(screen.getByRole('button', { name: 'ほかの画面で載せる' }))
+    expect(screen.queryByRole('button', { name: '予備の PCをこの図に載せる' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '機器 予備の PC' })).not.toHaveFocus()
   })
 
   test('右のボタンで載せて、ボタンが消えたら、焦点はその行の名前のボタンへ', async () => {

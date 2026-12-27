@@ -197,7 +197,7 @@ test('管理のモーダル（帯のメニューの「結線図を管理…」�
   await manage.getByRole('button', { name: '結線図を作る' }).click()
   await expect(manage).toHaveCount(0)
   await expect(menuButton(page)).toHaveText(/テレビ/)
-  await expect(page.getByText('この図に載っている実物はありません。「足す」のタブから載せてください')).toBeVisible()
+  await expect(page.getByText('この図に載っている実物はありません。「一覧」から載せるか、「足す」で新しく作ってください')).toBeVisible()
 
   // 名前を変える（鉛筆で、その行が欄に替わる）
   manage = await openManage(page, 'diagram')

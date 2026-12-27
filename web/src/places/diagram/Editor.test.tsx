@@ -569,6 +569,24 @@ describe('Editor（結線図の、左のパネル）', () => {
       expect(within(spareRow()).getByRole('button', { name: '機器 予備の PC' })).toHaveFocus()
     })
 
+    test('選んでいた、この図に無い実物が、取り直しで消えると（ほかの画面で消された）、詳細は空に戻る。落ちない', async () => {
+      // ルーター（5）も、この図に無い。ルーターを行から載せた後の取り直しで、予備の PC は消えている
+      const start = { ...offGraph, items: [...offGraph.items, itemOf({ id: 5, name: 'ルーター' })] }
+      const after = {
+        ...start,
+        items: start.items.filter((i) => i.id !== 3),
+        diagram_items: [...start.diagram_items, { diagram_id: 1, item_id: 5, x: 0, y: 200 }],
+      }
+      const r = renderEditor({ 'POST /api/diagrams/1/items': () => json({ ok: true }) }, after, { start })
+      await r.user.click(spareName())
+      expect(within(detail()).getByRole('heading', { name: '機器 予備の PC' })).toBeInTheDocument()
+      await r.user.click(within(list()).getByRole('button', { name: 'ルーターをこの図に載せる' }))
+      await waitFor(() => expect(within(list()).queryByText('予備の PC')).not.toBeInTheDocument())
+      expect(within(detail()).queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
+      expect(detail()).toHaveTextContent(/^図の中の箱か線を選んでください$/)
+      expect(within(list()).getAllByRole('button').filter((b) => b.getAttribute('aria-current') === 'true')).toHaveLength(0)
+    })
+
     test('詳細の書きかけは、「この図に載せる」を押しても残る（同じ実物のまま）', async () => {
       const r = renderEditor({ 'POST /api/diagrams/1/items': () => json({ ok: true }) }, putGraph, { start: offGraph })
       await r.user.click(spareName())
@@ -599,7 +617,7 @@ describe('Editor（結線図の、左のパネル）', () => {
       expect(within(panel()).queryByText('だけを表示しています', { exact: false })).not.toBeInTheDocument()
       await r.user.click(within(rowOf(/HDMI ケーブル/)).getByRole('button', { name: /^ケーブル HDMI/ }))
       expect(within(rowOf(/HDMI ケーブル/)).getByRole('button', { name: /^ケーブル HDMI/ })).toHaveAttribute('aria-current', 'true')
-      expect(within(detail()).getByRole('heading', { name: 'ケーブル HDMI ケーブル' })).toBeInTheDocument()
+      expect(within(detail()).getByRole('heading', { name: 'ケーブル HDMI ケーブル（150 cm）' })).toBeInTheDocument()
       // 線として描くケーブルは、この図に載せられない（両端を載せれば線として出る）
       expect(within(detail()).queryByRole('button', { name: 'この図に載せる' })).not.toBeInTheDocument()
     })

@@ -26,6 +26,7 @@ export default function DiagramListTab({ rows, sort, onSort, selectedId, onSelec
   const put = async (row: ListRow) => {
     const outcome = await putOn(row.itemId)
     setError(outcome.ok || outcome.closed ? null : unplacedText(outcome))
+    return outcome.ok
   }
   return (
     <>
@@ -40,7 +41,7 @@ export default function DiagramListTab({ rows, sort, onSort, selectedId, onSelec
         onSort={onSort}
         selectedId={selectedId}
         onSelect={onSelect}
-        onAction={(row) => void put(row)}
+        onAction={put}
         // 名前には実物の名前を入れる（同じ一覧に、同じ名前のボタンが並ばないように）
         actionLabel={(row) => `${row.title}をこの図に載せる`}
         busy={actions.busy}

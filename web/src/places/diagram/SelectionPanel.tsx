@@ -9,7 +9,7 @@ import LinkList from '../workspace/LinkList'
 import CableChooser from './CableChooser'
 import DeleteButton from './DeleteButton'
 import ItemForm from './ItemForm'
-import { itemTitle, lineText } from './labels'
+import { cableLabel, itemTitle, lineText } from './labels'
 import { stubKey, type Box, type Line, type Selection, type Stub } from './model'
 import { cableMidpoint } from './placement'
 import { unplacedText, type DiagramActions, type Outcome } from './useDiagramActions'
@@ -133,7 +133,8 @@ export default function SelectionPanel(props: Props) {
     }
     heading = (
       <>
-        <KindIcon kind={definition.kind} /> {itemTitle(item, definition)}
+        {/* ケーブルは、一覧の行と同じく長さつき */}
+        <KindIcon kind={definition.kind} /> {definition.kind === 'cable' ? cableLabel(item, definition) : itemTitle(item, definition)}
       </>
     )
     body = (
