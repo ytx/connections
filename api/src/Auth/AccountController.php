@@ -8,6 +8,7 @@ use App\Http\HttpError;
 use App\Http\Request;
 use App\Http\Response;
 use App\Places\Places;
+use App\Review\ReviewSettings;
 
 /**
  * 利用者（「はじめる」、/me、退会）と、Cookie の鍵。利用者は、ブラウザに保存した鍵だけで見分ける（設計書 5.16）。
@@ -235,14 +236,23 @@ final class AccountController
         return $token === null ? $res : $res->withCookie($this->cookieName(), $token, Sessions::TTL_SECONDS, $this->cookieSecure());
     }
 
-    /** @return array{public_id:string, has_key:bool, is_admin:bool} 応答に出す形（内部の id は出さない） */
+    /**
+     * 応答に出す形（内部の id は出さない）。review_ai（Claude による確認が使えるか）は、管理者のときだけ足す
+     *
+     * @return array{public_id:string, has_key:bool, is_admin:bool, review_ai?:bool}
+     */
     private function publicUser(array $u): array
     {
-        return ['public_id' => $u['public_id'], 'has_key' => $u['has_key'], 'is_admin' => $this->isAdmin($u['public_id'])];
+        $admin = $this->isAdmin($u['public_id']);
+        $out = ['public_id' => $u['public_id'], 'has_key' => $u['has_key'], 'is_admin' => $admin];
+        if ($admin) {
+            $out['review_ai'] = ReviewSettings::apiKey($this->config) !== '';
+        }
+        return $out;
     }
 
     /** 設定 admin.users（カンマ区切りの public_id）にあれば、管理者。設定が無ければ、だれも管理者でない */
-    private function isAdmin(string $publicId): bool
+    public function isAdmin(string $publicId): bool
     {
         $admins = array_filter(
             array_map('trim', explode(',', $this->setting('admin.users'))),

@@ -80,7 +80,7 @@ final class ProbeEndpointTest extends TestCase
         }
         $this->assertTrue($b['extensions']['json']);
         $this->assertSame(['ok' => true, 'status' => 200], $b['outbound_https']);
-        $this->assertSame(['https://www.googleapis.com/oauth2/v3/certs', 5], $called);
+        $this->assertSame(['https://api.anthropic.com/', 5], $called);
         $this->assertIsString($b['mysql_version']);
         $this->assertNotSame('', $b['mysql_version']);
         $this->assertTrue($b['private_var_writable']);
@@ -97,10 +97,16 @@ final class ProbeEndpointTest extends TestCase
         $this->assertSame(['ok' => false, 'error' => 'connection refused'], $res->body['outbound_https']);
     }
 
-    public function testProbeReportsNon2xxAsFailure(): void
+    public function testProbeReportsAnyHttpStatusAsReached(): void
     {
-        $res = $this->kernel(fn (string $u, int $t): int => 403)->handle($this->probe('secret-token'));
-        $this->assertFalse($res->body['outbound_https']['ok']);
+        // キーを送らないので、入口は 2xx とは限らない。応答が返れば、つながっている
+        foreach ([401, 403, 404] as $status) {
+            $res = $this->kernel(fn (string $u, int $t): int => $status)->handle($this->probe('secret-token'));
+            $this->assertSame(['ok' => true, 'status' => $status], $res->body['outbound_https']);
+        }
+        // 状態コードとして読めない値は、つながっていない
+        $res = $this->kernel(fn (string $u, int $t): int => 0)->handle($this->probe('secret-token'));
+        $this->assertSame(['ok' => false, 'error' => 'HTTP 0'], $res->body['outbound_https']);
     }
 
     public function testProbeDetectsAuthorizationHeader(): void

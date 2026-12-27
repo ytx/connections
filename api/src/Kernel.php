@@ -33,6 +33,9 @@ use App\Places\DiagramItems;
 use App\Places\Diagrams;
 use App\Places\RoomController;
 use App\Places\Rooms;
+use App\Review\ClaudeReviewer;
+use App\Review\ReviewController;
+use App\Review\Reviews;
 
 final class Kernel
 {
@@ -53,6 +56,8 @@ final class Kernel
         ?\Closure $clock = null,
         /** @var ?\Closure(): list<array{key:string, input:array<string,mixed>}> 汎用の定義の一覧（テストで差し替える）。null ならファイルの一覧 */
         ?\Closure $genericEntries = null,
+        /** @var ?\Closure(string, array<string,string>, string, int): array{status:int, body:string, request_id?:?string} Claude を呼ぶ POST（テストで差し替える）。null なら curl */
+        ?\Closure $claudePost = null,
     ) {
         $this->router = new Router();
         $clock ??= static fn (): \DateTimeImmutable => new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
@@ -101,6 +106,18 @@ final class Kernel
         $this->router->add('POST', '/definitions/{id}/copy', $this->authed($imports, fn (ImportController $c, Request $r, array $p): Response => $c->copy($r, $p['id'])));
         $this->router->add('GET', '/definitions/{id}/diff', $this->authed($imports, fn (ImportController $c, Request $r, array $p): Response => $c->diff($r, $p['id'])));
         $this->router->add('POST', '/definitions/{id}/merge', $this->authed($imports, fn (ImportController $c, Request $r, array $p): Response => $c->merge($r, $p['id'])));
+
+        // 管理の API。管理者でなければ 404 なので、authed（401）を通さない。管理者の確かめは ReviewController の中
+        $review = new ReviewController(
+            $auth,
+            $config,
+            self::lazy(fn (): Reviews => new Reviews(($this->sharedPdo)(), $clock, $repo())),
+            $repo,
+            $claudePost ?? ClaudeReviewer::curlPost(),
+        );
+        $this->router->add('GET', '/review/definitions', fn (Request $r, array $p): Response => $review->list($r));
+        $this->router->add('POST', '/review/definitions/{id}/decide', fn (Request $r, array $p): Response => $review->decide($r, $p['id']));
+        $this->router->add('POST', '/review/definitions/{id}/ask', fn (Request $r, array $p): Response => $review->ask($r, $p['id']));
 
         $places = self::lazy(fn (): PlaceController => new PlaceController($placeRepo(), $auth));
         $placementRepo = self::lazy(fn (): Placement => new Placement(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $roomRepo()));

@@ -28,22 +28,38 @@ abstract class ApiCase extends TestCase
     protected Kernel $kernel;
     private string $dir;
     private ?string $oldErrorLog = null;
+    /** 本体が書くログ（error_log）のファイル */
+    protected string $logPath = '';
 
     protected function setUp(): void
     {
         $this->pdo = AuthDb::fresh();
         $this->clock = new FakeClock('2026-01-01 00:00:00 UTC');
         $this->dir = PrivateDir::create();
-        // PHPUnit は test の前に error_log を差し替えるので、本体の中で向け直す（ログを画面に出さない）
-        $prev = ini_set('error_log', $this->dir . '/php.log');
+        // PHPUnit は test の前に error_log を差し替えるので、本体の中（call）でも向け直す（ログを画面に出さない）
+        $this->logPath = $this->dir . '/php.log';
+        $prev = ini_set('error_log', $this->logPath);
         $this->oldErrorLog = $prev === false ? '' : $prev;
-        $this->kernel = new Kernel(
-            new Config(TestDb::values()),
-            fn (): \PDO => TestDb::connect(),
+        $this->kernel = $this->makeKernel();
+    }
+
+    /**
+     * テストの Kernel。設定の上書き（深いところは置き換え）、Claude を呼ぶ関数、本体の接続を作る関数を、差し替えられる
+     *
+     * @param array<string,mixed> $over
+     * @param ?\Closure(string, array<string,string>, string, int): array{status:int, body:string} $claudePost
+     * @param ?\Closure(): \PDO $connect null なら TestDb::connect
+     */
+    protected function makeKernel(array $over = [], ?\Closure $claudePost = null, ?\Closure $connect = null): Kernel
+    {
+        return new Kernel(
+            new Config(array_replace_recursive(TestDb::values(), $over)),
+            $connect ?? fn (): \PDO => TestDb::connect(),
             $this->dir,
             fn (string $u, int $t): int => 200,
             ['default' => 'UTC', 'ini' => ''],
             $this->clock->closure(),
+            claudePost: $claudePost,
         );
     }
 
@@ -104,6 +120,7 @@ abstract class ApiCase extends TestCase
      */
     protected function call(string $method, string $path, ?array $body = null, array $cookies = [], array $query = []): Response
     {
+        ini_set('error_log', $this->logPath);
         $headers = ['host' => TestHost::HOST, 'content-type' => 'application/json', 'x-connections-request' => '1'];
         $raw = $body === null ? '' : json_encode($body, JSON_THROW_ON_ERROR);
         return $this->kernel->handle(new Request($method, $path, $query, $headers, $raw, $cookies));

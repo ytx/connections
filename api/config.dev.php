@@ -18,6 +18,12 @@ return [
         'create_per_day' => 100000,
         'restore_fails_per_hour' => 100000,
     ],
+    // Claude による定義の確認。api_key が空なら使わない（管理者が手で決める）。手元では空のまま
+    'review' => [
+        'api_key' => '',
+        'model' => 'claude-haiku-5-5',
+        'daily_max' => 200,
+    ],
     'db' => [
         'host' => 'db',
         'port' => 3306,

@@ -13,7 +13,8 @@ use App\Http\Response;
 
 final class OpsController
 {
-    private const OUTBOUND_URL = 'https://www.googleapis.com/oauth2/v3/certs';
+    /** 外への HTTPS の確かめ先（Claude の API の入口）。GET で、つながることだけを見る。API キーは送らない */
+    private const OUTBOUND_URL = 'https://api.anthropic.com/';
 
     /** @param \Closure():\PDO $pdoFactory */
     public function __construct(
@@ -117,7 +118,12 @@ final class OpsController
         }
     }
 
-    /** @return array{ok:bool,status?:int,error?:string} */
+    /**
+     * 外への HTTPS で、確かめ先につながるか。キーを送らないので、入口の状態コードは 2xx とは限らない。
+     * TLS をつないで、HTTP の応答（状態コード）が返れば ok
+     *
+     * @return array{ok:bool,status?:int,error?:string}
+     */
     private function outbound(): array
     {
         try {
@@ -125,7 +131,7 @@ final class OpsController
         } catch (\Throwable $e) {
             return ['ok' => false, 'error' => mb_substr($e->getMessage(), 0, 200)];
         }
-        return $status >= 200 && $status < 300
+        return $status >= 100 && $status <= 599
             ? ['ok' => true, 'status' => $status]
             : ['ok' => false, 'error' => "HTTP $status"];
     }

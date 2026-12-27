@@ -757,7 +757,8 @@ API の規模が小さく、FTP でのデプロイではファイルが少ない
   - `users`：`google_sub`、`email`、`name`、`picture_url` を消す。`public_id`、`recovery_hash`、`recovery_created_at`、`last_seen_at`、`system_key`（汎用の定義の持ち主だけ `generic`。いまの `google_sub = 'app:generic'` の代わり）を足す。
   - `sessions`：そのまま（期限の決め方だけ変わる）。
   - `account_attempts`：IP アドレスのハッシュ、種類（始める、復元の失敗）、日時。
-  - `definitions`：公開の状態、理由、決めた日時、決めたのが Claude か管理者か、見せた中身のハッシュ、を足す。
+  - `definitions`：公開の状態、理由、決めた日時、決めたのが Claude か管理者か、申し込みの日時、を足す。見せた中身のハッシュは、列に持たず、1 回の確認の要求の中で、見せる前と書く前に計算して比べる（区切り 11 の Task 7）。
+  - `review_calls`：Claude を呼んだ日時、結果、トークンの数（1 日の回数と、費用の実測のため。定義の id も中身も持たない）。
 - 設定（`.env.<環境>` → サーバの設定ファイル）：Google のクライアント ID と `auth.allowed_emails` を消す。`accounts.open`、`accounts.max`、`admin.users`、`review.api_key`、`review.model`、`review.daily_max` を足す。
 - 画面：Google のログインのスクリプトを読まなくなる。最初に読み込む JavaScript の上限（111,000 バイト）は、変えない。案内の画面と、メニューは、入口に入るので、設定・管理の画面は、開いたときに読む。
 - 文書：`docs/setup-lolipop.md` から、Google の手順を外し、Claude の API キーの手順を足す。CLAUDE.md の「Composer で入れる実行時のライブラリ」の行を、直す。
@@ -848,6 +849,7 @@ MySQL。主なテーブルは次のとおり。列の細部は計画の段階で
 | items | 場所、定義、名前（任意）、長さの上書き。部屋、配置図での位置（中心）、向き、高さは区切り 6 で足す。家具の列は持たない（家具の上にあるかは位置から求める。私の判断）。持ち主の列は持たない（持ち主は場所の持ち主） |
 | connections | 場所、実物とポート（一方）、実物とポート（他方）。それぞれの端（実物とポート）に UNIQUE |
 | reports | 報告された定義、報告した人、理由 |
+| review_calls | Claude を呼んだ日時、結果（`calling`、`published`、`rejected`、`held`、`failed`、`stale`）、入力と出力のトークンの数。定義の id も中身も持たない（区切り 11 で作る） |
 | migrations | 適用済みの SQL ファイルの番号 |
 
 - 汎用の定義の持ち主（区切り 8 から。私の判断。2026-12-26）：`users` に 1 行。`google_sub` は `app:generic`、`email` は空、`name` は「アプリ」。Google のログインの道では、`app:` か `dev:` で始まる識別子を断る（汎用の持ち主としてログインできないようにする。Google の識別子の形を、アプリが決めつけない）。
@@ -900,6 +902,12 @@ MySQL。主なテーブルは次のとおり。列の細部は計画の段階で
     - 公開を申し込む・やめる（`POST /api/definitions/{id}/publish`、`DELETE /api/definitions/{id}/publish`）：持ち主の確かめ（トランザクションの前）→ 定義の行の `FOR UPDATE` → 状態と版番号の読み（申し込みは `private` からだけ。`rejected` は 409 `REJECTED_UNCHANGED`、取り込んでから中身を変えていない写しは 409 `SAME_AS_SOURCE`。やめるは `rejected` を変えない）→ 状態の UPDATE。ポートの行、場所の行、利用者の行は、押さえない。
     - 中身を変える保存（取り込みも）で、確認待ちに戻す：定義の保存と同じトランザクションの中で、定義の行とポートの行の `FOR UPDATE` → 中身の書き込み → 状態の UPDATE（確認待ち・公開中・人が見るは確認待ちに、公開しないは公開していないに。汎用の定義は除く）。写しを作る（`createCopy`）は、元の定義の行の `FOR UPDATE` の後に、公開中かを確かめる。
     - 残っていること：更新の取り込み（merge）は、相手の定義の行をロックしない。そのため、持ち主が公開をやめる直前に読んだ、公開中だった中身が、取り込まれうる（隠す・消すと同じ隙間。相手の行を押さえると、逆向きの取り込みとデッドロックしうるため、押さえない）。
+    - 管理の API（`/api/review/…`。管理者だけ。ほかの人と鍵なしは、どの経路も 404）
+      - 一覧 `GET /api/review/definitions?state=pending|held|rejected|published&page=N`：1 ページ 20 件。確認待ちは申し込みの古い順、ほかは決めた日時の新しい順。行は、定義の中身（種類、メーカー、型番、製品名、リンク、メモ、大きさ、ポート）と、`publish`（状態、理由、決めたのが Claude か管理者か、決めた日時、申し込みの日時）。持ち主を示すもの（`owner_id`、`public_id`）は入れない。状態ごとの数（`counts`）も返す。汎用の定義は出さない。ロックなしの読みだけ。
+      - 管理者が決める `POST /api/review/definitions/{id}/decide`（本文 `{"decision": "publish"|"reject", "reason"}`。`reject` は理由が 1〜200 文字。`publish` は理由を消す）：定義の行の `FOR UPDATE`（トランザクションの最初の文）→ 状態の読み直し（`private` なら 409 `NOT_REQUESTED`。ほかの状態からは、どれでも決められる）→ 状態の UPDATE（決めたのは `admin`）。
+      - Claude に 1 件を見せる `POST /api/review/definitions/{id}/ask`：ロックなしで定義を読む（確認待ちでなければ 409 `NOT_PENDING`）→ 見せる中身と、そのハッシュ（`Definitions::contentHash`）を作る → 直近 24 時間の `review_calls` の数を読み、上限（`review.daily_max`）に達していれば 429 `REVIEW_AI_LIMIT` → `review_calls` に 1 行を足す（失敗も 1 回に数える）→ **トランザクションも、行のロックも持たずに** Claude を呼ぶ（最大 25 秒）→ 定義の行の `FOR UPDATE`（トランザクションの最初の文）→ 状態が確認待ちのままか、中身（定義の行とポート）を読み直したハッシュが見せたものと同じかを確かめる → 同じときだけ、状態の UPDATE（決めたのは `claude`）。違えば書かずに `result: "failed"`（持ち主が、見せている間に、直した・やめた・消した。ポートの並びだけが変わったときも、同じ。確認待ちなら、次の回に、また見せる）→ `review_calls` の行に、結果とトークンの数を書く（トランザクションの外）。API キーが無ければ 409 `REVIEW_AI_OFF`（呼ばず、数えない）。
+      - 回数の上限は、ロックなしで数えてから書くので、同時の要求の数だけ、わずかに超えうる（許す）。1 日は、サーバの時計の直近 24 時間。`review_calls` の古い行は、消さない（1 日に多くて 200 行）。
+      - 定義の保存（中身を変える）も、定義の行の `FOR UPDATE` を最初に取るので、Claude の答えを書く所とは、定義の行で順に並ぶ。
   - 実物がある定義の種類の変更（区切り 6 で分かった問題。置いてある実物の定義をケーブルに変えると、その実物が配置図に出ず、外せなくなった）：区切り 8 で、ケーブルへ、またはケーブルからの変更を 409 `KIND_IN_USE` で断るようにした（5.2 節。決定。2026-12-26）。検査は、定義の保存（取り込みも）の中で、定義の行の `FOR UPDATE` と版番号の確かめの後に行う。順は、定義の行の `FOR UPDATE` → ポートの行の `FOR UPDATE` → 実物の数の読み。場所の行はロックしない（私の判断。2026-12-26）。
 
 ### 6.7 テーブルの変更
