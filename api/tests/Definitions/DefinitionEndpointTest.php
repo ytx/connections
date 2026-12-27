@@ -18,8 +18,8 @@ final class DefinitionEndpointTest extends ApiCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->a = $this->login('a@example.com');
-        $this->b = $this->login('b@example.com');
+        $this->a = $this->loginAs('a');
+        $this->b = $this->loginAs('b');
     }
 
     private function definitions(): Definitions
@@ -360,8 +360,9 @@ final class DefinitionEndpointTest extends ApiCase
         $d = $this->create($this->a['cookies']);
         $json = (string) json_encode($this->call('GET', '/definitions/' . $d['id'], null, $this->b['cookies'])->body, JSON_UNESCAPED_UNICODE);
         $this->assertStringNotContainsString('owner', $json);
-        $this->assertStringNotContainsString('a@example.com', $json);
-        $this->assertStringNotContainsString('ユーザーa', $json);
+        // 持ち主の番号（public_id）も、内部の id の欄も出ない
+        $this->assertStringNotContainsString($this->a['public_id'], $json);
+        $this->assertStringNotContainsString('public_id', $json);
         $this->assertStringNotContainsString('"user', $json);
     }
 
@@ -431,7 +432,7 @@ final class DefinitionEndpointTest extends ApiCase
     {
         $this->create($this->a['cookies']);
         $this->create($this->b['cookies']);
-        $this->assertSame(200, $this->call('DELETE', '/me', null, $this->a['cookies'])->status);
+        $this->assertSame(200, $this->call('DELETE', '/account', null, $this->a['cookies'])->status);
         $this->assertSame(1, $this->rows('definitions'));
         $this->assertSame(2, $this->rows('definition_ports'));
         $st = $this->pdo->prepare('SELECT COUNT(*) FROM definitions WHERE owner_id = ?');

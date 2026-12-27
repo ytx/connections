@@ -21,7 +21,7 @@ final class AutoCableLockOrderTest extends PlaceCase
 {
     public function testCopyIsMadeBeforeThePlaceTransaction(): void
     {
-        $a = $this->login('a@example.com');
+        $a = $this->loginAs('a');
         $c = $a['cookies'];
         $place = $this->place($c);
         $tv = $this->definitionWith($c, 'device', [['hdmi', 'female']], 'テレビ');
@@ -38,7 +38,6 @@ final class AutoCableLockOrderTest extends PlaceCase
             $dir,
             fn (string $u, int $t): int => 200,
             ['default' => 'UTC', 'ini' => ''],
-            fn (): array => throw new \RuntimeException('使わない'),
             $this->clock->closure(),
         );
         $body = [

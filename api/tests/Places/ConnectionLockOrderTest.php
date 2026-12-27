@@ -25,7 +25,7 @@ final class ConnectionLockOrderTest extends PlaceCase
     protected function setUp(): void
     {
         parent::setUp();
-        $a = $this->login('a@example.com');
+        $a = $this->loginAs('a');
         $c = $a['cookies'];
         $place = $this->place($c);
         $tv = $this->definitionWith($c, 'device', [['hdmi', 'female'], ['hdmi', 'female']], 'テレビ');

@@ -16,8 +16,8 @@ final class CatalogEndpointTest extends ApiCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->a = $this->login('a@example.com');
-        $this->b = $this->login('b@example.com');
+        $this->a = $this->loginAs('a');
+        $this->b = $this->loginAs('b');
     }
 
     /** @param array<string,mixed> $query */
@@ -204,8 +204,9 @@ final class CatalogEndpointTest extends ApiCase
         $this->create($this->b['cookies']);
         $json = (string) json_encode($this->search()->body, JSON_UNESCAPED_UNICODE);
         $this->assertStringNotContainsString('owner', $json);
-        $this->assertStringNotContainsString('b@example.com', $json);
-        $this->assertStringNotContainsString('ユーザーb', $json);
+        // 持ち主の番号（public_id）も出ない
+        $this->assertStringNotContainsString($this->b['public_id'], $json);
+        $this->assertStringNotContainsString('public_id', $json);
     }
 
     /** @param list<array{key:string, input:array<string,mixed>}>|null $entries */
@@ -261,12 +262,14 @@ final class CatalogEndpointTest extends ApiCase
         $detail = $this->call('GET', "/definitions/$id", null, $this->a['cookies']);
         $this->assertSame(200, $detail->status);
         $bodies[] = $detail->body;
+        $ownerPublicId = (string) $this->pdo->query("SELECT public_id FROM users WHERE system_key = 'generic'")->fetchColumn();
+        $this->assertNotSame('', $ownerPublicId);
         foreach ($bodies as $body) {
             $json = (string) json_encode($body, JSON_UNESCAPED_UNICODE);
-            // 持ち主の id の欄（owner_id）も、持ち主の名前も出ない
+            // 持ち主の id の欄（owner_id）も、持ち主の番号（public_id）も出ない
             $this->assertStringNotContainsString('owner', $json);
-            $this->assertStringNotContainsString('アプリ', $json);
-            $this->assertStringNotContainsString('app:generic', $json);
+            $this->assertStringNotContainsString('public_id', $json);
+            $this->assertStringNotContainsString($ownerPublicId, $json);
         }
         $d = $detail->body['definition'];
         $this->assertTrue($d['generic']);
@@ -357,9 +360,9 @@ final class CatalogEndpointTest extends ApiCase
         $id = $this->genericId('cable-hdmi');
         $this->assertSame(201, $this->call('POST', "/definitions/$id/copy", null, $this->a['cookies'])->status);
         $generic = (int) $this->pdo->query('SELECT COUNT(*) FROM definitions WHERE generic_key IS NOT NULL')->fetchColumn();
-        $this->assertSame(200, $this->call('DELETE', '/me', null, $this->a['cookies'])->status);
+        $this->assertSame(200, $this->call('DELETE', '/account', null, $this->a['cookies'])->status);
         $this->assertSame($generic, (int) $this->pdo->query('SELECT COUNT(*) FROM definitions WHERE generic_key IS NOT NULL')->fetchColumn());
-        $this->assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM users WHERE google_sub = 'app:generic'")->fetchColumn());
+        $this->assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM users WHERE system_key = 'generic'")->fetchColumn());
         // 退会した人の写しは消える
         $this->assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM definitions WHERE owner_id = ' . $this->a['id'])->fetchColumn());
     }

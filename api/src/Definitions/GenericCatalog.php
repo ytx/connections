@@ -9,7 +9,7 @@ use App\Http\HttpError;
  * アプリが用意する汎用の定義。一覧は generic_definitions.php（リポジトリの 1 つのファイル）に持ち、
  * デプロイの migrate の中で、毎回 DB に合わせる（sync）。
  *
- * - 持ち主は users の google_sub = 'app:generic' の行（0019 が入れる。ログインでは作られない）。
+ * - 持ち主は users の system_key = 'generic' の行（0019 が入れ、0022 が印を付ける。「はじめる」では作られず、鍵も持てない）。
  * - 汎用の定義だけが definitions.generic_key を持つ。写しには写さない。
  * - 作る・直すは、ふつうの定義と同じ Definitions の処理を通す（版番号と updated_at の決まり、ポートキーでの突き合わせ）。
  * - ファイルから消えたものは、消さずに隠す。戻せば、隠すのをやめる。何度流しても同じ結果になる。
@@ -19,7 +19,8 @@ use App\Http\HttpError;
  */
 final class GenericCatalog
 {
-    public const OWNER_SUB = 'app:generic';
+    /** 汎用の定義の持ち主の users.system_key */
+    public const OWNER_SYSTEM_KEY = 'generic';
     private const FILE = __DIR__ . '/generic_definitions.php';
 
     /**

@@ -53,6 +53,28 @@ final class RequestTest extends TestCase
         $this->assertNull($r->header('Server-Port'));
     }
 
+    public function testRemoteAddr(): void
+    {
+        $this->assertSame('', (new Request('GET', '/', [], [], ''))->remoteAddr());
+        $this->assertSame('192.0.2.1', (new Request('GET', '/', [], [], '', [], '192.0.2.1'))->remoteAddr());
+    }
+
+    public function testRemoteAddrFromGlobals(): void
+    {
+        $saved = $_SERVER;
+        try {
+            $_SERVER = ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/api/me', 'REMOTE_ADDR' => '2001:db8::1'];
+            $this->assertSame('2001:db8::1', Request::fromGlobals()->remoteAddr());
+            $_SERVER = ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/api/me'];
+            $this->assertSame('', Request::fromGlobals()->remoteAddr());
+            // X-Forwarded-For は見ない（送る側が好きに書ける）
+            $_SERVER = ['REQUEST_METHOD' => 'GET', 'REQUEST_URI' => '/api/me', 'HTTP_X_FORWARDED_FOR' => '198.51.100.7'];
+            $this->assertSame('', Request::fromGlobals()->remoteAddr());
+        } finally {
+            $_SERVER = $saved;
+        }
+    }
+
     public function testHeaderIsCaseInsensitive(): void
     {
         $r = new Request('GET', '/', [], ['x-deploy-token' => 't'], '');

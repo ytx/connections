@@ -35,8 +35,8 @@ final class InUseTest extends PlaceCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->a = $this->login('a@example.com');
-        $this->b = $this->login('b@example.com');
+        $this->a = $this->loginAs('a');
+        $this->b = $this->loginAs('b');
         $c = $this->a['cookies'];
         $this->place = $this->place($c);
         $tv = $this->create($c, ['kind' => 'device', 'name' => 'テレビ', 'ports' => [
@@ -236,7 +236,7 @@ final class InUseTest extends PlaceCase
         $copyId = $res->body['definition']['id'];
         $this->place($this->b['cookies'], 'B の部屋');
 
-        $res = $this->call('DELETE', '/me', null, $this->a['cookies']);
+        $res = $this->call('DELETE', '/account', null, $this->a['cookies']);
         $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
         $count = function (string $sql): int {
             $st = $this->pdo->prepare($sql);

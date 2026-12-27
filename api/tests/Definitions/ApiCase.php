@@ -43,7 +43,6 @@ abstract class ApiCase extends TestCase
             $this->dir,
             fn (string $u, int $t): int => 200,
             ['default' => 'UTC', 'ini' => ''],
-            fn (): array => throw new \RuntimeException('使わない'),
             $this->clock->closure(),
         );
     }
@@ -69,15 +68,30 @@ abstract class ApiCase extends TestCase
         return new Definitions($this->pdo, $clock, new Connections($this->pdo, $clock, $places, $items), $items);
     }
 
-    /** @return array{id:int, cookies:array<string,string>} */
-    protected function login(string $email): array
+    /** @var array<string, array{id:int, public_id:string, cookies:array<string,string>}> 名前ごとに覚えた利用者 */
+    private array $logins = [];
+
+    /**
+     * 名前（任意の文字）ごとに、利用者を 1 人作って覚える。同じ名前で 2 度呼ぶと、同じ利用者（同じ Cookie）を返す。
+     * 作るのは POST /account（「はじめる」）。id は、テストが DB を引くための内部の id（応答には入らないので、public_id から引く）
+     *
+     * @return array{id:int, public_id:string, cookies:array<string,string>}
+     */
+    protected function loginAs(string $name): array
     {
-        $name = 'ユーザー' . strstr($email, '@', true);
-        $res = $this->call('POST', '/auth/dev-login', ['email' => $email, 'name' => $name]);
-        $this->assertSame(200, $res->status);
+        if (isset($this->logins[$name])) {
+            return $this->logins[$name];
+        }
+        $res = $this->call('POST', '/account');
+        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $publicId = (string) $res->body['user']['public_id'];
+        $st = $this->pdo->prepare('SELECT id FROM users WHERE public_id = ?');
+        $st->execute([$publicId]);
+        $id = (int) $st->fetchColumn();
+        $this->assertGreaterThan(0, $id);
         foreach ($res->cookies as $c) {
             if (preg_match('/\A' . preg_quote(self::COOKIE, '/') . '=([^;]+)/', $c, $m) === 1) {
-                return ['id' => (int) $res->body['user']['id'], 'cookies' => [self::COOKIE => $m[1]]];
+                return $this->logins[$name] = ['id' => $id, 'public_id' => $publicId, 'cookies' => [self::COOKIE => $m[1]]];
             }
         }
         $this->fail('Set-Cookie が無い');

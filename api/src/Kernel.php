@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace App;
 
-use App\Auth\AuthController;
+use App\Auth\AccountController;
 use App\Definitions\DefinitionController;
 use App\Definitions\Definitions;
 use App\Definitions\GenericCatalog;
@@ -37,7 +37,7 @@ use App\Places\Rooms;
 final class Kernel
 {
     private readonly Router $router;
-    private readonly AuthController $auth;
+    private readonly AccountController $auth;
     /** @var \Closure(): \PDO 1 回のリクエストの中で、つなぐのは 1 回だけにする */
     private readonly \Closure $sharedPdo;
     private ?\PDO $pdo = null;
@@ -50,7 +50,6 @@ final class Kernel
         ?\Closure $httpGet = null,
         /** @var array{default:string,ini:string}|null アプリが変える前の、ホストのタイムゾーン */
         ?array $serverTimezone = null,
-        ?\Closure $httpFetch = null,
         ?\Closure $clock = null,
         /** @var ?\Closure(): list<array{key:string, input:array<string,mixed>}> 汎用の定義の一覧（テストで差し替える）。null ならファイルの一覧 */
         ?\Closure $genericEntries = null,
@@ -58,14 +57,10 @@ final class Kernel
         $this->router = new Router();
         $clock ??= static fn (): \DateTimeImmutable => new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
         $this->sharedPdo = fn (): \PDO => $this->pdo ??= ($pdoFactory)();
-        $auth = $this->auth = new AuthController($config, $this->sharedPdo, $privateDir, $clock, $httpFetch);
+        $auth = $this->auth = new AccountController($config, $this->sharedPdo, $clock);
         $this->router->add('GET', '/me', fn (Request $r, array $p): Response => $auth->me($r));
-        $this->router->add('DELETE', '/me', fn (Request $r, array $p): Response => $auth->deleteMe($r));
-        $this->router->add('POST', '/auth/google', fn (Request $r, array $p): Response => $auth->google($r));
-        $this->router->add('POST', '/auth/logout', fn (Request $r, array $p): Response => $auth->logout($r));
-        if ($auth->devLoginEnabled()) {
-            $this->router->add('POST', '/auth/dev-login', fn (Request $r, array $p): Response => $auth->devLogin($r));
-        }
+        $this->router->add('POST', '/account', fn (Request $r, array $p): Response => $auth->start($r));
+        $this->router->add('DELETE', '/account', fn (Request $r, array $p): Response => $auth->delete($r));
 
         // コントローラは、ログインを確かめた後に、初めて要るときに作る（DB につなぐのも、そのとき）
         $placeRepo = self::lazy(fn (): Places => new Places(($this->sharedPdo)(), $clock));
@@ -189,8 +184,8 @@ final class Kernel
         };
     }
 
-    /** 後の API が requireUser / currentUser を使うための、1 つだけの AuthController */
-    public function auth(): AuthController
+    /** 後の API が requireUser / currentUser を使うための、1 つだけの AccountController */
+    public function auth(): AccountController
     {
         return $this->auth;
     }
@@ -206,9 +201,11 @@ final class Kernel
             if (!$multipart && $declared !== null && ctype_digit($declared) && (int) $declared > strlen($request->body)) {
                 throw new HttpError(413, 'PAYLOAD_TOO_LARGE', '送られたデータが大きすぎます');
             }
-            return $this->router->dispatch($request);
+            // 鍵の期限を延ばしたときは、同じ鍵の Cookie を付け直す
+            return $this->auth->withRenewedCookie($request, $this->router->dispatch($request));
         } catch (HttpError $e) {
-            return self::errorResponse($e);
+            // 鍵を確かめた後の誤り（404 など）でも、延ばした期限を Cookie に映す
+            return $this->auth->withRenewedCookie($request, self::errorResponse($e));
         } catch (\Throwable $e) {
             // 引数を含むスタックトレースは残さない（接続の引数に DB のパスワードが入りうる）
             $line = sprintf('%s: %s in %s:%d', $e::class, $e->getMessage(), $e->getFile(), $e->getLine());

@@ -5,8 +5,8 @@ return [
     'app_url' => 'http://localhost:23408',
     'release' => 'dev',
     'deploy_token' => 'dev-token',
-    'google' => ['client_id' => ''],
-    'auth' => ['allowed_emails' => ''],
+    // 管理者の利用者の番号（public_id）。カンマ区切り。空なら、管理者なし
+    'admin' => ['users' => ''],
     'db' => [
         'host' => 'db',
         'port' => 3306,

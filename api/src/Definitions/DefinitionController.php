@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace App\Definitions;
 
-use App\Auth\AuthController;
+use App\Auth\AccountController;
 use App\Http\HttpError;
 use App\Http\Ids;
 use App\Http\Request;
@@ -26,7 +26,7 @@ final class DefinitionController
 
     public function __construct(
         private readonly Definitions $definitions,
-        private readonly AuthController $auth,
+        private readonly AccountController $auth,
     ) {
     }
 

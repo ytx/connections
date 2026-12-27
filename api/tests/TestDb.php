@@ -12,7 +12,7 @@ final class TestDb
     /** @return array<string,mixed> */
     public static function values(): array
     {
-        return ['env' => 'test', 'app_url' => TestHost::APP_URL, 'google' => ['client_id' => 'test-client.apps.googleusercontent.com'], 'db' => [
+        return ['env' => 'test', 'app_url' => TestHost::APP_URL, 'db' => [
             // 既定は compose の db サービス。CI では TEST_DB_HOST / TEST_DB_PORT で上書きする
             'host' => getenv('TEST_DB_HOST') ?: 'db',
             'port' => (int) (getenv('TEST_DB_PORT') ?: 3306),

@@ -20,8 +20,8 @@ final class ImportEndpointTest extends ApiCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->a = $this->login('a@example.com');
-        $this->b = $this->login('b@example.com');
+        $this->a = $this->loginAs('a');
+        $this->b = $this->loginAs('b');
     }
 
     /** @param array<string,mixed> $detail @return array<string,mixed> PUT の本文（読んだ内容そのまま） */
@@ -340,7 +340,7 @@ final class ImportEndpointTest extends ApiCase
 
     public function testMergeFromNonSourceKeepsSource(): void
     {
-        $c3 = $this->login('c@example.com');
+        $c3 = $this->loginAs('c');
         $orig = $this->create($this->a['cookies']);
         $c = $this->copied($this->b['cookies'], $orig['id']);
         $theirs = $this->create($c3['cookies'], ['name' => 'C の定義']);
@@ -481,7 +481,7 @@ final class ImportEndpointTest extends ApiCase
     {
         $orig = $this->create($this->a['cookies']);
         $c = $this->copied($this->b['cookies'], $orig['id']);
-        $this->assertSame(200, $this->call('DELETE', '/me', null, $this->a['cookies'])->status);
+        $this->assertSame(200, $this->call('DELETE', '/account', null, $this->a['cookies'])->status);
         $after = $this->get($this->b['cookies'], $c['id']);
         $this->assertNull($after['source']);
         $this->assertSame($c['name'], $after['name']);
@@ -502,8 +502,8 @@ final class ImportEndpointTest extends ApiCase
         foreach ([$copy, $diff, $merge] as $res) {
             $json = json_encode($res->body, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
             $this->assertStringNotContainsString('owner', $json);
-            $this->assertStringNotContainsString('a@example.com', $json);
-            $this->assertStringNotContainsString('ユーザーa', $json);
+            $this->assertStringNotContainsString($this->a['public_id'], $json);
+            $this->assertStringNotContainsString('public_id', $json);
             $this->assertStringNotContainsString('"user', $json);
         }
     }

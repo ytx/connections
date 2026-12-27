@@ -97,14 +97,14 @@ final class Definitions
     }
 
     /**
-     * 汎用の定義の持ち主（users の google_sub = 'app:generic' の行。0019 が入れる）の id
+     * 汎用の定義の持ち主（users の system_key = 'generic' の行。0019 が入れ、0022 が印を付ける）の id
      *
      * @throws \RuntimeException 行が無い
      */
     public function genericOwnerId(): int
     {
-        $st = $this->pdo->prepare('SELECT id FROM users WHERE google_sub = ?');
-        $st->execute([GenericCatalog::OWNER_SUB]);
+        $st = $this->pdo->prepare('SELECT id FROM users WHERE system_key = ?');
+        $st->execute([GenericCatalog::OWNER_SYSTEM_KEY]);
         $id = $st->fetchColumn();
         if ($id === false) {
             throw new \RuntimeException('汎用の定義の持ち主の行がありません');

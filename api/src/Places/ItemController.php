@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace App\Places;
 
-use App\Auth\AuthController;
+use App\Auth\AccountController;
 use App\Definitions\Definitions;
 use App\Http\HttpError;
 use App\Http\Ids;
@@ -26,7 +26,7 @@ final class ItemController
         private readonly Places $places,
         private readonly Definitions $definitions,
         private readonly Graph $graph,
-        private readonly AuthController $auth,
+        private readonly AccountController $auth,
         private readonly Placement $placement,
     ) {
     }

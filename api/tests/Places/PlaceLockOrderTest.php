@@ -16,7 +16,7 @@ final class PlaceLockOrderTest extends PlaceCase
     /** @param \Closure(Places, int $ownerId, int $placeId): void $call */
     private function assertWaitsForUserFirst(\Closure $call, bool $twoPlaces): void
     {
-        $a = $this->login('a@example.com');
+        $a = $this->loginAs('a');
         $placeId = $this->firstPlaceOf($a['id']);
         if ($twoPlaces) {
             $this->place($a['cookies'], '実家');
