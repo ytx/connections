@@ -61,6 +61,8 @@ final class Kernel
         $this->router->add('GET', '/me', fn (Request $r, array $p): Response => $auth->me($r));
         $this->router->add('POST', '/account', fn (Request $r, array $p): Response => $auth->start($r));
         $this->router->add('DELETE', '/account', fn (Request $r, array $p): Response => $auth->delete($r));
+        $this->router->add('POST', '/account/key', fn (Request $r, array $p): Response => $auth->issueKey($r));
+        $this->router->add('POST', '/account/restore', fn (Request $r, array $p): Response => $auth->restore($r));
 
         // コントローラは、ログインを確かめた後に、初めて要るときに作る（DB につなぐのも、そのとき）
         $placeRepo = self::lazy(fn (): Places => new Places(($this->sharedPdo)(), $clock));

@@ -151,6 +151,23 @@ final class ResetUsersMigrationTest extends TestCase
         );
     }
 
+    /**
+     * 決まった誤り（MySQL の誤りの番号）で断られることを確かめる。ほかの誤りでは通らない
+     * （1048: NULL は入れられない、1062: 重なった、1364: 既定の値の無い列を省いた）
+     */
+    private function assertRejected(int $mysqlError, \Closure $insert, string $what): void
+    {
+        $sqlState = $mysqlError === 1364 ? 'HY000' : '23000';
+        try {
+            $insert();
+        } catch (\PDOException $e) {
+            $this->assertSame($sqlState, $e->getCode(), $what . ': ' . $e->getMessage());
+            $this->assertSame($mysqlError, (int) ($e->errorInfo[1] ?? 0), $what . ': ' . $e->getMessage());
+            return;
+        }
+        $this->fail('入ってはいけない: ' . $what);
+    }
+
     public function testNewColumnsAreConstrained(): void
     {
         $this->copy(1, 23);
@@ -158,21 +175,11 @@ final class ResetUsersMigrationTest extends TestCase
         $add = fn (array $cols): int => $this->insert('users', $cols + ['created_at' => self::T, 'last_seen_at' => self::T]);
         $add(['public_id' => 'aaaaaaaaaaa1']);
         // public_id は必須で、重ならない
-        foreach ([[], ['public_id' => 'aaaaaaaaaaa1'], ['public_id' => null]] as $cols) {
-            try {
-                $add($cols);
-                $this->fail('入ってはいけない: ' . json_encode($cols));
-            } catch (\PDOException) {
-                $this->addToAssertionCount(1);
-            }
-        }
+        $this->assertRejected(1364, fn () => $add([]), 'public_id なし');
+        $this->assertRejected(1062, fn () => $add(['public_id' => 'aaaaaaaaaaa1']), 'public_id の重なり');
+        $this->assertRejected(1048, fn () => $add(['public_id' => null]), 'public_id が NULL');
         // system_key は、汎用の定義の持ち主の 1 行だけ
-        try {
-            $add(['public_id' => 'aaaaaaaaaaa2', 'system_key' => 'generic']);
-            $this->fail('system_key が重なった');
-        } catch (\PDOException) {
-            $this->addToAssertionCount(1);
-        }
+        $this->assertRejected(1062, fn () => $add(['public_id' => 'aaaaaaaaaaa2', 'system_key' => 'generic']), 'system_key の重なり');
         // recovery_hash は重ならない（NULL は、いくつでも）
         $hash = random_bytes(32);
         $st = $this->pdo->prepare('INSERT INTO users (public_id, recovery_hash, created_at, last_seen_at) VALUES (?, ?, ?, ?)');
@@ -182,20 +189,10 @@ final class ResetUsersMigrationTest extends TestCase
         $st->bindValue(4, self::T);
         $st->execute();
         $st->bindValue(1, 'aaaaaaaaaaa4');
-        try {
-            $st->execute();
-            $this->fail('recovery_hash が重なった');
-        } catch (\PDOException) {
-            $this->addToAssertionCount(1);
-        }
+        $this->assertRejected(1062, fn () => $st->execute(), 'recovery_hash の重なり');
         $add(['public_id' => 'aaaaaaaaaaa5']);
         $this->assertSame(3, $this->scalar('SELECT COUNT(*) FROM users WHERE recovery_hash IS NULL'));
         // last_seen_at は必須
-        try {
-            $this->insert('users', ['public_id' => 'aaaaaaaaaaa6', 'created_at' => self::T]);
-            $this->fail('last_seen_at なしで入った');
-        } catch (\PDOException) {
-            $this->addToAssertionCount(1);
-        }
+        $this->assertRejected(1364, fn () => $this->insert('users', ['public_id' => 'aaaaaaaaaaa6', 'created_at' => self::T]), 'last_seen_at なし');
     }
 }

@@ -4,125 +4,14 @@ declare(strict_types=1);
 namespace Tests\Auth;
 
 use App\Auth\Sessions;
-use App\Config;
 use App\Http\HttpError;
 use App\Http\Request;
-use App\Http\Response;
-use App\Kernel;
-use PHPUnit\Framework\TestCase;
-use Tests\PrivateDir;
 use Tests\TestDb;
 use Tests\TestHost;
 
 /** 「はじめる」（POST /account）、GET /me、退会（DELETE /account）と、Cookie の鍵の扱い */
-final class AccountEndpointTest extends TestCase
+final class AccountEndpointTest extends AccountCase
 {
-    private const COOKIE = '__Host-cx_session'; // TestHost::APP_URL は https
-
-    private \PDO $pdo;
-    private FakeClock $clock;
-    private string $dir;
-    private int $pdoCalls = 0;
-    private ?string $oldErrorLog = null;
-    private string $logPath = '';
-
-    protected function setUp(): void
-    {
-        $this->pdo = AuthDb::fresh();
-        $this->clock = new FakeClock('2026-01-01 00:00:00 UTC');
-        $this->dir = PrivateDir::create();
-        $this->logPath = $this->dir . '/php.log';
-        $this->pdoCalls = 0;
-    }
-
-    protected function tearDown(): void
-    {
-        if ($this->oldErrorLog !== null) {
-            ini_set('error_log', $this->oldErrorLog);
-        }
-        PrivateDir::remove($this->dir);
-        unset($this->pdo);
-        gc_collect_cycles();
-    }
-
-    /** @param array<string,mixed> $over 設定の上書き（深いところは置き換え） */
-    private function kernel(array $over = []): Kernel
-    {
-        // PHPUnit は test の前に error_log を差し替えるので、本体の中で向け直す（ログを画面に出さない）
-        $prev = ini_set('error_log', $this->logPath);
-        $this->oldErrorLog ??= $prev === false ? '' : $prev;
-        return new Kernel(
-            new Config(array_replace_recursive(TestDb::values(), $over)),
-            function (): \PDO {
-                $this->pdoCalls++;
-                return TestDb::connect();
-            },
-            $this->dir,
-            fn (string $u, int $t): int => 200,
-            ['default' => 'UTC', 'ini' => ''],
-            $this->clock->closure(),
-        );
-    }
-
-    /** @param array<string,string> $cookies */
-    private function req(string $method, string $path, array $cookies = [], bool $csrf = true): Request
-    {
-        $headers = ['host' => TestHost::HOST, 'content-type' => 'application/json'];
-        if ($csrf) {
-            $headers['x-connections-request'] = '1';
-        }
-        return new Request($method, $path, [], $headers, '', $cookies);
-    }
-
-    private function start(Kernel $k, array $cookies = []): Response
-    {
-        return $k->handle($this->req('POST', '/account', $cookies));
-    }
-
-    private function me(Kernel $k, ?string $token, string $name = self::COOKIE): Response
-    {
-        return $k->handle($this->req('GET', '/me', $token === null ? [] : [$name => $token]));
-    }
-
-    /** @return string Set-Cookie の鍵 */
-    private function tokenOf(Response $res, string $name = self::COOKIE): string
-    {
-        foreach ($res->cookies as $c) {
-            if (preg_match('/\A' . preg_quote($name, '/') . '=([^;]*)/', $c, $m) === 1) {
-                return $m[1];
-            }
-        }
-        $this->fail('Set-Cookie が無い');
-    }
-
-    /** 行の数。users は「はじめる」で作られた行だけ（汎用の定義の持ち主の行は数えない） */
-    private function rows(string $table): int
-    {
-        $where = $table === 'users' ? ' WHERE system_key IS NULL' : '';
-        return (int) $this->pdo->query("SELECT COUNT(*) FROM `$table`" . $where)->fetchColumn();
-    }
-
-    private function assertError(Response $res, int $status, string $code): void
-    {
-        $this->assertSame($status, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
-        $this->assertSame($code, $res->body['error']['code'] ?? null);
-    }
-
-    private function assertClearsCookie(Response $res): void
-    {
-        $this->assertCount(1, $res->cookies);
-        $this->assertStringStartsWith(self::COOKIE . '=;', $res->cookies[0]);
-        $this->assertStringContainsString('Max-Age=0', $res->cookies[0]);
-        $this->assertStringContainsString('; Secure', $res->cookies[0]);
-    }
-
-    private function idOf(string $publicId): int
-    {
-        $st = $this->pdo->prepare('SELECT id FROM users WHERE public_id = ?');
-        $st->execute([$publicId]);
-        return (int) $st->fetchColumn();
-    }
-
     /** その人の場所と、場所ごとの結線図の名前 @return list<array{0:string, 1:list<string>}> */
     private function placesOf(int $userId): array
     {
@@ -199,13 +88,17 @@ final class AccountEndpointTest extends TestCase
     public function testStartWithDeadCookieMakesNewUserAndDropsOldSession(): void
     {
         $k = $this->kernel();
-        $old = $this->tokenOf($this->start($k));
+        $first = $this->start($k);
+        $old = $this->tokenOf($first);
         $this->clock->advance(Sessions::TTL_SECONDS);
         $res = $this->start($k, [self::COOKIE => $old]);
         $this->assertSame(201, $res->status);
         $this->assertNotSame($old, $this->tokenOf($res));
-        $this->assertSame(2, $this->rows('users'));
         $this->assertSame(1, $this->rows('sessions'));
+        // 前の利用者は、生きている鍵も復元用のキーも無いので、片付けで消えた
+        $this->assertSame(1, $this->rows('users'));
+        $this->assertSame(0, $this->idOf($first->body['user']['public_id']));
+        $this->assertSame($res->body['user']['public_id'], $this->me($k, $this->tokenOf($res))->body['user']['public_id']);
     }
 
     public function testCookieNameAndSecureFollowAppUrl(): void
@@ -230,12 +123,19 @@ final class AccountEndpointTest extends TestCase
         $this->assertSame(200, $res->status);
         $this->assertSame(['user' => null, 'accounts_open' => true], $res->body);
         $this->assertSame([], $res->cookies);
-        $this->assertSame(0, $this->pdoCalls);   // Cookie が無ければ、DB につながない
+        // Cookie が無ければ、鍵は引かない。上限に達したかを見るために、1 回だけつなぐ
+        $this->assertSame(1, $this->pdoCalls);
+        // 新しく始めるのを止めているときは、数を見ないので、DB につながない
+        $this->pdoCalls = 0;
+        $closed = $this->me($this->kernel(['accounts' => ['open' => false]]), null);
+        $this->assertSame(['user' => null, 'accounts_open' => false], $closed->body);
+        $this->assertSame(0, $this->pdoCalls);
     }
 
     public function testGarbageCookieIsAnonymousAndCleared(): void
     {
-        $k = $this->kernel();
+        // 上限の数を読まないように、新しく始めるのを止めた設定で、鍵を引くときだけの DB の接続を数える
+        $k = $this->kernel(['accounts' => ['open' => false]]);
         foreach (['x', '<script>', str_repeat('a', 64), strtoupper(str_repeat('a', 64))] as $v) {
             $res = $this->me($k, $v);
             $this->assertSame(200, $res->status);
@@ -472,7 +372,66 @@ final class AccountEndpointTest extends TestCase
         $this->assertSame(0, $this->rows('users'));
         $this->assertSame(0, $this->rows('sessions'));
         $this->assertSame(0, $this->rows('places'));
-        $this->assertStringContainsString('canary', (string) file_get_contents($log));
+        // ログには、例外のクラスと文と場所だけが出る（鍵、public_id、内部の id は出ない）。
+        // 数字は、SQLSTATE、MySQL の誤りの番号、行の番号だけであることを、行の形で確かめる
+        $lines = array_values(array_filter(explode("\n", (string) file_get_contents($log)), static fn (string $l): bool => $l !== ''));
+        $this->assertCount(2, $lines, implode("\n", $lines));
+        $this->assertStringEndsWith('canary', $lines[0]);
+        $this->assertMatchesRegularExpression(
+            "/\\A\\[[^\\]]+\\] PDOException: SQLSTATE\\[42S02\\]: Base table or view not found: 1146 Table '[a-z_]+\\.diagrams' doesn't exist in [^\\s:]+\\.php:\\d+\\z/",
+            $lines[1],
+        );
+    }
+
+    public function testFailedCleanupDoesNotHideOriginalError(): void
+    {
+        // 最初の場所を作れず、後始末（利用者の削除）も失敗する。ログには、元の失敗が残る
+        $log = $this->logPath = $this->dir . '/captured.log';
+        // 利用者の削除（後始末）だけを失敗させる接続
+        $db = TestDb::values()['db'];
+        $k = $this->kernel([], static fn (): \PDO => new class (
+            sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $db['host'], $db['port'], $db['name']),
+            $db['user'],
+            $db['password'],
+            [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC, \PDO::ATTR_EMULATE_PREPARES => false],
+        ) extends \PDO {
+            public function prepare(string $query, array $options = []): \PDOStatement|false
+            {
+                if ($query === 'DELETE FROM users WHERE id = ? AND system_key IS NULL') {
+                    throw new \RuntimeException('cleanup blocked');
+                }
+                return parent::prepare($query, $options);
+            }
+        });
+        $this->pdo->exec('RENAME TABLE diagrams TO diagrams_away');
+        try {
+            $res = $this->start($k);
+        } finally {
+            $this->pdo->exec('RENAME TABLE diagrams_away TO diagrams');
+        }
+        $this->assertError($res, 500, 'INTERNAL');
+        $this->assertSame([], $res->cookies);
+        $out = (string) file_get_contents($log);
+        $this->assertStringContainsString('diagrams', $out);
+        $this->assertStringNotContainsString('cleanup blocked', $out);
+        $this->assertSame(1, $this->rows('users'));   // 後始末は、本当に失敗した
+    }
+
+    public function testBrokenCookieOnStartMakesOneUserAndOverwritesCookie(): void
+    {
+        $k = $this->kernel();
+        foreach (['x', '<script>', str_repeat('a', 64), strtoupper(str_repeat('b', 64))] as $i => $v) {
+            $res = $this->start($k, [self::COOKIE => $v]);
+            $this->assertSame(201, $res->status);
+            $this->assertCount(1, $res->cookies);
+            $token = $this->tokenOf($res);
+            $this->assertNotSame($v, $token);
+            $this->assertMatchesRegularExpression('/\A[0-9a-f]{64}\z/', $token);
+            $this->assertStringContainsString('Max-Age=34560000', $res->cookies[0]);
+            $this->assertSame($i + 1, $this->rows('users'));
+            $this->assertSame($i + 1, $this->rows('sessions'));
+            $this->assertSame($res->body['user'], $this->me($k, $token)->body['user']);
+        }
     }
 
     public function testNothingSensitiveIsLogged(): void

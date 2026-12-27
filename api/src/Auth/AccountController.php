@@ -15,6 +15,9 @@ use App\Places\Places;
  */
 final class AccountController
 {
+    /** 設定 accounts.max が無いときの、利用者の数の上限 */
+    private const DEFAULT_ACCOUNTS_MAX = 1000;
+
     private ?\PDO $pdo = null;
     /** @var \WeakMap<Request, ?array> リクエストごとの、利用者の答え */
     private \WeakMap $users;
@@ -39,8 +42,8 @@ final class AccountController
         $user = $this->currentUser($request);
         $res = Response::json([
             'user' => $user === null ? null : $this->publicUser($user),
-            // 新しく始められるか（設定に結ぶのは Task 2）
-            'accounts_open' => true,
+            // 新しく始められるか（設定 accounts.open で開いていて、利用者の数が上限に達していない）
+            'accounts_open' => $this->accountsOpen() && $this->users()->count() < $this->accountsMax(),
         ]);
         // Cookie があるのに使えないときは、消す
         return ($user === null && $request->cookie($this->cookieName()) !== null) ? $this->clearCookie($res) : $res;
@@ -49,6 +52,8 @@ final class AccountController
     /**
      * 「はじめる」。新しい利用者と、最初の場所（「自宅」と結線図「全体」）と、鍵を作る。
      * すでに使える鍵を持つブラウザなら、作らずに、いまの利用者を返す（200）。
+     * 止めている（403 ACCOUNTS_CLOSED）、同じ IP アドレスから作りすぎ（429）、上限に達した（403 ACCOUNTS_FULL）ときは、作らない。
+     * 作る前に、だれも戻れない利用者を片付ける。
      * 途中で失敗したら、作った利用者を消してから投げる（Cookie だけが出ることは無い）
      */
     public function start(Request $request): Response
@@ -57,7 +62,11 @@ final class AccountController
         if ($current !== null) {
             return Response::json(['user' => $this->publicUser($current)]);
         }
-        $created = $this->users()->create();
+        if (!$this->accountsOpen()) {
+            throw new HttpError(403, 'ACCOUNTS_CLOSED', 'いまは、新しく始められません');
+        }
+        $this->users()->sweep();
+        $created = $this->createCounted($request->remoteAddr());
         try {
             (new Places($this->pdo(), $this->clock))->ensureFirst($created['id']);
             // 使えなくなった古い鍵は、使い回さずに捨てる
@@ -67,11 +76,88 @@ final class AccountController
             }
             $token = $this->sessions()->create($created['id']);
         } catch (\Throwable $e) {
-            $this->users()->delete($created['id']);
+            try {
+                $this->users()->delete($created['id']);
+            } catch (\Throwable) {
+                // 後始末の失敗は飲み、元の失敗を投げる（残った利用者は、鍵もキーも無いので、片付けで消える）
+            }
             throw $e;
         }
         $user = ['id' => $created['id'], 'public_id' => $created['public_id'], 'has_key' => false, 'suspended' => false];
         return Response::json(['user' => $this->publicUser($user)], 201)
+            ->withCookie($this->cookieName(), $token, Sessions::TTL_SECONDS, $this->cookieSecure());
+    }
+
+    /**
+     * 回数と上限を確かめて、利用者の行を作り、回数を記録する。名前付きのロックは使わず、
+     * 数の読みと INSERT を 1 つのトランザクションで行う（同時の「はじめる」で、上限をわずかに超えうることは、許す）
+     *
+     * @return array{id:int, public_id:string}
+     */
+    private function createCounted(string $ip): array
+    {
+        $pdo = $this->pdo();
+        $limits = $this->limits();
+        $pdo->beginTransaction();
+        try {
+            if (!$limits->allowCreate($ip)) {
+                throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'しばらくしてから、試してください');
+            }
+            if ($this->users()->count() >= $this->accountsMax()) {
+                throw new HttpError(403, 'ACCOUNTS_FULL', 'いまは、新しく始められません');
+            }
+            $created = $this->users()->create();
+            $limits->recordCreate($ip);
+            $pdo->commit();
+            return $created;
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /** 新しい復元用のキーを作って、1 度だけ返す。前のキーは使えなくなる。いまの Cookie の鍵は、そのまま */
+    public function issueKey(Request $request): Response
+    {
+        $user = $this->requireUser($request);
+        $key = (new RecoveryKeys($this->pdo(), $this->clock))->issue($user['id'])
+            ?? throw new HttpError(401, 'UNAUTHENTICATED', 'ログインが必要です');
+        return new Response(200, ['key' => $key], ['Cache-Control' => 'no-store']);
+    }
+
+    /**
+     * 復元用のキーで、このブラウザを、その利用者にする（新しい鍵の Cookie を出す）。
+     * 形が違えば、DB に触れずに 400。同じ IP アドレスから失敗が多すぎれば、正しいキーでも 429。
+     * 合わなければ 401（失敗として数える）。このブラウザが持っていた鍵は、消してから替える
+     */
+    public function restore(Request $request): Response
+    {
+        $body = $request->json();
+        $raw = $body['key'] ?? null;
+        $key = is_string($raw) ? RecoveryKeys::normalize($raw) : null;
+        if ($key === null) {
+            throw new HttpError(400, 'INVALID_KEY_FORMAT', '復元用のキーの形が違います');
+        }
+        $ip = $request->remoteAddr();
+        $limits = $this->limits();
+        if (!$limits->allowRestore($ip)) {
+            throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'しばらくしてから、試してください');
+        }
+        $found = (new RecoveryKeys($this->pdo(), $this->clock))->findUser($key);
+        if ($found === null) {
+            $limits->recordRestoreFailure($ip);
+            throw new HttpError(401, 'INVALID_KEY', '復元用のキーが違います');
+        }
+        $old = $this->sessionToken($request);
+        if ($old !== null) {
+            $this->sessions()->delete($old);
+        }
+        $token = $this->sessions()->create($found['id']);
+        $this->users()->touch($found['id']);
+        $user = ['id' => $found['id'], 'public_id' => $found['public_id'], 'has_key' => true, 'suspended' => false];
+        return Response::json(['user' => $this->publicUser($user)])
             ->withCookie($this->cookieName(), $token, Sessions::TTL_SECONDS, $this->cookieSecure());
     }
 
@@ -147,6 +233,36 @@ final class AccountController
         } catch (\OutOfBoundsException) {
             return '';
         }
+    }
+
+    /** 設定 accounts.open。無ければ true。読めない値は false（閉じる側に倒す） */
+    private function accountsOpen(): bool
+    {
+        try {
+            $v = $this->config->get('accounts.open');
+        } catch (\OutOfBoundsException) {
+            return true;
+        }
+        return is_bool($v) ? $v : (filter_var($v, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? false);
+    }
+
+    /** 設定 accounts.max。無ければ 1000。読めない値は 0（だれも新しく始められない） */
+    private function accountsMax(): int
+    {
+        try {
+            $v = $this->config->get('accounts.max');
+        } catch (\OutOfBoundsException) {
+            return self::DEFAULT_ACCOUNTS_MAX;
+        }
+        if (is_int($v)) {
+            return $v;
+        }
+        return is_string($v) && preg_match('/\A\d{1,9}\z/', $v) === 1 ? (int) $v : 0;
+    }
+
+    private function limits(): AccountLimits
+    {
+        return new AccountLimits($this->pdo(), $this->clock, $this->setting('deploy_token'));
     }
 
     private function cookieSecure(): bool

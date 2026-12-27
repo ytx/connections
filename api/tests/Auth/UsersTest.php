@@ -146,4 +146,93 @@ final class UsersTest extends TestCase
         $this->users->delete($id);
         $this->assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM users WHERE system_key = 'generic'")->fetchColumn());
     }
+
+    /** 利用者に、鍵（期限は $expires）と復元用のキーを付ける */
+    private function withSession(int $id, string $expires): void
+    {
+        $st = $this->pdo->prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)');
+        $st->bindValue(1, random_bytes(32), \PDO::PARAM_LOB);
+        $st->bindValue(2, $id, \PDO::PARAM_INT);
+        $st->bindValue(3, '2026-01-01 09:00:00');
+        $st->bindValue(4, $expires);
+        $st->execute();
+    }
+
+    private function withRecoveryKey(int $id): void
+    {
+        $st = $this->pdo->prepare('UPDATE users SET recovery_hash = ?, recovery_created_at = ? WHERE id = ?');
+        $st->bindValue(1, random_bytes(32), \PDO::PARAM_LOB);
+        $st->bindValue(2, '2026-01-01 09:00:00');
+        $st->bindValue(3, $id, \PDO::PARAM_INT);
+        $st->execute();
+    }
+
+    private function exists(int $id): bool
+    {
+        return (int) $this->pdo->query("SELECT COUNT(*) FROM users WHERE id = $id")->fetchColumn() === 1;
+    }
+
+    public function testSweepRemovesUsersNobodyCanReturnTo(): void
+    {
+        $noSession = $this->users->create()['id'];
+        $expired = $this->users->create()['id'];
+        $this->withSession($expired, '2026-01-01 10:00:00');
+        $alive = $this->users->create()['id'];
+        $this->withSession($alive, '2027-01-01 00:00:00');
+        $withKey = $this->users->create()['id'];
+        $this->withRecoveryKey($withKey);
+        (new \App\Places\Places($this->pdo, $this->clock->closure()))->ensureFirst($noSession);
+        $this->clock->advance(2 * 3600);
+        // 作ったばかり（1 時間以内）の利用者は、まだ鍵を作る前かもしれないので、消さない
+        $fresh = $this->users->create()['id'];
+
+        $this->assertSame(2, $this->users->sweep());
+        $this->assertFalse($this->exists($noSession));
+        $this->assertFalse($this->exists($expired));
+        $this->assertTrue($this->exists($alive));
+        $this->assertTrue($this->exists($withKey));
+        $this->assertTrue($this->exists($fresh));
+        $this->assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM users WHERE system_key = 'generic'")->fetchColumn());
+        // 場所と鍵も、外部キーで一緒に消える
+        $this->assertSame(0, (int) $this->pdo->query("SELECT COUNT(*) FROM places WHERE owner_id = $noSession")->fetchColumn());
+        $this->assertSame(0, (int) $this->pdo->query("SELECT COUNT(*) FROM sessions WHERE user_id = $expired")->fetchColumn());
+        $this->assertSame(0, $this->users->sweep());
+        // 1 時間を過ぎると、鍵の無い利用者は消える（ちょうど 1 時間は、まだ消さない）
+        $this->clock->advance(3600);
+        $this->assertSame(0, $this->users->sweep());
+        $this->clock->advance(1);
+        $this->assertSame(1, $this->users->sweep());
+        $this->assertFalse($this->exists($fresh));
+    }
+
+    public function testSweepRemovesUsersUnusedForTwoYears(): void
+    {
+        $old = $this->users->create()['id'];
+        $this->withSession($old, '2099-01-01 00:00:00');
+        $this->withRecoveryKey($old);
+        $edge = $this->users->create()['id'];
+        $this->withSession($edge, '2099-01-01 00:00:00');
+        $this->withRecoveryKey($edge);
+        $this->pdo->exec("UPDATE users SET last_seen_at = '2024-01-01 08:59:59' WHERE id = $old");
+        $this->pdo->exec("UPDATE users SET last_seen_at = '2024-01-01 09:00:00' WHERE id = $edge");
+        // 汎用の定義の持ち主は、古くても消さない
+        $this->pdo->exec("UPDATE users SET last_seen_at = '2000-01-01 00:00:00' WHERE system_key = 'generic'");
+        $this->assertSame(1, $this->users->sweep());
+        $this->assertFalse($this->exists($old));
+        $this->assertTrue($this->exists($edge));
+        $this->assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM users WHERE system_key = 'generic'")->fetchColumn());
+    }
+
+    public function testSweepRemovesAtMostTheLimit(): void
+    {
+        for ($i = 0; $i < 25; $i++) {
+            $this->users->create();
+        }
+        $this->clock->advance(2 * 3600);
+        $this->assertSame(20, $this->users->sweep());
+        $this->assertSame(5, $this->userCount());
+        $this->assertSame(3, $this->users->sweep(3));
+        $this->assertSame(2, $this->users->sweep());
+        $this->assertSame(0, $this->userCount());
+    }
 }

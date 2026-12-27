@@ -9,6 +9,8 @@ final class Users
     private const PUBLIC_ID_ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
     /** 番号が、すでにある番号と重なったときに、作り直す回数の上限 */
     private const CREATE_ATTEMPTS = 5;
+    /** 片付けで、鍵の無い利用者を消すまでの猶予（作ってから 1 時間） */
+    private const SWEEP_GRACE_SECONDS = 3600;
 
     /** @var \Closure(): string */
     private readonly \Closure $publicIds;
@@ -78,6 +80,46 @@ final class Users
         $now = ($this->clock)();
         $this->pdo->prepare('UPDATE users SET last_seen_at = ? WHERE id = ? AND last_seen_at < ?')
             ->execute([$now->format('Y-m-d H:i:s'), $id, $now->format('Y-m-d') . ' 00:00:00']);
+    }
+
+    /** 利用者の数（汎用の定義の持ち主を除く） */
+    public function count(): int
+    {
+        return (int) $this->pdo->query('SELECT COUNT(*) FROM users WHERE system_key IS NULL')->fetchColumn();
+    }
+
+    /**
+     * 片付け（cron を使わず、「はじめる」のたびに少しずつ）。消すのは、
+     * (a) 生きている鍵が 1 つも無く、復元用のキーも無い利用者（もう、だれも戻れない）。
+     *     作ってから 1 時間以内の利用者は、鍵を作る前かもしれないので、消さない（「はじめる」の途中と重ならないように）
+     * (b) 最後に使ってから 2 年が過ぎた利用者。
+     * 汎用の定義の持ち主は、消さない。1 回に $limit 人まで。消すときに条件を確かめ直す（その間に復元された人は消さない）。
+     * 1 人ずつ、トランザクションの外で消す（場所、定義、鍵は、外部キーで一緒に消える）
+     *
+     * @return int 消した人数
+     */
+    public function sweep(int $limit = 20): int
+    {
+        $now = ($this->clock)();
+        $params = [
+            $now->modify('-' . self::SWEEP_GRACE_SECONDS . ' seconds')->format('Y-m-d H:i:s'),
+            $now->format('Y-m-d H:i:s'),
+            $now->modify('-2 years')->format('Y-m-d H:i:s'),
+        ];
+        $condition = 'u.system_key IS NULL AND ('
+            . '(u.recovery_hash IS NULL AND u.created_at < ? '
+            . 'AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?)) '
+            . 'OR u.last_seen_at < ?)';
+        $find = $this->pdo->prepare('SELECT u.id FROM users u WHERE ' . $condition . ' ORDER BY u.id LIMIT ' . max(0, $limit));
+        $find->execute($params);
+        $ids = array_map('intval', $find->fetchAll(\PDO::FETCH_COLUMN));
+        $delete = $this->pdo->prepare('DELETE u FROM users u WHERE u.id = ? AND ' . $condition);
+        $removed = 0;
+        foreach ($ids as $id) {
+            $delete->execute([$id, ...$params]);
+            $removed += $delete->rowCount();
+        }
+        return $removed;
     }
 
     /** 利用者と、その場所、定義、鍵を消す（外部キーで一緒に消える）。汎用の定義の持ち主は消さない */
