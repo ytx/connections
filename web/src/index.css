@@ -63,7 +63,7 @@ main {
   gap: 0.25rem;
   align-items: center;
   height: var(--bar-height);
-  padding: var(--bar-top) 0.5rem 0;
+  padding: var(--bar-top) 0.5rem 0 0;
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
@@ -73,14 +73,21 @@ main {
   display: inline-flex;
   flex: none;
   align-items: center;
+  align-self: stretch;
   justify-content: center;
   min-width: 44px;
-  min-height: 44px;
-  border-radius: 0.5rem;
+  margin: 0;
+  padding: 0;
 }
 
+/* ロゴは、帯の左の端と、帯の高さいっぱいに付ける（周りに余白を置かない）。焦点の輪は、端で切れないよう内側に */
 .app-bar-logo .logo {
-  height: 2rem;
+  height: 100%;
+  border-radius: 0;
+}
+
+.app-bar-logo:focus-visible {
+  outline-offset: -3px;
 }
 
 .app-bar-logo .logo-mark {
@@ -120,8 +127,16 @@ main {
   max-width: 100%;
   min-width: 0;
   padding: 0 0.6rem;
-  font-weight: 700;
+  font-weight: 400;
   border-color: transparent;
+}
+
+/* 帯のボタンは枠を持たない。重ねたとき・焦点のときは薄い地（焦点の輪は、そのまま残る） */
+.app-bar-place > button:hover,
+.app-bar-place > button:focus-visible,
+.app-bar .pick-menu > button:hover,
+.app-bar .pick-menu > button:focus-visible {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
 }
 
 .app-bar-place-name {
@@ -338,7 +353,7 @@ main {
   .app-bar {
     position: relative;
     gap: 0.125rem;
-    padding: var(--bar-top) 0.25rem 0;
+    padding: var(--bar-top) 0.25rem 0 0;
   }
 
   .app-bar:has(.app-bar-subrow) {
@@ -2069,7 +2084,8 @@ input[type='checkbox'] {
   min-width: 0;
   width: 100%;
   padding: 0 0.6rem;
-  font-weight: 600;
+  font-weight: 400;
+  border-color: transparent;
 }
 
 .pick-menu-current {
@@ -2132,10 +2148,9 @@ input[type='checkbox'] {
 .pick-menu-popup a[aria-current='page'],
 .pick-menu-popup a[aria-current='true'] {
   color: var(--accent);
-  font-weight: 600;
 }
 
-/* 種類で絞るメニュー。ボタンは、じょうごのアイコン。絞っているときは、仲間の名前と点の印を足し、色の付いた枠と背景で分かる */
+/* 種類で絞るメニュー。ボタンは、じょうごのアイコン。絞っているときは、仲間の名前と点の印を足し、薄い地でも分かる（枠は持たない） */
 .filter-menu {
   flex: none;
   min-width: 0;
@@ -2159,7 +2174,11 @@ input[type='checkbox'] {
 .pick-menu > button[data-active='true'] {
   color: var(--accent);
   background: color-mix(in srgb, var(--brand) 14%, var(--bg));
-  border-color: var(--accent);
+}
+
+.app-bar .pick-menu > button[data-active='true']:hover,
+.app-bar .pick-menu > button[data-active='true']:focus-visible {
+  background: color-mix(in srgb, var(--brand) 26%, var(--bg));
 }
 
 .pick-menu > button[data-active='true'] .pick-menu-prefix {
