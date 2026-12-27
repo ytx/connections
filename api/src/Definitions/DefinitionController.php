@@ -125,6 +125,8 @@ final class DefinitionController
         $row = $this->owned(Ids::path($id), $viewerId);
         try {
             $this->definitions->requestPublish($row['id']);
+        } catch (RejectedUnchanged) {
+            throw new HttpError(409, 'REJECTED_UNCHANGED', '内容を直してから、もう一度、公開を申し込めます');
         } catch (SameAsSource) {
             throw new HttpError(409, 'SAME_AS_SOURCE', '取り込み元と同じ内容です。変えてから、公開できます');
         } catch (\OutOfBoundsException) {

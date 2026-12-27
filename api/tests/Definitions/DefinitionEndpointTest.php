@@ -461,7 +461,9 @@ final class DefinitionEndpointTest extends ApiCase
         $this->assertSame($orig['id'], $row['source_definition_id']);
         $this->assertSame(1, $row['source_version']);
 
-        // 持ち主には、写しの一覧（隠されたものは除く）。取り込まれた回数は 2
+        // 持ち主には、写しの一覧（公開中のもの。隠されたものは除く）。取り込まれた回数は 2
+        $this->publishForTest($copyId);
+        $this->publishForTest($hiddenCopyId);
         $mine = $this->call('GET', '/definitions/' . $orig['id'], null, $this->a['cookies'])->body['definition'];
         $this->assertSame(2, $mine['import_count']);
         $this->assertSame([['id' => $copyId, 'version' => 1, 'port_count' => 2, 'updated_at' => '2026-01-01T00:00:00Z']], $mine['copies']);

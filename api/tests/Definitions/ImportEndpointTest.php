@@ -232,6 +232,10 @@ final class ImportEndpointTest extends ApiCase
         $this->assertNotSame($c1['id'], $c2['id']);
         $this->assertSame(3, $this->rows('definitions'));
         $this->assertSame(2, $this->importCount($orig['id']));
+        // 取り込み元の持ち主に見えるのは、公開中の写しだけ
+        $this->assertSame([], $this->get($this->a['cookies'], $orig['id'])['copies']);
+        $this->publishForTest($c1['id']);
+        $this->publishForTest($c2['id']);
         $seenByA = $this->get($this->a['cookies'], $orig['id']);
         $this->assertCount(2, $seenByA['copies']);
         $this->assertEqualsCanonicalizing([$c1['id'], $c2['id']], array_column($seenByA['copies'], 'id'));

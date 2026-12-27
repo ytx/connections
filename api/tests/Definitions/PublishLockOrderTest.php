@@ -49,7 +49,7 @@ final class PublishLockOrderTest extends ApiCase
     private function writingTransaction(array $sqls): array
     {
         $log = implode("\n", $sqls);
-        $writes = array_keys(preg_grep('/UPDATE definitions SET publish_state/', $sqls) ?: []);
+        $writes = array_keys(preg_grep('/UPDATE definitions SET\s+publish_/', $sqls) ?: []);
         $this->assertCount(1, $writes, $log);
         $begins = array_keys($sqls, 'BEGIN', true);
         $start = max(array_filter($begins, static fn (int $i): bool => $i < $writes[0]));
@@ -69,7 +69,7 @@ final class PublishLockOrderTest extends ApiCase
             $log = implode("\n", $sqls);
             $tx = $this->writingTransaction($sqls);
             $this->assertMatchesRegularExpression('/FROM definitions WHERE id = \? FOR UPDATE/', $tx[0], $log);
-            $writes = array_keys(preg_grep('/UPDATE definitions SET publish_state/', $tx) ?: []);
+            $writes = array_keys(preg_grep('/UPDATE definitions SET\s+publish_/', $tx) ?: []);
             $this->assertCount(1, $writes, $log);
             $this->assertGreaterThan(0, $writes[0], $log);
             // 場所の行と、利用者の行は、押さえない
@@ -92,7 +92,7 @@ final class PublishLockOrderTest extends ApiCase
         $this->assertMatchesRegularExpression('/FROM definitions WHERE id = \? FOR UPDATE/', $tx[0], $log);
         $this->assertMatchesRegularExpression('/FROM definition_ports WHERE definition_id = \? .*FOR UPDATE/', $tx[1], $log);
         $content = array_keys(preg_grep('/UPDATE definitions SET kind = /', $tx) ?: []);
-        $publish = array_keys(preg_grep('/UPDATE definitions SET publish_state/', $tx) ?: []);
+        $publish = array_keys(preg_grep('/UPDATE definitions SET\s+publish_/', $tx) ?: []);
         $this->assertCount(1, $content, $log);
         $this->assertCount(1, $publish, $log);
         $this->assertGreaterThan($content[0], $publish[0], $log);

@@ -21,6 +21,7 @@ use App\Places\Items;
  *
  * 公開の状態（区切り 11。publish_state）
  * - private（公開していない。最初）、pending（確認待ち）、published（公開中）、rejected（公開しない。理由つき）、held（人が見る）。
+ * - 申し込めるのは private からだけ。rejected は、中身を直すと private に戻り、もう一度申し込める（同じ中身を何度も送らせない）。
  * - ほかの人に見えるのは published だけ（探す、見る、写す、差分、更新の取り込み、「更新があります」）。汎用の定義は、いつも published。
  * - 状態を変える所（requestPublish、withdrawPublish、中身を変える replace）は、定義の行の FOR UPDATE の後に読み、書く。
  *
@@ -40,8 +41,6 @@ final class Definitions
     public const PUBLISHED = 'published';
     /** 中身を変えると、確認待ちに戻る状態 */
     private const BACK_TO_PENDING = ['pending', 'published', 'held'];
-    /** 「みんなに公開する」で、確認待ちになる状態（ほかは、何も変えない） */
-    private const REQUESTABLE = ['private', 'rejected'];
 
     /** 一覧に使う列（ポートの数を含む） */
     private const LIST_COLUMNS = 'd.id, d.owner_id, d.kind, d.maker, d.model, d.name, d.version, d.source_definition_id, d.source_version,
@@ -292,7 +291,8 @@ final class Definitions
      * 内容を入れ替える。ポートは port_key で突き合わせ、行の id を保つ。
      * 入力の port_key が、いまの定義に無ければ、その port_key で行を足す（取り込みで使う）。
      * ポートの並びだけが違うときは、並びだけを保存し、版番号と updated_at は変えない。
-     * 中身が変わったとき（版番号が上がるとき）は、確認待ち・公開中・人が見るを、確認待ちに戻す（汎用の定義は除く）。
+     * 中身が変わったとき（版番号が上がるとき）は、確認待ち・公開中・人が見るを確認待ちに、公開しないを公開していないに戻す
+     * （汎用の定義は除く）。
      *
      * @param Input $input
      * @return Row
@@ -317,7 +317,7 @@ final class Definitions
             }
             if (self::content($current) !== self::content($input)) {
                 $this->writeContent($id, $current, $input);
-                $this->backToPending($id);
+                $this->resetPublishOnChange($id);
             } elseif (array_column($current['ports'], 'port_key') !== array_column($input['ports'], 'port_key')) {
                 $this->writePositions($id, $input);
             }
@@ -354,10 +354,11 @@ final class Definitions
     }
 
     /**
-     * 「みんなに公開する」。公開していない・公開しない → 確認待ち（理由と決めた日時を消し、申し込みの日時をいまにする）。
+     * 「みんなに公開する」。公開していない → 確認待ち（理由と決めた日時を消し、申し込みの日時をいまにする）。
      * 確認待ち・公開中・人が見るなら、何も変えない。持ち主の確かめは、呼ぶ側がトランザクションの前に済ませる。
      * 最初の文で定義の行を FOR UPDATE で押さえ、状態と版番号は、その後に読む
      *
+     * @throws RejectedUnchanged 公開しない、と決まった後、中身を直していない（何も書き換えない）
      * @throws SameAsSource 取り込んでから中身を変えていない写し（何も書き換えない）
      * @throws \OutOfBoundsException 定義が無い
      */
@@ -370,7 +371,11 @@ final class Definitions
             if ($r === false) {
                 throw new \OutOfBoundsException('定義がありません');
             }
-            if (!in_array($r['publish_state'], self::REQUESTABLE, true)) {
+            if ($r['publish_state'] === 'rejected') {
+                // 中身を直すと private に戻る（resetPublishOnChange）。rejected のままなら、中身は断られたときのまま
+                throw new RejectedUnchanged('公開しない、と決まった内容のままです');
+            }
+            if ($r['publish_state'] !== 'private') {
                 return;
             }
             // 写しは source_version を持つ（取り込み元が消えて source_definition_id が NULL になっても残る）。
@@ -386,7 +391,8 @@ final class Definitions
     }
 
     /**
-     * 「公開をやめる」。どの状態からも、公開していない、に戻す（理由と日時を消す）。すでにある写しは、変わらない。
+     * 「公開をやめる」。公開していない、に戻す（理由と日時を消す）。すでにある写しは、変わらない。
+     * 公開しない（rejected）は、変えない（やめる → 申し込む、で、断られた中身をもう一度送れないように）。
      * 持ち主の確かめは、呼ぶ側がトランザクションの前に済ませる
      *
      * @throws \OutOfBoundsException 定義が無い
@@ -401,20 +407,25 @@ final class Definitions
             }
             $this->pdo->prepare(
                 "UPDATE definitions SET publish_state = 'private', publish_reason = NULL, publish_decided_at = NULL, publish_decided_by = NULL,
-                 publish_requested_at = NULL WHERE id = ?"
+                 publish_requested_at = NULL WHERE id = ? AND publish_state <> 'rejected'"
             )->execute([$id]);
         });
     }
 
     /**
-     * 中身が変わったときに、確認待ち・公開中・人が見るを、確認待ちに戻す。replace のトランザクションの中で、定義の行の
-     * FOR UPDATE の後に呼ぶ。公開していない・公開しない、と、汎用の定義（いつも公開中）は、そのまま
+     * 中身が変わったときの、公開の状態。確認待ち・公開中・人が見る → 確認待ち（申し込みの日時を、いまに）、
+     * 公開しない → 公開していない（もう一度、申し込める）。どちらも、理由と決めた日時・決めた者を消す。
+     * replace のトランザクションの中で、定義の行の FOR UPDATE の後に呼ぶ。公開していない、と、汎用の定義（いつも公開中）は、そのまま
      */
-    private function backToPending(int $id): void
+    private function resetPublishOnChange(int $id): void
     {
+        // MySQL の UPDATE は、SET を左から順に当て、後の式は書き換えた後の値を見る。publish_state を読む式を先に置く
         $this->pdo->prepare(sprintf(
-            "UPDATE definitions SET publish_state = 'pending', publish_reason = NULL, publish_decided_at = NULL, publish_decided_by = NULL,
-             publish_requested_at = ? WHERE id = ? AND generic_key IS NULL AND publish_state IN (%s)",
+            "UPDATE definitions SET
+               publish_requested_at = CASE WHEN publish_state = 'rejected' THEN NULL ELSE ? END,
+               publish_state = CASE WHEN publish_state = 'rejected' THEN 'private' ELSE 'pending' END,
+               publish_reason = NULL, publish_decided_at = NULL, publish_decided_by = NULL
+             WHERE id = ? AND generic_key IS NULL AND publish_state IN ('rejected', %s)",
             implode(', ', array_fill(0, count(self::BACK_TO_PENDING), '?')),
         ))->execute([$this->now(), $id, ...self::BACK_TO_PENDING]);
     }
@@ -571,7 +582,8 @@ final class Definitions
     }
 
     /**
-     * それを取り込み元とする、隠されていない定義。新しい順に MAX_COPIES 件まで
+     * それを取り込み元とする、隠されていない、公開中の定義。新しい順に MAX_COPIES 件まで
+     * （取り込み元の持ち主に見せる。ほかの人の、公開していない写しは、あることも見せない）
      *
      * @return list<array{id:int, version:int, port_count:int, updated_at:string}>
      */
@@ -579,10 +591,10 @@ final class Definitions
     {
         $st = $this->pdo->prepare(
             'SELECT d.id, d.version, d.updated_at, (SELECT COUNT(*) FROM definition_ports p WHERE p.definition_id = d.id) AS port_count
-             FROM definitions d WHERE d.source_definition_id = ? AND d.hidden_at IS NULL
+             FROM definitions d WHERE d.source_definition_id = ? AND d.hidden_at IS NULL AND d.publish_state = ?
              ORDER BY d.updated_at DESC, d.id DESC LIMIT ' . (int) self::MAX_COPIES
         );
-        $st->execute([$sourceId]);
+        $st->execute([$sourceId, self::PUBLISHED]);
         return array_map(static fn (array $r): array => [
             'id' => (int) $r['id'],
             'version' => (int) $r['version'],

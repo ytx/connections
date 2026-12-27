@@ -182,7 +182,7 @@ final class PublishEndpointTest extends ApiCase
         }
     }
 
-    public function testPublishMovesPrivateAndRejectedToPending(): void
+    public function testPublishMovesPrivateToPending(): void
     {
         $d = $this->create($this->a['cookies']);
         $this->clock->advance(60);
@@ -199,11 +199,37 @@ final class PublishEndpointTest extends ApiCase
         $this->assertSame(1, $res->body['definition']['version']);
         $this->assertSame($d['updated_at'], $res->body['definition']['updated_at']);
 
+    }
+
+    public function testRejectedNeedsAContentChangeBeforePublishingAgain(): void
+    {
         $r = $this->create($this->a['cookies'], ['name' => '断られた']);
         $this->setState($r['id'], 'rejected', '個人の名前があります');
+        $before = $this->state($r['id']);
+        $this->clock->advance(60);
+
+        // 中身を変えずに申し込むと、断る（何も変えない）
+        $res = $this->publish($this->a['cookies'], $r['id']);
+        $this->assertError($res, 409, 'REJECTED_UNCHANGED');
+        $this->assertSame('内容を直してから、もう一度、公開を申し込めます', $res->body['error']['message']);
+        $this->assertSame($before, $this->state($r['id']));
+        // 「公開をやめる」でも、公開していない、には戻らない（やめる → 申し込む、で同じ中身を送れないように）
+        $res = $this->unpublish($this->a['cookies'], $r['id']);
+        $this->assertSame(200, $res->status);
+        $this->assertSame(['state' => 'rejected', 'reason' => '個人の名前があります'], $res->body['definition']['publish']);
+        $this->assertSame($before, $this->state($r['id']));
+        $this->assertError($this->publish($this->a['cookies'], $r['id']), 409, 'REJECTED_UNCHANGED');
+        // 並びだけを変えても、まだ断る
+        $this->edit($this->a['cookies'], $r['id'], ['ports' => array_reverse($r['ports'])]);
+        $this->assertSame($before, $this->state($r['id']));
+        $this->assertError($this->publish($this->a['cookies'], $r['id']), 409, 'REJECTED_UNCHANGED');
+
+        // 中身を直すと、公開していない、に戻り、申し込める
+        $edited = $this->edit($this->a['cookies'], $r['id'], ['name' => '直した']);
+        $this->assertSame(['state' => 'private', 'reason' => null], $edited['publish']);
         $this->clock->advance(60);
         $res = $this->publish($this->a['cookies'], $r['id']);
-        $this->assertSame(200, $res->status);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
         $this->assertSame(['state' => 'pending', 'reason' => null], $res->body['definition']['publish']);
         $this->assertSame([
             'publish_state' => 'pending', 'publish_reason' => null, 'publish_decided_at' => null, 'publish_decided_by' => null,
@@ -227,7 +253,8 @@ final class PublishEndpointTest extends ApiCase
 
     public function testUnpublishReturnsToPrivateAndClearsReasonAndDates(): void
     {
-        foreach (self::STATES as $state) {
+        // 公開しない（rejected）は、やめても変わらない（testRejectedNeedsAContentChangeBeforePublishingAgain）
+        foreach (['private', 'pending', 'published', 'held'] as $state) {
             $d = $this->create($this->a['cookies'], ['name' => $state]);
             $this->setState($d['id'], $state, '理由');
             $res = $this->unpublish($this->a['cookies'], $d['id']);
@@ -327,8 +354,13 @@ final class PublishEndpointTest extends ApiCase
                     'publish_state' => 'pending', 'publish_reason' => null, 'publish_decided_at' => null, 'publish_decided_by' => null,
                     'publish_requested_at' => $this->clock->closure()()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
                 ], $this->state($d['id']), $state);
+            } elseif ($state === 'rejected') {
+                // 公開しないは、公開していない、に戻る（理由と日時を消す）。もう一度、申し込める
+                $this->assertSame(['state' => 'private', 'reason' => null], $after['publish']);
+                $this->assertSame([
+                    'publish_state' => 'private', 'publish_reason' => null, 'publish_decided_at' => null, 'publish_decided_by' => null, 'publish_requested_at' => null,
+                ], $this->state($d['id']));
             } else {
-                // 公開していない・公開しないは、そのまま（公開しない理由も残る）
                 $this->assertSame($before, $this->state($d['id']), $state);
                 $this->assertSame($state, $after['publish']['state']);
             }
@@ -368,6 +400,32 @@ final class PublishEndpointTest extends ApiCase
         $this->assertSame(3, $res->body['definition']['version']);
         $this->assertSame(['state' => 'pending', 'reason' => null], $res->body['definition']['publish']);
         $this->assertSame('2026-01-01 00:01:00', $this->state($c['id'])['publish_requested_at']);
+
+        // 公開しない、になった写しも、取り込みで中身が変わると、公開していない、に戻る
+        $this->setState($c['id'], 'rejected', '理由');
+        $this->edit($this->a['cookies'], $orig['id'], ['memo' => 'A がまた直した']);
+        $this->publishForTest($orig['id']);
+        $res = $this->merge($this->b['cookies'], $c['id'], 3, $orig['id'], 3, ['fields' => ['memo']]);
+        $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame(['state' => 'private', 'reason' => null], $res->body['definition']['publish']);
+    }
+
+    public function testOwnerSeesOnlyPublishedCopies(): void
+    {
+        $orig = $this->create($this->a['cookies']);
+        $this->publishForTest($orig['id']);
+        $c = $this->copied($this->b['cookies'], $orig['id']);
+        // ほかの人の、公開していない写しは、取り込み元の持ち主にも見せない
+        $this->assertSame([], $this->get($this->a['cookies'], $orig['id'])['copies']);
+        foreach (['pending', 'rejected', 'held'] as $state) {
+            $this->setState($c['id'], $state);
+            $this->assertSame([], $this->get($this->a['cookies'], $orig['id'])['copies'], $state);
+        }
+        $this->setState($c['id'], 'published');
+        $this->assertSame([$c['id']], array_column($this->get($this->a['cookies'], $orig['id'])['copies'], 'id'));
+        // 公開をやめると、また見えなくなる
+        $this->assertSame(200, $this->unpublish($this->b['cookies'], $c['id'])->status);
+        $this->assertSame([], $this->get($this->a['cookies'], $orig['id'])['copies']);
     }
 
     public function testCatalogShowsOnlyPublished(): void
