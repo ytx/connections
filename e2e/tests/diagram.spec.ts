@@ -659,6 +659,80 @@ test('箱を選んだまま、端子を 1 つ押して（つなぎ始めて）Es
   await expect(panel(page).getByRole('heading', { name: '機器 PC' })).toBeVisible()
 })
 
+// 線の端を掴む所の印（選んでいる線の両端。CableEdge の GrabMark）
+const grabMarks = (l: Locator) => l.locator('.line-grab')
+
+test('線を選び、端を掴んで、別の空いている端子へ引くと、挿し直す。線は選ばれたまま。読み込み直しても同じ', async ({ page, signIn }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', '掴む所はマウスで引く（タッチの端末では、詳細の「挿し直す」を使う。下のテスト）')
+  await signIn(page)
+  const [pcDef, monitorDef, playerDef] = await Promise.all([PC, MONITOR, PLAYER].map((d) => createDefinition(page, d)))
+  const placeId = await createPlace(page, '居間')
+  const pc = await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
+  const monitor = await addItem(page, placeId, { definition_id: monitorDef.id, x: 400, y: 0 })
+  await addItem(page, placeId, { definition_id: playerDef.id, x: 0, y: 250 })
+  expect((await connect(page, placeId, portOf(pc, 'HDMI 出力'), portOf(monitor, 'HDMI 入力'))).status).toBe(201)
+  await openDiagram(page, placeId, 3)
+  const before = 'PC の HDMI 出力 — モニター の HDMI 入力。注意: オスとメスの組み合わせが合いません'
+  // 選んでいない線には、掴む所が無い
+  await expect(grabMarks(line(page, before))).toHaveCount(0)
+  await selectLine(page, before)
+  await expect(grabMarks(line(page, before))).toHaveCount(2)
+
+  // PC の側（from。印の 1 つ目）を掴んで、ゲーム機の HDMI 出力へ
+  const status = page.getByRole('group', { name: '結線図の知らせ' }).getByRole('status')
+  await dragTo(page, grabMarks(line(page, before)).first(), freePort(box(page, '機器: ゲーム機'), 'HDMI 出力'))
+  const after = /^(ゲーム機 の HDMI 出力 — モニター の HDMI 入力|モニター の HDMI 入力 — ゲーム機 の HDMI 出力)。注意: /
+  const now = diagram(page).locator('.react-flow__edge.selected')
+  await expect(now).toHaveAccessibleName(after)
+  await expect(status).toContainText('挿し直しました')
+  await expect(panel(page).getByRole('heading', { name: '直接の線' })).toBeVisible()
+  await expect(panel(page).getByRole('list', { name: '両端' })).toContainText('ゲーム機 の HDMI 出力')
+  await expect(freePort(box(page, '機器: PC'), 'HDMI 出力')).toBeAttached()
+  await expect(lines(page)).toHaveCount(1)
+
+  // 端子の無い所で放しても、元の端子に戻しても、何も変わらない
+  await dragTo(page, grabMarks(now).first(), { dx: 0, dy: 120 })
+  await dragTo(page, grabMarks(now).last(), { dx: 30, dy: 0 })
+  await expect(lines(page)).toHaveCount(1)
+  await expect(now).toHaveAccessibleName(after)
+
+  await page.reload()
+  await expect(lines(page)).toHaveCount(1)
+  await expect(lines(page).first()).toHaveAccessibleName(after)
+  const graph = await getGraph(page, placeId)
+  expect(graph.connections).toHaveLength(1)
+  const ends = [graph.connections[0].a.item_id, graph.connections[0].b.item_id].sort()
+  expect(ends).toEqual([monitor.item.id, graph.items.find((i) => i.definition_id === playerDef.id)!.id].sort())
+})
+
+test('線の詳細の「挿し直す」から、別の空いている端子へ挿し直す（キーボードでも）', async ({ page, signIn }) => {
+  await signIn(page)
+  const [pcDef, monitorDef, playerDef] = await Promise.all([PC, MONITOR, PLAYER].map((d) => createDefinition(page, d)))
+  const placeId = await createPlace(page, '居間')
+  const pc = await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
+  const monitor = await addItem(page, placeId, { definition_id: monitorDef.id, x: 400, y: 0 })
+  await addItem(page, placeId, { definition_id: playerDef.id, x: 0, y: 250 })
+  expect((await connect(page, placeId, portOf(pc, 'HDMI 出力'), portOf(monitor, 'HDMI 入力'))).status).toBe(201)
+  await openDiagram(page, placeId, 3)
+  await selectLine(page, 'PC の HDMI 出力 — モニター の HDMI 入力。注意: オスとメスの組み合わせが合いません')
+  const opener = panel(page).getByRole('button', { name: '（モニター — HDMI 入力）の側を挿し直す' })
+  await opener.click()
+  const select = panel(page).getByRole('combobox', { name: '挿し直す先' })
+  await expect(select).toBeFocused()
+  // 直接の線なので、残る側（PC）の端子は、選べない
+  await expect(select.getByRole('option')).toHaveText(['選んでください', 'モニター — USB-C', 'ゲーム機 — HDMI 出力'])
+  await select.selectOption({ label: 'モニター — USB-C' })
+  await panel(page).getByRole('button', { name: '挿し直す', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  const after = 'PC の HDMI 出力 — モニター の USB-C。注意: 端子の形が合いません'
+  await expect(line(page, after)).toBeAttached()
+  await expect(line(page, after)).toHaveClass(/selected/)
+  await expect(panel(page).getByRole('heading', { name: '直接の線' })).toBeFocused()
+  await expect(page.getByRole('group', { name: '結線図の知らせ' }).getByRole('status')).toContainText('挿し直しました')
+  await page.reload()
+  await expect(line(page, after)).toBeAttached()
+})
+
 test('つないだ線の内容が出ても、図を押し下げない（広い画面では、枠も箱も動かない）', async ({ page, signIn }, testInfo) => {
   await signIn(page)
   const [pcDef, monitorDef] = await Promise.all([PC, MONITOR].map((d) => createDefinition(page, d)))

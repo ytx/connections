@@ -13,7 +13,24 @@ import { warningTexts } from './labels'
 import type { Line } from './model'
 import { corridor, oppositeSideRoute, routeArea, sameSideRoute, stepRoute, type LabelSide, type Point, type Rect, type Route, type Side } from './route'
 
-export type LineEdgeData = { line: Line }
+// grab：選んでいる線で、両端を掴んで挿し直せる（両端に、掴む所の印を描く）
+export type LineEdgeData = { line: Line; grab?: boolean }
+
+// 線の端を掴む所の半径（React Flow の reconnectRadius。当たりは直径 44 px）。React Flow は、当たりの丸を、
+// 端子から外側へ半径の分だけずらして置く（左の端子なら左へ）。見える印も、同じ中心に描く
+export const GRAB_RADIUS = 22
+const grabCenter = (x: number, y: number, side: Position) => ({ x: side === Position.Left ? x - GRAB_RADIUS : side === Position.Right ? x + GRAB_RADIUS : x, y })
+
+// 掴む所の印。端子（白い丸と黒い縁、または黒い丸）と見分けられるよう、色に加えて形も変える：
+// 選んだ線の色の、二重の丸（外の輪と、中の点）。押した知らせは受けない（当たりは React Flow の丸）
+function GrabMark({ x, y }: { x: number; y: number }) {
+  return (
+    <g className="line-grab" aria-hidden="true">
+      <circle className="line-grab-ring" cx={x} cy={y} r={8} />
+      <circle className="line-grab-dot" cx={x} cy={y} r={3.5} />
+    </g>
+  )
+}
 export type LineEdgeType = Edge<LineEdgeData, 'line'>
 
 // 箱の位置と大きさ（測る前は空の並び）。[x, y, 幅, 高さ] の数の並びで返す。
@@ -79,7 +96,8 @@ const LABEL_TRANSFORM: Record<LabelSide, string> = {
 // 両端が同じ側の端子（右と右、左と左）の線は、箱の外側を回る通り道で描き（route.ts）、ラベルは通り道の外側に置く。
 // 通り道の横の線分は、両端以外の箱の内側の高さも通らない（その箱の端子につながって見えないように）。
 // 両端が反対側の線は、1 度だけ折れる線（stepRoute）で描く。それが箱を通るときは、箱の外を回る折れ線で描き、ラベルは箱と重ならない所に置く（route.ts）。
-// 線は全部、角を弧で丸めた、縦と横の線分
+// 線は全部、角を弧で丸めた、縦と横の線分。
+// 選んでいる線の両端には、掴んで挿し直す所の印（GrabMark）
 function CableEdge(props: EdgeProps<LineEdgeType>) {
   const { id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data } = props
   const sameSide = sourcePosition === targetPosition
@@ -136,6 +154,12 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
   return (
     <>
       <BaseEdge id={id} path={path} />
+      {data?.grab && (
+        <>
+          <GrabMark {...grabCenter(sourceX, sourceY, sourcePosition)} />
+          <GrabMark {...grabCenter(targetX, targetY, targetPosition)} />
+        </>
+      )}
       {(label !== '' || warnings.length > 0) && (
         <EdgeLabelRenderer>
           <div

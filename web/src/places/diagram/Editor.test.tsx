@@ -11,10 +11,11 @@ import type { Family } from '../families'
 import { usePanel } from '../workspace/usePanel'
 import type { Graph } from '../types'
 import { JOINED_KEPT_TEXT } from './useDiagramActions'
+import { NOT_FOUND_TEXT } from '../outcome'
 
 // 図はにせもの。箱を選ぶ、線を引く、を押しボタンで起こす
 vi.mock('./Diagram', () => ({
-  default: ({ lines, onSelectionChange, onConnect, onPick, viewRef, selection, show, connectable }: DiagramProps) => {
+  default: ({ lines, onSelectionChange, onConnect, onReplug, onPick, viewRef, selection, show, connectable }: DiagramProps) => {
     viewRef.current = { center: () => ({ x: 0, y: 0 }), rects: () => [] }
     return (
       <div role="region" aria-label="結線図">
@@ -36,6 +37,19 @@ vi.mock('./Diagram', () => ({
         </button>
         <button type="button" onClick={() => onSelectionChange({ type: 'line', key: 'k4' })}>
           ケーブルの線を選ぶ
+        </button>
+        <button type="button" onClick={() => onSelectionChange({ type: 'line', key: 'c9' })}>
+          直接の線を選ぶ
+        </button>
+        {/* 選んでいる線の、モニターの側の端を掴んで、モニターの USB-C へ引く */}
+        <button
+          type="button"
+          onClick={() => {
+            const line = lines.find((l) => selection?.type === 'line' && l.key === selection.key)
+            if (line) onReplug(line, 'to', { item_id: 2, port_id: 22 })
+          }}
+        >
+          線の端をモニターの USB-C へ挿し直す
         </button>
       </div>
     )
@@ -60,6 +74,7 @@ function renderEditor(
     'GET /api/definitions': () => json({ definitions: [summaryOf({ id: 1, maker: 'メーカー', model: 'PC-1', name: 'パソコン' })] }),
     ...handlers,
   })
+  const recheck = vi.fn()
   // 左のパネルの開閉とタブは、ページが持つ（図を切り替えても変えない）
   function Page() {
     const panel = usePanel()
@@ -84,7 +99,7 @@ function renderEditor(
         only={only}
         onMove={vi.fn()}
         refresh={() => (deferred ? setAsked(true) : setG(after))}
-        recheck={vi.fn()}
+        recheck={recheck}
         panel={panel}
       />
       </>
@@ -92,7 +107,7 @@ function renderEditor(
   }
   const r = renderWithProviders(<Page />, { route: '/places/1/diagrams/1', me: signedIn })
   const sent = (key: string) => calls.filter((c) => c.key === key)
-  return { ...r, calls, sent }
+  return { ...r, calls, sent, recheck }
 }
 
 const connected = () => json({ connections: [connectionOf({ id: 9 })], item: null, definition: null }, 201)
@@ -748,5 +763,82 @@ describe('Editor（結線図の、左のパネル）', () => {
       await r.user.click(within(list()).getByRole('button', { name: '実物を足す' }))
       expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
     })
+  })
+})
+
+describe('Editor：挿し直す', () => {
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  // 直接の線（PC の HDMI 出力 − モニターの HDMI 入力。結線 9。線 c9）を、モニターの USB-C へ挿し直した後（結線 10。線 c10）
+  const replugged = connectionOf({ id: 10, a: { item_id: 1, port_id: 11 }, b: { item_id: 2, port_id: 22 } })
+  const afterReplug = graphOf({ connections: [replugged] })
+  const moveOk = () => json({ connections: [replugged], item: null, definition: null })
+
+  test('図で線の端を掴んで挿し直す → move を送り、取り直した後、新しい線を選ぶ（直接の線は key が変わる）。「挿し直しました」', async () => {
+    const r = renderEditor({ 'POST /api/connections/9/move': moveOk }, afterReplug, { start: joinedGraph })
+    await r.user.click(screen.getByRole('button', { name: '直接の線を選ぶ' }))
+    await r.user.click(screen.getByRole('button', { name: '線の端をモニターの USB-C へ挿し直す' }))
+    await waitFor(() => expect(r.sent('POST /api/connections/9/move')).toHaveLength(1))
+    expect(r.sent('POST /api/connections/9/move')[0].body).toEqual({ from: { item_id: 2, port_id: 21 }, to: { item_id: 2, port_id: 22 } })
+    expect(await screen.findByText('選択 {"type":"line","key":"c10"}')).toBeInTheDocument()
+    expect(within(screen.getByRole('group', { name: '結線図の知らせ' })).getByRole('status')).toHaveTextContent('挿し直しました')
+    expect(within(detail()).getByRole('heading', { name: '直接の線' })).toBeInTheDocument()
+  })
+
+  test('詳細の欄から挿し直す → 新しい線を選び、焦点は、その線の見出しへ', async () => {
+    const r = renderEditor({ 'POST /api/connections/9/move': moveOk }, afterReplug, { start: joinedGraph })
+    await r.user.click(screen.getByRole('button', { name: '直接の線を選ぶ' }))
+    await r.user.click(within(detail()).getByRole('button', { name: '（メーカー MON-27 モニター — HDMI 入力）の側を挿し直す' }))
+    await r.user.selectOptions(within(detail()).getByRole('combobox', { name: '挿し直す先' }), 'メーカー MON-27 モニター — USB-C')
+    await r.user.click(within(detail()).getByRole('button', { name: '挿し直す' }))
+    expect(await screen.findByText('選択 {"type":"line","key":"c10"}')).toBeInTheDocument()
+    await waitFor(() => expect(within(detail()).getByRole('heading', { name: '直接の線' })).toHaveFocus())
+    expect(within(detail()).getByRole('list', { name: '両端' })).toHaveTextContent('メーカー MON-27 モニター の USB-C')
+  })
+
+  test('結線が、ほかの画面で先に消されていた（404）→ 知らせの場所に文を出し、図を取り直す', async () => {
+    const r = renderEditor({ 'POST /api/connections/9/move': () => failure(404, 'NOT_FOUND') }, graph, { start: joinedGraph })
+    await r.user.click(screen.getByRole('button', { name: '直接の線を選ぶ' }))
+    await r.user.click(screen.getByRole('button', { name: '線の端をモニターの USB-C へ挿し直す' }))
+    const notices = within(screen.getByRole('group', { name: '結線図の知らせ' }))
+    expect(await notices.findByRole('alert')).toHaveTextContent(NOT_FOUND_TEXT)
+    expect(r.recheck).toHaveBeenCalled()
+  })
+
+  test('ケーブルの線の長さを書きかけのまま挿し直しても、選んだまま。書きかけは残り、「選んでいません」の知らせは出さない', async () => {
+    // ケーブルの線 k4 の、モニターの側（結線 2）を、モニターの USB-C へ
+    const moved = connectionOf({ id: 12, a: { item_id: 4, port_id: 32 }, b: { item_id: 2, port_id: 22 } })
+    const after = { ...cableGraph, connections: [cableGraph.connections[0], moved] }
+    const r = renderEditor({ 'POST /api/connections/2/move': () => json({ connections: [moved], item: null, definition: null }) }, after, { start: cableGraph })
+    await r.user.click(screen.getByRole('button', { name: 'ケーブルの線を選ぶ' }))
+    const length = within(detail()).getByRole('textbox', { name: '長さ（cm）' })
+    await r.user.clear(length)
+    await r.user.type(length, '300')
+    await r.user.click(screen.getByRole('button', { name: '線の端をモニターの USB-C へ挿し直す' }))
+    await waitFor(() => expect(within(detail()).getByRole('list', { name: '両端' })).toHaveTextContent('メーカー MON-27 モニター の USB-C'))
+    expect(screen.getByText('選択 {"type":"line","key":"k4"}')).toBeInTheDocument()
+    expect(within(detail()).getByRole('textbox', { name: '長さ（cm）' })).toHaveValue('300')
+    const status = within(screen.getByRole('group', { name: '結線図の知らせ' })).getByRole('status')
+    expect(status).toHaveTextContent('挿し直しました')
+    expect(status).not.toHaveTextContent(JOINED_KEPT_TEXT)
+  })
+
+  test('線の詳細で「ケーブルを替える」の欄を開いたまま、図で別の線を選ぶと、欄は閉じる', async () => {
+    const both = { ...cableGraph, connections: [...cableGraph.connections, connectionOf({ id: 9, a: { item_id: 1, port_id: 12 }, b: { item_id: 2, port_id: 22 } })] }
+    const r = renderEditor({}, both, { start: both })
+    await r.user.click(screen.getByRole('button', { name: 'ケーブルの線を選ぶ' }))
+    await r.user.click(within(detail()).getByRole('button', { name: 'ケーブルを替える' }))
+    expect(within(detail()).getByRole('heading', { name: '替えるケーブルを選ぶ' })).toBeInTheDocument()
+    await r.user.click(screen.getByRole('button', { name: '直接の線を選ぶ' }))
+    expect(within(detail()).queryByRole('heading', { name: 'はさむケーブルを選ぶ' })).not.toBeInTheDocument()
+    await r.user.click(within(detail()).getByRole('button', { name: '（メーカー PC-1 パソコン — LAN）の側を挿し直す' }))
+    await r.user.click(screen.getByRole('button', { name: 'ケーブルの線を選ぶ' }))
+    expect(within(detail()).queryByRole('heading', { name: '替えるケーブルを選ぶ' })).not.toBeInTheDocument()
+    expect(within(detail()).queryByRole('combobox', { name: '挿し直す先' })).not.toBeInTheDocument()
   })
 })

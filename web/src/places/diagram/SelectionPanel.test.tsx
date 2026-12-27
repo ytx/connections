@@ -8,6 +8,8 @@ import type { Graph } from '../types'
 import { narrow, toDiagram, type Selection } from './model'
 import type { Outcome } from '../outcome'
 import SelectionPanel from './SelectionPanel'
+import DiagramSelectionTab from './DiagramSelectionTab'
+import { createRef } from 'react'
 
 // 1 PC、2 モニター、3 予備の PC、4 ケーブル（1 と 2 のあいだ。線 k4）、5 と 6 は空いているケーブル（箱）。
 // 結線 1、2 はケーブル 4 をはさむ。結線 3 は直接（予備の PC の LAN − モニターの USB-C。線 c3）
@@ -480,5 +482,99 @@ describe('SelectionPanel：箱が無い実物（この図に無い、線とし�
     expect(within(panel).getByRole('heading', { name: 'ケーブル HDMI ケーブル（150 cm）' })).toBeInTheDocument()
     expect(within(panel).queryByRole('button', { name: 'この図に載せる' })).not.toBeInTheDocument()
     expect(within(panel).getByRole('button', { name: '実物を消す' })).toBeInTheDocument()
+  })
+})
+
+describe('SelectionPanel：挿し直す', () => {
+  const moved = (id: number, a: { item_id: number; port_id: number }, b: { item_id: number; port_id: number }) => () =>
+    json({ connections: [connectionOf({ id, a, b })], item: null, definition: null })
+
+  test('直接の線：両端のそれぞれに「挿し直す」（名前は「（実物 — 端子）の側を挿し直す」）', () => {
+    renderPanel({ type: 'line', key: 'c3' })
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    const ends = within(panel).getByRole('list', { name: '両端' })
+    const items = within(ends).getAllByRole('listitem')
+    expect(items).toHaveLength(2)
+    expect(items[0]).toHaveTextContent('予備の PC の LAN')
+    expect(within(items[0]).getByRole('button', { name: '（予備の PC — LAN）の側を挿し直す' })).toHaveTextContent(/^挿し直す$/)
+    expect(items[1]).toHaveTextContent('メーカー MON-27 モニター の USB-C')
+    expect(within(items[1]).getByRole('button', { name: '（メーカー MON-27 モニター — USB-C）の側を挿し直す' })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  test('押すと欄が開き、選んで送ると replug（その端と、挿す先）', async () => {
+    const r = renderPanel({ type: 'line', key: 'c3' }, { 'POST /api/connections/3/move': moved(70, { item_id: 3, port_id: 12 }, { item_id: 1, port_id: 12 }) })
+    const opener = screen.getByRole('button', { name: '（メーカー MON-27 モニター — USB-C）の側を挿し直す' })
+    await r.user.click(opener)
+    expect(opener).toHaveAttribute('aria-expanded', 'true')
+    const select = screen.getByRole('combobox', { name: '挿し直す先' })
+    expect(select).toHaveFocus()
+    await r.user.selectOptions(select, 'メーカー PC-1 パソコン — LAN')
+    await r.user.click(screen.getByRole('button', { name: '挿し直す' }))
+    await waitFor(() => expect(r.sent('POST /api/connections/3/move')).toHaveLength(1))
+    expect(r.sent('POST /api/connections/3/move')[0].body).toEqual({ from: { item_id: 2, port_id: 22 }, to: { item_id: 1, port_id: 12 } })
+    // 選んでいるものは、やめない（Editor が、取り直した後に、挿し直した線を選び直す）
+    expect(r.onClose).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: '挿し直す先' })).not.toBeInTheDocument())
+  })
+
+  test('ケーブルの線にも、両端に「挿し直す」。from の側を送ると 1 つ目の結線。終わったら欄を閉じ、焦点は開いたボタンへ', async () => {
+    const r = renderPanel({ type: 'line', key: 'k4' }, { 'POST /api/connections/1/move': moved(71, { item_id: 3, port_id: 11 }, { item_id: 4, port_id: 31 }) })
+    const opener = screen.getByRole('button', { name: '（メーカー PC-1 パソコン — HDMI 出力）の側を挿し直す' })
+    expect(screen.getByRole('button', { name: '（メーカー MON-27 モニター — HDMI 入力）の側を挿し直す' })).toBeInTheDocument()
+    await r.user.click(opener)
+    await r.user.selectOptions(screen.getByRole('combobox', { name: '挿し直す先' }), '予備の PC — HDMI 出力')
+    await r.user.click(screen.getByRole('button', { name: '挿し直す' }))
+    await waitFor(() => expect(r.sent('POST /api/connections/1/move')).toHaveLength(1))
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: '挿し直す先' })).not.toBeInTheDocument())
+    expect(opener).toHaveFocus()
+    expect(r.onClose).not.toHaveBeenCalled()
+  })
+
+  test('「やめる」・Esc で欄を閉じ、焦点は開いたボタンへ。もう一方の端の欄は、一度に 1 つだけ', async () => {
+    const r = renderPanel({ type: 'line', key: 'c3' })
+    const from = screen.getByRole('button', { name: '（予備の PC — LAN）の側を挿し直す' })
+    const to = screen.getByRole('button', { name: '（メーカー MON-27 モニター — USB-C）の側を挿し直す' })
+    await r.user.click(from)
+    await r.user.click(to)
+    expect(screen.getAllByRole('combobox', { name: '挿し直す先' })).toHaveLength(1)
+    expect(from).toHaveAttribute('aria-expanded', 'false')
+    expect(to).toHaveAttribute('aria-expanded', 'true')
+    await r.user.keyboard('{Escape}')
+    expect(screen.queryByRole('combobox', { name: '挿し直す先' })).not.toBeInTheDocument()
+    expect(to).toHaveFocus()
+    await r.user.click(to)
+    await r.user.click(screen.getByRole('button', { name: 'やめる' }))
+    expect(screen.queryByRole('combobox', { name: '挿し直す先' })).not.toBeInTheDocument()
+    expect(to).toHaveFocus()
+  })
+
+  test('相手の印の詳細には、「挿し直す」が無い', () => {
+    // 図 2 には予備の PC だけ（LAN の相手のモニターは、図 2 に無い → 印）
+    const g: Graph = { ...graph, diagrams: [{ id: 2, name: '棚' }, { id: 1, name: '全体' }], diagram_items: [...graph.diagram_items, onDiagram(3, 0, 0, 2)] }
+    stubApi({ 'GET /api/definitions': () => json({ definitions: [] }) })
+    const { boxes, lines, stubs } = toDiagram(g, 2)
+    expect(stubs).toHaveLength(1)
+    renderWithActions(g, (actions) => (
+      <DiagramSelectionTab
+        graph={g}
+        boxes={boxes}
+        lines={lines}
+        stubs={stubs}
+        diagrams={g.diagrams}
+        position={() => ({ x: 0, y: 0 })}
+        selection={{ type: 'stub', key: stubs[0].key }}
+        actions={actions}
+        onClose={vi.fn()}
+        onSelect={vi.fn()}
+        headingRef={createRef()}
+        paneRef={createRef()}
+        emptyRef={createRef()}
+        paneFocusedRef={{ current: false }}
+        putOn={vi.fn()}
+        canPutOn={() => false}
+      />
+    ))
+    expect(screen.getByRole('heading', { level: 2 })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /挿し直す/ })).not.toBeInTheDocument()
   })
 })

@@ -1823,6 +1823,35 @@ input[type='checkbox'] {
   border-radius: 50%;
 }
 
+/* 選んでいる線の両端の端子（ふさがっている）は、押した知らせを受けない。下にある、線の端を掴む所（React Flow の丸）へ通す */
+.diagram .react-flow__handle.port-grabbed {
+  pointer-events: none;
+}
+
+/* 線の端を掴む所の印（選んでいる線の両端。CableEdge の GrabMark）。端子と見分けられるよう、選んだ線の色の二重の丸 */
+.diagram .line-grab {
+  pointer-events: none;
+}
+
+.diagram .line-grab-ring {
+  fill: var(--bg);
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.diagram .line-grab-dot {
+  fill: var(--accent);
+}
+
+/* 掴む所の当たり（React Flow の丸。見えない）。手の形で、掴めることを示す */
+.diagram .react-flow__edgeupdater {
+  cursor: grab;
+}
+
+.diagram.connecting .react-flow__edgeupdater {
+  cursor: grabbing;
+}
+
 /* 引いている途中：つなげる端子は、色と大きさで示す。つなげない端子（つながっている、引き始めの端子）は薄くする */
 .diagram.connecting .react-flow__handle {
   opacity: 0.3;
@@ -2719,6 +2748,47 @@ input[type='checkbox'] {
   color: var(--accent);
   font-weight: 700;
   border-top-color: var(--accent);
+}
+
+/* 線の詳細の両端（文と「挿し直す」）と、挿し直す欄。文は切らずに折り返す */
+.line-ends {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.line-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+}
+
+.line-end > span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.replug {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.replug p,
+.line-warnings {
+  margin: 0;
+}
+
+.line-warnings {
+  margin-top: 0.5rem;
+  color: var(--danger);
 }
 
 /* 結線図の「詳細」の「この図から外す」「直接つなぐに変える」（何が消え、何が残るかを、ボタンのそばに書く） */

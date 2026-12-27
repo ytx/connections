@@ -37,6 +37,7 @@ function renderDiagram(selection: Selection | null) {
         selection={selection}
         onSelectionChange={onSelectionChange}
         onConnect={() => {}}
+        onReplug={() => {}}
         connectable
         viewRef={{ current: null }}
         reveal={null}

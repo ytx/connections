@@ -67,6 +67,7 @@ function noticeClass(notices: Notice[]): string {
 // 選んでいるものは、ここで持つ（タブを替えても残る）。図を切り替えると、ページが作り直す。
 // フォームの書きかけは、タブの中身を隠したまま残す形で持つ（SidePanel の Activity）。
 // 端子から端子へ引くと、すぐ自動でつなぎ（合う汎用のケーブルがあれば、サーバがはさむ）、取り直した後に、つないだ線を選ぶ。
+// 選んでいる線の端を掴んで別の端子へ放す（詳細の「挿し直す」でも）と、挿し直し、取り直した後に、その線を選び直す。
 // ただし「詳細」に書きかけ（保存していない名前や長さ）があるときは、選択を変えない（書きかけを消さない。知らせだけ出す）
 export default function Editor({ graph, diagram, boxes, lines, stubs, whole, only, onMove, refresh, recheck, panel, notice, carry }: Props) {
   const actions = useDiagramActions(graph.place.id, diagram.id, graph, refresh, recheck, only)
@@ -123,8 +124,10 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
   // 書きかけの印も、選んでいるものが変わったら、無いに戻す。
   // （つないだ線を選ぶ下の effect は、先に clearJoined するので、ここで消すものは無い）
   const joinedRef = useRef(joined)
+  const currentKeyRef = useRef(currentKey)
   useEffect(() => {
     joinedRef.current = joined
+    currentKeyRef.current = currentKey
   })
   useEffect(() => {
     draft.current = false
@@ -133,15 +136,22 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
 
   // つないだばかりの線を選ぶ（置いたばかりの実物を見せる placed と同じ道）。取り直した graph に結線が入るのを待つ。
   // 線が、いまの図に無い（種類で絞っていて見えない）ときは、選ばない（その知らせは useDiagramActions が出す）
+  // 挿し直した線も、同じ道で選び直す。ケーブルの線は key が変わらない（選んだまま。書きかけも残るので、知らせは足さない）。
+  // 直接の線は key が変わり、元の線が無くなったところで、詳細は一度、空になる。そのとき焦点が詳細の中にあった
+  // （欄から挿し直した。useSelection が、空の詳細の焦点の置き場へ移している）なら、選び直した線の見出しへ移す
+  const { choose, emptyRef } = selected
   useEffect(() => {
     if (joined === null) return
     const ids = new Set(graph.connections.map((c) => c.id))
     if (!joined.every((id) => ids.has(id))) return
     const line = lines.find((l) => l.connectionIds.some((id) => joined.includes(id)))
-    if (line && draft.current) return clearJoined(true)
+    if (line && draft.current && line.key !== currentKeyRef.current) return clearJoined(true)
     clearJoined()
-    if (line) setSelection({ type: 'line', key: line.key })
-  }, [joined, graph, lines, clearJoined, setSelection])
+    if (!line) return
+    const next: Selection = { type: 'line', key: line.key }
+    if (emptyRef.current !== null && document.activeElement === emptyRef.current) choose(next)
+    else setSelection(next)
+  }, [joined, graph, lines, clearJoined, setSelection, choose, emptyRef])
 
   // 置く・載せる位置。見えている範囲の中央の近くの、空いている所（ほかの箱と重ならない）
   const position = () => {
@@ -291,6 +301,10 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
               // ケーブルが入ったときは、その実物を、両端の箱の中ほどに載せる（線になるので見えないが、片方を外すと箱として現れる）
               const at = (itemId: number) => boxes.find((x) => x.itemId === itemId) ?? { x: 0, y: 0 }
               void actions.connect({ a, b }, cableMidpoint(at(a.item_id), at(b.item_id)))
+            }}
+            onReplug={(line, end, to) => {
+              if (actions.busy) return
+              void actions.replug(line, end, to)
             }}
             onPick={selected.pick}
             show={show}

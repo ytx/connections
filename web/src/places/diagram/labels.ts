@@ -44,15 +44,17 @@ export function warningTexts(line: Pick<Line, 'warning' | 'directionWarning'>): 
   return texts
 }
 
+// 線の端の、実物の名前と端子。sep は、あいだの文字（文では「 の 」、選ぶ欄やボタンの名前では「 — 」）
+export function endText(e: End, boxes: Box[], sep = ' の '): string {
+  const box = boxes.find((b) => b.itemId === e.item_id)
+  const port = box?.ports.find((p) => p.portId === e.port_id)
+  return `${box?.title ?? '？'}${sep}${port?.label ?? '？'}`
+}
+
 // 線を文で表す（一覧と、図の線の読み上げの名前）。
 // 「A の HDMI 1 — B の HDMI 入力（ケーブル: …）。注意: …」
 export function lineText(line: Line, boxes: Box[]): string {
-  const end = (e: End) => {
-    const box = boxes.find((b) => b.itemId === e.item_id)
-    const port = box?.ports.find((p) => p.portId === e.port_id)
-    return `${box?.title ?? '？'} の ${port?.label ?? '？'}`
-  }
-  let text = `${end(line.from)} — ${end(line.to)}`
+  let text = `${endText(line.from, boxes)} — ${endText(line.to, boxes)}`
   if (line.cableItemId !== null) text += `（ケーブル: ${line.label}）`
   const warnings = warningTexts(line)
   if (warnings.length > 0) text += `。注意: ${warnings.join('。')}`

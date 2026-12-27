@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode, type Ref, type RefObject } from 'react'
+import { useId, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import KindIcon from '../../definitions/KindIcon'
 import IconButton from '../../ui/IconButton'
 import { IconDelete } from '../../ui/icons'
@@ -9,9 +9,11 @@ import CableChooser from './CableChooser'
 import { useEscapeClose } from '../workspace/useEscapeClose'
 import DeleteButton from './DeleteButton'
 import ItemForm from './ItemForm'
-import { cableLabel, itemTitle, lineText } from './labels'
+import { cableLabel, endText, itemTitle, warningTexts } from './labels'
 import { stubKey, type Box, type Line, type Selection, type Stub } from './model'
 import { cableMidpoint } from './placement'
+import ReplugForm from './ReplugForm'
+import type { LineEnd } from './useConnecting'
 import { unplacedText, type DiagramActions, type Outcome } from './useDiagramActions'
 
 type Props = {
@@ -48,6 +50,59 @@ export default function SelectionPanel(props: Props) {
   const [error, setError] = useState<string | null>(null)
   // ケーブルを選ぶ一覧を開いているか（ケーブルの線では「替える」、直接の線では「はさむ」）。欄の中の Esc は、欄だけを閉じる
   const { open: swapping, setOpen: setSwapping, opener: swapOpener, onKeyDown: onSwapKeyDown } = useEscapeClose()
+  // 挿し直す欄を開いている端（一度に 1 つ）。閉じたら、焦点を、その端の「挿し直す」へ戻す。
+  // 選んでいるものが変わると、このパネルは作り直される（DiagramSelectionTab の key）ので、ほかの線を選べば閉じる
+  const [replugging, setReplugging] = useState<LineEnd | null>(null)
+  const replugOpeners = useRef<Record<LineEnd, HTMLButtonElement | null>>({ from: null, to: null })
+  const closeReplug = (end: LineEnd) => {
+    setReplugging(null)
+    replugOpeners.current[end]?.focus()
+  }
+  // 線の両端の文と、それぞれの「挿し直す」（押すと、その端の欄が開く）。警告は、その下に文で
+  const lineEnds = (line: Line) => {
+    const warnings = warningTexts(line)
+    return (
+      <>
+        <ul className="line-ends" aria-label="両端">
+          {(['from', 'to'] as const).map((end) => (
+            <li key={end}>
+              <div className="line-end">
+                <span>{endText(line[end], boxes)}</span>
+                <button
+                  type="button"
+                  ref={(el) => {
+                    replugOpeners.current[end] = el
+                  }}
+                  aria-label={`（${endText(line[end], boxes, ' — ')}）の側を挿し直す`}
+                  aria-expanded={replugging === end}
+                  onClick={() => setReplugging((v) => (v === end ? null : end))}
+                >
+                  挿し直す
+                </button>
+              </div>
+              {replugging === end && (
+                <ReplugForm
+                  line={line}
+                  end={end}
+                  boxes={boxes}
+                  busy={actions.busy}
+                  // 終わったら閉じる。選んでいるものは、やめない（取り直した後に、Editor が、挿し直した線を選び直す）。
+                  // 断られた文は、つなぐと同じく、ページの知らせの場所に出る（欄は開いたまま、選び直せる）
+                  onSubmit={(to) =>
+                    void actions.replug(line, end, to).then((o) => {
+                      if (o.ok || o.closed) closeReplug(end)
+                    })
+                  }
+                  onCancel={() => closeReplug(end)}
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+        {warnings.length > 0 && <p className="line-warnings">{`注意: ${warnings.join('。')}`}</p>}
+      </>
+    )
+  }
 
   // 終わったら閉じる（消した・外した・替えたものは、もう無い）。ページの側で扱った誤り（404、途中までの失敗など）でも閉じる。
   // ほかの失敗の文は、このパネルに出す
@@ -172,7 +227,7 @@ export default function SelectionPanel(props: Props) {
     const canBypass = line.from.item_id !== line.to.item_id
     body = (
       <>
-        <p>{lineText(line, boxes)}</p>
+        {lineEnds(line)}
         <ItemForm key={item.id} item={item} definition={definition} withName={false} actions={actions} onDraft={onDraft} />
         <div className="actions">
           <button type="button" ref={swapOpener} aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>
@@ -223,7 +278,7 @@ export default function SelectionPanel(props: Props) {
     const canInsert = !isCable(line.from.item_id) && !isCable(line.to.item_id)
     body = (
       <>
-        <p>{lineText(line, boxes)}</p>
+        {lineEnds(line)}
         <div className="actions">
           {canInsert && (
             <button type="button" ref={swapOpener} aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>

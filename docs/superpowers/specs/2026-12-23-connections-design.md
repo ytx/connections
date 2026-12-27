@@ -904,6 +904,7 @@ system-support は、4each のアプリが共通で使うサポート用のサ�
   - タッチ端末で、端子を順にタップしてつなげる。ピンチで拡大縮小できる。
   - 移動、接続、選択を個別に止められる。読み取り専用の表示に使える。
   - 線にラベルを出せる。線の描き方を自作できる。
+  - 線の端の付け替え（2026-12-27、入れてある 13.1.0 の型と中身で確認）：`<ReactFlow>` の `onReconnect(古い線, 結線)`・`onReconnectStart(event, 線, handleType)`・`onReconnectEnd`、線ごとの `reconnectable`（既定は `edgesReconnectable` = true なので、掴ませない線は false にする）、当たりの半径 `reconnectRadius`（既定 10。当たりの丸は、端子から外側へ半径の分ずれて置かれる）。`handleType` は残る側の端子の種類（source の端を掴むと 'target'）。付け替えの間も `isValidConnection`・`onConnectStart`・`onConnectEnd` が呼ばれ、結線は残る側を元の端のまま渡す。掴む丸は `onMouseDown` だけで、タッチでは掴めない。
 - 注意する点
   - 座標の単位は決まっていない。箱の大きさは画面の px で測られるので、1 単位を 1cm にすると、箱が小さくなりすぎる見込み。**モデルは cm で持ち、図に渡すときに一定の倍率を掛ける**（私の判断）。倍率と拡大縮小の範囲は、実装で確かめて決める。
   - 線の長さを求める機能はない。距離はモデルの座標から自分で計算する。
