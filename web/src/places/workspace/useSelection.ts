@@ -8,6 +8,8 @@ type Options<S> = {
   keyOf: (selection: S) => string
   // 選んだものを、「詳細」に出し（たたんであれば開く）、図の中で見えるようにする
   show: (selection: S) => void
+  // はじめに選んでおくもの（結線図で、図を切り替える前に選んでいた実物）。はじめのものは show を呼ばない（「詳細」へ切り替えない）
+  initial?: () => S | null
 }
 
 // 図の画面（結線図、配置図）で、選んでいるものと、「詳細」への切り替え、フォーカスの行き先を持つ（設計書 5.12）。
@@ -18,8 +20,8 @@ type Options<S> = {
 //   広い画面では、フォーカスを行のボタンに残す（一覧が見えたままなので、キーボードで行を順に見ていけるように）。
 // - 選んだものの欄が消えたとき（close：「選ぶのをやめる」など。または、選んでいたものが図から無くなった）で、
 //   フォーカスが欄（paneRef。PaneFocus で覚える）の中にあったときは、何も選んでいないときの文（emptyRef）へ移す
-export function useSelection<S>({ exists, keyOf, show }: Options<S>) {
-  const [selection, setSelection] = useState<S | null>(null)
+export function useSelection<S>({ exists, keyOf, show, initial }: Options<S>) {
+  const [selection, setSelection] = useState<S | null>(() => initial?.() ?? null)
   const current = selection !== null && exists(selection) ? selection : null
   // フォーカスを移す先（「詳細」の中）
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -36,9 +38,14 @@ export function useSelection<S>({ exists, keyOf, show }: Options<S>) {
     latest.current = { current, show }
   })
   const selectedKey = current === null ? null : keyOf(current)
+  // 最後に見た key（はじめの選択は、見せずに覚える。開発時の StrictMode で effect が 2 回走っても、2 回目に見せない）
+  const seenKey = useRef<string | null | undefined>(undefined)
   useEffect(() => {
     const { current: now, show: showNow } = latest.current
-    if (selectedKey !== null && now !== null) showNow(now)
+    const first = seenKey.current === undefined
+    if (selectedKey === seenKey.current) return
+    seenKey.current = selectedKey
+    if (!first && selectedKey !== null && now !== null) showNow(now)
   }, [selectedKey])
   useEffect(() => {
     if (current !== null && focusHeading.current) headingRef.current?.focus()

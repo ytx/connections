@@ -267,7 +267,7 @@ test('部屋を作り、家具を足し、機器を置く。読み込み直し�
   }
 })
 
-test('配置図の「足す」で、定義から実物を作って部屋の真ん中に置く。結線図には載らず、結線図の「この図に無い実物」から載せる', async ({ page, signIn }) => {
+test('配置図の「足す」で、定義から実物を作って部屋の真ん中に置く。結線図には載らず、結線図の「一覧」の行から載せる', async ({ page, signIn }) => {
   await signIn(page)
   await Promise.all([PC, HDMI_CABLE].map((d) => createDefinition(page, d)))
   const placeId = await createPlace(page, '自宅')
@@ -309,18 +309,18 @@ test('配置図の「足す」で、定義から実物を作って部屋の真�
   await expect(planBox(page, '実物: PC')).toHaveCount(1)
   await expect.poll(async () => (await getGraph(page, placeId)).items.map((i) => i.name).sort()).toEqual(['予備の PC', null].sort())
 
-  // 結線図へ → 箱は無い。「足す」の「この図に無い実物」に 2 台（名前を変えた 1 台は、その名前）。載せると、箱が出る
+  // 結線図へ → 箱は無い。「一覧」に、この図に無い 2 台（名前を変えた 1 台は、その名前）。行から載せると、箱が出る
   await viewLink(page, '結線図').click()
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/\\d+$`))
   await expect(boxes(page)).toHaveCount(0)
-  await openTab(page, '足す')
-  const off = sidePanel(page).getByRole('region', { name: 'この図に無い実物' })
-  await expect(off.getByRole('listitem')).toHaveCount(2)
-  await off.getByRole('listitem').filter({ hasText: '予備の PC' }).getByRole('button', { name: '予備の PCを載せる', exact: true }).click()
+  await openTab(page, '一覧')
+  const list = sidePanel(page).getByRole('region', { name: '実物', exact: true })
+  await expect(list.locator('li.is-off')).toHaveCount(2)
+  await list.getByRole('button', { name: '予備の PCをこの図に載せる', exact: true }).click()
   await expect(box(page, '機器: 予備の PC')).toBeAttached()
-  await expect(off.getByRole('listitem')).toHaveCount(1)
-  await off.getByRole('button', { name: 'PCを載せる', exact: true }).click()
-  await expect(off.getByText('この図に無い実物はありません')).toBeVisible()
+  await expect(list.locator('li.is-off')).toHaveCount(1)
+  await list.getByRole('button', { name: 'PCをこの図に載せる', exact: true }).click()
+  await expect(list.locator('li.is-off')).toHaveCount(0)
   await expect(box(page, '機器: PC')).toBeAttached()
   expect((await getGraph(page, placeId)).diagram_items).toHaveLength(2)
 })

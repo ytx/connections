@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import IconButton from '../../ui/IconButton'
 import { IconClose } from '../../ui/icons'
 import type { Family } from '../families'
+import { diagramRows, sortRows, type ListRow } from '../listRows'
 import type { Graph, GraphDiagram } from '../types'
 import type { Panel, PanelTab } from '../workspace/usePanel'
+import { useListSort } from '../workspace/useListSort'
 import { useSelection } from '../workspace/useSelection'
 import { useShowRequest } from '../workspace/useShowNodes'
 import Workspace from '../workspace/Workspace'
@@ -12,7 +14,7 @@ import DiagramAddTab from './DiagramAddTab'
 import DiagramListTab from './DiagramListTab'
 import DiagramSelectionTab from './DiagramSelectionTab'
 import type { Notice } from './notices'
-import { offDiagram, selectionKey, type Box, type Line, type Move, type Selection, type Stub } from './model'
+import { offDiagram, selectionKey, type Box, type DiagramContent, type Line, type Move, type Selection, type Stub } from './model'
 import { cableMidpoint, placeMany, placeNear } from './placement'
 import { useDiagramActions } from './useDiagramActions'
 
@@ -23,6 +25,8 @@ type Props = {
   boxes: Box[]
   lines: Line[]
   stubs: Stub[]
+  // 種類で絞る前の、この図の中身（一覧は絞らないので、こちらから行を作る）
+  whole: DiagramContent
   // 種類で絞っている仲間（boxes、lines、stubs は、もう絞ってある。narrow）。null はすべて
   only: Family | null
   // 箱を動かし終えた（ページが、この図の位置として保存する）
@@ -35,11 +39,17 @@ type Props = {
   panel: Panel
   // ページが出す知らせ（位置を保存できなかった、移ってきた理由、など）。図の枠の上の端に重ねる
   notice?: ReactNode
+  // 選んでいる実物を、図を切り替えても持ち越す置き場（ページが持つ。図ごとに Editor を作り直すため）
+  carry?: SelectionCarry
 }
 
-// 選んでいるものが、いまの図にあるか（消した・外した後に、無くなったものを指したまま残らないように）
-function exists(selection: Selection, boxes: Box[], lines: Line[], stubs: Stub[]): boolean {
-  if (selection.type === 'item') return boxes.some((b) => b.itemId === selection.itemId)
+// 図を切り替えるときに持ち越す、選んでいる実物（線や相手の印は、持ち越さない）
+export type SelectionCarry = { get: () => number | null; set: (itemId: number | null) => void }
+
+// 選んでいるものが、まだあるか（消した・外した後に、無くなったものを指したまま残らないように）。
+// 実物は、この図に箱が無くても、場所にあればよい（一覧の、この図に無い行から選べる）。線と印は、いまの図にあるもの
+function exists(selection: Selection, graph: Graph, lines: Line[], stubs: Stub[]): boolean {
+  if (selection.type === 'item') return graph.items.some((i) => i.id === selection.itemId)
   if (selection.type === 'line') return lines.some((l) => l.key === selection.key)
   return stubs.some((s) => s.key === selection.key)
 }
@@ -51,13 +61,13 @@ function noticeClass(notices: Notice[]): string {
 }
 
 // 1 枚の結線図を編集する。図の画面の骨組み（Workspace）に載せる。図は画面いっぱい、操作は左のパネル：
-// 「一覧」（文字の一覧）、「足す」（この図に無い実物を載せる、定義から実物を作る）、
+// 「一覧」（場所の実物の全部。この図に無いものは薄く、行から載せる）、「足す」（定義から実物を作る、部屋の実物をまとめて載せる）、
 // 「詳細」（選んだものの操作、相手の印。広い幅では下の段、狭い幅ではタブ）。図を作る・名前を変える・消すは、管理のモーダル。
 // 選んでいるものは、ここで持つ（タブを替えても残る）。図を切り替えると、ページが作り直す。
 // フォームの書きかけは、タブの中身を隠したまま残す形で持つ（SidePanel の Activity）。
 // 端子から端子へ引くと、すぐ自動でつなぎ（合う汎用のケーブルがあれば、サーバがはさむ）、取り直した後に、つないだ線を選ぶ。
 // ただし「詳細」に書きかけ（保存していない名前や長さ）があるときは、選択を変えない（書きかけを消さない。知らせだけ出す）
-export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMove, refresh, recheck, panel, notice }: Props) {
+export default function Editor({ graph, diagram, boxes, lines, stubs, whole, only, onMove, refresh, recheck, panel, notice, carry }: Props) {
   const actions = useDiagramActions(graph.place.id, diagram.id, graph, refresh, recheck, only)
   const { reveal } = panel
   const off = useMemo(() => offDiagram(graph, diagram.id), [graph, diagram.id])
@@ -74,7 +84,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
   // 線は、両端の箱（ケーブルの箱は描かない）。相手の印は、印のある箱
   const showSelection = (s: Selection) => {
     reveal('selection')
-    if (s.type === 'item') return showBoxes([s.itemId])
+    if (s.type === 'item') return showBoxes(boxes.some((b) => b.itemId === s.itemId) ? [s.itemId] : [])
     if (s.type === 'stub') {
       const stub = stubs.find((x) => x.key === s.key)
       return showBoxes(stub ? [stub.itemId] : [])
@@ -84,9 +94,25 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
   }
   // 図で何かを選んだら（押した、キーボードで選んだ）、「詳細」へ。選択を外しても、タブは変えない。
   // 箱を引いて動かすだけでは、選ばれない（Diagram の selectNodesOnDrag）ので、開かない
-  const selected = useSelection<Selection>({ exists: (s) => exists(s, boxes, lines, stubs), keyOf: selectionKey, show: showSelection })
+  // 図を切り替える前に選んでいた実物が、この場所にあれば、選んだまま始める（「詳細」へは切り替えない）
+  const selected = useSelection<Selection>({
+    exists: (s) => exists(s, graph, lines, stubs),
+    keyOf: selectionKey,
+    show: showSelection,
+    initial: () => {
+      const itemId = carry?.get() ?? null
+      return itemId !== null && graph.items.some((i) => i.id === itemId) ? { type: 'item', itemId } : null
+    },
+  })
   const { current, setSelection } = selected
   const currentKey = current === null ? null : selectionKey(current)
+  const carriedId = current?.type === 'item' ? current.itemId : null
+  useEffect(() => {
+    carry?.set(carriedId)
+  }, [carry, carriedId])
+  // 図に渡す選択（箱の無い実物を選んでいるときは、図の上では何も選ばない）
+  const onBoard = current?.type !== 'item' || boxes.some((b) => b.itemId === current.itemId)
+  const boardSelection = onBoard ? current : null
   const { joined, clearJoined } = actions
   // つないだ線を選ぶ前に、利用者が自分で選び直した（箱や線を選んだ、選ぶのをやめた）なら、その線は選ばない。
   // 書きかけの印も、選んでいるものが変わったら、無いに戻す。
@@ -121,6 +147,25 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
     const view = viewRef.current
     return placeMany(view?.center() ?? { x: 0, y: 0 }, view?.rects() ?? [], n)
   }
+  // 実物を、この図に載せる（一覧の行、詳細、足すの部屋ごと。位置は、見えている範囲の空いている所に、互いに重ならないように）
+  const putItems = (itemIds: number[]) => {
+    const at = positions(itemIds.length)
+    return actions.putOn(itemIds.map((id, i) => ({ id, ...at[i] })))
+  }
+  const offIds = useMemo(() => new Set(off.map((i) => i.id)), [off])
+
+  // 一覧の行（場所の実物の全部）。graph と中身が変わったときだけ作り、並べ替えが変わったときだけ並べ直す
+  const [sort, setSort] = useListSort()
+  const rows = useMemo(() => diagramRows(graph, whole, diagram.id), [graph, whole, diagram.id])
+  const sortedRows = useMemo(() => sortRows(rows, sort), [rows, sort])
+  // 印を付ける行：選んでいる実物。線を選んでいれば、その線のケーブル（直接の線と相手の印は、行が無い）
+  const selectedId =
+    current === null ? null : current.type === 'item' ? current.itemId : current.type === 'line' ? (lines.find((l) => l.key === current.key)?.cableItemId ?? null) : null
+  // 行から選ぶもの：線として描いている（いま見えている）ケーブルなら、その線。ほかは、その実物（箱が無くても）
+  const rowSelection = (row: ListRow): Selection => {
+    const line = lines.find((l) => l.cableItemId === row.itemId)
+    return line ? { type: 'line', key: line.key } : { type: 'item', itemId: row.itemId }
+  }
 
   const tabs: PanelTab[] = [
     {
@@ -128,21 +173,21 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
       label: '一覧',
       content: (
         <DiagramListTab
-          graph={graph}
-          boxes={boxes}
-          lines={lines}
-          stubs={stubs}
+          rows={sortedRows}
+          sort={sort}
+          onSort={setSort}
+          selectedId={selectedId}
+          onSelect={(row) => selected.chooseFromList(rowSelection(row))}
+          putOn={(itemId) => putItems([itemId])}
           actions={actions}
-          onSelect={selected.chooseFromList}
-          selected={current}
-          only={only}
+          onAdd={() => reveal('add')}
         />
       ),
     },
     {
       id: 'add',
       label: '足す',
-      content: <DiagramAddTab graph={graph} off={off} actions={actions} position={position} positions={positions} />,
+      content: <DiagramAddTab graph={graph} off={off} actions={actions} position={position} putOn={putItems} />,
     },
     {
       id: 'selection',
@@ -166,6 +211,8 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
           paneRef={selected.paneRef}
           emptyRef={selected.emptyRef}
           paneFocusedRef={selected.paneFocusedRef}
+          putOn={(itemId) => putItems([itemId])}
+          canPutOn={(itemId) => offIds.has(itemId)}
         />
       ),
     },
@@ -232,7 +279,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
             lines={lines}
             stubs={stubs}
             onMove={onMove}
-            selection={current}
+            selection={boardSelection}
             onSelectionChange={selected.setSelection}
             onConnect={(a, b) => {
               if (actions.busy) return

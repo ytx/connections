@@ -6,7 +6,7 @@ import { codeOf } from '../app/queryClient'
 import { carryModal } from '../app/useModal'
 import { idFromParam } from '../definitions/api'
 import { getGraph, placeKeys } from './api'
-import Editor from './diagram/Editor'
+import Editor, { type SelectionCarry } from './diagram/Editor'
 import { narrow, toDiagram, type Move } from './diagram/model'
 import { useOnly } from './families'
 import { DIAGRAM_GONE_TEXT } from './outcome'
@@ -50,11 +50,12 @@ type DiagramViewProps = {
   notice: ReactNode
   onRetry: () => void
   retrying: boolean
+  carry: SelectionCarry
 }
 
 // 1 枚の結線図。graph から、その図の箱と線と印を作り（種類で絞っていれば narrow）、編集（Editor）に渡す。
 // 図ごとに作り直す（ページが key で分ける）。絞り方を変えても作り直さない（箱の位置と、図の収まり方を変えない）
-function DiagramView({ graph, diagram, panel, onMove, refresh, recheck, notice, onRetry, retrying }: DiagramViewProps) {
+function DiagramView({ graph, diagram, panel, onMove, refresh, recheck, notice, onRetry, retrying, carry }: DiagramViewProps) {
   const only = useOnly()
   const whole = useMemo(() => {
     try {
@@ -75,12 +76,14 @@ function DiagramView({ graph, diagram, panel, onMove, refresh, recheck, notice, 
       boxes={content.boxes}
       lines={content.lines}
       stubs={content.stubs}
+      whole={whole ?? content}
       only={only}
       onMove={move}
       refresh={refresh}
       recheck={recheck}
       panel={panel}
       notice={notice}
+      carry={carry}
     />
   )
 }
@@ -101,6 +104,9 @@ export default function DiagramPage() {
   const diagramId = params.diagramId === undefined ? null : idFromParam(params.diagramId)
   const paths = usePlacePaths()
   const location = useLocation()
+  // 選んでいる実物（図を切り替えても、選んだまま。図ごとに Editor を作り直すので、ここで持つ）
+  const carried = useRef<number | null>(null)
+  const carry = useMemo<SelectionCarry>(() => ({ get: () => carried.current, set: (itemId) => (carried.current = itemId) }), [])
 
   // 開けた（場所が読めた）ら、最後に開いていた図として覚える（入口から最初の図へ移る途中は、移った先で覚える）
   const opened = id !== null && graph.data !== undefined && !(graph.isError && codeOf(graph.error) === 'NOT_FOUND')
@@ -178,6 +184,7 @@ export default function DiagramPage() {
         notice={noticeNode}
         onRetry={() => void graph.refetch()}
         retrying={graph.isFetching}
+        carry={carry}
       />
     )
   }

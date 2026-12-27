@@ -88,11 +88,13 @@ test('同じ実物が 2 枚の図に別の位置で出る。相手が図に無�
   await expect(toMonitor).toBeVisible()
   await expect(pcBox.getByRole('button', { name: 'この図に無い相手: ルーター', exact: true })).toBeVisible()
 
-  // 「一覧」：相手がこの図に無い線も、相手の名前つきで読める
+  // 「一覧」：場所の実物の全部。この図に無い相手（モニター、ルーター）は、薄い行で「この図に無い」
   await openTab(page, '一覧')
-  const rows = sidePanel(page).getByRole('region', { name: '結線', exact: true }).getByRole('listitem')
-  await expect(rows).toHaveCount(2)
-  await expect(rows.first()).toContainText('相手: （この図に無い）モニター')
+  const rows = sidePanel(page).getByRole('region', { name: '実物', exact: true }).getByRole('listitem')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.filter({ hasText: 'モニター' })).toHaveClass(/is-off/)
+  await expect(rows.filter({ hasText: 'モニター' })).toContainText('この図に無い')
+  await expect(rows.filter({ hasText: 'PC' })).not.toHaveClass(/is-off/)
 
   // 印を押すと、「詳細」に相手の名前、相手が載っている図へのリンク、「この図に載せる」
   await closeSheet(page)
@@ -118,7 +120,7 @@ test('同じ実物が 2 枚の図に別の位置で出る。相手が図に無�
   expect(positionOn(graph, monitor.item.id, desk)).toBeDefined()
 })
 
-test('「この図から外す」は、実物を消さない。外した実物は「足す」から載せ直せる。部屋の実物をまとめて載せる', async ({ page, signIn }) => {
+test('「この図から外す」は、実物を消さない。外した実物は「一覧」の行から載せ直せる。部屋の実物をまとめて載せる', async ({ page, signIn }) => {
   await signIn(page)
   const { placeId, whole, desk, router } = await prepare(page)
   // 3 台とも、部屋「書斎」に置く（配置図）
@@ -141,19 +143,19 @@ test('「この図から外す」は、実物を消さない。外した実物�
   expect(graph.items.map((i) => i.id)).toContain(router.item.id)
   expect(graph.connections).toHaveLength(2)
 
-  // 「足す」の「この図に無い実物」に、ルーター。載せ直すと、印が線に戻る
-  await openTab(page, '足す')
-  const off = sidePanel(page).getByRole('region', { name: 'この図に無い実物' })
-  await expect(off.getByRole('listitem')).toHaveText([/ルーター/])
-  await off.getByRole('button', { name: 'ルーターを載せる', exact: true }).click()
-  await expect(off.getByText('この図に無い実物はありません')).toBeVisible()
+  // 「一覧」で、ルーターの行が薄くなる。行の「この図に載せる」で載せ直すと、印が線に戻る
+  await openTab(page, '一覧')
+  const list = sidePanel(page).getByRole('region', { name: '実物', exact: true })
+  await expect(list.locator('li.is-off')).toHaveText([/ルーター/])
+  await list.getByRole('button', { name: 'ルーターをこの図に載せる', exact: true }).click()
+  await expect(list.locator('li.is-off')).toHaveCount(0)
   await expect(boxes(page)).toHaveCount(3)
   await expect(lines(page)).toHaveCount(2)
 
   // 「机」（PC だけ）で、部屋（書斎）の実物を 1 回でまとめて載せる → 3 台と線 2 本
   await chooseDiagram(page, '机')
   await openTab(page, '足す')
-  const rooms = sidePanel(page).getByRole('group', { name: '部屋の実物をまとめて載せる' })
+  const rooms = sidePanel(page).getByRole('region', { name: '部屋の実物をまとめて載せる' })
   await rooms.getByRole('combobox', { name: '部屋' }).selectOption({ label: '書斎' })
   await rooms.getByRole('button', { name: 'この部屋の実物を載せる（2 個）' }).click()
   await expect(boxes(page)).toHaveCount(3)
@@ -234,9 +236,9 @@ test('管理のモーダル（帯のメニューの「結線図を管理…」�
   await manage.getByRole('textbox', { name: '結線図の名前' }).fill('新しい図')
   await manage.getByRole('button', { name: '結線図を作る' }).click()
   await expect(menuButton(page)).toHaveText(/新しい図/)
-  // 新しい図には、まだ何も載っていない。「足す」から載せられる
-  await openTab(page, '足す')
-  await sidePanel(page).getByRole('region', { name: 'この図に無い実物' }).getByRole('button', { name: /を載せる$/ }).click()
+  // 新しい図には、まだ何も載っていない。「一覧」の行から載せられる
+  await openTab(page, '一覧')
+  await sidePanel(page).getByRole('region', { name: '実物', exact: true }).getByRole('button', { name: /をこの図に載せる$/ }).click()
   await expect(boxes(page)).toHaveCount(1)
 })
 

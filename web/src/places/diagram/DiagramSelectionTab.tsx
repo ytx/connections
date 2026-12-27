@@ -4,7 +4,7 @@ import PaneFocus from '../workspace/PaneFocus'
 import type { Box, Line, Selection, Stub } from './model'
 import { StubPanel } from './OnOtherDiagram'
 import SelectionPanel from './SelectionPanel'
-import type { DiagramActions } from './useDiagramActions'
+import type { DiagramActions, Outcome } from './useDiagramActions'
 
 type Props = {
   graph: Graph
@@ -14,7 +14,7 @@ type Props = {
   // 開いている図（印の相手が載っている図へのリンクに使う、場所の図の一覧）と、相手を載せる位置
   diagrams: GraphDiagram[]
   position: () => { x: number; y: number }
-  // 選んでいるもの（図にあるものだけ）
+  // 選んでいるもの（図にあるもの。実物は、箱が無くても、場所にあれば）
   selection: Selection | null
   actions: DiagramActions
   onClose: () => void
@@ -28,6 +28,9 @@ type Props = {
   emptyRef: RefObject<HTMLParagraphElement | null>
   // 選んだものの欄の中にフォーカスがあるか（欄が消えたときに、フォーカスを移すため。Editor が読む）
   paneFocusedRef: RefObject<boolean>
+  // 箱の無い実物を、この図に載せる（載せられる実物か）
+  putOn: (itemId: number) => Promise<Outcome>
+  canPutOn: (itemId: number) => boolean
 }
 
 // 結線図の、左のパネルの「詳細」（広い幅では下の段、狭い幅ではタブ）。
@@ -74,6 +77,8 @@ export default function DiagramSelectionTab(props: Props) {
           onDraft={props.onDraft}
           panelRef={paneRef}
           headingRef={headingRef}
+          putOn={props.putOn}
+          canPutOn={props.canPutOn}
         />
       )}
     </PaneFocus>

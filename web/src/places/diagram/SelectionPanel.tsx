@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode, type Ref } from 'react'
+import { useId, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import ModalLink from '../../app/ModalLink'
 import KindIcon from '../../definitions/KindIcon'
 import IconButton from '../../ui/IconButton'
@@ -9,7 +9,7 @@ import LinkList from '../workspace/LinkList'
 import CableChooser from './CableChooser'
 import DeleteButton from './DeleteButton'
 import ItemForm from './ItemForm'
-import { lineText } from './labels'
+import { itemTitle, lineText } from './labels'
 import { stubKey, type Box, type Line, type Selection, type Stub } from './model'
 import { cableMidpoint } from './placement'
 import { unplacedText, type DiagramActions, type Outcome } from './useDiagramActions'
@@ -28,13 +28,19 @@ type Props = {
   // 実物のフォームに書きかけがあるか（入力のたびに来る）
   onDraft?: (dirty: boolean) => void
   panelRef?: Ref<HTMLElement>
-  // 選んだものの見出し（一覧から選んだときに、フォーカスを置く）
-  headingRef?: Ref<HTMLHeadingElement>
+  // 選んだものの見出し（一覧から選んだときに、フォーカスを置く。箱の無い実物を載せた後にも、ここへ移す）
+  headingRef?: RefObject<HTMLHeadingElement | null>
+  // 箱の無い実物を、この図に載せる（Editor が、一覧の行の「載せる」と同じ位置の決め方で載せる）
+  putOn?: (itemId: number) => Promise<Outcome>
+  // この図に載せられる実物か（offDiagram に入っている。線として描くケーブルは偽）
+  canPutOn?: (itemId: number) => boolean
 }
 
-// 選んだもの（箱、ケーブルの線、直接の線）の操作。左のパネルの「詳細」の中に出す。
-// 箱は「この図から外す」（実物は残る）と「実物を消す」（すべての図から消える）を、別のボタンにする
-export default function SelectionPanel({ graph, boxes, lines, stubs, selection, actions, onClose, onSelect, onDraft, panelRef, headingRef }: Props) {
+// 選んだもの（箱、箱の無い実物、ケーブルの線、直接の線）の操作。左のパネルの「詳細」の中に出す。
+// 箱は「この図から外す」（実物は残る）と「実物を消す」（すべての図から消える）を、別のボタンにする。
+// 箱の無い実物（一覧の、この図に無い行から選んだ）は、「この図から外す」の代わりに「この図に載せる」
+export default function SelectionPanel(props: Props) {
+  const { graph, boxes, lines, stubs, selection, actions, onClose, onSelect, onDraft, panelRef, headingRef, putOn, canPutOn } = props
   const id = useId()
   const [error, setError] = useState<string | null>(null)
   // ケーブルを選ぶ一覧を開いているか（ケーブルの線では「替える」、直接の線では「はさむ」）
@@ -100,6 +106,52 @@ export default function SelectionPanel({ graph, boxes, lines, stubs, selection, 
             </button>
           </div>
         </div>
+        <div className="actions">
+          <DeleteButton
+            label="実物を消す"
+            confirmText={count > 0 ? `この実物の結線 ${count} 本も消えます（すべての図から消えます）` : 'この実物を消します（すべての図から消えます）'}
+            busy={actions.busy}
+            onConfirm={() => void actions.deleteItem(item.id).then((o) => finish(o))}
+          />
+        </div>
+      </>
+    )
+  } else if (selection.type === 'item' && item && definition) {
+    // 箱の無い実物（この図に無い実物、線として描くケーブル）。この実物の線は、この図に描かれていないので、
+    // 「つながり」の行からは選ばない（読むだけ）
+    const count = graph.connections.filter((c) => c.a.item_id === item.id || c.b.item_id === item.id).length
+    const { links, free } = itemLinks(graph, item.id)
+    const onBoard = (itemId: number) => boxes.some((b) => b.itemId === itemId)
+    const put = async () => {
+      if (!putOn) return
+      const outcome = await putOn(item.id)
+      if (outcome.ok) {
+        setError(null)
+        // 押したボタンは消える（箱の詳細に替わる）ので、見出しへ
+        headingRef?.current?.focus()
+      } else if (!outcome.closed) setError(unplacedText(outcome))
+    }
+    heading = (
+      <>
+        <KindIcon kind={definition.kind} /> {itemTitle(item, definition)}
+      </>
+    )
+    body = (
+      <>
+        <ItemForm key={item.id} item={item} definition={definition} withName actions={actions} onDraft={onDraft} />
+        <div className="actions">
+          <ModalLink to={{ kind: 'def', id: definition.id }} className="button-link">
+            定義を見る
+          </ModalLink>
+        </div>
+        <LinkList links={links} free={free} note={(link) => (onBoard(link.other.itemId) ? null : '（この図に無い）')} />
+        {putOn && canPutOn?.(item.id) && (
+          <div className="actions">
+            <button type="button" aria-disabled={actions.busy} onClick={() => void put()}>
+              この図に載せる
+            </button>
+          </div>
+        )}
         <div className="actions">
           <DeleteButton
             label="実物を消す"

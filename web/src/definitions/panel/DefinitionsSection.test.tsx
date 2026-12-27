@@ -278,7 +278,7 @@ describe('結線図の「足す」の「定義から置く」', () => {
   function renderTab(handlers: Parameters<typeof stubApi>[0]) {
     const calls = stubApi(handlers)
     const r = renderWithActions(graphOf(), (actions) => (
-      <DiagramAddTab graph={graphOf()} off={[]} actions={actions} position={() => ({ x: 120, y: -40 })} positions={() => []} />
+      <DiagramAddTab graph={graphOf()} off={[]} actions={actions} position={() => ({ x: 120, y: -40 })} putOn={async () => ({ ok: true })} />
     ))
     return { ...r, calls }
   }

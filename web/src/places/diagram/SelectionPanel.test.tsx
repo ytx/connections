@@ -6,6 +6,7 @@ import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, moni
 import type { Family } from '../families'
 import type { Graph } from '../types'
 import { narrow, toDiagram, type Selection } from './model'
+import type { Outcome } from '../outcome'
 import SelectionPanel from './SelectionPanel'
 
 // 1 PC、2 モニター、3 予備の PC、4 ケーブル（1 と 2 のあいだ。線 k4）、5 と 6 は空いているケーブル（箱）。
@@ -395,5 +396,65 @@ describe('SelectionPanel：つながり', () => {
   test('線の詳細には出さない', () => {
     renderPanel({ type: 'line', key: 'k4' })
     expect(screen.queryByRole('region', { name: 'つながり' })).not.toBeInTheDocument()
+  })
+})
+
+describe('SelectionPanel：箱が無い実物（この図に無い、線として描くケーブル）', () => {
+  // 予備の PC（3）は、図 1 に無い。ほかは、いままでどおり
+  const offGraph = { ...graph, diagram_items: graph.diagram_items.filter((r) => r.item_id !== 3) }
+
+  function renderOff(
+    selection: Selection,
+    putOn: (itemId: number) => Promise<Outcome> = vi.fn(async () => ({ ok: true as const })),
+    canPutOn: (id: number) => boolean = (id) => id === 3,
+  ) {
+    stubApi({ 'GET /api/definitions': () => json({ definitions: [] }) })
+    const { boxes, lines, stubs } = toDiagram(offGraph, 1)
+    const r = renderWithActions(offGraph, (actions) => (
+      <SelectionPanel
+        graph={offGraph}
+        boxes={boxes}
+        lines={lines}
+        stubs={stubs}
+        selection={selection}
+        actions={actions}
+        onClose={vi.fn()}
+        onSelect={vi.fn()}
+        putOn={putOn}
+        canPutOn={canPutOn}
+      />
+    ))
+    return { ...r, putOn }
+  }
+
+  test('名前の欄、定義を見る、つながり（相手に「（この図に無い）」は付けない＝相手は図にある）、この図に載せる、実物を消す。「この図から外す」は無い', () => {
+    renderOff({ type: 'item', itemId: 3 })
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    expect(within(panel).getByRole('heading', { name: '機器 予備の PC' })).toBeInTheDocument()
+    expect(within(panel).getByRole('textbox', { name: '名前' })).toHaveValue('予備の PC')
+    expect(within(panel).getByRole('link', { name: '定義を見る' })).toBeInTheDocument()
+    const links = within(panel).getByRole('region', { name: 'つながり' })
+    expect(within(links).getAllByRole('listitem')[0]).toHaveTextContent('LAN → メーカー MON-27 モニター — USB-C')
+    // この実物は図に無いので、行から線は選べない（ボタンにしない）
+    expect(within(links).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: 'この図に載せる' })).toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: '実物を消す' })).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: 'この図から外す' })).not.toBeInTheDocument()
+  })
+
+  test('「この図に載せる」で putOn（その実物）。失敗の文は、パネルに出す', async () => {
+    const putOn = vi.fn(async (): Promise<Outcome> => ({ ok: false, fields: { items: '実物が見つかりません' }, top: null, closed: false }))
+    const r = renderOff({ type: 'item', itemId: 3 }, putOn)
+    await r.user.click(screen.getByRole('button', { name: 'この図に載せる' }))
+    expect(putOn).toHaveBeenCalledWith(3)
+    expect(await screen.findByRole('alert')).toHaveTextContent('実物が見つかりません')
+  })
+
+  test('載せられない実物（線として描くケーブル）には、「この図に載せる」を出さない', () => {
+    renderOff({ type: 'item', itemId: 4 }, undefined, () => false)
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    expect(within(panel).getByRole('heading', { name: 'ケーブル HDMI ケーブル' })).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: 'この図に載せる' })).not.toBeInTheDocument()
+    expect(within(panel).getByRole('button', { name: '実物を消す' })).toBeInTheDocument()
   })
 })

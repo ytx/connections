@@ -260,10 +260,10 @@ test('広い画面：キーボードだけで、タブを移り、「一覧」�
   await page.keyboard.press('ArrowLeft')
   await expect(tab('一覧')).toBeFocused()
   await expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
-  await expect(panel.getByRole('heading', { name: '実物と結線' })).toBeVisible()
+  await expect(panel.getByRole('heading', { name: '実物', exact: true })).toBeVisible()
 
-  // 一覧の並びは、実物 → 結線
-  await expect(panel.getByRole('heading', { level: 3 })).toHaveText(['実物', '結線'])
+  // 一覧は、実物の 1 つの並び（「結線」の段は無い）
+  await expect(listRegion('結線')).toHaveCount(0)
   // 「実物」の PC の名前へ Tab で進み、Enter → 下の段（詳細）に出る。焦点は行の名前に残る（一覧を順に見ていけるように）。上の段は「一覧」のまま
   // 行の名前がボタン（「選ぶ」の矢印は無い）。種類は印（読み上げの名前「機器」）
   const pcRow = listRegion('実物').getByRole('listitem').filter({ has: page.getByRole('img', { name: '機器', exact: true }) }).filter({ hasText: /^\s*PC\s*$/ })
@@ -281,9 +281,8 @@ test('広い画面：キーボードだけで、タブを移り、「一覧」�
   await expect(pcName).toHaveAttribute('aria-current', 'true')
   await expect(box(page, '機器: PC')).toHaveClass(/selected/)
 
-  // 一覧のまま Tab で線の行の名前へ進み、線を選ぶ（焦点は行の名前に残り、詳細に線が出る）
-  const lineRow = listRegion('結線').getByRole('listitem').first()
-  const lineButton = lineRow.getByRole('button', { name: /の結線$/ })
+  // 一覧のまま Tab で、線に描くケーブルの行の名前へ進み、線を選ぶ（焦点は行の名前に残り、詳細に線が出る）
+  const lineButton = listRegion('実物').getByRole('button', { name: 'ケーブル HDMI ケーブル（2 m）', exact: true })
   await tabUntil(page, lineButton)
   await page.keyboard.press('Enter')
   await expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
@@ -690,4 +689,53 @@ test('幅 390：線を引くと、つないだ線が「詳細」に出る（下�
   await expect(bottomBar(page)).toBeVisible()
   await expect(viewLink(page, '結線図')).toHaveAttribute('aria-current', 'page')
   await expectSheetClosed(page)
+})
+
+test('一覧は、場所の実物の全部。この図に無い実物は薄い行で、選ぶと詳細に出て、行から載せられる。並べ替えは、読み込み直しても同じ', async ({ page, signIn }) => {
+  await signIn(page)
+  const [pcDef, monitorDef, cableDef] = await Promise.all([PC, MONITOR, HDMI_CABLE].map((d) => createDefinition(page, d)))
+  const placeId = await createPlace(page, '自宅')
+  const whole = await firstDiagram(page, placeId)
+  const desk = await createDiagram(page, placeId, '机')
+  const pc = await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
+  const monitor = await addItem(page, placeId, { definition_id: monitorDef.id, x: 500, y: 0 })
+  expect((await connect(page, placeId, portOf(pc, 'HDMI 出力'), portOf(monitor, 'HDMI 入力'), { definition_id: cableDef.id, x: 250, y: 0 })).status).toBe(201)
+  // 「机」にだけある、予備のモニター
+  await addItem(page, placeId, { definition_id: monitorDef.id, name: '予備のモニター', x: 0, y: 0, diagram_id: desk })
+  await page.goto(`/places/${placeId}/diagrams/${whole}`)
+  await waitFitted(diagram(page))
+  await openTab(page, '一覧')
+  const list = sidePanel(page).getByRole('region', { name: '実物', exact: true })
+  const names = list.locator('li .list-name')
+
+  // 名前の順（はじめ）。この図に無い実物も、同じ並びに混ぜる
+  await expect(names).toHaveText(['HDMI ケーブル（2 m）', 'PC', 'モニター', '予備のモニター'])
+  const spare = list.getByRole('listitem').filter({ hasText: '予備のモニター' })
+  await expect(spare).toHaveClass(/is-off/)
+  await expect(spare).toContainText('この図に無い')
+
+  // 薄い行を選ぶ → 行に印。詳細に、その実物（この図に載せる）。図の箱は、どれも選ばれない
+  const narrow = page.viewportSize()!.width < 768
+  await spare.getByRole('button', { name: /^機器 予備のモニター/ }).click()
+  // 広い画面では、一覧が見えたまま（狭い画面では「詳細」のタブに替わるので、後で確かめる）
+  if (!narrow) await expect(spare.getByRole('button', { name: /^機器 予備のモニター/ })).toHaveAttribute('aria-current', 'true')
+  const chosen = sidePanel(page).getByRole('region', { name: '選んだもの' })
+  await expect(chosen.getByRole('heading', { name: '機器 予備のモニター' })).toBeVisible()
+  await expect(diagram(page).locator('.react-flow__node.selected')).toHaveCount(0)
+  // 詳細の「この図に載せる」→ 箱が現れ、選ばれたまま
+  await chosen.getByRole('button', { name: 'この図に載せる' }).click()
+  await expect(box(page, '機器: 予備のモニター')).toHaveClass(/selected/)
+  await expect(chosen.getByRole('button', { name: 'この図から外す' })).toBeVisible()
+  if (narrow) await openTab(page, '一覧')
+  await expect(spare).not.toHaveClass(/is-off/)
+  await expect(spare.getByRole('button', { name: '機器 予備のモニター', exact: true })).toHaveAttribute('aria-current', 'true')
+
+  // 種類の順に替えて、読み込み直しても、種類の順のまま
+  await list.getByRole('radio', { name: '種類' }).click()
+  await expect(names).toHaveText(['PC', 'モニター', '予備のモニター', 'HDMI ケーブル（2 m）'])
+  await page.reload()
+  await waitFitted(diagram(page))
+  await openTab(page, '一覧')
+  await expect(list.getByRole('radio', { name: '種類' })).toHaveAttribute('aria-checked', 'true')
+  await expect(names).toHaveText(['PC', 'モニター', '予備のモニター', 'HDMI ケーブル（2 m）'])
 })
