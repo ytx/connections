@@ -1,11 +1,28 @@
-import { MutationObserver } from '@tanstack/react-query'
+import { MutationObserver, useQueryClient } from '@tanstack/react-query'
 import { act, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, test, vi } from 'vitest'
+import { useLocation } from 'react-router'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { apiFetch } from '../api/client'
 import type { Me } from '../api/session'
 import App from '../App'
 import { renderWithProviders } from '../test/render'
 import { detailOf } from '../test/definitions'
+
+// ページ（AppRoutes）が描かれるたびに、そのときの利用者とパスを記録する（利用者が替わる間の、古いページの描画を見張る）
+const routeRenders = vi.hoisted(() => [] as { user: string | null; path: string }[])
+vi.mock('./routes', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./routes')>()
+  function AppRoutes() {
+    const me = useQueryClient().getQueryData<Me>(['me'])
+    const loc = useLocation()
+    routeRenders.push({ user: me?.user?.public_id ?? null, path: loc.pathname + loc.search })
+    return <actual.AppRoutes />
+  }
+  return { ...actual, AppRoutes }
+})
+beforeEach(() => {
+  routeRenders.length = 0
+})
 
 const user = { public_id: 'user00000001', has_key: false, is_admin: false }
 const signedIn: Me = { user, accounts_open: true }
@@ -123,6 +140,39 @@ describe('App', () => {
     expect(within(screen.getByRole('banner')).getByRole('button', { name: 'メニュー' })).toBeInTheDocument()
   })
 
+  test('「はじめる」で入ったとき、前のパスのページを、新しい利用者で 1 度も描かない（/ へ移り終えてから入る）', async () => {
+    let me: Me = signedOut
+    stubApi({
+      'GET /api/me': () => json(me),
+      'POST /api/account': () => {
+        me = signedIn
+        return json({ user }, 201)
+      },
+    })
+    const r = renderWithProviders(<App />, { route: '/nowhere/5?m=settings' })
+    await r.user.click(await screen.findByRole('button', { name: 'はじめる' }))
+    expect(await screen.findByText('場所がありません')).toBeInTheDocument()
+    expect(r.path()).toBe('/')
+    expect(routeRenders.length).toBeGreaterThan(0)
+    expect(routeRenders.filter((x) => x.path !== '/')).toEqual([])
+    expect(screen.queryByRole('heading', { name: 'ページが見つかりません' })).not.toBeInTheDocument()
+  })
+
+  test('すでに / にいるときも、「はじめる」で入れる', async () => {
+    let me: Me = signedOut
+    stubApi({
+      'GET /api/me': () => json(me),
+      'POST /api/account': () => {
+        me = signedIn
+        return json({ user }, 201)
+      },
+    })
+    const r = renderWithProviders(<App />, { route: '/' })
+    await r.user.click(await screen.findByRole('button', { name: 'はじめる' }))
+    expect(await screen.findByText('場所がありません')).toBeInTheDocument()
+    expect(r.path()).toBe('/')
+  })
+
   test.each(['ACCOUNTS_CLOSED', 'ACCOUNTS_FULL'])('「はじめる」が 403 %s なら、文言を出し、me を取り直す（「はじめる」が消える）', async (code) => {
     let me: Me = signedOut
     const calls = stubApi({
@@ -201,6 +251,41 @@ describe('App', () => {
     act(() => r.client.setQueryData(['me'], other))
     await waitFor(() => expect(r.path()).toBe('/'))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  test('利用者が A から B に替わったら、A のページを B で 1 度も描かない（A のパスのページも、A の設定のモーダルも）', async () => {
+    stubApi({})
+    const r = renderWithProviders(<App />, { route: '/nowhere/5?m=settings', me: signedIn })
+    await screen.findByRole('dialog', { name: '設定' })
+    expect(screen.getByRole('heading', { name: 'ページが見つかりません' })).toBeInTheDocument()
+    routeRenders.length = 0
+
+    const other: Me = { ...signedIn, user: { ...user, public_id: 'other0000002' } }
+    act(() => r.client.setQueryData(['me'], other))
+    await waitFor(() => expect(r.path()).toBe('/'))
+    expect(await screen.findByText('場所がありません')).toBeInTheDocument()
+    // B で描かれたページは、/ のものだけ（A のパスのページも、A の設定のモーダルも、B では描かない）
+    expect(routeRenders.length).toBeGreaterThan(0)
+    expect(routeRenders.filter((x) => x.user !== 'other0000002' || x.path !== '/')).toEqual([])
+  })
+
+  test('移る間は「切り替えています…」を出す', async () => {
+    stubApi({})
+    const r = renderWithProviders(<App />, { route: '/nowhere', me: signedIn })
+    await screen.findByRole('heading', { name: 'ページが見つかりません' })
+    // 移る間の画面は一瞬で替わるので、足された要素を記録して確かめる
+    const added: string[] = []
+    const watch = new window.MutationObserver((records) => {
+      for (const rec of records) for (const n of rec.addedNodes) added.push(n.textContent ?? '')
+    })
+    watch.observe(document.body, { childList: true, subtree: true })
+    const other: Me = { ...signedIn, user: { ...user, public_id: 'other0000002' } }
+    act(() => r.client.setQueryData(['me'], other))
+    await waitFor(() => expect(r.path()).toBe('/'))
+    expect(await screen.findByText('場所がありません')).toBeInTheDocument()
+    watch.disconnect()
+    expect(added.some((t) => t.includes('切り替えています…'))).toBe(true)
+    expect(added.some((t) => t.includes('ページが見つかりません'))).toBe(false)
   })
 
   test('どこかの問い合わせが 401 UNAUTHENTICATED なら、案内の画面になる', async () => {

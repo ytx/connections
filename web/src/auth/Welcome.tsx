@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { messageFor, startAccount, type Me, type User } from '../api/session'
 import Logo from '../app/Logo'
 import { codeOf } from '../app/queryClient'
@@ -15,13 +15,19 @@ export default function Welcome({ accountsOpen }: { accountsOpen: boolean }) {
   const navigate = useNavigate()
   const sending = useBusy()
   const [restoring, setRestoring] = useState(false)
-  const signedIn = (user: User) => client.setQueryData<Me>(meKey, (m) => (m ? { ...m, user } : m))
   // 入った利用者の、最後の図（無ければ、いちばん新しい場所の結線図）へ。/ が送る。
-  // 前のパスの場所の id は、別の利用者のものかもしれない。この画面が外れる前に移る
+  // 前のパスの場所の id は、別の利用者のものかもしれない。ルーターの移動は transition で、me の書き込みより後に描かれるので、
+  // / へ移り終えてから（すでに / にいれば、すぐに）me に書く。それまで、前のパスのページを、新しい利用者で描かない
+  const location = useLocation()
+  const [entered, setEntered] = useState<User | null>(null)
   const enter = (user: User) => {
+    setEntered(user)
     void navigate('/', { replace: true })
-    signedIn(user)
   }
+  useEffect(() => {
+    if (!entered || location.pathname !== '/' || location.search !== '') return
+    client.setQueryData<Me>(meKey, (m) => (m ? { ...m, user: entered } : m))
+  }, [client, entered, location])
   const start = useMutation({
     mutationFn: () => startAccount(),
     onSuccess: enter,

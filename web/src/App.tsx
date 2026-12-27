@@ -1,15 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { messageFor } from './api/session'
 import { codeOf, forgetUserData } from './app/queryClient'
 import { AppRoutes } from './app/routes'
-import { meKey, useMe } from './app/useMe'
+import { useMe } from './app/useMe'
 import { withoutModal } from './app/useModal'
 import Welcome from './auth/Welcome'
-
-// 利用者ごとの問い合わせ（me のほか、すべて）
-const userKeys = (q: { queryKey: readonly unknown[] }) => q.queryKey[0] !== meKey[0]
 
 export default function App() {
   const client = useQueryClient()
@@ -17,44 +14,45 @@ export default function App() {
   const userId = me.data?.user?.public_id ?? null
 
   // 利用者が変わったら（退会、鍵の切れ、復元で別の利用者に）、前の利用者のデータを捨てる。
-  // ページが外れた後（この effect の時点）に捨てるので、捨てた問い合わせが取り直されることはない。
-  // 復元や別のタブで、ほかの利用者に直接替わったときは、ページが外れないので、/ へ移り、移り終えた所で捨てる（下）
+  // ページが外れた後（この effect の時点）に捨てるので、捨てた問い合わせが取り直されることはない
   const prevUserId = useRef(userId)
-  // 利用者が変わったら、URL の ?m= を外す（前の利用者のモーダルを、次の利用者で開かない）。
-  // 別の利用者に直接替わったときは、/ へ移る
+  // 利用者が変わったら、URL の ?m= を外す（前の利用者のモーダルを、次の利用者で開かない）
   const location = useLocation()
   const navigate = useNavigate()
   const where = useRef(location)
-  // 別の利用者に直接替わって、/ へ移っている最中か
-  const switching = useRef(false)
   useEffect(() => {
     where.current = location
   })
+  // 別の利用者に直接替わった（設定からの復元、別のタブ）：/ へ移り終えるまで、ページ（AppRoutes）を外す。
+  // 前の利用者のページを、前のデータのまま、新しい利用者の鍵で描かない（描く中で、前の値と比べて決める）
+  const [shown, setShown] = useState(userId)
+  const [switching, setSwitching] = useState(false)
+  if (userId !== shown) {
+    setShown(userId)
+    setSwitching(shown !== null && userId !== null)
+  }
   useEffect(() => {
     const prev = prevUserId.current
     prevUserId.current = userId
-    if (prev === null || prev === userId) return
-    if (userId !== null) {
-      // 別の利用者に直接替わった（設定からの復元、別のタブ）：前の利用者の場所の id を使わないよう、/ へ移る
-      // （/ が、新しい利用者の最後の図へ送る）。ここで読む where は、ルーターの移動（transition）が
-      // まだ描かれていない、古い場所のことがあるので、それを元にしない。
-      // いま使われている問い合わせは、古い扱いにするだけで、打ち直さない（前の利用者の場所を、新しい利用者の鍵で
-      // 問い合わせても 404 になるだけ）。/ へ移り終えたら、捨てて読み直す（下の effect）
-      switching.current = true
-      void client.invalidateQueries({ predicate: userKeys, refetchType: 'none' })
-      void navigate('/', { replace: true })
-    } else if (new URLSearchParams(where.current.search).has('m')) {
-      void navigate(withoutModal(where.current), { replace: true })
-    }
+    // 案内の画面から入った・同じ利用者・別の利用者に直接替わった（下の effect）
+    if (prev === null || prev === userId || userId !== null) return
+    if (new URLSearchParams(where.current.search).has('m')) void navigate(withoutModal(where.current), { replace: true })
     forgetUserData(client)
   }, [client, userId, navigate])
-  // / へ移り終えた（?m= も無い）：前のページの問い合わせは使われなくなったので捨て、/ で使う問い合わせを、新しい利用者として読み直す
+  // 替わっている間：/ へ移る（/ が、新しい利用者の最後の図へ送る）。移り終えたら、前の利用者の問い合わせ
+  // （ページが外れて、どれも使われていない）を捨てて、ページを戻す
   useEffect(() => {
-    if (!switching.current || location.pathname !== '/' || new URLSearchParams(location.search).has('m')) return
-    switching.current = false
+    if (!switching) return
+    if (location.pathname !== '/' || location.search !== '') {
+      void navigate('/', { replace: true })
+      return
+    }
     forgetUserData(client)
-    void client.invalidateQueries({ predicate: userKeys })
-  }, [client, location])
+    // 捨てるのは、ページを戻す前でなければならない（戻った / が、前の利用者の場所の一覧を読まないように）。
+    // 描く中では捨てられないので、ここで戻す
+    // oxlint-disable-next-line react/set-state-in-effect
+    setSwitching(false)
+  }, [client, switching, location, navigate])
 
   if (!me.data) {
     if (me.isFetching || me.isPending) {
@@ -77,5 +75,13 @@ export default function App() {
   }
 
   if (!me.data.user) return <Welcome accountsOpen={me.data.accounts_open} />
+  if (switching) {
+    return (
+      <main>
+        <h1>connections</h1>
+        <p>切り替えています…</p>
+      </main>
+    )
+  }
   return <AppRoutes />
 }
