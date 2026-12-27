@@ -96,6 +96,9 @@ export type Stub = {
   families: Family[]
 }
 
+// 印の key（印のある、図に載っている側の端子）。詳細の「つながり」が、行から印を探すのにも使う
+export const stubKey = (itemId: number, portId: number): string => `s${itemId}-${portId}`
+
 type Analysis = {
   items: Map<number, { item: Item; definition: GraphDefinition }>
   byEnd: Map<string, Connection>
@@ -190,7 +193,7 @@ export function toDiagram(graph: Graph, diagramId: number): { boxes: Box[]; line
   const stubAt = (here: End, there: End, families: Family[]) => {
     const other = items.get(there.item_id) ?? broken('相手')
     stubs.push({
-      key: `s${here.item_id}-${here.port_id}`,
+      key: stubKey(here.item_id, here.port_id),
       itemId: here.item_id,
       portId: here.port_id,
       other: { itemId: there.item_id, title: itemTitle(other.item, other.definition), diagramIds: diagramsOf.get(there.item_id) ?? [] },

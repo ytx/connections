@@ -196,7 +196,7 @@ describe('AppShell（1 つの枠）', () => {
     expect(await screen.findByRole('dialog', { name: 'メーカー X-1 USB ハブ' })).toBeInTheDocument()
     await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/2?m=def:12'))
     // 後ろは図の画面（机の図。実物は載っていない）
-    expect(await screen.findByText('この図に載っている実物はありません。「足す」のタブから載せてください')).toBeInTheDocument()
+    expect(await screen.findByText('この図に載っている実物はありません。「一覧」から載せるか、「足す」で新しく作ってください')).toBeInTheDocument()
   })
 
   test.each([

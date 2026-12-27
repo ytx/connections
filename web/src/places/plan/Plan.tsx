@@ -48,6 +48,8 @@ export type PlanProps = {
   selection?: PlanSelection | null
   // 箱を押した・タップしたとき（引かずに離した）。引いて動かしただけでは、選ばれず、来ない
   onPick?: (selection: PlanSelection) => void
+  // 選んでいるケーブルの線（PlanLink の key）。その線に印（色と太さ）。無ければ null
+  selectedLinkKey?: string | null
   // 見せたい箱（見えていなければ、倍率を変えずに、見える位置へ動かす。workspace/useShowNodes）
   show?: ShowRequest<PlanSelection> | null
   // 渡すと、まだ onMove に渡していない動き（矢印キーで動かして 500 ms たつ前）を、すぐ渡す関数を置く
@@ -167,8 +169,8 @@ function itemAt(n: PlanItemNodeType): PlacedItem['item'] {
 // 家具と実物は、部屋の中だけを動く（node の extent）。家具を動かすと、乗っている実物も同じだけ動いて見える
 // （「乗っている」は、動かし始めた時点の位置で決める。React Flow の親子（parentId）は使わない。乗っているかは
 // 位置で決まり、動かすたびに変わるうえ、親子にすると実物の動ける範囲が家具の中に限られるため）。
-// 線は、つなげない・選べない・Tab で止まらない
-export default function Plan({ plan, onMove, onSelectionChange, selection, onPick, show = null, flushRef }: PlanProps) {
+// 線は、つなげない・選べない・Tab で止まらない（一覧や「つながり」でケーブルを選ぶと、その線に印が付く）
+export default function Plan({ plan, onMove, onSelectionChange, selection, onPick, selectedLinkKey = null, show = null, flushRef }: PlanProps) {
   const [nodes, setNodes] = useState<PlanNode[]>(() => toNodes(plan))
   const [shownPlan, setShownPlan] = useState(plan)
   if (shownPlan !== plan) {
@@ -186,12 +188,12 @@ export default function Plan({ plan, onMove, onSelectionChange, selection, onPic
         target: itemNodeId(link.toItemId),
         targetHandle: CENTER_HANDLE,
         data: { link },
-        className: link.short ? 'plan-edge plan-edge-short' : 'plan-edge',
+        className: ['plan-edge', link.short && 'plan-edge-short', link.key === selectedLinkKey && 'is-selected'].filter(Boolean).join(' '),
         selectable: false,
         focusable: false,
         zIndex: Z.line,
       })),
-    [plan.links],
+    [plan.links, selectedLinkKey],
   )
 
   // 動き終えた位置（まだ onMove に渡していないもの）と、動かしている家具に乗っている実物（家具の node の id → 実物の node の id）
@@ -215,6 +217,11 @@ export default function Plan({ plan, onMove, onSelectionChange, selection, onPic
   useEffect(() => {
     onSelectRef.current = onSelectionChange
   }, [onSelectionChange])
+  // 空いた所（部屋の外の地、部屋の床）を押した：選ぶのをやめる（設計書 5.15）
+  const deselect = useCallback(() => {
+    selected.current = null
+    onSelectRef.current?.(null)
+  }, [])
   // 外から選択を渡されたら、箱の選ばれた状態を、それに合わせる（React Flow の中の選択の変化は、onSelectionChange で伝える）
   const controlledId = selection === undefined ? undefined : selection === null ? null : nodeIdOf(selection)
   useEffect(() => {
@@ -355,7 +362,11 @@ export default function Plan({ plan, onMove, onSelectionChange, selection, onPic
         onNodeClick={(_e, n) => {
           const s = selectionOf(n.id)
           if (s) onPick?.(s)
+          // 部屋の床（枠）を押したら、空いた所と同じ
+          else deselect()
         }}
+        // 何も無い所を押したら、何を選んでいても、選ぶのをやめる（部屋に無い実物・ケーブルを選んでいて、図には何も選ばれていないときも）
+        onPaneClick={deselect}
         // 箱を引いて動かすだけでは、選ばない（選ぶと、狭い画面で、引いている途中に下のパネルが開くため）
         selectNodesOnDrag={false}
         // つかむ前に、まだ渡していない動き（矢印キー）を渡す。指やマウスを離したら、待たずに渡す

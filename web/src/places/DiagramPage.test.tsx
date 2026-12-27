@@ -158,7 +158,7 @@ describe('DiagramPage', () => {
     expect(calls.filter((c) => c.key === 'PUT /api/diagrams/1/layout')).toHaveLength(1)
   })
 
-  test('左のパネルの「一覧」のタブに、実物と結線', async () => {
+  test('左のパネルの「一覧」のタブに、場所の実物の全部（結線の段は無い）', async () => {
     const graph = graphOf({
       definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()],
       items: [itemOf(), itemOf({ id: 2, definition_id: 2 }), itemOf({ id: 3, name: '予備の PC' }), itemOf({ id: 4, definition_id: 3 })],
@@ -171,9 +171,9 @@ describe('DiagramPage', () => {
     stubApi({ 'GET /api/places/1/graph': () => json(graph) })
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
-    expect(screen.getByRole('heading', { name: '実物と結線' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '実物' })).toBeVisible()
     expect(within(screen.getByRole('region', { name: '実物' })).getAllByRole('listitem')).toHaveLength(4)
-    expect(within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')).toHaveLength(2)
+    expect(screen.queryByRole('region', { name: '結線' })).not.toBeInTheDocument()
     // 同じ内容の一覧を 2 つ置かない
     expect(screen.queryByText('一覧で見る')).not.toBeInTheDocument()
   })
@@ -312,8 +312,7 @@ describe('DiagramPage', () => {
     })
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
-    const item = within(await screen.findByRole('region', { name: '実物' })).getAllByRole('listitem')[0]
-    await r.user.click(within(item).getByRole('button', { name: '機器 メーカー PC-1 パソコン' }))
+    await r.user.click(within(await screen.findByRole('region', { name: '実物' })).getByRole('button', { name: '機器 メーカー PC-1 パソコン' }))
     expect(screen.getByRole('heading', { name: '機器 メーカー PC-1 パソコン' })).toBeInTheDocument()
     await r.user.click(screen.getByRole('button', { name: '実物を消す' }))
     await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
@@ -343,9 +342,11 @@ describe('DiagramPage', () => {
     })
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('button', { name: '実物 1 を動かす' }))
+    // 一覧の PC → 詳細の「つながり」から線を選び、線を消す
     await r.user.click(screen.getByRole('tab', { name: '一覧' }))
-    const row = within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')[0]
-    await r.user.click(within(row).getByRole('button', { name: /の結線を外す$/ }))
+    await r.user.click(within(screen.getByRole('region', { name: '実物' })).getByRole('button', { name: '機器 メーカー PC-1 パソコン' }))
+    await r.user.click(within(screen.getByRole('region', { name: 'つながり' })).getByRole('button', { name: /^HDMI 出力のつながりを選ぶ/ }))
+    await r.user.click(screen.getByRole('button', { name: '線を消す' }))
     await waitFor(() => expect(calls.map((c) => c.key)).toContain('DELETE /api/connections/1'))
     // 保存が終わるまで、取り直さない
     await new Promise((res) => setTimeout(res, 20))
@@ -396,30 +397,14 @@ describe('DiagramPage', () => {
       expect(r.path()).toBe('/places/1/diagrams/1?only=power')
     })
 
-    test('「一覧」のタブも同じ線だけ。「電源だけを表示しています」と、やめるリンク（押すと、すべての線に戻る）', async () => {
-      stubApi({ 'GET /api/places/1/graph': () => json(filtered()) })
-      const r = renderAt('/places/1/diagrams/1?only=power')
-      await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
-      expect(screen.getByText('電源だけを表示しています')).toBeVisible()
-      const lines = within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')
-      expect(lines.map((li) => li.querySelector('.list-text')?.textContent)).toEqual([
-        'メーカー PC-1 パソコン — 電源相手: メーカー TAP 電源タップ — AC 1',
-      ])
-      // 実物は、どれも残る（箱を消さない）
-      expect(within(screen.getByRole('region', { name: '実物' })).getAllByRole('listitem')).toHaveLength(3)
-      await r.user.click(screen.getByRole('link', { name: 'すべて表示する' }))
-      expect(r.path()).toBe('/places/1/diagrams/1')
-      expect(await screen.findByText('線 2')).toBeInTheDocument()
-      expect(screen.queryByText('電源だけを表示しています')).not.toBeInTheDocument()
-      expect(within(screen.getByRole('region', { name: '結線' })).getAllByRole('listitem')).toHaveLength(2)
-    })
-
-    test('線が 1 本も残らない絞り方では、「一覧」に「この絞り込みの結線はありません」', async () => {
+    test('「一覧」のタブは絞らない（実物の全部）。絞りの知らせも出さない', async () => {
       stubApi({ 'GET /api/places/1/graph': () => json(filtered()) })
       const r = renderAt('/places/1/diagrams/1?only=audio')
       await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
-      expect(within(screen.getByRole('region', { name: '結線' })).getByText('この絞り込みの結線はありません')).toBeInTheDocument()
-      expect(screen.queryByText('結線はありません')).not.toBeInTheDocument()
+      expect(await screen.findByText('線 0')).toBeInTheDocument()
+      expect(within(screen.getByRole('region', { name: '実物' })).getAllByRole('listitem')).toHaveLength(3)
+      expect(screen.queryByText(/だけを表示しています/)).not.toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'すべて表示する' })).not.toBeInTheDocument()
     })
 
     test('絞っていないときは、「一覧」に絞りの知らせを出さない', async () => {

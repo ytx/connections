@@ -75,20 +75,18 @@ export function clampToRoom(x_cm: number, y_cm: number, room: Room): { x_cm: num
 
 // dim：種類で絞っているとき、その仲間の端子を持たず、見えている線の端でもない（薄く描く。消さない）
 export type PlacedItem = { item: Item; title: string; footprint: Footprint; on: Furniture | null; dim: boolean }
-// この部屋に置いていない機器とアダプタ。ほかの部屋にあれば、その部屋の名前
-export type PlanCandidate = { item: Item; title: string; roomName: string | null }
-// 両端がこの部屋にある線。ケーブルをはさまない線は label と length_cm が null、short は false
+// 両端がこの部屋にある線。ケーブルをはさまない線は cableItemId、label、length_cm が null、short は false
 export type PlanLink = {
   key: string
   fromItemId: number
   toItemId: number
+  // 線にはさんだケーブル（一覧の行と、選んだ線の印に使う）
+  cableItemId: number | null
   label: string | null
   distance_cm: number
   length_cm: number | null
   short: boolean
 }
-// 片方だけがこの部屋にある線（itemId がこの部屋の側）。相手は機器かアダプタ（相手がケーブルの線は入れない）
-export type ElsewhereLink = { key: string; itemId: number; label: string | null; otherTitle: string; otherRoomName: string | null }
 
 // only：種類で絞っている仲間（null はすべて）。絞っているとき、家具は薄く描く
 export type Plan = {
@@ -96,9 +94,7 @@ export type Plan = {
   room: Room
   furniture: Furniture[]
   placed: PlacedItem[]
-  unplaced: PlanCandidate[]
   links: PlanLink[]
-  elsewhere: ElsewhereLink[]
 }
 
 function broken(message: string): never {
@@ -106,32 +102,28 @@ function broken(message: string): never {
 }
 
 // graph のうち、1 つの部屋の分。線は、結線図と同じ 1 本の線（allLines。2 ポートのケーブルを 1 本にまとめる決まり）から作る。
-// only（種類で絞る）を渡すと、線と「別の部屋へ」は、その仲間の線（Line.families）だけ。距離と「足りない」も、残った線の分だけ。
+// only（種類で絞る）を渡すと、線は、その仲間の線（Line.families）だけ。距離と「足りない」も、残った線の分だけ。
 // 実物は消さず、その仲間の端子を持たず、見えている線の端でもないものに dim
 export function toPlan(graph: Graph, roomId: number, only: Family | null = null): Plan {
   const room = graph.rooms.find((r) => r.id === roomId) ?? broken(`部屋 ${roomId} が無い`)
-  const roomNames = new Map(graph.rooms.map((r) => [r.id, r.name]))
   const definitions = new Map(graph.definitions.map((d) => [d.id, d]))
   const defOf = (item: Item) => definitions.get(item.definition_id) ?? broken(`実物 ${item.id} の定義が無い`)
   const items = new Map(graph.items.map((i) => [i.id, i]))
   const furniture = graph.furniture.filter((f) => f.room_id === roomId)
 
   const placed: PlacedItem[] = []
-  const unplaced: PlanCandidate[] = []
   for (const item of graph.items) {
     const def = defOf(item)
     if (def.kind === 'cable') continue
-    const title = itemTitle(item, def)
     if (item.room_id === roomId && item.plan_x_cm !== null && item.plan_y_cm !== null) {
-      placed.push({ item, title, footprint: footprint(item, def), on: furnitureUnder(item.plan_x_cm, item.plan_y_cm, furniture), dim: false })
-    } else {
-      unplaced.push({ item, title, roomName: item.room_id === null ? null : (roomNames.get(item.room_id) ?? null) })
+      placed.push({ item, title: itemTitle(item, def), footprint: footprint(item, def), on: furnitureUnder(item.plan_x_cm, item.plan_y_cm, furniture), dim: false })
     }
   }
 
   const here = new Map(placed.map((p) => [p.item.id, p.item]))
   const links: PlanLink[] = []
-  const elsewhere: ElsewhereLink[] = []
+  // 片方だけがこの部屋にある線の、この部屋の側の実物（相手が機器かアダプタのときだけ。薄く描くかを決めるのに使う）
+  const halfEnds = new Set<number>()
   for (const line of allLines(graph)) {
     if (only !== null && !line.families.includes(only)) continue
     const a = here.get(line.from.item_id)
@@ -141,28 +133,22 @@ export function toPlan(graph: Graph, roomId: number, only: Family | null = null)
     if (a && b) {
       const distance_cm = distanceCm(a, b)
       const length_cm = cable ? (cable.cable_length_cm ?? defOf(cable).cable_length_cm) : null
-      links.push({ key: line.key, fromItemId: a.id, toItemId: b.id, label, distance_cm, length_cm, short: isShort(length_cm, distance_cm) })
+      links.push({ key: line.key, fromItemId: a.id, toItemId: b.id, cableItemId: line.cableItemId, label, distance_cm, length_cm, short: isShort(length_cm, distance_cm) })
     } else if (a || b) {
       const mine = (a ?? b)!
       const otherId = a ? line.to.item_id : line.from.item_id
       const other = items.get(otherId) ?? broken(`実物 ${otherId} が無い`)
       // 相手がケーブル（ケーブルどうしの鎖、片側だけつながったケーブル）の線は対象外（ケーブルは部屋に置けない）
       if (defOf(other).kind === 'cable') continue
-      elsewhere.push({
-        key: line.key,
-        itemId: mine.id,
-        label,
-        otherTitle: itemTitle(other, defOf(other)),
-        otherRoomName: other.room_id === null ? null : (roomNames.get(other.room_id) ?? null),
-      })
+      halfEnds.add(mine.id)
     }
   }
-  // 薄く描くのは、その仲間の端子を持たず、見えている線（「別の部屋へ」を含む）の端でもない実物（結線図と同じ決まり。families.ts の dimmed）
+  // 薄く描くのは、その仲間の端子を持たず、見えている線（相手が別の部屋の線を含む）の端でもない実物（結線図と同じ決まり。families.ts の dimmed）
   if (only !== null) {
-    const ends = new Set([...links.flatMap((l) => [l.fromItemId, l.toItemId]), ...elsewhere.map((e) => e.itemId)])
+    const ends = new Set([...links.flatMap((l) => [l.fromItemId, l.toItemId]), ...halfEnds])
     for (const p of placed) p.dim = dimmed(only, defOf(p.item).ports.map((port) => port.shape), ends.has(p.item.id))
   }
-  return { only, room, furniture, placed, unplaced, links, elsewhere }
+  return { only, room, furniture, placed, links }
 }
 
 // 新しく置く実物の中心：部屋の真ん中（cm の整数に丸める）

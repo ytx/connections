@@ -10,6 +10,7 @@ import {
   Item,
   Room,
   type ConnectInput,
+  type End,
   type ItemUpdate,
   type NewItem,
   type RoomInput,
@@ -99,6 +100,13 @@ export async function insertCable(connectionId: number, via: ViaItem | ViaNew, d
       ? { item_id: via.item_id, diagram_id: diagramId }
       : { definition_id: via.definition_id, x: via.x, y: via.y, diagram_id: diagramId }
   return parse(ConnectResult, await apiFetch<unknown>(`/connections/${connectionId}/via`, { method: 'POST', body }))
+}
+
+// 結線の端を、別の端子へ替える（挿し直し）。from はその結線の、どちらかの端。残る側は、a・b の同じ側のまま。
+// 替えると結線の id は変わる（元の結線は消え、新しい結線が 1 つ返る）。to が from と同じなら、何も変えずに、いまの結線が返る
+export async function moveConnection(connectionId: number, from: End, to: End): Promise<ConnectResult> {
+  const body = { from: { item_id: from.item_id, port_id: from.port_id }, to: { item_id: to.item_id, port_id: to.port_id } }
+  return parse(ConnectResult, await apiFetch<unknown>(`/connections/${connectionId}/move`, { method: 'POST', body }))
 }
 
 // ---- 部屋（配置図）。サーバはキーの組がちょうど合うものだけを受けるので、決まったキーだけを書き出す。

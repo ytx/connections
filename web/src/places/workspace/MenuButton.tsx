@@ -54,6 +54,8 @@ export default function MenuButton({ className, popupClassName, buttonLabel, but
   const onKeyDown = (e: KeyboardEvent) => {
     if (!open) return
     if (e.key === 'Escape') {
+      // メニューだけを閉じる（図の画面の、選ぶのをやめる Esc。useEscapeDeselect は、preventDefault された Esc を見ない）
+      e.preventDefault()
       e.stopPropagation()
       setOpen(false)
       buttonEl?.focus()

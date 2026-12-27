@@ -45,11 +45,11 @@ const via = (cable: number, ids: [number, number] = [1, 2]) => [
 const graphWith = (connections: Graph['connections']) =>
   graphOf({ definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()], items, connections })
 
-// 左のパネルの「一覧」のタブを開き、「結線」の 1 行目の名前を押す（詳細に出る）
+// 左のパネルの「一覧」のタブを開き、線として描くケーブル 4 の行の名前を押す（その線が選ばれ、詳細に出る）
 async function selectFirstLine(user: ReturnType<typeof renderAt>['user']) {
   await user.click(await screen.findByRole('tab', { name: '一覧' }))
-  const row = within(await screen.findByRole('region', { name: '結線' })).getAllByRole('listitem')[0]
-  await user.click(within(row).getByRole('button', { name: /の結線$/ }))
+  const list = await screen.findByRole('region', { name: '実物' })
+  await user.click(within(list).getByRole('button', { name: 'ケーブル HDMI ケーブル（150 cm）' }))
   return screen.getByRole('region', { name: '選んだもの' })
 }
 

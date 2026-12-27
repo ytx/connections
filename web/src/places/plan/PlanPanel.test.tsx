@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test, vi } from 'vitest'
 import { failure, json, signedIn, stubApi } from '../../test/definitions'
 import { PlanHarness } from '../../test/plan'
-import { furnitureOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, roomOf } from '../../test/places'
+import { cableDefinition, connectionOf, furnitureOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, roomOf } from '../../test/places'
 import { renderWithProviders } from '../../test/render'
 import type { Item } from '../types'
 import PlanPanel from './PlanPanel'
@@ -62,6 +62,9 @@ describe('PlanPanel（実物）', () => {
     renderPanel({ type: 'item', id: 1 })
     const panel = await screen.findByRole('region', { name: '選んだもの' })
     expect(within(panel).getByRole('heading', { name: '機器 PC' })).toBeInTheDocument()
+    // 見出しの行は見出しだけ（「選ぶのをやめる」のボタンは無い。Esc と、図の空いた所でやめる）
+    expect(within(panel).queryByRole('button', { name: '選ぶのをやめる' })).not.toBeInTheDocument()
+    expect(within(panel).getByRole('heading', { level: 2 })).toHaveClass('selection-panel-head')
     expect(within(panel).getByText('大きさ：60 × 30 × 10 cm')).toBeInTheDocument()
     expect(within(panel).queryByText('大きさの登録がありません')).not.toBeInTheDocument()
     expect(within(panel).getByText('向き：0 度')).toBeInTheDocument()
@@ -233,6 +236,7 @@ describe('PlanPanel（家具）', () => {
     const r = renderPanel({ type: 'furniture', id: 8 })
     const panel = await screen.findByRole('region', { name: '選んだもの' })
     expect(within(panel).getByRole('heading', { name: '家具 机' })).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: '選ぶのをやめる' })).not.toBeInTheDocument()
     // 見出しは、家具の印（読み上げ「家具」）と名前。「90 度回す」は ↻ と文字（↻ だけでは「読み込み直す」とも読めるため）
     expect(within(within(panel).getByRole('heading')).getByRole('img', { name: '家具' })).toBeInTheDocument()
     expect(within(panel).getByRole('button', { name: '90 度回す' })).toHaveTextContent('90 度回す')
@@ -254,5 +258,168 @@ describe('PlanPanel（家具）', () => {
     const r = renderPanel({ type: 'item', id: 1 })
     await r.user.click(await screen.findByRole('button', { name: '90 度回す' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('部屋の外に出ます')
+  })
+})
+
+describe('PlanPanel：つながり', () => {
+  // 書斎（部屋 4）に PC（1、(100, 80)）とモニター（2、(300, 200)）。予備の PC（3）は寝室（部屋 5）、モニター（6）は置いていない。
+  // PC の HDMI 出力 — ケーブル 4（150 cm）— モニターの HDMI 入力。PC の LAN — 予備の PC の LAN。モニターの USB-C — モニター 6 の USB-C
+  function linkServer(cableCm: number | null = null) {
+    const graph = graphOf({
+      rooms: [roomOf({ id: 4 }), roomOf({ id: 5, name: '寝室' })],
+      furniture: [furnitureOf({ id: 8, room_id: 4 })],
+      definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()],
+      items: [
+        itemOf({ id: 1, name: 'PC', room_id: 4, plan_x_cm: 100, plan_y_cm: 80 }),
+        itemOf({ id: 2, definition_id: 2, name: 'モニター', room_id: 4, plan_x_cm: 300, plan_y_cm: 200 }),
+        itemOf({ id: 3, name: '予備の PC', room_id: 5, plan_x_cm: 10, plan_y_cm: 10 }),
+        itemOf({ id: 4, definition_id: 3, cable_length_cm: cableCm }),
+        itemOf({ id: 6, definition_id: 2, name: '古いモニター' }),
+      ],
+      connections: [
+        connectionOf({ id: 1, a: { item_id: 1, port_id: 11 }, b: { item_id: 4, port_id: 31 } }),
+        connectionOf({ id: 2, a: { item_id: 4, port_id: 32 }, b: { item_id: 2, port_id: 21 } }),
+        connectionOf({ id: 3, a: { item_id: 1, port_id: 12 }, b: { item_id: 3, port_id: 12 } }),
+        connectionOf({ id: 5, a: { item_id: 2, port_id: 22 }, b: { item_id: 6, port_id: 22 } }),
+      ],
+    })
+    stubApi({ 'GET /api/places/1/graph': () => json(graph) })
+  }
+  const linksOf = async () => within(await screen.findByRole('region', { name: 'つながり' }))
+
+  test('相手がこの部屋に置いてあれば距離。ケーブルが短ければ警告。別の部屋なら部屋の名前。ボタンにはならない', async () => {
+    linkServer()
+    renderPanel({ type: 'item', id: 1 })
+    const links = await linksOf()
+    const rows = links.getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('HDMI 出力 → モニター — HDMI 入力')
+    expect(rows[0]).toHaveTextContent('HDMI ケーブル（150 cm）')
+    // (100, 80) と (300, 200) の直線 233.2 cm。ケーブルは 150 cm
+    expect(rows[0]).toHaveTextContent('直線 233.2 cm')
+    expect(within(rows[0]).getByText('足りないかもしれません').closest('.line-warning')).not.toBeNull()
+    expect(rows[1]).toHaveTextContent('LAN → 予備の PC — LAN')
+    expect(rows[1]).toHaveTextContent('寝室に置いてあります')
+    expect(rows[1]).not.toHaveTextContent('直線')
+    expect(links.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  test('長さが足りるケーブルには警告を出さない。置いていない相手は「置いていません」', async () => {
+    linkServer(300)
+    renderPanel({ type: 'item', id: 2 })
+    const rows = (await linksOf()).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('HDMI 入力 → PC — HDMI 出力')
+    expect(rows[0]).toHaveTextContent('直線 233.2 cm')
+    expect(rows[0]).not.toHaveTextContent('足りないかもしれません')
+    expect(rows[1]).toHaveTextContent('USB-C → 古いモニター — USB-C')
+    expect(rows[1]).toHaveTextContent('置いていません')
+  })
+
+  const renderPicking = (selection: PlanSelection, route = '/places/1/plan/4') => {
+    const onSelect = vi.fn()
+    const r = renderWithProviders(
+      <PlanHarness roomId={4}>
+        {({ graph, plan, actions }) => <PlanPanel graph={graph} plan={plan} selection={selection} actions={actions} onClose={vi.fn()} onSelect={onSelect} />}
+      </PlanHarness>,
+      { route, me: signedIn },
+    )
+    return { ...r, onSelect }
+  }
+
+  test('onSelect を渡すと、ケーブルがはさまっている行だけがボタン。押すと、そのケーブルを伝える', async () => {
+    linkServer()
+    const r = renderPicking({ type: 'item', id: 1 })
+    const links = await linksOf()
+    expect(links.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['HDMI 出力のつながりを選ぶ: モニター'])
+    await r.user.click(links.getByRole('button', { name: 'HDMI 出力のつながりを選ぶ: モニター' }))
+    expect(r.onSelect).toHaveBeenCalledWith({ type: 'item', id: 4 })
+  })
+
+  test('ほかの部屋の実物の詳細：相手がこの部屋にあっても距離は出さず、居場所の文。「この部屋へ移す」とその説明', async () => {
+    linkServer()
+    renderPicking({ type: 'item', id: 3 })
+    expect(await screen.findByRole('heading', { name: '機器 予備の PC' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '選ぶのをやめる' })).not.toBeInTheDocument()
+    const rows = (await linksOf()).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('LAN → PC — LAN')
+    expect(rows[0]).toHaveTextContent('書斎に置いてあります')
+    expect(rows[0]).not.toHaveTextContent('直線')
+    expect(screen.getByRole('button', { name: 'この部屋へ移す' })).toHaveAccessibleDescription('いまは寝室にあります。移すと、この部屋の真ん中に置きます')
+    expect(screen.queryByRole('button', { name: '実物を消す' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '部屋から外す' })).not.toBeInTheDocument()
+  })
+
+  test('ケーブルの詳細：長さが足りれば警告は無い。「結線図で開く」は ?only= を引き継ぐ', async () => {
+    linkServer(300)
+    renderPicking({ type: 'item', id: 4 }, '/places/1/plan/4?only=usb')
+    expect(await screen.findByRole('heading', { name: 'ケーブル HDMI ケーブル（3 m）' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '選ぶのをやめる' })).not.toBeInTheDocument()
+    expect(screen.getByText('PC — モニター')).toBeInTheDocument()
+    expect(screen.getByText('直線 233.2 cm')).toBeInTheDocument()
+    expect(screen.queryByText('足りないかもしれません')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '結線図で開く' })).toHaveAttribute('href', '/places/1?only=usb')
+    expect(screen.queryByRole('region', { name: 'つながり' })).not.toBeInTheDocument()
+  })
+
+  test('ケーブルの詳細：片方だけつながったケーブルは「（実物）— （つながっていません）」', async () => {
+    stubApi({
+      'GET /api/places/1/graph': () =>
+        json(
+          graphOf({
+            rooms: [roomOf({ id: 4 })],
+            definitions: [graphDefinitionOf(), cableDefinition()],
+            items: [itemOf({ id: 1, name: 'PC', room_id: 4, plan_x_cm: 100, plan_y_cm: 80 }), itemOf({ id: 4, definition_id: 3 })],
+            connections: [connectionOf({ id: 1, a: { item_id: 1, port_id: 11 }, b: { item_id: 4, port_id: 31 } })],
+          }),
+        ),
+    })
+    renderPicking({ type: 'item', id: 4 })
+    expect(await screen.findByRole('heading', { name: 'ケーブル HDMI ケーブル（150 cm）' })).toBeInTheDocument()
+    expect(screen.getByText('PC — （つながっていません）')).toBeInTheDocument()
+    expect(screen.getByText('この部屋に線がありません')).toBeInTheDocument()
+  })
+
+  test('ケーブルの詳細：相手が 2 つ以上（ケーブルどうしの鎖）なら、相手の名前を「 — 」でつなぐ', async () => {
+    // PC — ケーブル 4 — ケーブル 5（延長）— モニター。どちらのケーブルも線にまとまらない
+    stubApi({
+      'GET /api/places/1/graph': () =>
+        json(
+          graphOf({
+            rooms: [roomOf({ id: 4 })],
+            definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()],
+            items: [
+              itemOf({ id: 1, name: 'PC', room_id: 4, plan_x_cm: 100, plan_y_cm: 80 }),
+              itemOf({ id: 2, definition_id: 2, name: 'モニター', room_id: 4, plan_x_cm: 300, plan_y_cm: 200 }),
+              itemOf({ id: 4, definition_id: 3 }),
+              itemOf({ id: 5, definition_id: 3, name: '延長' }),
+            ],
+            connections: [
+              connectionOf({ id: 1, a: { item_id: 1, port_id: 11 }, b: { item_id: 4, port_id: 31 } }),
+              connectionOf({ id: 2, a: { item_id: 4, port_id: 32 }, b: { item_id: 5, port_id: 31 } }),
+              connectionOf({ id: 3, a: { item_id: 5, port_id: 32 }, b: { item_id: 2, port_id: 21 } }),
+            ],
+          }),
+        ),
+    })
+    renderPicking({ type: 'item', id: 4 })
+    expect(await screen.findByRole('heading', { name: 'ケーブル HDMI ケーブル（150 cm）' })).toBeInTheDocument()
+    expect(screen.getByText('PC — 延長')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'つながり' })).not.toBeInTheDocument()
+  })
+
+  test('ケーブルの詳細：どこにもつながっていないケーブルは「つながっていません」', async () => {
+    stubApi({
+      'GET /api/places/1/graph': () =>
+        json(graphOf({ rooms: [roomOf({ id: 4 })], definitions: [graphDefinitionOf(), cableDefinition()], items: [itemOf({ id: 4, definition_id: 3 })], connections: [] })),
+    })
+    renderPicking({ type: 'item', id: 4 })
+    expect(await screen.findByRole('heading', { name: 'ケーブル HDMI ケーブル（150 cm）' })).toBeInTheDocument()
+    expect(screen.getByText('つながっていません')).toBeInTheDocument()
+  })
+
+  test('家具の詳細には出さない', async () => {
+    linkServer()
+    renderPanel({ type: 'furniture', id: 8 })
+    await screen.findByRole('heading', { name: '家具 机' })
+    expect(screen.queryByRole('region', { name: 'つながり' })).not.toBeInTheDocument()
   })
 })

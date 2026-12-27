@@ -174,7 +174,7 @@ describe('toPlan', () => {
     expect(plan.furniture).toEqual([f1])
   })
 
-  test('ほかの部屋の実物は placed に入らず、unplaced に部屋の名前つきで入る。置いていない機器は unplaced に null で入る。ケーブルはどこにも入らない', () => {
+  test('ほかの部屋の実物、置いていない機器、ケーブルは placed に入らない', () => {
     const graph = graphOf({
       rooms: twoRooms,
       furniture: [furnitureOf({ id: 1, room_id: 1 })],
@@ -189,17 +189,11 @@ describe('toPlan', () => {
     })
     const plan = toPlan(graph, 1)
     expect(plan.placed.map((p) => [p.item.id, p.title, p.on?.name ?? null, p.footprint.shape])).toEqual([[1, '机の PC', '机', 'mark']])
-    expect(plan.unplaced.map((c) => [c.item.id, c.title, c.roomName])).toEqual([
-      [2, 'メーカー MON-27 モニター', '居間'],
-      [3, '予備', null],
-      [5, '変換アダプタ', null],
-    ])
   })
 
   test('つないでいない、置いていないときは、線は無い', () => {
     const plan = toPlan(graphOf({ rooms: twoRooms }), 1)
     expect(plan.links).toEqual([])
-    expect(plan.elsewhere).toEqual([])
   })
 
   describe('線と直線距離（Review Focus 3）', () => {
@@ -217,7 +211,7 @@ describe('toPlan', () => {
 
     test('(0,0) と (300,400) は 500。ラベルはケーブルの名前と長さ。150 < 500 で足りない', () => {
       expect(toPlan(hdmi(), 1).links).toEqual([
-        { key: 'k3', fromItemId: 1, toItemId: 2, label: 'HDMI ケーブル（150 cm）', distance_cm: 500, length_cm: 150, short: true },
+        { key: 'k3', fromItemId: 1, toItemId: 2, cableItemId: 3, label: 'HDMI ケーブル（150 cm）', distance_cm: 500, length_cm: 150, short: true },
       ])
     })
 
@@ -245,26 +239,17 @@ describe('toPlan', () => {
       expect(toPlan(hdmi({ cable_length_cm: 499.9 }), 1).links[0].short).toBe(true)
     })
 
-    test('5. 片方が別の部屋 → 線にせず、「別の部屋へ」に部屋の名前', () => {
-      const plan = toPlan(hdmi({}, {}, { room_id: 2, plan_x_cm: 10, plan_y_cm: 10 }), 1)
-      expect(plan.links).toEqual([])
-      expect(plan.elsewhere).toEqual([{ key: 'k3', itemId: 1, label: 'HDMI ケーブル（150 cm）', otherTitle: 'メーカー MON-27 モニター', otherRoomName: '居間' }])
-      // 別の部屋の側から見ても同じ
-      expect(toPlan(hdmi({}, {}, { room_id: 2, plan_x_cm: 10, plan_y_cm: 10 }), 2).elsewhere).toEqual([
-        { key: 'k3', itemId: 2, label: 'HDMI ケーブル（150 cm）', otherTitle: 'メーカー PC-1 パソコン', otherRoomName: '書斎' },
-      ])
+    test('5. 片方が別の部屋 → 線にしない（どちらの部屋でも）', () => {
+      expect(toPlan(hdmi({}, {}, { room_id: 2, plan_x_cm: 10, plan_y_cm: 10 }), 1).links).toEqual([])
+      expect(toPlan(hdmi({}, {}, { room_id: 2, plan_x_cm: 10, plan_y_cm: 10 }), 2).links).toEqual([])
     })
 
-    test('6. 片方が置いていない → 線にせず、「別の部屋へ」に部屋の名前は null', () => {
-      const plan = toPlan(hdmi({}, {}, { room_id: null, plan_x_cm: null, plan_y_cm: null }), 1)
-      expect(plan.links).toEqual([])
-      expect(plan.elsewhere).toEqual([expect.objectContaining({ itemId: 1, otherRoomName: null })])
+    test('6. 片方が置いていない → 線にしない', () => {
+      expect(toPlan(hdmi({}, {}, { room_id: null, plan_x_cm: null, plan_y_cm: null }), 1).links).toEqual([])
     })
 
-    test('両方とも、ほかの部屋・置いていない → どちらにも出ない', () => {
-      const plan = toPlan(hdmi({}, { room_id: 2 }, { room_id: null, plan_x_cm: null, plan_y_cm: null }), 1)
-      expect(plan.links).toEqual([])
-      expect(plan.elsewhere).toEqual([])
+    test('両方とも、ほかの部屋・置いていない → 線にしない', () => {
+      expect(toPlan(hdmi({}, { room_id: 2 }, { room_id: null, plan_x_cm: null, plan_y_cm: null }), 1).links).toEqual([])
     })
 
     test('7. 相手がアダプタ → ふつうに計算する', () => {
@@ -275,16 +260,16 @@ describe('toPlan', () => {
         connections: viaCable(1, 3, { item_id: 1, port_id: 11 }, { item_id: 2, port_id: 41 }),
       })
       expect(toPlan(graph, 1).links).toEqual([
-        { key: 'k3', fromItemId: 1, toItemId: 2, label: 'HDMI ケーブル（150 cm）', distance_cm: 50, length_cm: 150, short: false },
+        { key: 'k3', fromItemId: 1, toItemId: 2, cableItemId: 3, label: 'HDMI ケーブル（150 cm）', distance_cm: 50, length_cm: 150, short: false },
       ])
     })
 
     test('ケーブルをはさまない線は、ラベルと長さが null、short は false', () => {
       const graph = graphOf({ rooms, definitions: defs, items: [pc(), monitor()], connections: [connectionOf({ id: 7 })] })
-      expect(toPlan(graph, 1).links).toEqual([{ key: 'c7', fromItemId: 1, toItemId: 2, label: null, distance_cm: 500, length_cm: null, short: false }])
+      expect(toPlan(graph, 1).links).toEqual([{ key: 'c7', fromItemId: 1, toItemId: 2, cableItemId: null, label: null, distance_cm: 500, length_cm: null, short: false }])
     })
 
-    test('8. 相手がケーブル（ケーブルどうしの鎖）→ 距離を計算しない。「別の部屋へ」にも出さない（ケーブルは置けないため）', () => {
+    test('8. 相手がケーブル（ケーブルどうしの鎖）→ 距離を計算しない（ケーブルは置けないため）', () => {
       // PC —(ケーブル 3)—(ケーブル 4)— モニター。どちらのケーブルも 1 本の線にならない
       const graph = graphOf({
         rooms,
@@ -296,19 +281,7 @@ describe('toPlan', () => {
           connectionOf({ id: 3, a: { item_id: 4, port_id: 32 }, b: { item_id: 2, port_id: 21 } }),
         ],
       })
-      const plan = toPlan(graph, 1)
-      expect(plan.links).toEqual([])
-      expect(plan.elsewhere).toEqual([])
-    })
-
-    test('片側だけつながったケーブル（1 本の線にならない）も、「別の部屋へ」に出さない', () => {
-      const graph = graphOf({
-        rooms,
-        definitions: defs,
-        items: [pc(), cableItem(3)],
-        connections: [connectionOf({ id: 1, a: { item_id: 1, port_id: 11 }, b: { item_id: 3, port_id: 31 } })],
-      })
-      expect(toPlan(graph, 1).elsewhere).toEqual([])
+      expect(toPlan(graph, 1).links).toEqual([])
     })
 
     test('9. 同じ実物の 2 つのポート → 距離 0', () => {
@@ -319,7 +292,7 @@ describe('toPlan', () => {
         connections: viaCable(1, 3, { item_id: 1, port_id: 11 }, { item_id: 1, port_id: 12 }),
       })
       expect(toPlan(graph, 1).links).toEqual([
-        { key: 'k3', fromItemId: 1, toItemId: 1, label: 'HDMI ケーブル（150 cm）', distance_cm: 0, length_cm: 150, short: false },
+        { key: 'k3', fromItemId: 1, toItemId: 1, cableItemId: 3, label: 'HDMI ケーブル（150 cm）', distance_cm: 0, length_cm: 150, short: false },
       ])
     })
   })
@@ -352,31 +325,27 @@ describe('toPlan', () => {
       const plan = toPlan(graph(), 1)
       expect(plan.only).toBeNull()
       expect(plan.links.map((l) => l.key)).toEqual(['k4', 'c3'])
-      expect(plan.elsewhere.map((e) => e.key)).toEqual(['c4'])
       expect(plan.placed.map((p) => p.dim)).toEqual([false, false, false])
     })
 
     test('ネットワーク：その仲間の線だけ。距離と「足りない」も、出ている線の分だけ。仲間の端子を持たない実物は dim', () => {
       const plan = toPlan(graph(), 1, 'network')
       expect(plan.only).toBe('network')
-      expect(plan.links).toEqual([{ key: 'c3', fromItemId: 1, toItemId: 3, label: null, distance_cm: 600, length_cm: null, short: false }])
+      expect(plan.links).toEqual([{ key: 'c3', fromItemId: 1, toItemId: 3, cableItemId: null, label: null, distance_cm: 600, length_cm: null, short: false }])
       expect(plan.links.some((l) => l.short)).toBe(false)
-      expect(plan.elsewhere).toEqual([])
       // モニターは LAN を持たない
       expect(plan.placed.map((p) => [p.item.id, p.dim])).toEqual([
         [1, false],
         [2, true],
         [3, false],
       ])
-      // 家具は消さない（描く側が薄くする）。置いていない実物の一覧も変えない
+      // 家具は消さない（描く側が薄くする）
       expect(plan.furniture).toHaveLength(1)
-      expect(plan.unplaced).toEqual(toPlan(graph(), 1).unplaced)
     })
 
-    test('USB：両端で仲間が違う線（「別の部屋へ」）も、どちらかの仲間で残る。見えている線の端の実物は薄くしない', () => {
+    test('USB：両端で仲間が違う線（相手が別の部屋）も、どちらかの仲間で残る。その線の端の実物は薄くしない', () => {
       const plan = toPlan(graph(), 1, 'usb')
       expect(plan.links).toEqual([])
-      expect(plan.elsewhere.map((e) => e.key)).toEqual(['c4'])
       // PC 3 は USB の端子を持たないが、「別の部屋へ」の線の端
       expect(plan.placed.map((p) => p.dim)).toEqual([true, false, false])
     })
@@ -384,7 +353,6 @@ describe('toPlan', () => {
     test('映像：ケーブルをはさむ線は、両端の機器の端子で決まる', () => {
       const plan = toPlan(graph(), 1, 'video')
       expect(plan.links.map((l) => [l.key, l.short])).toEqual([['k4', true]])
-      expect(plan.elsewhere.map((e) => e.key)).toEqual(['c4'])
     })
   })
 

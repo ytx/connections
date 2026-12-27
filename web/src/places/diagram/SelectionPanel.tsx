@@ -1,38 +1,115 @@
-import { useId, useState, type ReactNode, type Ref } from 'react'
-import ModalLink from '../../app/ModalLink'
+import { useId, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import KindIcon from '../../definitions/KindIcon'
 import IconButton from '../../ui/IconButton'
-import { IconClose, IconDelete } from '../../ui/icons'
+import { IconDelete } from '../../ui/icons'
+import { itemLinks, type ItemLink } from '../links'
 import type { Graph, SwapWith } from '../types'
+import ItemDetail from '../workspace/ItemDetail'
 import CableChooser from './CableChooser'
+import { useEscapeClose } from '../workspace/useEscapeClose'
 import DeleteButton from './DeleteButton'
 import ItemForm from './ItemForm'
-import { lineText } from './labels'
-import type { Box, Line, Selection } from './model'
+import { cableLabel, endText, itemTitle, warningTexts } from './labels'
+import { allLines, stubKey, type Box, type Line, type Selection, type Stub } from './model'
 import { cableMidpoint } from './placement'
+import ReplugForm from './ReplugForm'
+import type { LineEnd } from './useConnecting'
 import { unplacedText, type DiagramActions, type Outcome } from './useDiagramActions'
 
 type Props = {
   graph: Graph
   boxes: Box[]
   lines: Line[]
+  // 相手がこの図に無い線の印（「つながり」の行から選ぶ）。boxes、lines と同じく、種類で絞った後のもの
+  stubs: Stub[]
   selection: Selection
   actions: DiagramActions
   onClose: () => void
+  // 選び直す（「つながり」の行を押した。Editor が、一覧から選ぶのと同じ道を渡す）
+  onSelect: (selection: Selection) => void
   // 実物のフォームに書きかけがあるか（入力のたびに来る）
   onDraft?: (dirty: boolean) => void
   panelRef?: Ref<HTMLElement>
-  // 選んだものの見出し（一覧から選んだときに、フォーカスを置く）
-  headingRef?: Ref<HTMLHeadingElement>
+  // 選んだものの見出し（一覧から選んだときに、フォーカスを置く。箱の無い実物を載せた後にも、ここへ移す）
+  headingRef?: RefObject<HTMLHeadingElement | null>
+  // 箱の無い実物を、この図に載せる（Editor が、一覧の行の「載せる」と同じ位置の決め方で載せる）
+  putOn?: (itemId: number) => Promise<Outcome>
+  // この図に載せられる実物か（offDiagram に入っている。線として描くケーブルは偽）
+  canPutOn?: (itemId: number) => boolean
 }
 
-// 選んだもの（箱、ケーブルの線、直接の線）の操作。左のパネルの「詳細」の中に出す。
-// 箱は「この図から外す」（実物は残る）と「実物を消す」（すべての図から消える）を、別のボタンにする
-export default function SelectionPanel({ graph, boxes, lines, selection, actions, onClose, onDraft, panelRef, headingRef }: Props) {
+// 線として描くケーブルを、この図に線が出ていないまま選んだときの文（両端の実物が揃っていない／種類で絞っていて見えない）
+export const LINE_OFF_DIAGRAM_TEXT = '両端の実物がこの図に載ると、線として出ます'
+export const LINE_FILTERED_TEXT = 'いまの絞り込みでは、線が表示されません'
+
+// 実物を消すときの確かめの文（count は、その実物の結線の数）
+const removeText = (count: number) => (count > 0 ? `この実物の結線 ${count} 本も消えます（すべての図から消えます）` : 'この実物を消します（すべての図から消えます）')
+
+// 選んだもの（箱、箱の無い実物、ケーブルの線、直接の線）の操作。左のパネルの「詳細」の中に出す。
+// 箱は「この図から外す」（実物は残る）と「実物を消す」（すべての図から消える）を、別のボタンにする。
+// 箱の無い実物（一覧の、この図に無い行から選んだ）は、「この図から外す」の代わりに「この図に載せる」
+export default function SelectionPanel(props: Props) {
+  const { graph, boxes, lines, stubs, selection, actions, onClose, onSelect, onDraft, panelRef, headingRef, putOn, canPutOn } = props
   const id = useId()
   const [error, setError] = useState<string | null>(null)
-  // ケーブルを選ぶ一覧を開いているか（ケーブルの線では「替える」、直接の線では「はさむ」）
-  const [swapping, setSwapping] = useState(false)
+  // ケーブルを選ぶ一覧を開いているか（ケーブルの線では「替える」、直接の線では「はさむ」）。欄の中の Esc は、欄だけを閉じる
+  const { open: swapping, setOpen: setSwapping, opener: swapOpener, onKeyDown: onSwapKeyDown } = useEscapeClose()
+  // 挿し直す欄を開いている端（一度に 1 つ）。閉じたら、焦点を、その端の「挿し直す」へ戻す。
+  // 選んでいるものが変わると、このパネルは作り直される（DiagramSelectionTab の key）ので、ほかの線を選べば閉じる
+  const [replugEnd, setReplugEnd] = useState<LineEnd>('from')
+  const replugOpeners = useRef<Record<LineEnd, HTMLButtonElement | null>>({ from: null, to: null })
+  const replug = useEscapeClose(() => replugOpeners.current[replugEnd])
+  const replugging = replug.open ? replugEnd : null
+  const toggleReplug = (end: LineEnd) => {
+    replug.setOpen(replugging !== end)
+    setReplugEnd(end)
+  }
+  // 線の両端の文と、それぞれの「挿し直す」（押すと、その端の欄が開く）。警告は、その下に文で
+  const lineEnds = (line: Line) => {
+    const warnings = warningTexts(line)
+    return (
+      <>
+        <ul className="line-ends" aria-label="両端">
+          {(['from', 'to'] as const).map((end) => (
+            <li key={end}>
+              <div className="line-end">
+                <span>{endText(line[end], boxes)}</span>
+                <button
+                  type="button"
+                  ref={(el) => {
+                    replugOpeners.current[end] = el
+                  }}
+                  aria-label={`（${endText(line[end], boxes, ' — ')}）の側を挿し直す`}
+                  aria-expanded={replugging === end}
+                  onClick={() => toggleReplug(end)}
+                >
+                  挿し直す
+                </button>
+              </div>
+              {replugging === end && (
+                <ReplugForm
+                  line={line}
+                  end={end}
+                  boxes={boxes}
+                  busy={actions.busy}
+                  // 終わったら閉じる。選んでいるものは、やめない（取り直した後に、Editor が、挿し直した線を選び直す）。
+                  // 断られた文は、つなぐと同じく、ページの知らせの場所に出る（欄は開いたまま、選び直せる）
+                  onSubmit={(to) =>
+                    void actions.replug(line, end, to).then((o) => {
+                      if (o.ok || o.closed) replug.close()
+                    })
+                  }
+                  onCancel={replug.close}
+                  onKeyDown={replug.onKeyDown}
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+        {warnings.length > 0 && <p className="line-warnings">{`注意: ${warnings.join('。')}`}</p>}
+      </>
+    )
+  }
 
   // 終わったら閉じる（消した・外した・替えたものは、もう無い）。ページの側で扱った誤り（404、途中までの失敗など）でも閉じる。
   // ほかの失敗の文は、このパネルに出す
@@ -52,6 +129,14 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
   let body = null
   if (box && item && definition) {
     const count = box.ports.filter((p) => p.connectionId !== null).length
+    const { links, free } = itemLinks(graph, item.id)
+    // 行から選ぶもの：いまの図に見えている線、無ければ、この箱の端子の印。どちらも見えていなければ（種類で絞っている）、選べない
+    const target = (link: ItemLink): Selection | null => {
+      if (lines.some((l) => l.key === link.key)) return { type: 'line', key: link.key }
+      const key = stubKey(item.id, link.portId)
+      return stubs.some((s) => s.key === key) ? { type: 'stub', key } : null
+    }
+    const onBoard = (itemId: number) => boxes.some((b) => b.itemId === itemId)
     heading = (
       <>
         <KindIcon kind={box.kind} /> {box.title}
@@ -59,31 +144,91 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
     )
     body = (
       <>
-        <ItemForm key={item.id} item={item} definition={definition} withName actions={actions} onDraft={onDraft} />
-        <div className="actions">
-          <ModalLink to={{ kind: 'def', id: definition.id }} className="button-link">
-            定義を見る
-          </ModalLink>
-        </div>
-        {/* 説明は、ボタンの上（配置図の「部屋から外す」と同じ並べ方。狭い画面でも、ボタンと一緒に目に入る） */}
-        <div className="take-off">
-          <p id={`${id}-take-off`} className="field-hint">
-            図から外しても、実物と結線は消えません（ほかの図と配置図に残ります）
-          </p>
-          <div className="actions">
-            <button type="button" aria-disabled={actions.busy} aria-describedby={`${id}-take-off`} onClick={() => void actions.takeOff(item.id).then((o) => finish(o))}>
-              この図から外す
-            </button>
+        <ItemDetail
+          item={item}
+          definition={definition}
+          actions={actions}
+          onDraft={onDraft}
+          links={links}
+          free={free}
+          linkNote={(link) => (onBoard(link.other.itemId) ? null : '（この図に無い）')}
+          canPick={(link) => target(link) !== null}
+          onPick={(link) => {
+            const next = target(link)
+            if (next) onSelect(next)
+          }}
+          remove={{
+            confirmText: removeText(count),
+            onConfirm: () => void actions.deleteItem(item.id).then((o) => finish(o)),
+          }}
+        >
+          {/* 説明は、ボタンの上（配置図の「部屋から外す」と同じ並べ方。狭い画面でも、ボタンと一緒に目に入る） */}
+          <div className="take-off">
+            <p id={`${id}-take-off`} className="field-hint">
+              図から外しても、実物と結線は消えません（ほかの図と配置図に残ります）
+            </p>
+            <div className="actions">
+              <button type="button" aria-disabled={actions.busy} aria-describedby={`${id}-take-off`} onClick={() => void actions.takeOff(item.id).then((o) => finish(o))}>
+                この図から外す
+              </button>
+            </div>
           </div>
-        </div>
-        <div className="actions">
-          <DeleteButton
-            label="実物を消す"
-            confirmText={count > 0 ? `この実物の結線 ${count} 本も消えます（すべての図から消えます）` : 'この実物を消します（すべての図から消えます）'}
-            busy={actions.busy}
-            onConfirm={() => void actions.deleteItem(item.id).then((o) => finish(o))}
-          />
-        </div>
+        </ItemDetail>
+      </>
+    )
+  } else if (selection.type === 'item' && item && definition) {
+    // 箱の無い実物（この図に無い実物、線として描くケーブル）。この実物の線は、この図に描かれていないので、
+    // 「つながり」の行からは選ばない（読むだけ）
+    const count = graph.connections.filter((c) => c.a.item_id === item.id || c.b.item_id === item.id).length
+    const { links, free } = itemLinks(graph, item.id)
+    const onBoard = (itemId: number) => boxes.some((b) => b.itemId === itemId)
+    // 線として描くケーブルで、その線がいまの図に出ていないときの文（両端の箱があれば、種類で絞って見えないだけ）
+    const own = definition.kind === 'cable' ? allLines(graph).find((l) => l.cableItemId === item.id) : undefined
+    const lineNote =
+      own === undefined || lines.some((l) => l.key === own.key)
+        ? null
+        : onBoard(own.from.item_id) && onBoard(own.to.item_id)
+          ? LINE_FILTERED_TEXT
+          : LINE_OFF_DIAGRAM_TEXT
+    const put = async () => {
+      if (!putOn) return
+      const outcome = await putOn(item.id)
+      if (outcome.ok) {
+        setError(null)
+        // 押したボタンは消える（箱の詳細に替わる）ので、見出しへ
+        headingRef?.current?.focus()
+      } else if (!outcome.closed) setError(unplacedText(outcome))
+    }
+    heading = (
+      <>
+        {/* ケーブルは、一覧の行と同じく長さつき */}
+        <KindIcon kind={definition.kind} /> {definition.kind === 'cable' ? cableLabel(item, definition) : itemTitle(item, definition)}
+      </>
+    )
+    body = (
+      <>
+        <ItemDetail
+          item={item}
+          definition={definition}
+          actions={actions}
+          onDraft={onDraft}
+          links={links}
+          free={free}
+          linkNote={(link) => (onBoard(link.other.itemId) ? null : '（この図に無い）')}
+          remove={{
+            confirmText: removeText(count),
+            onConfirm: () => void actions.deleteItem(item.id).then((o) => finish(o)),
+          }}
+        >
+          {lineNote !== null && <p className="field-hint">{lineNote}</p>}
+          {putOn && canPutOn?.(item.id) && (
+            <div className="actions">
+              <button type="button" aria-disabled={actions.busy} onClick={() => void put()}>
+                この図に載せる
+              </button>
+            </div>
+          )}
+        </ItemDetail>
       </>
     )
   } else if (line && line.cableItemId !== null && item && definition) {
@@ -98,10 +243,10 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
     const canBypass = line.from.item_id !== line.to.item_id
     body = (
       <>
-        <p>{lineText(line, boxes)}</p>
+        {lineEnds(line)}
         <ItemForm key={item.id} item={item} definition={definition} withName={false} actions={actions} onDraft={onDraft} />
         <div className="actions">
-          <button type="button" aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>
+          <button type="button" ref={swapOpener} aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>
             ケーブルを替える
           </button>
           <button type="button" aria-disabled={actions.busy} onClick={() => void actions.disconnect(line.connectionIds).then((o) => finish(o))}>
@@ -115,7 +260,7 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
           />
         </div>
         {swapping && (
-          <div className="swap">
+          <div className="swap" onKeyDown={onSwapKeyDown}>
             <h3>替えるケーブルを選ぶ</h3>
             <CableChooser graph={graph} busy={actions.busy} onPick={swap} />
           </div>
@@ -149,10 +294,10 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
     const canInsert = !isCable(line.from.item_id) && !isCable(line.to.item_id)
     body = (
       <>
-        <p>{lineText(line, boxes)}</p>
+        {lineEnds(line)}
         <div className="actions">
           {canInsert && (
-            <button type="button" aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>
+            <button type="button" ref={swapOpener} aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>
               ケーブルをはさむ
             </button>
           )}
@@ -166,7 +311,7 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
           />
         </div>
         {canInsert && swapping && (
-          <div className="swap">
+          <div className="swap" onKeyDown={onSwapKeyDown}>
             <h3>はさむケーブルを選ぶ</h3>
             <CableChooser graph={graph} busy={actions.busy} onPick={insert} />
           </div>
@@ -179,13 +324,9 @@ export default function SelectionPanel({ graph, boxes, lines, selection, actions
 
   return (
     <section ref={panelRef} className="selection-panel" aria-label="選んだもの">
-      <div className="selection-panel-head">
-        <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
-          {heading}
-        </h2>
-        {/* × と文字（幅 768 px 未満では、すぐ上のパネルの端に「パネルをたたむ」の × があり、× だけでは取り違えるため） */}
-        <IconButton icon={IconClose} label="選ぶのをやめる" showLabel onClick={onClose} />
-      </div>
+      <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1} className="selection-panel-head">
+        {heading}
+      </h2>
       {error && (
         <p role="alert" className="error">
           {error}

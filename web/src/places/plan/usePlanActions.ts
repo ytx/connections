@@ -30,8 +30,9 @@ export type PlanActions = {
   deleteFurniture: (id: number) => Promise<Outcome>
   // 家具を時計回りに 90 度回す。上の実物も一緒に回る（位置の保存と同じ道。usePlanSave の rotate）
   rotateFurniture: (id: number) => Promise<Outcome>
-  // 実物をこの部屋の真ん中に置く（向き 0、高さなし）。ほかの部屋にあれば、この部屋へ移す
-  placeItem: (itemId: number) => Promise<Outcome>
+  // 実物をこの部屋の真ん中に置く（向き 0、高さなし）。ほかの部屋にあれば、この部屋へ移す。
+  // select が偽なら、置いた実物を選ばない（一覧の行の「この部屋に置く」。選んでいるものは変えない）
+  placeItem: (itemId: number, select?: boolean) => Promise<Outcome>
   // 定義から新しい実物を作り、この部屋の真ん中に置く（向き 0、高さなし。どの結線図にも載らない）。
   // 作った実物は、図に現れたら選ばれて「詳細」に出る（placeItem と同じ道）。ケーブルの定義はサーバが 422 で断る
   createFromDefinition: (definitionId: number) => Promise<Outcome>
@@ -195,10 +196,12 @@ export function usePlanActions(
       updateFurniture: (id, input) => perform(() => updateFurniture(id, input)),
       deleteFurniture: (id) => perform(() => deleteFurniture(id)),
       rotateFurniture,
-      placeItem: (itemId) =>
+      placeItem: (itemId, select = true) =>
         perform(
           () => placeItem(itemId, { room_id: roomId, ...roomCenter(room), rotation: 0, height_cm: null }),
-          (item) => setPlaced({ type: 'item', id: item.id }),
+          (item) => {
+            if (select) setPlaced({ type: 'item', id: item.id })
+          },
         ),
       createFromDefinition: (definitionId) =>
         perform(

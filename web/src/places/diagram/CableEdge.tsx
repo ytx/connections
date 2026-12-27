@@ -1,7 +1,6 @@
 import {
   BaseEdge,
   EdgeLabelRenderer,
-  getBezierPath,
   Position,
   useNodesStore,
   useShallow,
@@ -12,9 +11,26 @@ import {
 import { memo, useMemo } from 'react'
 import { warningTexts } from './labels'
 import type { Line } from './model'
-import { corridor, oppositeSideRoute, routeArea, sameSideRoute, type LabelSide, type Point, type Rect, type Route, type Side } from './route'
+import { corridor, oppositeSideRoute, routeArea, sameSideRoute, stepRoute, type LabelSide, type Point, type Rect, type Route, type Side } from './route'
 
-export type LineEdgeData = { line: Line }
+// grab：選んでいる線で、両端を掴んで挿し直せる（両端に、掴む所の印を描く）
+export type LineEdgeData = { line: Line; grab?: boolean }
+
+// 線の端を掴む所の半径（React Flow の reconnectRadius。当たりは直径 44 px）。React Flow は、当たりの丸を、
+// 端子から外側へ半径の分だけずらして置く（左の端子なら左へ）。見える印も、同じ中心に描く
+export const GRAB_RADIUS = 22
+const grabCenter = (x: number, y: number, side: Position) => ({ x: side === Position.Left ? x - GRAB_RADIUS : side === Position.Right ? x + GRAB_RADIUS : x, y })
+
+// 掴む所の印。端子（白い丸と黒い縁、または黒い丸）と見分けられるよう、色に加えて形も変える：
+// 選んだ線の色の、二重の丸（外の輪と、中の点）。押した知らせは受けない（当たりは React Flow の丸）
+function GrabMark({ x, y }: { x: number; y: number }) {
+  return (
+    <g className="line-grab" aria-hidden="true">
+      <circle className="line-grab-ring" cx={x} cy={y} r={8} />
+      <circle className="line-grab-dot" cx={x} cy={y} r={3.5} />
+    </g>
+  )
+}
 export type LineEdgeType = Edge<LineEdgeData, 'line'>
 
 // 箱の位置と大きさ（測る前は空の並び）。[x, y, 幅, 高さ] の数の並びで返す。
@@ -47,7 +63,7 @@ function sameSideRects(store: NodesStore, side: Side, source: string, target: st
   return ends
 }
 
-// 反対側の線の、両端の箱と、見る範囲（route.ts の routeArea。両端の箱とベジェ曲線のまわり）に重なる、ほかの箱の数の並び
+// 反対側の線の、両端の箱と、見る範囲（route.ts の routeArea。両端の箱と両端の点のまわり）に重なる、ほかの箱の数の並び
 // （先頭の 8 個が両端の箱、その後に 4 個ずつ）。範囲の外の箱は道にもラベルにも関わらないので入れない。遠くの箱が動いても描き直さない
 function oppositeRects(store: NodesStore, s: Point, t: Point, source: string, target: string): number[] {
   const out = [...rectOf(store, source), ...rectOf(store, target)]
@@ -72,13 +88,16 @@ const LABEL_TRANSFORM: Record<LabelSide, string> = {
   left: 'translate(-100%, -50%)',
   above: 'translate(-50%, -100%)',
   below: 'translate(-50%, 0)',
+  center: 'translate(-50%, -50%)',
 }
 
 // 図の線（直接の結線と、2 ポートのケーブルの線）。ケーブルの線には、ラベル（題名と長さ）。
 // 警告のある線は、色に加えて、線の形（破線。CSS の .line-edge-warning）と、「⚠」と文で示す。
 // 両端が同じ側の端子（右と右、左と左）の線は、箱の外側を回る通り道で描き（route.ts）、ラベルは通り道の外側に置く。
 // 通り道の横の線分は、両端以外の箱の内側の高さも通らない（その箱の端子につながって見えないように）。
-// 両端が反対側の線は、ベジェ曲線が箱を通るときだけ、箱の外を回る折れ線で描き、ラベルは箱と重ならない所に置く（route.ts）
+// 両端が反対側の線は、1 度だけ折れる線（stepRoute）で描く。それが箱を通るときは、箱の外を回る折れ線で描き、ラベルは箱と重ならない所に置く（route.ts）。
+// 線は全部、角を弧で丸めた、縦と横の線分。
+// 選んでいる線の両端には、掴んで挿し直す所の印（GrabMark）
 function CableEdge(props: EdgeProps<LineEdgeType>) {
   const { id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data } = props
   const sameSide = sourcePosition === targetPosition
@@ -101,7 +120,7 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
     const t = { x: targetX, y: targetY }
     return sameSide
       ? { same: sameSideRoute(s, t, side, a, b, obstacles), around: null }
-      : { same: null, around: oppositeSideRoute(s, t, a, b, obstacles) }
+      : { same: null, around: oppositeSideRoute(s, t, a, b, obstacles) ?? stepRoute(s, t) }
   }, [rects, sameSide, side, sourceX, sourceY, targetX, targetY])
   const around: Route | null = routed?.around ?? null
 
@@ -121,7 +140,12 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
     labelY = around.labelY
     labelTransform = LABEL_TRANSFORM[around.labelSide]
   } else {
-    ;[path, labelX, labelY] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition })
+    // 箱の大きさがまだ分からない間
+    const step = stepRoute({ x: sourceX, y: sourceY }, { x: targetX, y: targetY })
+    path = step.path
+    labelX = step.labelX
+    labelY = step.labelY
+    labelTransform = LABEL_TRANSFORM[step.labelSide]
   }
 
   const line = data?.line
@@ -130,6 +154,12 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
   return (
     <>
       <BaseEdge id={id} path={path} />
+      {data?.grab && (
+        <>
+          <GrabMark {...grabCenter(sourceX, sourceY, sourcePosition)} />
+          <GrabMark {...grabCenter(targetX, targetY, targetPosition)} />
+        </>
+      )}
       {(label !== '' || warnings.length > 0) && (
         <EdgeLabelRenderer>
           <div

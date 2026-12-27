@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { corridor, labelRect, oppositeSideRoute, routeArea, sameSideRoute, type Point, type Rect, type RouteStats } from './route'
+import { corridor, labelRect, oppositeSideRoute, roundedPath, routeArea, sameSideRoute, stepRoute, type Point, type Rect, type RouteStats } from './route'
 
 // 線分（縦か横）が、箱の内側を通るか
 function crosses(p: Point, q: Point, r: Rect): boolean {
@@ -155,8 +155,38 @@ describe('oppositeSideRoute', () => {
   const middle: Rect = { x: 440, y: 0, width: 200, height: 140 }
   const right: Rect = { x: 880, y: 0, width: 200, height: 140 }
 
-  test('間に箱が無ければ null（これまでのベジェ曲線を使う）', () => {
+  test('間に箱が無ければ null（ふつうの通り道 stepRoute を使う）', () => {
     expect(oppositeSideRoute({ x: 200, y: 100 }, { x: 440, y: 100 }, left, middle, [right])).toBeNull()
+  })
+
+  describe('null を返す条件（stepRoute が箱を通るか）', () => {
+    // 右下の箱（高さが違うので、stepRoute は両端の中ほど x = 540 で 1 度だけ縦に折れる）
+    const lower: Rect = { x: 880, y: 300, width: 200, height: 140 }
+    const s = { x: 200, y: 100 }
+    const t = { x: 880, y: 350 }
+
+    test('途中に箱が無い（高さが違っても）→ null', () => {
+      expect(stepRoute(s, t).points).toHaveLength(4)
+      expect(oppositeSideRoute(s, t, left, lower, [])).toBeNull()
+    })
+
+    test('間の箱が、縦の線分にだけ当たる（横の線分には当たらない）→ 折れ線を返す', () => {
+      // x = 540 の縦の線分（y 100〜350）に当たる。y = 100 と y = 350 の横の線分には当たらない
+      const pillar: Rect = { x: 500, y: 180, width: 80, height: 80 }
+      const r = oppositeSideRoute(s, t, left, lower, [pillar])
+      expect(r).not.toBeNull()
+      expect(r!.points.length).toBeGreaterThan(2)
+      expect(hitsAny(r!.points, [pillar], [left, lower])).toBe(false)
+    })
+
+    test('戻る向き（右の端子が、相手の左の端子より右）→ 間に箱が無くても null にならない', () => {
+      // 右の縁の端子（x 640）が、相手の左の縁の端子（x 600）より右。stepRoute の縦の線分（x 620）が、両端の箱を通る
+      const a: Rect = { x: 440, y: 0, width: 200, height: 140 }
+      const b: Rect = { x: 600, y: 300, width: 200, height: 140 }
+      const r = oppositeSideRoute({ x: 640, y: 100 }, { x: 600, y: 350 }, a, b, [])
+      expect(r).not.toBeNull()
+      expect(throughEnds(r!.points, [a, b])).toBe(false)
+    })
   })
 
   test('横に 3 台：左の出力と右の入力。真ん中の箱を通らず、ラベルはどの箱とも重ならない', () => {
@@ -372,3 +402,78 @@ function mulberry32(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
+
+describe('roundedPath', () => {
+  test('直角 1 つ：M、L、Q、L の順。弧の両端は、角から 8 px', () => {
+    expect(roundedPath([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }])).toBe('M 0 0 L 92 0 Q 100 0 100 8 L 100 50')
+  })
+
+  test('線分が 10 px のとき、半径は 5 px（短いほうの半分）', () => {
+    expect(roundedPath([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 100 }])).toBe('M 0 0 L 5 0 Q 10 0 10 5 L 10 100')
+  })
+
+  test('半径を指定できる', () => {
+    expect(roundedPath([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }], 20)).toBe('M 0 0 L 80 0 Q 100 0 100 20 L 100 50')
+  })
+
+  test('同じ点が続く・一直線の 3 点では、弧を入れない', () => {
+    expect(roundedPath([{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 50, y: 0 }, { x: 100, y: 0 }])).toBe('M 0 0 L 50 0 L 100 0')
+  })
+
+  test('点が 2 つなら、まっすぐ', () => {
+    expect(roundedPath([{ x: 0, y: 5 }, { x: 40, y: 5 }])).toBe('M 0 5 L 40 5')
+  })
+
+  test('数は、小数 2 桁までに丸める', () => {
+    expect(roundedPath([{ x: 0, y: 0 }, { x: 100.123, y: 0 }, { x: 100.123, y: 50 }])).toBe('M 0 0 L 92.12 0 Q 100.12 0 100.12 8 L 100.12 50')
+  })
+
+  test('上へ曲がる・左へ曲がる向きでも、弧は角のそば', () => {
+    expect(roundedPath([{ x: 100, y: 50 }, { x: 0, y: 50 }, { x: 0, y: 0 }])).toBe('M 100 50 L 8 50 Q 0 50 0 42 L 0 0')
+  })
+})
+
+describe('stepRoute', () => {
+  test('左から右：s、中ほど上、中ほど下、t の 4 点。ラベルは、縦の線分の中ほどの右（余地があるとき）', () => {
+    const s = { x: 200, y: 100 }
+    const t = { x: 800, y: 180 }
+    const r = stepRoute(s, t)
+    expect(r.points).toEqual([s, { x: 500, y: 100 }, { x: 500, y: 180 }, t])
+    expect(r.labelY).toBe(140)
+    expect(r.labelX).toBeGreaterThan(500)
+    expect(r.labelSide).toBe('right')
+    expect(r.path).toContain('Q')
+    expect(r.path.startsWith('M 200 100 L ')).toBe(true)
+  })
+
+  test('相手の箱までの余地が、ラベルの幅より狭いなら、ラベルは縦の線分の中ほどに重ねる（相手の箱に隠れない）', () => {
+    const r = stepRoute({ x: 200, y: 100 }, { x: 440, y: 180 })
+    expect(r.labelX).toBe(320)
+    expect(r.labelY).toBe(140)
+    expect(r.labelSide).toBe('center')
+    expect(labelRect(r).x + labelRect(r).width).toBeLessThanOrEqual(440)
+  })
+
+  test('高さが同じなら、点は 2 つで、まっすぐ（弧なし）', () => {
+    const r = stepRoute({ x: 200, y: 100 }, { x: 440, y: 100 })
+    expect(r.points).toHaveLength(2)
+    expect(r.path).toBe('M 200 100 L 440 100')
+  })
+})
+
+describe('3 つの通り道の path', () => {
+  test('どれも、M、L、Q だけ（曲線の C を含まない）で、折れる所に弧がある', () => {
+    const box: Rect = { x: 440, y: 0, width: 200, height: 140 }
+    const left: Rect = { x: 0, y: 0, width: 200, height: 140 }
+    const far: Rect = { x: 880, y: 0, width: 200, height: 140 }
+    const paths = [
+      sameSideRoute({ x: 100, y: 330 }, { x: 580, y: 335 }, 'right', adapter, game).path,
+      oppositeSideRoute({ x: 200, y: 100 }, { x: 880, y: 100 }, left, far, [box])!.path,
+      stepRoute({ x: 0, y: 0 }, { x: 100, y: 60 }).path,
+    ]
+    for (const path of paths) {
+      expect(path).toMatch(/^[MLQ0-9. -]+$/)
+      expect(path).toContain('Q')
+    }
+  })
+})

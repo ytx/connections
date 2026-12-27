@@ -1,9 +1,10 @@
 import { Handle, Position, useUpdateNodeInternals, type Node, type NodeProps } from '@xyflow/react'
-import { memo, useEffect, useRef, type MouseEvent } from 'react'
+import { memo, useContext, useEffect, useRef, type MouseEvent } from 'react'
 import { kindLabel } from '../../definitions/format'
 import { shapeLabel } from '../../definitions/portShapes'
 import { handleId, type Box, type Stub } from './model'
 import { StubMark } from './OnOtherDiagram'
+import { GrabContext, grabKey } from './grabContext'
 
 // 端子を押した（タップした）ときは、箱を選ばない。React Flow は、箱の中のどこを押しても箱を選ぶ（押した知らせが、
 // 端子から箱へ伝わる）ので、端子を包む要素で止める。端子そのものの「押してつなぐ」動きは、端子の中で先に済んでいる
@@ -20,6 +21,8 @@ export type ItemNodeType = Node<ItemNodeData, 'item'>
 // （ポートは、結線のどちらの端にもなるため）。端子は、引いてつなぐ（マウス）か、順にタップしてつなぐ（タッチ）
 function ItemNode({ id, data }: NodeProps<ItemNodeType>) {
   const { box, stubs } = data
+  // 選んでいる線の端の端子（その上では、線の端を掴む所を押せるようにする）
+  const grabbed = useContext(GrabContext)
   // ポートの並びや向きが変わると、端子の位置が変わる。箱の大きさが同じだと React Flow は測り直さないので、知らせる
   // （取り直しで、定義を直した内容が来たとき）。最初に描いたときは、React Flow が自分で測る
   const updateNodeInternals = useUpdateNodeInternals()
@@ -53,7 +56,7 @@ function ItemNode({ id, data }: NodeProps<ItemNodeType>) {
                     position={out ? Position.Right : Position.Left}
                     isConnectableStart={free}
                     isConnectableEnd={free}
-                    className={free ? 'port-free' : 'port-taken'}
+                    className={free ? 'port-free' : grabbed.has(grabKey(box.itemId, p.portId)) ? 'port-taken port-grabbed' : 'port-taken'}
                     title={free ? `${p.label}（空き）` : `${p.label}（つながっています）`}
                   />
                 </span>

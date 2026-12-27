@@ -3,11 +3,15 @@ import { Link } from 'react-router'
 import ModalLink from '../../app/ModalLink'
 import KindIcon from '../../definitions/KindIcon'
 import IconButton from '../../ui/IconButton'
-import { IconClose, IconFurniture, IconRotate } from '../../ui/icons'
+import { IconFurniture, IconRotate } from '../../ui/icons'
 import DeleteButton from '../diagram/DeleteButton'
+import { cableLabel, distanceText, itemTitle } from '../diagram/labels'
+import { allLines } from '../diagram/model'
+import { NO_LINE_NOTE } from '../listRows'
+import { itemLinks, type ItemLink } from '../links'
 import { usePlacePaths } from '../placePaths'
 import { unplacedText, type Outcome } from '../outcome'
-import type { Furniture, Graph, GraphDefinition, Item } from '../types'
+import type { Furniture, Graph, GraphDefinition, Item, Room } from '../types'
 import type { PlanSelection } from './Plan'
 import ItemForm from '../diagram/ItemForm'
 import FurnitureForm from './FurnitureForm'
@@ -15,13 +19,21 @@ import { HEIGHT_MESSAGE, MAX_HEIGHT, parseHeight } from './height'
 import { useDraft } from './useDraft'
 import { MARK_CM, carried, type Plan, type PlacedItem } from './planModel'
 import type { PlanActions } from './usePlanActions'
+import ItemDetail from '../workspace/ItemDetail'
+import LinkList from '../workspace/LinkList'
+import { SHORT_TEXT, distanceCm, isShort } from './lengths'
 
 type Props = {
   graph: Graph
   plan: Plan
+  // 種類で絞る前の中身（ケーブルの距離と警告に使う。省くと plan）
+  whole?: Plan
+  // 選んでいるもの。実物は、この部屋に無いもの（ほかの部屋、置いていない）と、ケーブルも指せる
   selection: PlanSelection
   actions: PlanActions
   onClose: () => void
+  // 選び直す（「つながり」の、ケーブルがはさまっている行から、そのケーブルを）。無ければ、行はボタンにしない
+  onSelect?: (selection: PlanSelection) => void
   panelRef?: Ref<HTMLElement>
   // 見出し（一覧から選んだとき、足した・置いたときに、フォーカスを移す先）
   headingRef?: Ref<HTMLHeadingElement>
@@ -137,14 +149,59 @@ function RotateFurniture({ furniture, plan, actions }: { furniture: Furniture; p
   )
 }
 
-function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; placed: PlacedItem; def: GraphDefinition; actions: PlanActions; finish: (o: Outcome, close: boolean) => void }) {
+const placedIn = (item: Item, room: Room) => item.room_id === room.id && item.plan_x_cm !== null && item.plan_y_cm !== null
+
+// 実物の「つながり」に添える、相手の居場所。両方がこの部屋に置いてあれば直線の距離（ケーブルが短ければ警告）、
+// ほかは相手の部屋の名前、置いていなければ「置いていません」。相手がケーブル（片側だけつながったもの）なら、何も添えない（部屋に置けない）。
+// 種類で絞る前の graph から作る（plan.links は、絞ると減るため）
+function whereText(graph: Graph, room: Room, item: Item, link: ItemLink): ReactNode {
+  const definitions = new Map(graph.definitions.map((d) => [d.id, d]))
+  const other = graph.items.find((i) => i.id === link.other.itemId)
+  const otherDef = other && definitions.get(other.definition_id)
+  if (!other || !otherDef || otherDef.kind === 'cable') return null
+  if (placedIn(item, room) && placedIn(other, room)) {
+    const distance = distanceCm(item, other)
+    const cable = link.cable && graph.items.find((i) => i.id === link.cable?.itemId)
+    const cableDef = cable && definitions.get(cable.definition_id)
+    const length = cable && cableDef ? (cable.cable_length_cm ?? cableDef.cable_length_cm) : null
+    return (
+      <>
+        <span className="small">{distanceText(distance)}</span>
+        {isShort(length, distance) && (
+          <span className="line-warning">
+            <span aria-hidden="true">⚠ </span>
+            {SHORT_TEXT}
+          </span>
+        )}
+      </>
+    )
+  }
+  const roomName = other.room_id === null ? null : (graph.rooms.find((r) => r.id === other.room_id)?.name ?? null)
+  return <span className="small">{roomName === null ? '置いていません' : `${roomName}に置いてあります`}</span>
+}
+
+// 「つながり」の行から選ぶもの：線にはさんだケーブル（直接の線の行は、選ぶものが無いのでボタンにしない）
+function pickCable(onSelect: ((s: PlanSelection) => void) | undefined) {
+  if (!onSelect) return {}
+  return {
+    canPick: (link: ItemLink) => link.cable !== null,
+    onPick: (link: ItemLink) => {
+      if (link.cable) onSelect({ type: 'item', id: link.cable.itemId })
+    },
+  }
+}
+
+type BodyProps = { graph: Graph; room: Room; actions: PlanActions; finish: (o: Outcome, close: boolean) => void; onSelect?: (s: PlanSelection) => void }
+
+// 置いてある実物の、名前の欄より下（名前の欄は PlanPanel が、置いてある・無いの枝の外に出す）
+function ItemBody({ graph, room, placed, def, actions, finish, onSelect }: BodyProps & { placed: PlacedItem; def: GraphDefinition }) {
   const { item } = placed
+  const placeId = graph.place.id
   const size = sizeText(def)
   const paths = usePlacePaths()
+  const { links, free } = itemLinks(graph, item.id)
   return (
     <>
-      {/* 名前（結線図の「詳細」と同じ欄。同じ定義から置いた実物を見分ける） */}
-      <ItemForm key={item.id} item={item} definition={def} withName actions={actions} />
       {size === null ? (
         <>
           <p>大きさの登録がありません</p>
@@ -160,6 +217,7 @@ function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; 
         <IconButton icon={IconRotate} label="90 度回す" showLabel busy={actions.busy} onClick={() => void actions.rotateItem(item).then((o) => finish(o, false))} />
       </div>
       <HeightForm key={item.id} item={item} actions={actions} />
+      <LinkList links={links} free={free} extra={(link) => whereText(graph, room, item, link)} {...pickCable(onSelect)} />
       <p className="field-hint">外しても、実物は消えません。結線図と結線は、そのまま残ります</p>
       <div className="actions">
         <button type="button" aria-disabled={actions.busy} onClick={() => void actions.unplaceItem(item.id).then((o) => finish(o, true))}>
@@ -173,8 +231,90 @@ function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; 
   )
 }
 
-// 選んだもの（家具か、置いた実物）の操作。左のパネルの「詳細」に出す
-export default function PlanPanel({ graph, plan, selection, actions, onClose, panelRef, headingRef }: Props) {
+// この部屋に無い機器・アダプタ（ほかの部屋にある、どこにも置いていない）。名前の欄より下：定義を見る、つながり、
+// 「この部屋へ移す」（ほかの部屋）か「この部屋に置く」。どちらも、この部屋の真ん中に置き、選んだまま（図の箱も選ばれる）
+function OffRoomBody({ graph, room, item, def, actions, finish, onSelect }: BodyProps & { item: Item; def: GraphDefinition }) {
+  const id = useId()
+  const { links, free } = itemLinks(graph, item.id)
+  const roomName = item.room_id === null || item.room_id === room.id ? null : (graph.rooms.find((r) => r.id === item.room_id)?.name ?? null)
+  const place = () => void actions.placeItem(item.id).then((o) => finish(o, false))
+  return (
+    <ItemDetail form={false} item={item} definition={def} actions={actions} links={links} free={free} linkExtra={(link) => whereText(graph, room, item, link)} {...pickCable(onSelect)}>
+      {roomName !== null ? (
+        // 説明は、ボタンの上（「部屋から外す」と同じ並べ方）
+        <div className="take-off">
+          <p id={`${id}-move`} className="field-hint">
+            いまは{roomName}にあります。移すと、この部屋の真ん中に置きます
+          </p>
+          <div className="actions">
+            <button type="button" aria-disabled={actions.busy} aria-describedby={`${id}-move`} onClick={place}>
+              この部屋へ移す
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="actions">
+          <button type="button" aria-disabled={actions.busy} onClick={place}>
+            この部屋に置く
+          </button>
+        </div>
+      )}
+    </ItemDetail>
+  )
+}
+
+// ケーブル（部屋には置けない）。長さの欄、両端、この部屋の線の距離と、短いときの警告、定義を見る、結線図で開く。
+// 結線を変える操作（外す、替える、はさむ）と、実物を消すは、結線図で行う
+function CableBody({ graph, whole, item, def, actions }: { graph: Graph; whole: Plan; item: Item; def: GraphDefinition; actions: PlanActions }) {
+  const paths = usePlacePaths()
+  const titleOf = (itemId: number) => {
+    const end = graph.items.find((i) => i.id === itemId)
+    const d = end && graph.definitions.find((x) => x.id === end.definition_id)
+    return end && d ? itemTitle(end, d) : '？'
+  }
+  const line = allLines(graph).find((l) => l.cableItemId === item.id)
+  const link = whole.links.find((l) => l.cableItemId === item.id)
+  // 線にならないケーブルの両端：片方だけつながっていれば、その相手と「（つながっていません）」。どこにもなければ「つながっていません」。
+  // 相手が 2 つ以上（ケーブルどうしの鎖、3 ポートのケーブル、同じ実物の 2 端子）なら、相手の名前を「 — 」でつなぐ
+  const ends = graph.connections.flatMap((c) => (c.a.item_id === item.id ? [c.b.item_id] : c.b.item_id === item.id ? [c.a.item_id] : []))
+  const endsText = line
+    ? `${titleOf(line.from.item_id)} — ${titleOf(line.to.item_id)}`
+    : ends.length === 0
+      ? 'つながっていません'
+      : ends.length === 1
+        ? `${titleOf(ends[0])} — （つながっていません）`
+        : ends.map(titleOf).join(' — ')
+  return (
+    <>
+      <ItemForm key={item.id} item={item} definition={def} withName={false} actions={actions} />
+      <p>{endsText}</p>
+      {link ? (
+        <>
+          <p>{distanceText(link.distance_cm)}</p>
+          {link.short && (
+            <p className="line-warning">
+              <span aria-hidden="true">⚠ </span>
+              {SHORT_TEXT}
+            </p>
+          )}
+        </>
+      ) : (
+        <p className="small">{NO_LINE_NOTE}</p>
+      )}
+      <div className="actions">
+        <ModalLink to={{ kind: 'def', id: def.id }} className="button-link">
+          定義を見る
+        </ModalLink>
+        <Link to={paths.diagram(graph.place.id)} className="button-link">
+          結線図で開く
+        </Link>
+      </div>
+    </>
+  )
+}
+
+// 選んだもの（家具、実物、ケーブル）の操作。左のパネルの「詳細」に出す
+export default function PlanPanel({ graph, plan, whole = plan, selection, actions, onClose, onSelect, panelRef, headingRef }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
 
@@ -188,15 +328,28 @@ export default function PlanPanel({ graph, plan, selection, actions, onClose, pa
   let heading: ReactNode
   let body
   if (selection.type === 'item') {
+    const item = graph.items.find((i) => i.id === selection.id)
+    const def = item && graph.definitions.find((d) => d.id === item.definition_id)
+    if (!item || !def) return null
     const placed = plan.placed.find((p) => p.item.id === selection.id)
-    const def = placed && graph.definitions.find((d) => d.id === placed.item.definition_id)
-    if (!placed || !def) return null
     heading = (
       <>
-        <KindIcon kind={def.kind} /> {placed.title}
+        {/* ケーブルは、一覧の行と同じく長さつき */}
+        <KindIcon kind={def.kind} /> {def.kind === 'cable' ? cableLabel(item, def) : (placed?.title ?? itemTitle(item, def))}
       </>
     )
-    body = <ItemBody placeId={graph.place.id} placed={placed} def={def} actions={actions} finish={finish} />
+    const props = { graph, room: plan.room, actions, finish, onSelect }
+    body =
+      def.kind === 'cable' ? (
+        <CableBody graph={graph} whole={whole} item={item} def={def} actions={actions} />
+      ) : (
+        <>
+          {/* 名前（結線図の「詳細」と同じ欄）。置いてある・無いの枝の外の、同じ位置・同じ key に置く
+              （部屋に無い実物を置いた・移した後も、書きかけが残る）。分けるのは、その下だけ */}
+          <ItemForm key={item.id} item={item} definition={def} withName actions={actions} />
+          {placed ? <ItemBody {...props} placed={placed} def={def} /> : <OffRoomBody {...props} item={item} def={def} />}
+        </>
+      )
   } else {
     const furniture = plan.furniture.find((f) => f.id === selection.id)
     if (!furniture) return null
@@ -226,12 +379,9 @@ export default function PlanPanel({ graph, plan, selection, actions, onClose, pa
 
   return (
     <section ref={panelRef} className="selection-panel plan-panel" aria-label="選んだもの">
-      <div className="selection-panel-head">
-        <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
-          {heading}
-        </h2>
-        <IconButton icon={IconClose} label="選ぶのをやめる" showLabel onClick={onClose} />
-      </div>
+      <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1} className="selection-panel-head">
+        {heading}
+      </h2>
       {error && (
         <p role="alert" className="error">
           {error}

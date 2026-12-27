@@ -2,7 +2,8 @@ import { Background, ConnectionMode, Controls, ReactFlow, type EdgeChangeset, ty
 import '@xyflow/react/dist/style.css'
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MouseEvent as ReactMouseEvent, type RefObject, type SetStateAction } from 'react'
 import { kindLabel } from '../../definitions/format'
-import CableEdge, { type LineEdgeType } from './CableEdge'
+import CableEdge, { GRAB_RADIUS, type LineEdgeType } from './CableEdge'
+import { GrabContext, grabKey } from './grabContext'
 import ItemNode, { type ItemNodeType } from './ItemNode'
 import { lineText } from './labels'
 import type { End } from '../types'
@@ -10,9 +11,10 @@ import { ariaLabelConfig } from './a11y'
 import { handleId, itemIdOfNode, nodeId, type Box, type Line, type Move, type Selection, type Stub } from './model'
 import { StubContext } from './stubContext'
 import type { Rect } from './placement'
-import { useConnecting } from './useConnecting'
+import { useConnecting, type LineEnd } from './useConnecting'
 import { useSelectChanges } from './useSelectChanges'
 import FitViewButton from './FitViewButton'
+import { useFinePointer } from '../workspace/media'
 import { FIT_MAX_ZOOM, FIT_PADDING, MIN_ZOOM, useDiagramView, useRevealPlaced, type ShowRequest } from './useDiagramView'
 
 // 図の外から読む、いまの見え方（実物を置く位置を決めるため）
@@ -24,7 +26,8 @@ export type DiagramView = {
 }
 
 // 結線図（React Flow）。ページと一緒に、後から読み込む（routes.tsx の React.lazy）。
-// 箱を動かす、箱や線を選ぶ、端子から端子へ引いてつなぐ（マウスで引く、または端子を順にタップ）
+// 箱を動かす、箱や線を選ぶ、端子から端子へ引いてつなぐ（マウスで引く、または端子を順にタップ）、
+// 選んでいる線の端を掴んで、別の端子へ挿し直す（マウスなどがあるときだけ、両端に掴む所が出る）
 export type DiagramProps = {
   boxes: Box[]
   lines: Line[]
@@ -38,6 +41,8 @@ export type DiagramProps = {
   onSelectionChange: Dispatch<SetStateAction<Selection | null>>
   // 端子から端子へ引いた（両端は、空いている別のポート）
   onConnect: (a: End, b: End) => void
+  // 選んでいる線の端（end）を掴んで、別の端子（to）へ放した（元の端子へ戻したときは来ない）
+  onReplug: (line: Line, end: LineEnd, to: End) => void
   // false の間は、引けない（送っている最中）
   connectable: boolean
   viewRef: RefObject<DiagramView | null>
@@ -49,6 +54,8 @@ export type DiagramProps = {
   onPick?: (selection: Selection) => void
   // 見せたい箱（実物の id。先頭を優先）。seq が変わるたびに、見えていなければ、倍率を変えずに見える位置へ動かす
   show?: ShowRequest | null
+  // 線を引いている途中か（ここが書く。ページの Esc が、引いている途中に、選ぶのをやめないように）
+  connectingRef?: RefObject<boolean>
 }
 
 // 最初に箱だけで収めるときの余白。線とラベルも含めた収め直しは useDiagramView が行う
@@ -85,7 +92,7 @@ const selectedNodeId = (s: Selection | null) => (s?.type === 'item' ? nodeId(s.i
 const selectedEdgeId = (s: Selection | null) => (s?.type === 'line' ? s.key : null)
 
 export default function Diagram(props: DiagramProps) {
-  const { boxes, lines, stubs, onMove, selection, onSelectionChange, onConnect, connectable, viewRef, reveal, onRevealed, onPick, show } = props
+  const { boxes, lines, stubs, onMove, selection, onSelectionChange, onConnect, onReplug, connectable, viewRef, reveal, onRevealed, onPick, show, connectingRef } = props
   const [nodes, setNodes] = useState<ItemNodeType[]>(() => syncNodes([], boxes, stubs))
   // 箱の内容（サーバの位置）や印が変わったら、node を合わせる（描く中で合わせる。effect を待つと、古い位置が一度描かれる）
   const [shown, setShown] = useState({ boxes, stubs })
@@ -94,22 +101,36 @@ export default function Diagram(props: DiagramProps) {
     setNodes((current) => syncNodes(current, boxes, stubs))
   }
 
+  // 掴んで挿し直せる線：選んでいる線だけ（送っている最中は無し）。React Flow は、線ごとに決めないと、どの線の端も掴めるので、
+  // ほかの線は false にする。指だけの端末では、どの線も掴ませない（React Flow の掴む所は、マウスの操作しか受けない。
+  // 設計書 9.1。そのときは、詳細の「挿し直す」を使う）
+  const finePointer = useFinePointer()
+  const grabbing = connectable && finePointer ? selectedEdgeId(selection) : null
   const edges = useMemo<LineEdgeType[]>(
     () =>
-      lines.map((line) => ({
-        id: line.key,
-        type: 'line',
-        source: nodeId(line.from.item_id),
-        sourceHandle: handleId(line.from.port_id),
-        target: nodeId(line.to.item_id),
-        targetHandle: handleId(line.to.port_id),
-        data: { line },
-        className: line.warning !== null || line.directionWarning !== null ? 'line-edge line-edge-warning' : 'line-edge',
-        ariaLabel: lineText(line, boxes),
-        selected: line.key === selectedEdgeId(selection),
-      })),
-    [lines, boxes, selection],
+      lines.map((line) => {
+        const grab = line.key === grabbing
+        return {
+          id: line.key,
+          type: 'line',
+          source: nodeId(line.from.item_id),
+          sourceHandle: handleId(line.from.port_id),
+          target: nodeId(line.to.item_id),
+          targetHandle: handleId(line.to.port_id),
+          data: { line, grab },
+          className: line.warning !== null || line.directionWarning !== null ? 'line-edge line-edge-warning' : 'line-edge',
+          ariaLabel: lineText(line, boxes),
+          selected: line.key === selectedEdgeId(selection),
+          reconnectable: grab,
+        }
+      }),
+    [lines, boxes, selection, grabbing],
   )
+  // 掴む所がある端子（選んでいる線の両端）
+  const grabbed = useMemo<ReadonlySet<string>>(() => {
+    const line = lines.find((l) => l.key === grabbing)
+    return new Set(line ? [grabKey(line.from.item_id, line.from.port_id), grabKey(line.to.item_id, line.to.port_id)] : [])
+  }, [lines, grabbing])
   // 箱の選ばれた状態は、ページの selection から決める（React Flow の中の選択の変化は、onSelectionChange で伝える）
   const shownNodes = useMemo(() => {
     const selectedId = selectedNodeId(selection)
@@ -169,7 +190,15 @@ export default function Diagram(props: DiagramProps) {
     [selectChanges],
   )
 
-  const connect = useConnecting(boxes, onConnect)
+  const connect = useConnecting(boxes, onConnect, onReplug)
+  useEffect(() => {
+    if (!connectingRef) return
+    connectingRef.current = connect.connecting
+    // 図が外れるとき（箱が 0 になった、など）は、引いている途中のまま残さない
+    return () => {
+      connectingRef.current = false
+    }
+  }, [connectingRef, connect.connecting])
   const view = useDiagramView<ItemNodeType, LineEdgeType>(viewRef, nodes.length > 0 && nodes.every((n) => n.measured), show ?? null)
   // 押した箱・線を伝える（端子を押したときは、つなぐ操作なので伝えない）
   const pick = useCallback(
@@ -201,8 +230,15 @@ export default function Diagram(props: DiagramProps) {
       role="region"
       aria-label="結線図"
       data-fitted={view.fitted ? 'true' : undefined}
+      // 線を引いている途中の Esc は、図の外へ伝えない（ページの、選ぶのをやめる Esc を効かせない）。
+      // React Flow にも渡さない（焦点のある、選ばれていない箱で Esc を押すと、React Flow は、その箱を選んでしまう。
+      // 端子を押すと、焦点は、その端子の箱に移る）
+      onKeyDownCapture={(e) => {
+        if (e.key === 'Escape' && connect.connecting) e.stopPropagation()
+      }}
     >
       <StubContext value={stubContext}>
+      <GrabContext value={grabbed}>
       <ReactFlow<ItemNodeType, LineEdgeType>
         nodes={shownNodes}
         edges={edges}
@@ -217,8 +253,9 @@ export default function Diagram(props: DiagramProps) {
           pick(e, itemId === null ? null : { type: 'item', itemId })
         }}
         onEdgeClick={(e, edge) => pick(e, { type: 'line', key: edge.id })}
-        // 何も無い所を押したら、印の選択も外す（箱と線の選択は、React Flow が外す）
-        onPaneClick={() => onSelectionChange((current) => (current?.type === 'stub' ? null : current))}
+        // 何も無い所を押したら、何を選んでいても、選ぶのをやめる（設計書 5.15。箱・線・相手の印のほか、
+        // 箱の無い実物を選んでいて、図には何も選ばれていないときも。React Flow は、図の中で選ばれたものしか外さない）
+        onPaneClick={() => onSelectionChange(null)}
         // 箱を引いて動かすだけでは、選ばない（選ぶと、狭い画面で、引いている途中に下のパネルが開くため）
         selectNodesOnDrag={false}
         onConnect={connect.onConnect}
@@ -227,6 +264,13 @@ export default function Diagram(props: DiagramProps) {
         onConnectEnd={connect.end}
         onClickConnectStart={connect.start}
         onClickConnectEnd={connect.end}
+        // 線の端の付け替え（掴めるのは、選んでいる線だけ。edges の reconnectable）。引いている間の端子の見え方は、
+        // 新しい線を引くときと同じ（React Flow は、付け替えの間も onConnectStart と onConnectEnd を呼ぶ）。
+        // 掴む所の当たりは、端から外側へ、直径 44 px の丸（狭い画面でも掴める大きさ）
+        onReconnect={connect.reconnect}
+        onReconnectStart={connect.reconnectStart}
+        onReconnectEnd={connect.reconnectEnd}
+        reconnectRadius={GRAB_RADIUS}
         // 指やマウスを離したら、待たずに渡す
         onNodeDragStop={flush}
         connectionMode={ConnectionMode.Loose}
@@ -245,6 +289,7 @@ export default function Diagram(props: DiagramProps) {
           <FitViewButton onClick={view.fit} />
         </Controls>
       </ReactFlow>
+      </GrabContext>
       </StubContext>
     </div>
   )

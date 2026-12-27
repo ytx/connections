@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { ApiFailure } from '../api/client'
 import { createQueryClient } from '../app/queryClient'
 import { json, stubApi } from '../test/definitions'
 import { cableDefinition, connectionOf, furnitureOf, graphOf, itemOf, placeOf, roomOf } from '../test/places'
@@ -15,6 +16,7 @@ import {
   disconnect,
   getGraph,
   listPlaces,
+  moveConnection,
   renamePlace,
   saveRoomLayout,
   swapCable,
@@ -84,6 +86,32 @@ describe('places/api', () => {
     expect((await swapCable(20, { item_id: 21 })).item?.id).toBe(22)
     await swapCable(20, { definition_id: 3 })
     expect(calls.map((c) => c.body)).toEqual([undefined, { item_id: 21 }, { definition_id: 3 }])
+  })
+
+  test('結線の端を替える：from と to だけを送り、応答の結線を読む。誤りのコードは、そのまま', async () => {
+    const moved = connectionOf({ id: 9, a: { item_id: 1, port_id: 12 }, b: { item_id: 2, port_id: 21 }, warning: 'gender' })
+    const calls = stubApi({
+      'POST /api/connections/4/move': () => json({ connections: [moved], item: null, definition: null }, 201),
+      'POST /api/connections/5/move': () =>
+        json({ error: { code: 'PORT_TAKEN', message: 'そのポートには、すでに結線があります。読み込み直してください' } }, 409),
+      'POST /api/connections/6/move': () =>
+        json({ error: { code: 'VALIDATION', message: '入力を確かめてください', fields: { to: 'この場所の実物のポートを選んでください' } } }, 422),
+    })
+    const from = { item_id: 1, port_id: 11 }
+    const to = { item_id: 1, port_id: 12 }
+    const result = await moveConnection(4, from, to)
+    expect(result.connections).toEqual([moved])
+    expect(result.item).toBeNull()
+    // 余計なキー（画面の側で持っている欄）は送らない
+    await expect(moveConnection(5, { ...from, extra: 1 } as typeof from, to)).rejects.toMatchObject({ error: { status: 409, code: 'PORT_TAKEN' } })
+    const failure = await moveConnection(6, from, to).catch((e: unknown) => e)
+    expect(failure).toBeInstanceOf(ApiFailure)
+    expect((failure as ApiFailure).error).toMatchObject({ status: 422, code: 'VALIDATION', fields: { to: 'この場所の実物のポートを選んでください' } })
+    expect(calls.map((c) => c.body)).toEqual([
+      { from, to },
+      { from, to },
+      { from, to },
+    ])
   })
 
   test('部屋を作る、変える、消す', async () => {

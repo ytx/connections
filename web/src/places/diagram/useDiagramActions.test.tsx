@@ -7,8 +7,9 @@ import { definitionKeys } from '../../definitions/api'
 import type { Graph, GraphDefinition } from '../types'
 import { toDiagram } from './model'
 import { GENDER_NOTICE } from './notices'
-import { JOINED_KEPT_TEXT, TOO_MANY_ITEMS_TEXT, TOO_MANY_JOIN_TEXT, useDiagramActions, type DiagramActions } from './useDiagramActions'
+import { JOINED_KEPT_TEXT, REPLUGGED_TEXT, TOO_MANY_ITEMS_TEXT, TOO_MANY_JOIN_TEXT, useDiagramActions, type DiagramActions } from './useDiagramActions'
 import type { Family } from '../families'
+import { NOT_FOUND_TEXT } from '../outcome'
 import { useState } from 'react'
 
 // 1 PC、2 モニター、3 予備の PC、4 ケーブル（1 と 2 のあいだ。線 k4）、5 空いているケーブル。
@@ -30,12 +31,13 @@ const directLine = () => lines.find((l) => l.key === 'c3')!
 function renderActions(handlers: Record<string, (body: unknown) => Response | Promise<Response>>, g: Graph = graph, only: Family | null = null) {
   const calls = stubApi(handlers)
   const refresh = vi.fn()
+  const recheck = vi.fn()
   const ref: { current: DiagramActions | null } = { current: null }
   const setter: { current: (g: Graph) => void } = { current: () => {} }
   function Harness() {
     const [current, setCurrent] = useState(g)
     setter.current = setCurrent
-    const actions = useDiagramActions(1, 1, current, refresh, vi.fn(), only)
+    const actions = useDiagramActions(1, 1, current, refresh, recheck, only)
     ref.current = actions
     return (
       <>
@@ -53,7 +55,7 @@ function renderActions(handlers: Record<string, (body: unknown) => Response | Pr
   }
   const sent = (key: string) => calls.filter((c) => c.key === key)
   const setGraph = (next: Graph) => act(() => setter.current(next))
-  return { ...r, calls, sent, refresh, actions, setGraph }
+  return { ...r, calls, sent, refresh, recheck, actions, setGraph }
 }
 
 const notices = () => screen.getByRole('status', { name: '知らせ' })
@@ -280,5 +282,115 @@ describe('定義から載せる（addItem）の失敗', () => {
       await r.actions().addItem({ definition_id: 7, x: 0, y: 0 })
     })
     expect(r.client.getQueryState(definitionKeys.mine())?.isInvalidated).toBe(false)
+  })
+})
+
+describe('useDiagramActions：挿し直す（replug）', () => {
+  const moveOk = (id: number, a: { item_id: number; port_id: number }, b: { item_id: number; port_id: number }, warning: 'gender' | null = null) => () =>
+    json({ connections: [connectionOf({ id, a, b, warning })], item: null, definition: null })
+
+  test('直接の線：その結線の id で、from は動かす端、to は挿す先。「挿し直しました」（info）。新しい結線の id を持つ（線を選び直す）', async () => {
+    const line = directLine()
+    const to = { item_id: 1, port_id: 12 }
+    const r = renderActions({ 'POST /api/connections/3/move': moveOk(70, line.from, to) })
+    let outcome
+    await act(async () => {
+      outcome = await r.actions().replug(line, 'to', to)
+    })
+    expect(outcome).toEqual({ ok: true })
+    expect(r.sent('POST /api/connections/3/move')[0].body).toEqual({ from: line.to, to })
+    expect(REPLUGGED_TEXT).toBe('挿し直しました')
+    expect(notices()).toHaveTextContent(/^挿し直しました$/)
+    expect(kinds()).toHaveTextContent(/^info$/)
+    expect(joined()).toHaveTextContent('[70]')
+    expect(r.refresh).toHaveBeenCalled()
+  })
+
+  test('ケーブルの線：from の側は 1 つ目の結線、to の側は 2 つ目の結線を替える', async () => {
+    const line = cableLine()
+    const r = renderActions({
+      'POST /api/connections/1/move': moveOk(71, { item_id: 3, port_id: 11 }, { item_id: 4, port_id: 31 }),
+      'POST /api/connections/2/move': moveOk(72, { item_id: 4, port_id: 32 }, { item_id: 1, port_id: 12 }),
+    })
+    await act(async () => {
+      await r.actions().replug(line, 'from', { item_id: 3, port_id: 11 })
+    })
+    expect(r.sent('POST /api/connections/1/move')[0].body).toEqual({ from: line.from, to: { item_id: 3, port_id: 11 } })
+    expect(joined()).toHaveTextContent('[71]')
+    await act(async () => {
+      await r.actions().replug(line, 'to', { item_id: 1, port_id: 12 })
+    })
+    expect(r.sent('POST /api/connections/2/move')[0].body).toEqual({ from: line.to, to: { item_id: 1, port_id: 12 } })
+    expect(joined()).toHaveTextContent('[72]')
+  })
+
+  test('警告つき → 「挿し直しました」に続けて、つないだときと同じ警告', async () => {
+    const line = directLine()
+    const to = { item_id: 1, port_id: 12 }
+    const r = renderActions({ 'POST /api/connections/3/move': moveOk(70, line.from, to, 'gender') })
+    await act(async () => {
+      await r.actions().replug(line, 'to', to)
+    })
+    expect(notices()).toHaveTextContent(`挿し直しました ${GENDER_NOTICE}`)
+    expect(kinds()).toHaveTextContent(/^info,warning$/)
+  })
+
+  test('種類で絞っている中で挿し直して、線がいまの絞り込みで見えないときは、取り直した後に「挿し直しました。いまの絞り込み（…）では表示されません」の 1 つの文', async () => {
+    const line = directLine()
+    const to = { item_id: 1, port_id: 12 }
+    const moved = connectionOf({ id: 70, a: line.from, b: to })
+    const r = renderActions({ 'POST /api/connections/3/move': () => json({ connections: [moved], item: null, definition: null }) }, graph, 'usb')
+    await act(async () => {
+      await r.actions().replug(line, 'to', to)
+    })
+    // 取り直すまでは、「挿し直しました」だけ
+    expect(notices()).toHaveTextContent(/^挿し直しました$/)
+    r.setGraph({ ...graph, connections: [graph.connections[0], graph.connections[1], moved] })
+    expect(notices()).toHaveTextContent(/^挿し直しました。いまの絞り込み（USB）では表示されません$/)
+    expect(kinds()).toHaveTextContent(/^info$/)
+  })
+
+  test('409 PORT_TAKEN → つなぐと同じ文。取り直す', async () => {
+    const r = renderActions({ 'POST /api/connections/3/move': () => failure(409, 'PORT_TAKEN') })
+    let outcome
+    await act(async () => {
+      outcome = await r.actions().replug(directLine(), 'to', { item_id: 1, port_id: 12 })
+    })
+    expect(outcome).toMatchObject({ ok: false, closed: true })
+    expect(pageError()).toHaveTextContent('そのポートは、すでにつながっています')
+    expect(r.refresh).toHaveBeenCalled()
+    expect(joined()).toHaveTextContent('null')
+  })
+
+  test('404（結線が、ほかの画面で先に消されていた）→ つなぐと同じ文。図を取り直す', async () => {
+    const r = renderActions({ 'POST /api/connections/3/move': () => failure(404, 'NOT_FOUND') })
+    let outcome
+    await act(async () => {
+      outcome = await r.actions().replug(directLine(), 'to', { item_id: 1, port_id: 12 })
+    })
+    expect(outcome).toMatchObject({ ok: false, closed: true })
+    expect(pageError()).toHaveTextContent(NOT_FOUND_TEXT)
+    expect(r.recheck).toHaveBeenCalled()
+  })
+
+  test('422 → サーバの文を、ページの知らせの場所に（つなぐと同じ）', async () => {
+    const text = '同じ実物のポートどうしは、直接つなげません'
+    const r = renderActions({ 'POST /api/connections/3/move': () => failure(422, 'VALIDATION', { to: text }) })
+    await act(async () => {
+      await r.actions().replug(directLine(), 'to', { item_id: 3, port_id: 11 })
+    })
+    expect(pageError()).toHaveTextContent(text)
+  })
+
+  test('選び直さなかったとき（書きかけがある）は、clearJoined(true) で、そのことを知らせに足す', async () => {
+    const line = directLine()
+    const to = { item_id: 1, port_id: 12 }
+    const r = renderActions({ 'POST /api/connections/3/move': moveOk(70, line.from, to) })
+    await act(async () => {
+      await r.actions().replug(line, 'to', to)
+    })
+    act(() => r.actions().clearJoined(true))
+    expect(joined()).toHaveTextContent('null')
+    expect(notices()).toHaveTextContent(`挿し直しました ${JOINED_KEPT_TEXT}`)
   })
 })

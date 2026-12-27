@@ -93,12 +93,9 @@ async function chooseRoom(page: Page, name: string) {
 const sidePanelOpen = (page: Page) => page.getByRole('complementary', { name: 'パネル' }).getByRole('button', { name: 'パネルをたたむ' })
 // 図の枠の知らせ（部屋が消されて移ってきた理由、位置を保存できなかった、など。1 つの領域の中に、文が並ぶ）
 const planNotice = (page: Page) => page.getByRole('group', { name: '配置図の知らせ' }).getByRole('alert')
-const unplaced = (page: Page) => page.getByRole('region', { name: '置けるもの' })
-const unplacedRow = (page: Page, title: string) =>
-  unplaced(page).getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) })
-// 文字の一覧（左のパネルの「一覧」のタブ。開いてから使う）。置いてあるものの行には「選ぶ」もある
-const placedRows = (page: Page) => page.getByRole('list', { name: '置いてあるもの', exact: true }).getByRole('listitem')
-const cableRows = (page: Page) => page.getByRole('list', { name: 'ケーブル', exact: true }).getByRole('listitem')
+// 左のパネルの「一覧」（場所の実物の全部。結線図と同じ部品。開いてから使う）と、その 1 行（名前で探す）
+const itemList = (page: Page) => page.getByRole('region', { name: '実物', exact: true })
+const listRow = (page: Page, title: string) => itemList(page).getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) })
 
 // 図の倍率（PX_PER_CM）。実物の箱の左上（図の座標）は、中心（cm）から箱の半分を引いた所
 const px = (cm: number) => cm * 2
@@ -221,21 +218,21 @@ test('部屋を作り、家具を足し、機器を置く。読み込み直し�
   await expect(planBox(page, '家具: 机')).toBeVisible()
   await expect(panel(page).getByRole('heading', { name: '家具 机' })).toBeVisible()
 
-  // 機器を 2 台置く（部屋の真ん中。机の上になる）
+  // 機器を 2 台置く（「一覧」の、置いていない行の「この部屋に置く」。部屋の真ん中。机の上になる）。選んでいるもの（机）は変えない
+  await openTab(page, '一覧')
   for (const [title, added] of [
     ['PC', pc],
     ['モニター', monitor],
   ] as const) {
-    await openTab(page, '足す')
+    await expect(listRow(page, title)).toContainText('置いていません')
     const placed = responseOf(page, 'PUT', `/api/items/${added.item.id}/placement`)
-    await unplacedRow(page, title).getByRole('button', { name: `${title}を置く`, exact: true }).click()
+    await listRow(page, title).getByRole('button', { name: `${title}をこの部屋に置く`, exact: true }).click()
     expect((await placed).status()).toBe(200)
     await expect(planBox(page, `実物: ${title}`)).toBeVisible()
-    // 置いた実物が選ばれて、「詳細」に出る
-    await expect(panel(page).getByRole('heading', { name: `機器 ${title}` })).toBeVisible()
+    await expect(listRow(page, title)).not.toHaveClass(/is-off/)
   }
-  await openTab(page, '足す')
-  await expect(unplaced(page).getByText('置けるものは、ありません')).toBeVisible()
+  await expect(planBox(page, '家具: 机')).toHaveClass(/\bselected\b/)
+  await expect(itemList(page).getByRole('button', { name: /をこの部屋に置く$/ })).toHaveCount(0)
 
   // サーバの内容：机は (120, 115)、実物は中心 (200, 150)
   const graph = await getGraph(page, placeId)
@@ -256,18 +253,15 @@ test('部屋を作り、家具を足し、機器を置く。読み込み直し�
     const monitorAt = itemBoxAt(200, 150, 60, 20)
     await expectBoxAt(planBox(page, '実物: モニター'), monitorAt.x, monitorAt.y)
     await openTab(page, '一覧')
-    await expect(placedRows(page)).toHaveCount(2)
-    // 行の名前がボタン（押すと選ぶ）。位置の文は、名前の下（ボタンの説明）
-    const names = placedRows(page).getByRole('button')
-    await expect(names).toHaveText([/^PC/, /^モニター/])
-    await expect(names.nth(0)).toHaveAccessibleName('PC')
-    await expect(names.nth(0)).toHaveAccessibleDescription('左から 200 cm、奥から 150 cm、0 度、高さの指定なし、机の上')
-    await expect(names.nth(1)).toHaveAccessibleName('モニター')
-    await expect(names.nth(1)).toHaveAccessibleDescription('左から 200 cm、奥から 150 cm、0 度、高さの指定なし、机の上')
+    await expect(itemList(page).getByRole('listitem')).toHaveCount(2)
+    // 行の名前がボタン（押すと選ぶ）。位置の文は、名前の下（読み上げの名前に入る）
+    for (const title of ['PC', 'モニター']) {
+      await expect(listRow(page, title).getByRole('button')).toHaveAccessibleName(`機器 ${title} 左から 200 cm、奥から 150 cm、0 度、高さの指定なし、机の上`)
+    }
   }
 })
 
-test('配置図の「足す」で、定義から実物を作って部屋の真ん中に置く。結線図には載らず、結線図の「この図に無い実物」から載せる', async ({ page, signIn }) => {
+test('配置図の「足す」で、定義から実物を作って部屋の真ん中に置く。結線図には載らず、結線図の「一覧」の行から載せる', async ({ page, signIn }) => {
   await signIn(page)
   await Promise.all([PC, HDMI_CABLE].map((d) => createDefinition(page, d)))
   const placeId = await createPlace(page, '自宅')
@@ -309,18 +303,18 @@ test('配置図の「足す」で、定義から実物を作って部屋の真�
   await expect(planBox(page, '実物: PC')).toHaveCount(1)
   await expect.poll(async () => (await getGraph(page, placeId)).items.map((i) => i.name).sort()).toEqual(['予備の PC', null].sort())
 
-  // 結線図へ → 箱は無い。「足す」の「この図に無い実物」に 2 台（名前を変えた 1 台は、その名前）。載せると、箱が出る
+  // 結線図へ → 箱は無い。「一覧」に、この図に無い 2 台（名前を変えた 1 台は、その名前）。行から載せると、箱が出る
   await viewLink(page, '結線図').click()
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/\\d+$`))
   await expect(boxes(page)).toHaveCount(0)
-  await openTab(page, '足す')
-  const off = sidePanel(page).getByRole('region', { name: 'この図に無い実物' })
-  await expect(off.getByRole('listitem')).toHaveCount(2)
-  await off.getByRole('listitem').filter({ hasText: '予備の PC' }).getByRole('button', { name: '予備の PCを載せる', exact: true }).click()
+  await openTab(page, '一覧')
+  const list = sidePanel(page).getByRole('region', { name: '実物', exact: true })
+  await expect(list.locator('li.is-off')).toHaveCount(2)
+  await list.getByRole('button', { name: '予備の PCをこの図に載せる', exact: true }).click()
   await expect(box(page, '機器: 予備の PC')).toBeAttached()
-  await expect(off.getByRole('listitem')).toHaveCount(1)
-  await off.getByRole('button', { name: 'PCを載せる', exact: true }).click()
-  await expect(off.getByText('この図に無い実物はありません')).toBeVisible()
+  await expect(list.locator('li.is-off')).toHaveCount(1)
+  await list.getByRole('button', { name: 'PCをこの図に載せる', exact: true }).click()
+  await expect(list.locator('li.is-off')).toHaveCount(0)
   await expect(box(page, '機器: PC')).toBeAttached()
   expect((await getGraph(page, placeId)).diagram_items).toHaveLength(2)
 })
@@ -399,7 +393,8 @@ test('結線図でつないだケーブルの長さと直線距離。遠いと�
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan/${roomId}$`))
   await expect(plan(page).getByText('HDMI ケーブル（2 m）／直線 1 m', { exact: true })).toBeVisible()
   await openTab(page, '一覧')
-  await expect(cableRows(page)).toHaveText(['PC — モニター：HDMI ケーブル（2 m）、直線 1 m'])
+  await expect(listRow(page, 'HDMI ケーブル（2 m）')).toContainText('PC — モニター、直線 1 m')
+  await expect(listRow(page, 'HDMI ケーブル（2 m）').getByRole('img', { name: 'ケーブルが短い' })).toHaveCount(0)
   await expect(page.getByText(SHORT_TEXT)).toHaveCount(0)
 
   // 別の画面の代わりに API で、モニターを 250 cm 離す → 読み込み直すと、線と一覧に「足りないかもしれません」
@@ -408,7 +403,21 @@ test('結線図でつないだケーブルの長さと直線距離。遠いと�
   await expect(plan(page).getByText('HDMI ケーブル（2 m）／直線 250 cm', { exact: true })).toBeVisible()
   await expect(plan(page).getByText(SHORT_TEXT)).toBeVisible()
   await openTab(page, '一覧')
-  await expect(cableRows(page)).toHaveText([`PC — モニター：HDMI ケーブル（2 m）、直線 250 cm。⚠ ${SHORT_TEXT}`])
+  await expect(listRow(page, 'HDMI ケーブル（2 m）')).toContainText('PC — モニター、直線 250 cm')
+  await expect(listRow(page, 'HDMI ケーブル（2 m）').getByRole('img', { name: 'ケーブルが短い' })).toBeVisible()
+  await expect(listRow(page, 'PC').getByRole('img', { name: 'ケーブルが短い' })).toBeVisible()
+
+  // ケーブルの行を選ぶ → 詳細に、長さの欄、両端、距離、警告、「結線図で開く」。図の線に印（太い線）
+  await listRow(page, 'HDMI ケーブル（2 m）').getByRole('button', { name: /^ケーブル / }).click()
+  await expect(panel(page).getByRole('heading', { name: 'ケーブル HDMI ケーブル（2 m）' })).toBeVisible()
+  await expect(panel(page).getByRole('textbox', { name: '長さ（cm）' })).toHaveValue('200')
+  await expect(panel(page).getByText('PC — モニター', { exact: true })).toBeVisible()
+  await expect(panel(page).getByText('直線 250 cm', { exact: true })).toBeVisible()
+  await expect(panel(page).getByText(SHORT_TEXT)).toBeVisible()
+  await expect(panel(page).getByRole('link', { name: '結線図で開く' })).toHaveAttribute('href', `/places/${placeId}`)
+  const marked = plan(page).locator('.react-flow__edge.is-selected')
+  await expect(marked).toHaveCount(1)
+  expect(await marked.locator('.react-flow__edge-path').evaluate((el) => getComputedStyle(el).strokeWidth)).toBe('5px')
 
   // モニターの高さを入れる（両方の高さがそろう）→ 高さの差 100 cm を含めた距離になる
   await selectItem(page, 'モニター')
@@ -419,7 +428,7 @@ test('結線図でつないだケーブルの長さと直線距離。遠いと�
   // √(250² + 100²) ≒ 269.3
   await expect(plan(page).getByText('HDMI ケーブル（2 m）／直線 269.3 cm', { exact: true })).toBeVisible()
   await openTab(page, '一覧')
-  await expect(cableRows(page)).toHaveText([`PC — モニター：HDMI ケーブル（2 m）、直線 269.3 cm。⚠ ${SHORT_TEXT}`])
+  await expect(listRow(page, 'HDMI ケーブル（2 m）')).toContainText('PC — モニター、直線 269.3 cm')
   const graph = await getGraph(page, placeId)
   expect(graph.items.find((i) => i.id === monitor.item.id)?.height_cm).toBe(172)
 })
@@ -539,7 +548,7 @@ test('部屋を消すと、実物と結線は結線図に残り、新しい部�
   await expect(diagram(page).getByRole('group', { name: /^機器: / })).toHaveCount(2)
   await expect(line(page, 'PC の HDMI 出力 — モニター の HDMI 入力（ケーブル: HDMI ケーブル（2 m））')).toBeAttached()
 
-  // 新しい部屋を作る → 置けるものの一覧に、2 台とも「置いていません」で出る（ケーブルは出ない）
+  // 新しい部屋を作る →「一覧」に、2 台とも「置いていません」と「この部屋に置く」。ケーブルは「この部屋に線がありません」（置くボタンは無い）
   await viewLink(page, '配置図').click()
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan$`))
   await page.getByRole('button', { name: '部屋を作る' }).click()
@@ -554,12 +563,14 @@ test('部屋を消すと、実物と結線は結線図に残り、新しい部�
   await expect(manageRow(livingSize, '居間')).toContainText('300 × 300 cm')
   await livingSize.getByRole('button', { name: '閉じる' }).click()
   await expect(livingSize).toHaveCount(0)
-  await openTab(page, '足す')
-  await expect(unplaced(page).getByRole('listitem')).toHaveCount(2)
+  await openTab(page, '一覧')
+  await expect(itemList(page).getByRole('listitem')).toHaveCount(3)
   for (const title of ['PC', 'モニター']) {
-    await expect(unplacedRow(page, title)).toContainText('置いていません')
-    await expect(unplacedRow(page, title).getByRole('button', { name: `${title}を置く`, exact: true })).toBeVisible()
+    await expect(listRow(page, title)).toContainText('置いていません')
+    await expect(listRow(page, title).getByRole('button', { name: `${title}をこの部屋に置く`, exact: true })).toBeVisible()
   }
+  await expect(listRow(page, 'HDMI ケーブル（2 m）')).toContainText('この部屋に線がありません')
+  await expect(listRow(page, 'HDMI ケーブル（2 m）').getByRole('button')).toHaveCount(1)
   await expect(plan(page).getByRole('group', { name: /^実物: / })).toHaveCount(0)
   graph = await getGraph(page, placeId)
   expect(graph.connections).toHaveLength(2)
@@ -630,14 +641,14 @@ test('最初の読み込みに、図のライブラリも、配置図のコー�
   page.on('response', (res) => {
     if (res.request().resourceType() === 'script') scripts.push(res.url())
   })
-  // 中身に印のあるファイル。図のライブラリは React Flow のクラス名の接頭辞、配置図は UnplacedList のクラス名
+  // 中身に印のあるファイル。図のライブラリは React Flow のクラス名の接頭辞、配置図は PlanPanel の高さのフォームのクラス名
   const having = async (urls: string[], mark: string) => {
     const found: string[] = []
     for (const url of urls) if ((await (await page.request.get(url)).text()).includes(mark)) found.push(url)
     return found
   }
   const FLOW = 'react-flow__'
-  const PLAN = 'unplaced-list'
+  const PLAN = 'plan-height-form'
 
   // 図の画面でないページ（「ページが見つかりません」）から始める
   await page.goto('/no-such-page')
@@ -683,10 +694,13 @@ test('幅 390 のタッチで、実物を置き、90 度回す', async ({ page, 
   await openPlan(page, placeId, roomId, 0)
   await noSideScroll()
 
-  // 「足す」のタブで「置く」をタップ → 部屋の真ん中に現れ、選ばれる。引き出したパネルで縮んだ図の枠の中に見えていて、押せる
-  await page.getByRole('tab', { name: '足す' }).tap()
+  // 「一覧」の PC の行をタップ →「詳細」に切り替わる。「この部屋に置く」をタップ → 部屋の真ん中に現れ、選ばれたまま。
+  // 引き出したパネルで縮んだ図の枠の中に見えていて、押せる
+  await page.getByRole('tab', { name: '一覧' }).tap()
+  await listRow(page, 'PC').getByRole('button', { name: /^機器 PC/ }).tap()
+  await expect(panel(page).getByRole('heading', { name: '機器 PC' })).toBeVisible()
   const placed = responseOf(page, 'PUT', `/api/items/${pc.item.id}/placement`)
-  await unplacedRow(page, 'PC').getByRole('button', { name: 'PCを置く', exact: true }).tap()
+  await panel(page).getByRole('button', { name: 'この部屋に置く' }).tap()
   expect((await placed).status()).toBe(200)
   const b = planBox(page, '実物: PC')
   await expect(b).toBeVisible()
@@ -803,10 +817,38 @@ test('家具や実物を引いて動かすだけでは、パネルを開かな�
       empty: '図の中の家具か実物を選んでください',
       heading,
     })
-    // 次の回のために、選ぶのをやめる
-    await panel(page).getByRole('button', { name: '選ぶのをやめる' }).click()
+    // 次の回のために、図の空いた所（左上の隅。部屋の外の地か、部屋の床）を押して、選ぶのをやめる
+    await expect(panel(page).getByRole('button', { name: '選ぶのをやめる' })).toHaveCount(0)
+    await plan(page).locator('.react-flow__pane').click({ position: { x: 4, y: 4 } })
     await expect(panel(page)).toHaveCount(0)
   }
+})
+
+test('実物を選んだまま、部屋の床から引いて図を動かしても、選んだまま（詳細が残る）', async ({ page, signIn }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'マウスで引くのは広い画面だけ')
+  await signIn(page)
+  const pcDef = await createDefinition(page, PC)
+  const placeId = await createPlace(page, '自宅')
+  const roomId = await createRoom(page, placeId, '書斎', 400, 300)
+  await createFurniture(page, roomId, { name: '棚', x_cm: 60, y_cm: 60, width_cm: 100, depth_cm: 50 })
+  const pc = await addItem(page, placeId, { definition_id: pcDef.id })
+  await placeItem(page, pc.item.id, { room_id: roomId, x_cm: 300, y_cm: 200 })
+  await openPlan(page, placeId, roomId, 1)
+  await planBox(page, '実物: PC').click()
+  await expect(panel(page).getByRole('heading', { name: '機器 PC' })).toBeVisible()
+  const viewport = plan(page).locator('.react-flow__viewport')
+  const before = await viewport.getAttribute('style')
+  // 部屋の床（左下。家具と実物の無い所）から、右上へ引く
+  const room = (await plan(page).locator('.react-flow__node[data-id="room"]').boundingBox())!
+  const from = { x: room.x + room.width * 0.15, y: room.y + room.height * 0.85 }
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 40, from.y - 30, { steps: 5 })
+  await page.mouse.move(from.x + 80, from.y - 60, { steps: 5 })
+  await page.mouse.up()
+  await expect.poll(() => viewport.getAttribute('style')).not.toBe(before)
+  await expect(panel(page).getByRole('heading', { name: '機器 PC' })).toBeVisible()
+  await expect(planBox(page, '実物: PC')).toHaveClass(/selected/)
 })
 
 test('帯の部屋のメニュー：開くと部屋のリンクが並び、押すとその部屋へ移る。Esc と外を押すと閉じる。部屋が多ければ一覧の中で巻く', async ({ page, signIn }) => {
