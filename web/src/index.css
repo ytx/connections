@@ -1255,38 +1255,6 @@ input[type='checkbox'] {
   margin-top: 0;
 }
 
-/* いまの部屋の名前と大きさ、操作のボタン */
-.room-head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.room-head h2 {
-  margin: 0;
-  font-size: 1.15rem;
-  overflow-wrap: anywhere;
-}
-
-.room-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.room-add {
-  margin-top: 0.75rem;
-}
-
-.room-panel {
-  margin-top: 0.75rem;
-  padding: 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-}
-
 /* 部屋のフォーム。名前は広く、幅と奥行きは狭く並べる。狭いときは、名前を 1 行に、幅と奥行きを次の行に並べる */
 .room-form-fields {
   display: flex;
@@ -2143,6 +2111,24 @@ input[type='checkbox'] {
   flex: none;
   width: 1.25rem;
   height: 1.25rem;
+}
+
+/* 一覧の最後の区切り線と、「結線図を管理…」などのボタン（見た目は、項目のリンクにそろえる） */
+.pick-menu-separator {
+  margin: 0.25rem 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.pick-menu-popup .pick-menu-footer {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  width: 100%;
+  padding: 0 0.5rem;
+  overflow-wrap: anywhere;
+  text-align: left;
+  border-color: transparent;
 }
 
 .pick-menu-popup a[aria-current='page'],

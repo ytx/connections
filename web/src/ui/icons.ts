@@ -14,7 +14,6 @@ export {
   Map as IconPlan,
   MousePointer2 as IconSelect,
   List as IconList,
-  Wrench as IconManage,
   PanelLeftClose as IconCollapse,
   PanelLeftOpen as IconExpand,
   Search as IconSearch,

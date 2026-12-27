@@ -4,7 +4,7 @@ import { OPEN_TAB } from '../../app/lastOpened'
 import { isSheet, useSheet } from './media'
 
 // 左のパネルのタブ。並びと中身は、図の画面（結線図、配置図）が決める
-export type PanelTabId = 'selection' | 'list' | 'add' | 'manage'
+export type PanelTabId = 'selection' | 'list' | 'add'
 export type PanelTab = { id: PanelTabId; label: string; content: ReactNode }
 
 // たたんだ状態を覚えるキー。値は open か closed（設計書 5.12）

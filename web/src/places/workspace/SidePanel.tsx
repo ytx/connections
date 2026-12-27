@@ -1,7 +1,7 @@
 import { Activity, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import IconButton from '../../ui/IconButton'
-import { IconAdd, IconClose, IconCollapse, IconExpand, IconList, IconManage, IconSelect, type IconType } from '../../ui/icons'
+import { IconAdd, IconClose, IconCollapse, IconExpand, IconList, IconSelect, type IconType } from '../../ui/icons'
 import { useSheet } from './media'
 import type { PanelTab, PanelTabId } from './usePanel'
 
@@ -17,7 +17,7 @@ type Props = {
 }
 
 // タブのアイコン（どの幅でも、アイコンと文字。狭い幅は下の帯で、アイコンの下に小さな文字。広い幅は横に並べる）
-const TAB_ICONS: Record<PanelTabId, IconType> = { selection: IconSelect, list: IconList, add: IconAdd, manage: IconManage }
+const TAB_ICONS: Record<PanelTabId, IconType> = { selection: IconSelect, list: IconList, add: IconAdd }
 
 // 左のパネル（幅 768 px 未満では、下の帯の上に、下から出る形）。タブの並び、選ばれたタブの中身、たたむボタン。
 // タブの並びは 1 組だけ：広い幅ではパネルの上の端に、狭い幅では下の帯（tabSlot）へ描く。

@@ -1,7 +1,8 @@
 import { createContext, lazy, Suspense, useContext, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, Outlet } from 'react-router'
+import { Link, Outlet, useLocation } from 'react-router'
 import DefinitionModals from '../definitions/DefinitionModals'
+import { placeViewOf } from '../places/placeView'
 import AvatarMenu from './AvatarMenu'
 import LoadBoundary from './LoadBoundary'
 import Logo from './Logo'
@@ -10,6 +11,7 @@ import { useModal } from './useModal'
 // モーダルの中身は、開いたときに読み込む（最初に読み込む JavaScript を小さくする）
 const SettingsModal = lazy(() => import('./SettingsModal'))
 const PlacesModal = lazy(() => import('../places/PlacesModal'))
+const ManageModal = lazy(() => import('../places/ManageModal'))
 
 // 帯の真ん中（ロゴとアバターの間）の置き場。ページ（図の画面の TopBar）が、
 // BarPortal で中身を差し込む。undefined は「枠の外」（部品のテスト）、null は「置き場がまだ描かれていない」
@@ -23,9 +25,22 @@ export function BarPortal({ children }: { children: ReactNode }) {
   return createPortal(children, slot)
 }
 
-// ?m= のモーダル（設定、場所、定義）。1 度に 1 つだけ描く
+// ?m= のモーダル（設定、場所、結線図・部屋の管理、定義）。1 度に 1 つだけ描く。
+// 管理は、図のページ（/places/{id}…）にいるときだけ（いま見ているほうの図・部屋を扱う）
 function Modals() {
   const { current } = useModal()
+  const { pathname } = useLocation()
+  if (current?.kind === 'manage') {
+    const target = placeViewOf(pathname)
+    if (target === null) return null
+    return (
+      <LoadBoundary key="manage" message="管理の画面を表示できませんでした">
+        <Suspense fallback={null}>
+          <ManageModal key={`${target.placeId}-${target.view}`} placeId={target.placeId} view={target.view} currentId={target.id} />
+        </Suspense>
+      </LoadBoundary>
+    )
+  }
   if (current?.kind === 'settings') {
     return (
       <LoadBoundary key="settings" message="設定を表示できませんでした">

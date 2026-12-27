@@ -25,6 +25,9 @@ type Props = {
   className?: string
   // ボタンの説明（title。いまの名前を見せないときに）
   title?: string
+  // 一覧の最後に、区切り線と、ボタン 1 つ（「結線図を管理…」など）。押すと、メニューを閉じてから onSelect。
+  // 項目が 0 個のときは、区切り線を出さず、このボタンだけ
+  footer?: { text: string; onSelect: () => void }
 }
 
 // 帯の、いま見ているものの中身を選ぶメニュー（結線図の図、配置図の部屋）と、種類で絞るメニュー。
@@ -32,7 +35,8 @@ type Props = {
 // リンクなので、選べば移る。移ったら閉じる。開閉はアバターのメニューと同じ（MenuButton）
 // ボタンの名前は「label：いまの値」（aria-label が見える文を上書きするので、読み上げで、開かなくても、いまの値が分かるように）。
 // いまの値が label と同じ（無い部屋を開いている、など）ときは label だけ
-export default function PickMenu({ label, current, currentText, items, currentKind = 'page', replace = false, active = false, prefix, className, title }: Props) {
+// footer のボタンは、リンクの項目と同じく、矢印キーと Tab で移れる（MenuButton が、欄の中のリンクとボタンを並べる）
+export default function PickMenu({ label, current, currentText, items, currentKind = 'page', replace = false, active = false, prefix, className, title, footer }: Props) {
   const value = currentText ?? (typeof current === 'string' ? current : '')
   const name = value === '' || value === label ? label : `${label}：${value}`
   return (
@@ -53,17 +57,38 @@ export default function PickMenu({ label, current, currentText, items, currentKi
       }
     >
       {(close) => (
-        <ul aria-label={label}>
-          {items.map((item) => (
-            <li key={item.key}>
-              <Link to={item.to} replace={replace} aria-current={item.current ? currentKind : undefined} onClick={close}>
-                {/* いまの項目の印（色と太字だけでなく、形でも。アバターのメニューの配色と同じ ✓）。ほかの項目は、同じ幅の空き */}
-                {item.current ? <IconCheck aria-hidden="true" focusable="false" /> : <span className="pick-menu-icon" aria-hidden="true" />}
-                <span>{item.text}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <>
+          {items.length > 0 && (
+            <ul aria-label={label}>
+              {items.map((item) => (
+                <li key={item.key}>
+                  <Link to={item.to} replace={replace} aria-current={item.current ? currentKind : undefined} onClick={close}>
+                    {/* いまの項目の印（色と太字だけでなく、形でも。アバターのメニューの配色と同じ ✓）。ほかの項目は、同じ幅の空き */}
+                    {item.current ? <IconCheck aria-hidden="true" focusable="false" /> : <span className="pick-menu-icon" aria-hidden="true" />}
+                    <span>{item.text}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {footer && (
+            <>
+              {items.length > 0 && <hr className="pick-menu-separator" />}
+              <button
+                type="button"
+                className="pick-menu-footer"
+                onClick={() => {
+                  close()
+                  footer.onSelect()
+                }}
+              >
+                {/* 項目と同じ位置に文字をそろえる空き */}
+                <span className="pick-menu-icon" aria-hidden="true" />
+                <span>{footer.text}</span>
+              </button>
+            </>
+          )}
+        </>
       )}
     </MenuButton>
   )

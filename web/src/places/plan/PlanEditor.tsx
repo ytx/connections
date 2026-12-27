@@ -7,7 +7,6 @@ import Workspace from '../workspace/Workspace'
 import Plan, { type PlanSelection } from './Plan'
 import PlanAddTab from './PlanAddTab'
 import PlanListTab from './PlanListTab'
-import PlanManageTab from './PlanManageTab'
 import type { Plan as PlanData } from './planModel'
 import PlanSelectionTab from './PlanSelectionTab'
 import { usePlanActions } from './usePlanActions'
@@ -87,7 +86,6 @@ export default function PlanEditor({ graph, plan, panel, notice }: Props) {
     },
     { id: 'list', label: '一覧', content: <PlanListTab plan={plan} onSelect={selected.choose} /> },
     { id: 'add', label: '足す', content: <PlanAddTab placeId={placeId} plan={plan} candidates={plan.unplaced} actions={actions} /> },
-    { id: 'manage', label: '管理', content: <PlanManageTab placeId={placeId} rooms={graph.rooms} room={plan.room} onGone={actions.recheck} /> },
   ]
 
   return (

@@ -27,7 +27,7 @@ type Props = {
 // 図の画面の、帯の道具（設計書 5.14）。枠（AppShell）の帯の真ん中に差し込む（BarPortal）。
 // 左から、場所の名前（見出し。押すと場所のモーダル）、右へ寄せて、「結線図」「配置図」の切り替え
 // （いま見ているほうに aria-current="page"。それぞれの入口へ。入口は、最初の図・部屋へ移る）、いま見ているほうの中身を選ぶメニュー
-// （結線図では図、配置図では部屋。1 つも無ければ出さない。1 つでも出す）、種類で絞るメニュー。帯の右の端（アバター）は枠が描く。
+// （結線図では図、配置図では部屋。最後に「結線図を管理…」「部屋を管理…」。1 つも無くても出す）、種類で絞るメニュー。帯の右の端（アバター）は枠が描く。
 // 場所の中のリンクは、いまの絞り方（?only=）を引き継ぐ（usePlacePaths）。幅の狭い画面では、場所の名前を短く切る
 // 幅 768 px 未満（設計書 5.14）では、帯を上と下に分ける：上の帯には、場所の名前と絞り込みだけ。図・部屋のメニューは、その下の 1 行
 // （.app-bar-subrow。見た目は帯の下に、幅いっぱい）。「結線図」「配置図」の切り替えは、下の帯（BottomBar）へ移るので、ここには出さない
@@ -37,20 +37,23 @@ export default function TopBar({ placeId, placeName, current, rooms = [], roomId
   const paths = usePlacePaths()
   const { open } = useModal()
   const sheet = useSheet()
+  // 図・部屋のメニュー。1 つも無いときも出す（項目は、最後の「…を管理…」だけ）。管理は、モーダル（?m=manage）
   const pick =
-    current === 'diagram' && diagrams.length > 0 ? (
+    current === 'diagram' ? (
       <PickMenu
         label="結線図を選ぶ"
         current={diagram?.name ?? '結線図を選ぶ'}
         items={diagrams.map((d) => ({ key: d.id, text: d.name, to: paths.diagram(placeId, d.id), current: d.id === diagramId }))}
+        footer={{ text: '結線図を管理…', onSelect: () => open({ kind: 'manage' }) }}
       />
-    ) : current === 'plan' && rooms.length > 0 ? (
+    ) : (
       <PickMenu
         label="部屋を選ぶ"
         current={room?.name ?? '部屋を選ぶ'}
         items={rooms.map((r) => ({ key: r.id, text: r.name, to: paths.plan(placeId, r.id), current: r.id === roomId }))}
+        footer={{ text: '部屋を管理…', onSelect: () => open({ kind: 'manage' }) }}
       />
-    ) : null
+    )
   return (
     <BarPortal>
       <nav className="app-bar-nav app-bar-nav-place" aria-label="場所">
@@ -76,7 +79,7 @@ export default function TopBar({ placeId, placeName, current, rooms = [], roomId
           )}
           <FilterMenu />
         </span>
-        {sheet && pick && <div className="app-bar-subrow">{pick}</div>}
+        {sheet && <div className="app-bar-subrow">{pick}</div>}
       </nav>
     </BarPortal>
   )

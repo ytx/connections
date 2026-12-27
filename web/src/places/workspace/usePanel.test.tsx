@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { OPEN_TAB } from '../../app/lastOpened'
-import { usePanel } from './usePanel'
+import { usePanel, type PanelTabId } from './usePanel'
 
 // 履歴の state（古い URL から送られたときの、開くタブの印）を持たせて描く
 const at =
@@ -24,6 +24,14 @@ function stubWidth(narrow: boolean) {
 describe('usePanel', () => {
   beforeEach(() => localStorage.clear())
   afterEach(() => localStorage.clear())
+
+  test('タブは 3 つ（「選択」「一覧」「足す」）。「管理」のタブは無い（モーダルへ移した）', () => {
+    const ids: PanelTabId[] = ['selection', 'list', 'add']
+    // @ts-expect-error 「管理」のタブは無い
+    const manage: PanelTabId = 'manage'
+    expect(ids).toHaveLength(3)
+    expect(ids).not.toContain(manage)
+  })
 
   test('はじめは開いていて、タブは「選択」', () => {
     const { result } = renderHook(() => usePanel(), { wrapper })

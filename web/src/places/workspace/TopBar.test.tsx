@@ -114,7 +114,7 @@ describe('TopBar', () => {
     expectUniqueNames(screen.getByRole('list', { name: '部屋を選ぶ' }))
   })
 
-  test('部屋のメニュー：矢印キーで項目を移る。Esc で閉じてボタンへ戻る。外を押すと閉じる', async () => {
+  test('部屋のメニュー：矢印キーで項目を移る（最後の「部屋を管理…」も含む）。Esc で閉じてボタンへ戻る。外を押すと閉じる', async () => {
     const r = renderBar({ current: 'plan', roomId: 4, route: '/places/3/plan/4' })
     const button = screen.getByRole('button', { name: /^部屋を選ぶ/ })
     button.focus()
@@ -124,8 +124,17 @@ describe('TopBar', () => {
     await r.user.keyboard('{ArrowDown}')
     expect(screen.getByRole('link', { name: '居間' })).toHaveFocus()
     await r.user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('button', { name: '部屋を管理…' })).toHaveFocus()
+    await r.user.keyboard('{ArrowDown}')
     expect(screen.getByRole('link', { name: '書斎' })).toHaveFocus()
     await r.user.keyboard('{ArrowUp}')
+    expect(screen.getByRole('button', { name: '部屋を管理…' })).toHaveFocus()
+    await r.user.keyboard('{ArrowUp}')
+    expect(screen.getByRole('link', { name: '居間' })).toHaveFocus()
+    // Tab でも、ほかの項目と同じに、「部屋を管理…」へ進む
+    await r.user.tab()
+    expect(screen.getByRole('button', { name: '部屋を管理…' })).toHaveFocus()
+    await r.user.tab({ shift: true })
     expect(screen.getByRole('link', { name: '居間' })).toHaveFocus()
     await r.user.keyboard('{Escape}')
     expect(screen.queryByRole('list', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
@@ -144,10 +153,44 @@ describe('TopBar', () => {
     expect(screen.getByRole('button', { name: /^部屋を選ぶ/ })).toHaveTextContent('部屋を選ぶ')
   })
 
-  test('部屋が 1 つも無いとき（配置図の入口）は、メニューを出さない', () => {
-    renderBar({ current: 'plan', rooms: [], route: '/places/3/plan' })
-    expect(screen.getByRole('link', { name: '配置図' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.queryByRole('button', { name: /^部屋を選ぶ/ })).not.toBeInTheDocument()
+  test('部屋のメニューの最後に、区切り線と「部屋を管理…」（ボタン）。押すと、メニューを閉じて ?m=manage（?only= は残る）', async () => {
+    const r = renderBar({ current: 'plan', roomId: 4, route: '/places/3/plan/4?only=usb' })
+    await r.user.click(screen.getByRole('button', { name: /^部屋を選ぶ/ }))
+    const popup = screen.getByRole('list', { name: '部屋を選ぶ' }).parentElement!
+    const manage = within(popup).getByRole('button', { name: '部屋を管理…' })
+    expect(within(popup).getByRole('separator')).toBeInTheDocument()
+    // 区切り線と管理は、項目の一覧の後
+    expect(screen.getByRole('list', { name: '部屋を選ぶ' }).compareDocumentPosition(manage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(screen.getByRole('list', { name: '部屋を選ぶ' })).queryByRole('button')).not.toBeInTheDocument()
+    await r.user.click(manage)
+    expect(r.path()).toBe('/places/3/plan/4?only=usb&m=manage')
+    expect(screen.queryByRole('list', { name: '部屋を選ぶ' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^部屋を選ぶ/ })).toHaveFocus()
+  })
+
+  test('結線図のメニューの最後は「結線図を管理…」。押すと ?m=manage', async () => {
+    const r = renderBar({ diagrams: [{ id: 7, name: '全体' }], diagramId: 7, route: '/places/3/diagrams/7' })
+    await r.user.click(screen.getByRole('button', { name: /^結線図を選ぶ/ }))
+    expect(within(screen.getByRole('list', { name: '結線図を選ぶ' })).getAllByRole('link').map((l) => l.textContent)).toEqual(['全体'])
+    await r.user.click(screen.getByRole('button', { name: '結線図を管理…' }))
+    expect(r.path()).toBe('/places/3/diagrams/7?m=manage')
+  })
+
+  test.each([
+    ['plan', '部屋を選ぶ', '部屋を管理…', '/places/3/plan'],
+    ['diagram', '結線図を選ぶ', '結線図を管理…', '/places/3'],
+  ] as const)('%s：1 つも無いとき（入口）も、メニューを出す。ボタンは「%s」、項目は「管理…」だけ（区切り線は無い）', async (current, label, manage, route) => {
+    const r = renderBar({ current, rooms: [], diagrams: [], route })
+    expect(screen.getByRole('link', { name: current === 'plan' ? '配置図' : '結線図' })).toHaveAttribute('aria-current', 'page')
+    const button = screen.getByRole('button', { name: label })
+    expect(button).toHaveTextContent(label)
+    await r.user.click(button)
+    const popup = document.getElementById(button.getAttribute('aria-controls')!)!
+    expect(within(popup).queryByRole('link')).not.toBeInTheDocument()
+    expect(within(popup).queryByRole('separator')).not.toBeInTheDocument()
+    expect(within(popup).getAllByRole('button').map((b) => b.textContent)).toEqual([manage])
+    await r.user.click(within(popup).getByRole('button', { name: manage }))
+    expect(r.path()).toBe(`${route}?m=manage`)
   })
 
   test('「種類で絞る」：ボタンは、いまの絞り方（「すべて」）。開くと、いまの URL に ?only= を付けたリンクが並ぶ（いまの項目に aria-current="true"）', async () => {

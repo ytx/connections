@@ -8,7 +8,7 @@ import { idFromParam } from '../../definitions/api'
 import { getGraph, placeKeys } from '../api'
 import { GraphLoadFailed, PlaceNotFound } from '../PlaceStatus'
 import type { Graph } from '../types'
-import FrameOnly from '../workspace/FrameOnly'
+import FrameOnly, { EmptyFrame } from '../workspace/FrameOnly'
 import type { Panel } from '../workspace/usePanel'
 import { usePanel } from '../workspace/usePanel'
 import { useNotice } from '../workspace/useNotice'
@@ -16,17 +16,14 @@ import { useOnly } from '../families'
 import { usePlacePaths } from '../placePaths'
 import PlanEditor from './PlanEditor'
 import { toPlan } from './planModel'
-import PlanManageTab from './PlanManageTab'
 
-// 部屋の配置図が出せないとき（部屋が無い入口、無い部屋、内容が壊れている）の骨組み（結線図と共通の FrameOnly）。
-// 左のパネルは「管理」のタブだけ（部屋を作る）
+// 部屋の配置図が出せないとき（部屋が無い入口、無い部屋、内容が壊れている）の骨組み（結線図と共通の FrameOnly。左のパネルは無い）
 function PlanFrameOnly({ graph, panel, notice, children }: { graph: Graph; panel: Panel; notice: ReactNode; children: ReactNode }) {
   return (
     <FrameOnly
       graph={graph}
       current="plan"
       panel={panel}
-      manage={<PlanManageTab placeId={graph.place.id} rooms={graph.rooms} />}
       notice={notice}
       noticeLabel="配置図の知らせ"
     >
@@ -59,7 +56,7 @@ function RoomPlan({ graph, roomId, panel, notice }: { graph: Graph; roomId: numb
 
 // 場所の配置図（/places/:id/plan と /places/:id/plan/:roomId）。図の画面の骨組み（Workspace）に載せる。
 // 内容は、結線図と同じ graph の問い合わせから取る（結線図で変えたことが、そのまま見える）。
-// :roomId が無ければ、最初の部屋へ移る。部屋が無ければ、図の枠に「部屋がありません」と出し、「管理」のタブを開く。
+// :roomId が無ければ、最初の部屋へ移る。部屋が無ければ、図の枠に「まだありません」と、管理のモーダルを開く「部屋を作る」。
 // 左のパネルの開閉とタブは、ここで持つ（部屋を切り替えても、開いているタブは変えない）。
 // 読み込み中、見つからない、読めない、のときは、骨組みを使わない（枠の帯の道具は出ない。ロゴとアバターは出る）。
 // このページは、経路の側（routes.tsx）で、開いたときに読み込む
@@ -90,9 +87,9 @@ export default function PlanPage() {
 
   const { rooms } = graph.data
   // 入口から最初の部屋へ移るときは、移ってきた理由の文（履歴の state）も渡す
-  // 開いていたモーダル（?m=）は、移った先にも付ける
+  // 開いていたモーダル（?m=）は、移った先にも付ける（管理のモーダルは除く。carryModal の leaveManage）
   if (params.roomId === undefined && rooms.length > 0) {
-    return <Navigate to={carryModal(paths.plan(id, rooms[0].id), location.search)} replace state={notice.forward} />
+    return <Navigate to={carryModal(paths.plan(id, rooms[0].id), location.search, { leaveManage: true })} replace state={notice.forward} />
   }
 
   const room = roomId === null ? undefined : rooms.find((r) => r.id === roomId)
@@ -110,7 +107,7 @@ export default function PlanPage() {
   return (
     <PlanFrameOnly graph={graph.data} panel={panel} notice={noticeNode}>
       {params.roomId === undefined ? (
-        <p className="empty">部屋がありません</p>
+        <EmptyFrame createLabel="部屋を作る" />
       ) : (
         <section>
           <h2>部屋が見つかりません</h2>

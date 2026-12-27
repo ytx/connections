@@ -56,7 +56,6 @@ function Harness({ current = 'diagram' }: { current?: 'diagram' | 'plan' }) {
           { id: 'selection', label: '選択', content: <p>選択の中身</p> },
           { id: 'list', label: '一覧', content: <p>一覧の中身</p> },
           { id: 'add', label: '足す', content: <Field label="足すの欄" /> },
-          { id: 'manage', label: '管理', content: <p>管理の中身</p> },
         ]}
         tab={panel.tab}
         onTab={panel.setTab}
@@ -98,7 +97,7 @@ describe('下の帯（幅 768 px 未満）', () => {
     const panel = screen.getByRole('complementary', { name: 'パネル' })
     expect(within(panel).queryByRole('tab')).not.toBeInTheDocument()
     expect(screen.getAllByRole('tablist')).toHaveLength(1)
-    expect(within(tablist()).getAllByRole('tab').map((t) => t.textContent)).toEqual(['選択', '一覧', '足す', '管理'])
+    expect(within(tablist()).getAllByRole('tab').map((t) => t.textContent)).toEqual(['選択', '一覧', '足す'])
     // 切り替えのリンクは tablist の外。並びは、切り替え → 区切り → タブ
     expect(within(tablist()).queryByRole('link')).not.toBeInTheDocument()
     const separator = bottomBar().querySelector('.bottom-bar-separator') as HTMLElement
@@ -171,12 +170,12 @@ describe('下の帯（幅 768 px 未満）', () => {
     expect(tab('一覧')).toHaveFocus()
     expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
     await r.user.keyboard('{ArrowLeft}{ArrowLeft}')
-    expect(tab('管理')).toHaveFocus()
+    expect(tab('足す')).toHaveFocus()
     await r.user.keyboard('{Home}')
     expect(tab('選択')).toHaveFocus()
     await r.user.keyboard('{End}')
-    expect(tab('管理')).toHaveFocus()
-    expect(tab('管理')).toHaveAttribute('tabindex', '0')
+    expect(tab('足す')).toHaveFocus()
+    expect(tab('足す')).toHaveAttribute('tabindex', '0')
     expect(tab('選択')).toHaveAttribute('tabindex', '-1')
   })
 

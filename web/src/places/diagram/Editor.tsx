@@ -10,7 +10,6 @@ import Workspace from '../workspace/Workspace'
 import Diagram, { type DiagramView } from './Diagram'
 import DiagramAddTab from './DiagramAddTab'
 import DiagramListTab from './DiagramListTab'
-import DiagramManageTab from './DiagramManageTab'
 import DiagramSelectionTab from './DiagramSelectionTab'
 import type { Notice } from './notices'
 import { offDiagram, type Box, type Line, type Move, type Selection, type Stub } from './model'
@@ -167,11 +166,6 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
       id: 'add',
       label: '足す',
       content: <DiagramAddTab graph={graph} off={off} actions={actions} position={position} positions={positions} />,
-    },
-    {
-      id: 'manage',
-      label: '管理',
-      content: <DiagramManageTab placeId={graph.place.id} diagrams={graph.diagrams} diagram={diagram} onGone={recheck} />,
     },
   ]
 

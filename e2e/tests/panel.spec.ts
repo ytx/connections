@@ -265,7 +265,7 @@ test('狭い画面：パネルは、下の帯の上に、下から出る。閉�
   near((await rect(diagram(page))).y + (await rect(diagram(page))).height, bb.y, '広がった枠の下の端は、下の帯の上の端')
 })
 
-test('幅 360：下の帯の 6 つ（結線図、配置図、選択、一覧、足す、管理）が 1 行に収まり、どれも 44 px 以上。文字は切れない', async ({ page, signIn }, testInfo) => {
+test('幅 360：下の帯の 5 つ（結線図、配置図、選択、一覧、足す）が 1 行に収まり、どれも 44 px 以上。文字は切れない', async ({ page, signIn }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', '下の帯だけ')
   await page.setViewportSize({ width: 360, height: 740 })
   await signIn(page)
@@ -275,7 +275,9 @@ test('幅 360：下の帯の 6 つ（結線図、配置図、選択、一覧、�
   await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
   await page.goto(`/places/${placeId}/diagrams/${whole}`)
   await waitFitted(diagram(page))
-  const items = [viewLink(page, '結線図'), viewLink(page, '配置図'), ...['選択', '一覧', '足す', '管理'].map((n) => panelTab(page, n))]
+  const items = [viewLink(page, '結線図'), viewLink(page, '配置図'), ...['選択', '一覧', '足す'].map((n) => panelTab(page, n))]
+  // 「管理」のタブは無い（帯のメニューから、モーダルで開く）
+  await expect(panelTab(page, '管理')).toHaveCount(0)
   const bb = await rect(bottomBar(page))
   // 帯は横に流れない
   expect(await bottomBar(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)

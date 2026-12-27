@@ -10,7 +10,7 @@ import { detailOf } from '../test/definitions'
 const user = { id: 1, email: 'user@example.com', name: '利用者', picture_url: null }
 const signedIn: Me = { user, google_client_id: '', dev_login: false }
 const signedOut: Me = { user: null, google_client_id: '', dev_login: false }
-// 結線図が 1 枚も無い場所（図を描かずに、枠と「結線図がありません」だけが出る）
+// 結線図が 1 枚も無い場所（図を描かずに、枠と「まだありません」だけが出る）
 const emptyGraph = {
   place: { id: 1, name: '自宅' },
   definitions: [],
@@ -56,6 +56,22 @@ describe('App', () => {
     expect(r.path()).toBe('/definitions/5')
   })
 
+  test('図のページの ?m=manage は、枠が、結線図の管理のモーダルを開く（配置図のページでは、部屋の管理）', async () => {
+    stubApi({
+      'GET /api/me': () => json(signedIn),
+      'GET /api/places/1/graph': () => json(emptyGraph),
+    })
+    const r = renderWithProviders(<App />, { route: '/places/1?m=manage' })
+    expect(await screen.findByRole('dialog', { name: '結線図を管理' })).toBeInTheDocument()
+    expect(await within(screen.getByRole('dialog')).findByText('まだありません')).toBeInTheDocument()
+    await r.user.click(screen.getByRole('button', { name: '閉じる' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(r.path()).toBe('/places/1')
+    r.unmount()
+    renderWithProviders(<App />, { route: '/places/1/plan?m=manage' })
+    expect(await screen.findByRole('dialog', { name: '部屋を管理' })).toBeInTheDocument()
+  })
+
   test('起動したら「確認中…」。ログインしていれば / は、最後に開いていた図（覚えていなければ、いちばん新しい場所の結線図）へ移る。枠に、ロゴとアバター', async () => {
     stubApi({
       'GET /api/me': () => json(signedIn),
@@ -64,7 +80,7 @@ describe('App', () => {
     })
     const r = renderWithProviders(<App />, { route: '/' })
     expect(screen.getByText('確認中…')).toBeInTheDocument()
-    expect(await screen.findByText('結線図がありません')).toBeInTheDocument()
+    expect(await screen.findByText('まだありません')).toBeInTheDocument()
     expect(r.path()).toBe('/places/1')
     const banner = screen.getByRole('banner')
     expect(within(banner).getByRole('link', { name: 'Connections（図へ戻る）' })).toHaveAttribute('href', '/')

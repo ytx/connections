@@ -11,6 +11,7 @@ describe('parseModal', () => {
     ['def:12', { kind: 'def', id: 12 }],
     ['def-edit:3', { kind: 'def-edit', id: 3 }],
     ['def-merge:45', { kind: 'def-merge', id: 45 }],
+    ['manage', { kind: 'manage' }],
   ])('%s を読む', (value, state) => {
     expect(parseModal(value)).toEqual(state)
     expect(formatModal(state)).toBe(value)
@@ -32,6 +33,8 @@ describe('parseModal', () => {
     'def:99999999999999999999',
     'settings:1',
     'def-new:1',
+    'manage:1',
+    'Manage',
     'Settings',
   ])('%s は知らない値（null）', (value) => {
     expect(parseModal(value)).toBeNull()
@@ -69,6 +72,12 @@ describe('carryModal', () => {
     expect(carryModal('/places/1', '?m=nothing')).toBe('/places/1')
   })
 
+  test('leaveManage なら、管理のモーダル（manage）は運ばない。ほかのモーダルは運ぶ', () => {
+    expect(carryModal('/places/1/diagrams/2', '?m=manage', { leaveManage: true })).toBe('/places/1/diagrams/2')
+    expect(carryModal('/places/1/diagrams/2', '?m=manage')).toBe('/places/1/diagrams/2?m=manage')
+    expect(carryModal('/places/1/diagrams/2', '?m=places', { leaveManage: true })).toBe('/places/1/diagrams/2?m=places')
+  })
+
   test('行き先の # は残す', () => {
     expect(carryModal('/places/1#x', '?m=settings')).toBe('/places/1?m=settings#x')
     expect(carryModal('/places/1?only=usb#x', '?m=places')).toBe('/places/1?only=usb&m=places#x')
@@ -97,6 +106,16 @@ describe('useModal', () => {
     expect(p.path).toBe('/places/1?only=usb')
     act(() => void p.navigate(-1))
     expect(p.path).toBe('/before')
+  })
+
+  test('open({kind:manage}) で ?m=manage。?m=manage を読むと { kind: manage }（?only= は残る）', () => {
+    const p = setup(['/places/1/diagrams/2?only=usb'])
+    act(() => p.modal.open({ kind: 'manage' }))
+    expect(p.path).toBe('/places/1/diagrams/2?only=usb&m=manage')
+    expect(p.modal.current).toEqual({ kind: 'manage' })
+    const q = setup(['/places/1/plan/4?m=manage'])
+    expect(q.modal.current).toEqual({ kind: 'manage' })
+    expect(q.path).toBe('/places/1/plan/4?m=manage')
   })
 
   test('?m= が無ければ null', () => {

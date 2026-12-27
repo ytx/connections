@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
-// 図のページの上に開くモーダル（設計書 5.14）。開閉は URL の ?m= に持つ
+// 図のページの上に開くモーダル（設計書 5.14）。開閉は URL の ?m= に持つ。
+// manage は、いま見ているほう（結線図か配置図）の、図・部屋の管理（作る、名前を変える、消す）
 export type ModalState =
   | { kind: 'places' }
   | { kind: 'settings' }
+  | { kind: 'manage' }
   | { kind: 'def-new' }
   | { kind: 'def'; id: number }
   | { kind: 'def-edit'; id: number }
@@ -20,7 +22,7 @@ const OPENED = 'cxModal'
 
 // ?m= の値を読む。知らない値・読めない値は null（id は正の整数だけ。先頭の 0、指数、小数は読まない）
 export function parseModal(value: string | null): ModalState | null {
-  if (value === 'places' || value === 'settings' || value === 'def-new') return { kind: value }
+  if (value === 'places' || value === 'settings' || value === 'manage' || value === 'def-new') return { kind: value }
   const m = /^(def|def-edit|def-merge):([1-9][0-9]*)$/.exec(value ?? '')
   if (!m) return null
   const id = Number(m[2])
@@ -63,11 +65,13 @@ export function withoutModal(where: Where): string {
 }
 
 // to（パスと検索の値と #）に、search の ?m= を付けて返す（読める値のときだけ。to に ?m= があれば、そちらを残す）。
-// 最後の図へ送るとき（Landing）と、図の入口から最初の図へ移るときに、開いていたモーダルを落とさないために使う
-export function carryModal(to: string, search: string): string {
+// 最後の図へ送るとき（Landing）と、図の入口から最初の図へ移るときに、開いていたモーダルを落とさないために使う。
+// leaveManage なら、管理のモーダル（manage）は運ばない（図の入口から最初の図へ移るとき：管理のモーダルで作った後の
+// 「閉じて、作った図へ移る」と、graph が先に直って起きる入口の移動が競うと、閉じたはずのモーダルが、移った先で開き直るため）
+export function carryModal(to: string, search: string, { leaveManage = false }: { leaveManage?: boolean } = {}): string {
   const from = new URLSearchParams(search)
   const m = parseModal(from.get(PARAM))
-  if (!m) return to
+  if (!m || (leaveManage && m.kind === 'manage')) return to
   const sharp = to.indexOf('#')
   const hash = sharp === -1 ? '' : to.slice(sharp)
   const rest = sharp === -1 ? to : to.slice(0, sharp)

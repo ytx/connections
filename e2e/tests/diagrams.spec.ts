@@ -17,7 +17,7 @@ import {
   positionOn,
   type DefinitionOver,
 } from './fixtures'
-import { barMenu, box, boxes, centerIn, closeSheet, diagram, dragIn, freePort, line, lines, makeDirect, openTab, pickFromBar, sidePanel, takenPort, waitFitted } from './flow'
+import { barMenu, box, boxes, centerIn, closeSheet, diagram, dragIn, freePort, line, lines, makeDirect, manageDialog, manageRow, openManage, openTab, pickFromBar, sidePanel, takenPort, waitFitted } from './flow'
 
 // 1 つの場所に、結線図を何枚でも（設計書 5.6）。図を選ぶ・作る・名前を変える・消す、載せる・外す、相手がこの図に無い線の印
 
@@ -161,11 +161,11 @@ test('「この図から外す」は、実物を消さない。外した実物�
   const g = await getGraph(page, placeId)
   expect(g.diagram_items.filter((r) => r.diagram_id === desk)).toHaveLength(3)
 
-  // 「管理」で作ったばかりの空の図に、部屋（書斎）の実物をまとめて載せる → 3 台と線 2 本
-  await openTab(page, '管理')
-  await sidePanel(page).getByRole('button', { name: '結線図を足す' }).click()
-  await sidePanel(page).getByRole('textbox', { name: '結線図の名前' }).fill('書斎の図')
-  await sidePanel(page).getByRole('button', { name: '結線図を作る' }).click()
+  // 管理のモーダルで作ったばかりの空の図に、部屋（書斎）の実物をまとめて載せる → 3 台と線 2 本
+  const created = await openManage(page, 'diagram')
+  await created.getByRole('region', { name: '新しい結線図' }).getByRole('textbox', { name: '結線図の名前' }).fill('書斎の図')
+  await created.getByRole('button', { name: '結線図を作る' }).click()
+  await expect(created).toHaveCount(0)
   await expect(menuButton(page)).toHaveText(/書斎の図/)
   await expect(boxes(page)).toHaveCount(0)
   await openTab(page, '足す')
@@ -177,48 +177,58 @@ test('「この図から外す」は、実物を消さない。外した実物�
   expect((await getGraph(page, placeId)).diagram_items.filter((r) => r.diagram_id === fresh.id)).toHaveLength(3)
 })
 
-test('「管理」で結線図を作る、名前を変える、消す。最後の 1 枚を消しても、場所は開ける', async ({ page, signIn }) => {
+test('管理のモーダル（帯のメニューの「結線図を管理…」）で結線図を作る、名前を変える、消す。最後の 1 枚を消しても、場所は開ける', async ({ page, signIn }) => {
   await signIn(page)
   const def = await createDefinition(page, PC)
   const placeId = await createPlace(page, '自宅')
   await addItem(page, placeId, { definition_id: def.id })
   await page.goto(`/places/${placeId}`)
   await expect(boxes(page)).toHaveCount(1)
+  // 左のパネルに「管理」のタブは無い
+  await expect(page.getByRole('tab', { name: '管理' })).toHaveCount(0)
 
-  // 作る → その図へ移る（空の図）
-  await openTab(page, '管理')
-  const manage = sidePanel(page)
-  await expect(manage.getByRole('heading', { name: '全体' })).toBeVisible()
-  await manage.getByRole('button', { name: '結線図を足す' }).click()
-  await manage.getByRole('textbox', { name: '結線図の名前' }).fill('テレビ')
+  // 作る → その図へ移って閉じる（空の図）
+  let manage = await openManage(page, 'diagram')
+  await expect(page).toHaveURL(/[?&]m=manage$/)
+  await expect(manageRow(manage, '全体')).toContainText('いまの結線図')
+  await manage.getByRole('region', { name: '新しい結線図' }).getByRole('textbox', { name: '結線図の名前' }).fill('テレビ')
   await manage.getByRole('button', { name: '結線図を作る' }).click()
+  await expect(manage).toHaveCount(0)
   await expect(menuButton(page)).toHaveText(/テレビ/)
   await expect(page.getByText('この図に載っている実物はありません。「足す」のタブから載せてください')).toBeVisible()
 
-  // 名前を変える
-  await openTab(page, '管理')
-  await manage.getByRole('button', { name: '名前を変える' }).click()
-  await manage.getByRole('textbox', { name: '結線図の名前' }).fill('テレビのまわり')
+  // 名前を変える（鉛筆で、その行が欄に替わる）
+  manage = await openManage(page, 'diagram')
+  await manageRow(manage, 'テレビ').getByRole('button', { name: 'テレビの名前を変える' }).click()
+  await manage.getByRole('listitem').nth(1).getByRole('textbox', { name: '結線図の名前' }).fill('テレビのまわり')
   await manage.getByRole('button', { name: '保存する' }).click()
-  await expect(manage.getByRole('heading', { name: 'テレビのまわり' })).toBeVisible()
+  await expect(manageRow(manage, 'テレビのまわり')).toBeVisible()
   await expect(menuButton(page)).toHaveText(/テレビのまわり/)
 
-  // 消す（実物と結線は消えないと添える）→ 最初の図へ
-  await manage.getByRole('button', { name: '結線図を消す' }).click()
+  // いま見ている図を消す（実物と結線は消えないと添える）→ 最初の図へ。モーダルは開いたまま
+  await manageRow(manage, 'テレビのまわり').getByRole('button', { name: 'テレビのまわりを消す' }).click()
   await expect(manage.getByText('結線図を消しても、実物と結線は消えません（ほかの図と配置図に残ります）')).toBeVisible()
   await manage.getByRole('button', { name: '削除を確定する' }).click()
   await expect(menuButton(page)).toHaveText(/全体/)
-  await expect(boxes(page)).toHaveCount(1)
+  await expect(manage).toBeVisible()
+  await expect(manage.getByRole('listitem')).toHaveCount(1)
 
-  // 最後の 1 枚を消す → 図の無い状態の画面。実物は残る。「管理」から作れる
-  await openTab(page, '管理')
-  await manage.getByRole('button', { name: '結線図を消す' }).click()
+  // 最後の 1 枚を消す → 入口へ移り、開いたまま（「まだありません」）。閉じると、図の無い状態の画面。実物は残る
+  await manageRow(manage, '全体').getByRole('button', { name: '全体を消す' }).click()
   await manage.getByRole('button', { name: '削除を確定する' }).click()
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}\\?m=manage$`))
+  await expect(manage.getByText('まだありません')).toBeVisible()
+  await manage.getByRole('button', { name: '閉じる' }).click()
+  await expect(manage).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}$`))
-  await expect(page.getByText('結線図がありません')).toBeVisible()
-  await expect(menuButton(page)).toHaveCount(0)
-  await expect(manage.getByRole('heading', { name: '結線図を作る' })).toBeVisible()
+  await expect(page.getByText('まだありません')).toBeVisible()
+  // 図が無くても、帯のメニューは出る（項目は「結線図を管理…」だけ）
+  await expect(menuButton(page)).toHaveText(/結線図を選ぶ/)
   expect((await getGraph(page, placeId)).items).toHaveLength(1)
+  // 図の所の「結線図を作る」で、管理のモーダル → 作る
+  await page.getByRole('button', { name: '結線図を作る' }).click()
+  manage = manageDialog(page, 'diagram')
+  await expect(manage).toBeVisible()
   await manage.getByRole('textbox', { name: '結線図の名前' }).fill('新しい図')
   await manage.getByRole('button', { name: '結線図を作る' }).click()
   await expect(menuButton(page)).toHaveText(/新しい図/)
@@ -295,10 +305,12 @@ test('2 枚目の図でつないだ線は「全体」にも出る。2 枚目か�
 
   // 「机」を消す → 最初の図（全体）へ。実物も結線も残る
   await chooseDiagram(page, '机')
-  await openTab(page, '管理')
-  const manage = sidePanel(page)
-  await manage.getByRole('button', { name: '結線図を消す' }).click()
+  const manage = await openManage(page, 'diagram')
+  await manageRow(manage, '机').getByRole('button', { name: '机を消す' }).click()
   await manage.getByRole('button', { name: '削除を確定する' }).click()
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${whole}\\?m=manage$`))
+  await manage.getByRole('button', { name: '閉じる' }).click()
+  await expect(manage).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${whole}$`))
   await expect(boxes(page)).toHaveCount(3)
   await expect(lines(page)).toHaveCount(2)

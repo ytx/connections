@@ -6,7 +6,6 @@ import { codeOf } from '../app/queryClient'
 import { carryModal } from '../app/useModal'
 import { idFromParam } from '../definitions/api'
 import { getGraph, placeKeys } from './api'
-import DiagramManageTab from './diagram/DiagramManageTab'
 import Editor from './diagram/Editor'
 import { narrow, toDiagram, type Move } from './diagram/model'
 import { useOnly } from './families'
@@ -15,7 +14,7 @@ import { GraphLoadFailed, PlaceNotFound } from './PlaceStatus'
 import { usePlacePaths } from './placePaths'
 import type { Graph, GraphDiagram } from './types'
 import { useLayoutSave } from './useLayoutSave'
-import FrameOnly from './workspace/FrameOnly'
+import FrameOnly, { EmptyFrame } from './workspace/FrameOnly'
 import type { Panel } from './workspace/usePanel'
 import { usePanel } from './workspace/usePanel'
 import { useNotice } from './workspace/useNotice'
@@ -87,7 +86,7 @@ function DiagramView({ graph, diagram, panel, onMove, refresh, recheck, notice, 
 }
 
 // 場所の結線図（/places/:id と /places/:id/diagrams/:diagramId）。図の画面の骨組み（Workspace）に載せる。
-// :diagramId が無ければ、最初の図（id の小さい順）へ移る。図が無ければ、図の枠に「結線図がありません」と出し、「管理」のタブを開く。
+// :diagramId が無ければ、最初の図（id の小さい順）へ移る。図が無ければ、図の枠に「まだありません」と、管理のモーダルを開く「結線図を作る」。
 // 箱を動かすと、その図の上の位置を保存する。置く、つなぐ、外す、消す、載せるは Editor。
 // 左のパネルの開閉とタブは、ここで持つ（図を切り替えても、開いているタブは変えない）。
 // 図が別の画面で消されていたときは、どの操作でも、入口へ移って理由の文を出す（useRecheck。配置図の部屋と同じ道）。
@@ -141,9 +140,9 @@ export default function DiagramPage() {
 
   const { diagrams } = graph.data
   // 入口から最初の図へ移るときは、移ってきた理由の文（履歴の state）も渡す
-  // 開いていたモーダル（?m=）は、移った先にも付ける
+  // 開いていたモーダル（?m=）は、移った先にも付ける（管理のモーダルは除く。carryModal の leaveManage）
   if (params.diagramId === undefined && diagrams.length > 0) {
-    return <Navigate to={carryModal(paths.diagram(id, diagrams[0].id), location.search)} replace state={notice.forward} />
+    return <Navigate to={carryModal(paths.diagram(id, diagrams[0].id), location.search, { leaveManage: true })} replace state={notice.forward} />
   }
 
   const diagram = diagramId === null ? undefined : diagrams.find((d) => d.id === diagramId)
@@ -187,12 +186,11 @@ export default function DiagramPage() {
       graph={graph.data}
       current="diagram"
       panel={panel}
-      manage={<DiagramManageTab placeId={id} diagrams={diagrams} />}
       notice={noticeNode}
       noticeLabel="結線図の知らせ"
     >
       {params.diagramId === undefined ? (
-        <p className="empty">結線図がありません</p>
+        <EmptyFrame createLabel="結線図を作る" />
       ) : (
         <section>
           <h2>結線図が見つかりません</h2>

@@ -30,7 +30,10 @@ import {
   expectDragKeepsPanel,
   freePort,
   line,
+  manageDialog,
+  manageRow,
   openDefinitions,
+  openManage,
   openTab,
   pressable,
   showFrame,
@@ -173,22 +176,28 @@ test('部屋を作り、家具を足し、機器を置く。読み込み直し�
   const placeId = Number(/\/places\/(\d+)\//.exec(page.url())?.[1])
   const pc = await addItem(page, placeId, { definition_id: pcDef.id })
   const monitor = await addItem(page, placeId, { definition_id: monitorDef.id, x: 300 })
-  // 帯の「配置図」を押すと、配置図の入口へ移る。部屋が無いので、図の枠に「部屋がありません」、「管理」のタブが開く。
-  // 帯に部屋のメニューは出ない
+  // 帯の「配置図」を押すと、配置図の入口へ移る。部屋が無いので、図の枠に「まだありません」と「部屋を作る」。左のパネルは無い。
+  // 帯の部屋のメニューは「部屋を選ぶ」（項目は「部屋を管理…」だけ）
   await viewLink(page, '配置図').click()
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan$`))
-  await expect(page.getByText('部屋がありません')).toBeVisible()
-  await expect(page.getByRole('tab', { name: '管理' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByText('まだありません')).toBeVisible()
+  await expect(sidePanel(page)).toHaveCount(0)
   await expect(viewLink(page, '配置図')).toHaveAttribute('aria-current', 'page')
-  await expect(roomButton(page)).toHaveCount(0)
+  await expect(roomButton(page)).toHaveText(/部屋を選ぶ/)
 
-  // 部屋を作る（400 × 300）→ その部屋の配置図へ
-  await page.getByRole('textbox', { name: '部屋の名前' }).fill('書斎')
-  await page.getByRole('textbox', { name: '幅（cm）' }).fill('400')
-  await page.getByRole('textbox', { name: '奥行き（cm）' }).fill('300')
+  // 部屋を作る（図の所の「部屋を作る」で、管理のモーダル。400 × 300）→ その部屋の配置図へ移って閉じる
   await page.getByRole('button', { name: '部屋を作る' }).click()
+  const creating = manageDialog(page, 'plan')
+  await expect(creating).toBeVisible()
+  await creating.getByRole('textbox', { name: '部屋の名前' }).fill('書斎')
+  await creating.getByRole('textbox', { name: '幅（cm）' }).fill('400')
+  await creating.getByRole('textbox', { name: '奥行き（cm）' }).fill('300')
+  await creating.getByRole('button', { name: '部屋を作る' }).click()
+  await expect(creating).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan/\\d+$`))
   const roomId = Number(/\/plan\/(\d+)$/.exec(page.url())?.[1])
+  // 部屋の名前と大きさは「選択」（狭い画面では、パネルが閉じた形で始まるので、開いて見る）
+  await openTab(page, '選択')
   await expect(page.getByRole('heading', { name: '書斎\u3000400 × 300 cm' })).toBeVisible()
   await expect(plan(page)).toBeVisible()
 
@@ -493,15 +502,19 @@ test('部屋を消すと、実物と結線は結線図に残り、新しい部�
   await expect(page).toHaveURL(new RegExp(`/plan/${roomId}$`))
   await expect(plan(page).getByRole('group', { name: /^実物: / })).toHaveCount(2)
 
-  // 部屋を消す（「管理」のタブ）→ 部屋が無いので、入口の作るフォーム
-  await openTab(page, '管理')
-  await page.getByRole('button', { name: '部屋を消す' }).click()
-  await expect(page.getByText('部屋を消すと、家具も消えます。置いてある実物は、置いていない状態に戻ります（実物と結線は残ります）')).toBeVisible()
+  // 部屋を消す（管理のモーダル）→ 部屋が無いので、入口へ移る。モーダルは開いたまま。閉じると「まだありません」と「部屋を作る」
+  const manage = await openManage(page, 'plan')
+  await manageRow(manage, '書斎').getByRole('button', { name: '書斎を消す' }).click()
+  await expect(manage.getByText('部屋を消すと、家具も消えます。置いてある実物は、置いていない状態に戻ります（実物と結線は残ります）')).toBeVisible()
   const removed = responseOf(page, 'DELETE', `/api/rooms/${roomId}`)
-  await page.getByRole('button', { name: '削除を確定する' }).click()
+  await manage.getByRole('button', { name: '削除を確定する' }).click()
   expect((await removed).status()).toBe(200)
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan\\?m=manage$`))
+  await expect(manage.getByText('まだありません')).toBeVisible()
+  await manage.getByRole('button', { name: '閉じる' }).click()
+  await expect(manage).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan$`))
-  await expect(page.getByText('部屋がありません')).toBeVisible()
+  await expect(page.getByText('まだありません')).toBeVisible()
   await expect(page.getByRole('button', { name: '部屋を作る' })).toBeVisible()
   let graph = await getGraph(page, placeId)
   expect(graph.rooms).toEqual([])
@@ -518,10 +531,14 @@ test('部屋を消すと、実物と結線は結線図に残り、新しい部�
   // 新しい部屋を作る → 置けるものの一覧に、2 台とも「置いていません」で出る（ケーブルは出ない）
   await viewLink(page, '配置図').click()
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan$`))
-  await page.getByRole('textbox', { name: '部屋の名前' }).fill('居間')
-  await page.getByRole('textbox', { name: '幅（cm）' }).fill('300')
-  await page.getByRole('textbox', { name: '奥行き（cm）' }).fill('300')
   await page.getByRole('button', { name: '部屋を作る' }).click()
+  const living = manageDialog(page, 'plan')
+  await living.getByRole('textbox', { name: '部屋の名前' }).fill('居間')
+  await living.getByRole('textbox', { name: '幅（cm）' }).fill('300')
+  await living.getByRole('textbox', { name: '奥行き（cm）' }).fill('300')
+  await living.getByRole('button', { name: '部屋を作る' }).click()
+  await expect(living).toHaveCount(0)
+  await openTab(page, '選択')
   await expect(page.getByRole('heading', { name: '居間\u3000300 × 300 cm' })).toBeVisible()
   await openTab(page, '足す')
   await expect(unplaced(page).getByRole('listitem')).toHaveCount(2)
@@ -865,7 +882,7 @@ test('別のタブで部屋が消された後の操作は、入口へ移って�
   await expect(plan(page)).toBeVisible()
   await expect(page.getByText(ROOM_GONE_TEXT)).toHaveCount(0)
 
-  // 最後の部屋も消される → 入口（部屋を作るフォーム）に、理由の文
+  // 最後の部屋も消される → 入口（「まだありません」と「部屋を作る」）に、理由の文
   await deleteRoom(page, living)
   await addFurniture(living)
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan$`))

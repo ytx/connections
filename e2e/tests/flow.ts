@@ -132,6 +132,21 @@ export async function signOutFromMenu(page: Page) {
 // （いまの値が無ければ label だけ）なので、名前の前の部分で探す。ほかのボタンには当たらない
 export const barMenu = (page: Page, label: string) => bar(page).getByRole('button', { name: new RegExp(`^${label}(：|$)`) })
 
+// 結線図・部屋の管理のモーダル（?m=manage）。view は、いま見ているほう
+export const manageDialog = (page: Page, view: 'diagram' | 'plan') => page.getByRole('dialog', { name: view === 'diagram' ? '結線図を管理' : '部屋を管理' })
+
+// 管理のモーダルの、名前（押すと移るボタン）が name の行
+export const manageRow = (dialog: Locator, name: string) => dialog.getByRole('listitem').filter({ has: dialog.page().getByRole('button', { name, exact: true }) })
+
+// 帯の図・部屋のメニューの最後の「結線図を管理…」「部屋を管理…」で、管理のモーダルを開く
+export async function openManage(page: Page, view: 'diagram' | 'plan'): Promise<Locator> {
+  const noun = view === 'diagram' ? '結線図' : '部屋'
+  await barMenu(page, `${noun}を選ぶ`).click()
+  await bar(page).getByRole('button', { name: `${noun}を管理…`, exact: true }).click()
+  await expect(manageDialog(page, view)).toBeVisible()
+  return manageDialog(page, view)
+}
+
 // 帯のメニュー（label）を開いて、項目のリンク（name）を押す
 export async function pickFromBar(page: Page, label: string, name: string) {
   await barMenu(page, label).click()
@@ -160,7 +175,7 @@ export const sidePanel = (page: Page) => page.getByRole('complementary', { name:
 export const panelTabs = (page: Page) => page.getByRole('tablist', { name: 'パネルのタブ' })
 export const panelTab = (page: Page, name: string) => panelTabs(page).getByRole('tab', { name, exact: true })
 
-// 左のパネルのタブを開く（name は「選択」「一覧」「足す」「管理」）。たたんであれば、開いてから選ぶ。
+// 左のパネルのタブを開く（name は「選択」「一覧」「足す」）。たたんであれば、開いてから選ぶ。
 // 幅 768 px 未満（下から出す形）では、タブを押すとパネルが開く。開いているタブを押すと閉じるので、そのときは押さない
 export async function openTab(page: Page, name: string) {
   const panel = sidePanel(page)
