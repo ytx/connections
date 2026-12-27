@@ -1,7 +1,6 @@
 import {
   BaseEdge,
   EdgeLabelRenderer,
-  getBezierPath,
   Position,
   useNodesStore,
   useShallow,
@@ -12,7 +11,7 @@ import {
 import { memo, useMemo } from 'react'
 import { warningTexts } from './labels'
 import type { Line } from './model'
-import { corridor, oppositeSideRoute, routeArea, sameSideRoute, type LabelSide, type Point, type Rect, type Route, type Side } from './route'
+import { corridor, oppositeSideRoute, routeArea, sameSideRoute, stepRoute, type LabelSide, type Point, type Rect, type Route, type Side } from './route'
 
 export type LineEdgeData = { line: Line }
 export type LineEdgeType = Edge<LineEdgeData, 'line'>
@@ -47,7 +46,7 @@ function sameSideRects(store: NodesStore, side: Side, source: string, target: st
   return ends
 }
 
-// 反対側の線の、両端の箱と、見る範囲（route.ts の routeArea。両端の箱とベジェ曲線のまわり）に重なる、ほかの箱の数の並び
+// 反対側の線の、両端の箱と、見る範囲（route.ts の routeArea。両端の箱と両端の点のまわり）に重なる、ほかの箱の数の並び
 // （先頭の 8 個が両端の箱、その後に 4 個ずつ）。範囲の外の箱は道にもラベルにも関わらないので入れない。遠くの箱が動いても描き直さない
 function oppositeRects(store: NodesStore, s: Point, t: Point, source: string, target: string): number[] {
   const out = [...rectOf(store, source), ...rectOf(store, target)]
@@ -72,13 +71,15 @@ const LABEL_TRANSFORM: Record<LabelSide, string> = {
   left: 'translate(-100%, -50%)',
   above: 'translate(-50%, -100%)',
   below: 'translate(-50%, 0)',
+  center: 'translate(-50%, -50%)',
 }
 
 // 図の線（直接の結線と、2 ポートのケーブルの線）。ケーブルの線には、ラベル（題名と長さ）。
 // 警告のある線は、色に加えて、線の形（破線。CSS の .line-edge-warning）と、「⚠」と文で示す。
 // 両端が同じ側の端子（右と右、左と左）の線は、箱の外側を回る通り道で描き（route.ts）、ラベルは通り道の外側に置く。
 // 通り道の横の線分は、両端以外の箱の内側の高さも通らない（その箱の端子につながって見えないように）。
-// 両端が反対側の線は、ベジェ曲線が箱を通るときだけ、箱の外を回る折れ線で描き、ラベルは箱と重ならない所に置く（route.ts）
+// 両端が反対側の線は、1 度だけ折れる線（stepRoute）で描く。それが箱を通るときは、箱の外を回る折れ線で描き、ラベルは箱と重ならない所に置く（route.ts）。
+// 線は全部、角を弧で丸めた、縦と横の線分
 function CableEdge(props: EdgeProps<LineEdgeType>) {
   const { id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data } = props
   const sameSide = sourcePosition === targetPosition
@@ -101,7 +102,7 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
     const t = { x: targetX, y: targetY }
     return sameSide
       ? { same: sameSideRoute(s, t, side, a, b, obstacles), around: null }
-      : { same: null, around: oppositeSideRoute(s, t, a, b, obstacles) }
+      : { same: null, around: oppositeSideRoute(s, t, a, b, obstacles) ?? stepRoute(s, t) }
   }, [rects, sameSide, side, sourceX, sourceY, targetX, targetY])
   const around: Route | null = routed?.around ?? null
 
@@ -121,7 +122,12 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
     labelY = around.labelY
     labelTransform = LABEL_TRANSFORM[around.labelSide]
   } else {
-    ;[path, labelX, labelY] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition })
+    // 箱の大きさがまだ分からない間
+    const step = stepRoute({ x: sourceX, y: sourceY }, { x: targetX, y: targetY })
+    path = step.path
+    labelX = step.labelX
+    labelY = step.labelY
+    labelTransform = LABEL_TRANSFORM[step.labelSide]
   }
 
   const line = data?.line
