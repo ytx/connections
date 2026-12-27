@@ -297,7 +297,30 @@ final class AccountController
             error_log('設定 deploy_token が空なので、利用者を作れず、復元もできません');
             throw new HttpError(503, 'ACCOUNTS_UNAVAILABLE', 'いまは、新しく始めることも、復元することもできません');
         }
-        return new AccountLimits($this->pdo(), $this->clock, $secret);
+        return new AccountLimits(
+            $this->pdo(),
+            $this->clock,
+            $secret,
+            $this->createLimit('accounts.create_per_hour', AccountLimits::CREATE_PER_HOUR),
+            $this->createLimit('accounts.create_per_day', AccountLimits::CREATE_PER_DAY),
+        );
+    }
+
+    /**
+     * 「はじめる」の回数の上限の設定（手元の通しの確認が、同じ IP アドレスから多くの利用者を作るため。本番では書かない）。
+     * 無ければ既定の値。読めない値（数でない、負）も既定の値（緩む側に倒さない）。0 は「作れない」
+     */
+    private function createLimit(string $key, int $default): int
+    {
+        try {
+            $v = $this->config->get($key);
+        } catch (\OutOfBoundsException) {
+            return $default;
+        }
+        if (is_int($v)) {
+            return $v >= 0 ? $v : $default;
+        }
+        return is_string($v) && preg_match('/\A\d{1,9}\z/', $v) === 1 ? (int) $v : $default;
     }
 
     /** 古い回数の行を消す。失敗しても、先へ進む（次に書くときに、また消す） */

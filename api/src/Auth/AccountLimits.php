@@ -10,7 +10,7 @@ namespace App\Auth;
  */
 final class AccountLimits
 {
-    /** 「はじめる」は、1 時間に 5 回、1 日に 20 回まで */
+    /** 「はじめる」は、既定で 1 時間に 5 回、1 日に 20 回まで（設定 accounts.create_per_hour・create_per_day で替えられる） */
     public const CREATE_PER_HOUR = 5;
     public const CREATE_PER_DAY = 20;
     /** 「復元する」の失敗は、1 時間に 10 回まで */
@@ -21,18 +21,22 @@ final class AccountLimits
     /**
      * @param \Closure(): \DateTimeImmutable $clock
      * @param string $secret IP アドレスのハッシュの鍵（設定の deploy_token）
+     * @param int $createPerHour 「はじめる」の 1 時間の上限（0 なら作れない）
+     * @param int $createPerDay 「はじめる」の 1 日の上限（0 なら作れない）
      */
     public function __construct(
         private readonly \PDO $pdo,
         private readonly \Closure $clock,
         private readonly string $secret,
+        private readonly int $createPerHour = self::CREATE_PER_HOUR,
+        private readonly int $createPerDay = self::CREATE_PER_DAY,
     ) {
     }
 
     public function allowCreate(string $ip): bool
     {
-        return $this->countSince('create', $ip, 3600) < self::CREATE_PER_HOUR
-            && $this->countSince('create', $ip, 86400) < self::CREATE_PER_DAY;
+        return $this->countSince('create', $ip, 3600) < $this->createPerHour
+            && $this->countSince('create', $ip, 86400) < $this->createPerDay;
     }
 
     public function allowRestore(string $ip): bool

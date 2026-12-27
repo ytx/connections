@@ -221,6 +221,51 @@ final class RecoveryEndpointTest extends AccountCase
         $this->assertSame(201, $this->start($k, [], $ip)->status);
     }
 
+    public function testStartLimitsCanBeChangedBySetting(): void
+    {
+        $k = $this->kernel(['accounts' => ['create_per_hour' => 2, 'create_per_day' => '3']]);
+        $ip = '203.0.113.7';
+        $this->assertSame(201, $this->start($k, [], $ip)->status);
+        $this->assertSame(201, $this->start($k, [], $ip)->status);
+        $this->assertError($this->start($k, [], $ip), 429, 'TOO_MANY_ATTEMPTS');
+        $this->clock->advance(3600);
+        $this->assertSame(201, $this->start($k, [], $ip)->status);
+        // 1 日の上限（文字の数でも読む）
+        $this->assertError($this->start($k, [], $ip), 429, 'TOO_MANY_ATTEMPTS');
+        $this->assertSame(3, $this->rows('users'));
+    }
+
+    public function testZeroStartLimitMeansNobodyCanStart(): void
+    {
+        $k = $this->kernel(['accounts' => ['create_per_hour' => 0]]);
+        $this->assertError($this->start($k), 429, 'TOO_MANY_ATTEMPTS');
+        $this->assertSame(0, $this->rows('users'));
+    }
+
+    /** @return iterable<string, array{mixed}> */
+    public static function unreadableLimits(): iterable
+    {
+        yield '数でない文字' => ['many'];
+        yield '負の数' => [-1];
+        yield '負の数の文字' => ['-1'];
+        yield '小数' => [1.5];
+        yield '真偽' => [true];
+        yield 'null' => [null];
+        yield '配列' => [[100]];
+    }
+
+    /** 読めない値は、既定の値（1 時間に 5 回、1 日に 20 回）。緩む側に倒さない */
+    #[\PHPUnit\Framework\Attributes\DataProvider('unreadableLimits')]
+    public function testUnreadableStartLimitsFallBackToDefaults(mixed $value): void
+    {
+        $k = $this->kernel(['accounts' => ['create_per_hour' => $value, 'create_per_day' => $value]]);
+        $ip = '203.0.113.8';
+        for ($i = 0; $i < 5; $i++) {
+            $this->assertSame(201, $this->start($k, [], $ip)->status, (string) $i);
+        }
+        $this->assertError($this->start($k, [], $ip), 429, 'TOO_MANY_ATTEMPTS');
+    }
+
     public function testEmptyIpIsCountedAsOneAddress(): void
     {
         $k = $this->kernel();
