@@ -4,7 +4,7 @@ import type { Graph } from '../types'
 import { useEscapeDeselect } from '../workspace/useEscapeDeselect'
 import { useListSort } from '../workspace/useListSort'
 import type { Panel, PanelTab } from '../workspace/usePanel'
-import { useSelection } from '../workspace/useSelection'
+import { useSelection, type SelectionCarry } from '../workspace/useSelection'
 import { useShowRequest } from '../workspace/useShowNodes'
 import Workspace from '../workspace/Workspace'
 import Plan, { type PlanSelection } from './Plan'
@@ -35,6 +35,8 @@ type Props = {
   panel: Panel
   // ページが出す知らせ（部屋が別の画面で消されて、移ってきた理由）。図の枠の上の端に重ねる
   notice?: ReactNode
+  // 選んでいる実物を、部屋を切り替えても持ち越す置き場（PlanPage が持つ。家具は持ち越さない）
+  carry?: SelectionCarry
 }
 
 // 1 つの部屋の配置図を編集する。図の画面の骨組み（Workspace）に載せる。図は画面いっぱい、操作は左のパネル：
@@ -42,10 +44,10 @@ type Props = {
 // 「詳細」（選んだ家具・実物・ケーブルの操作。何も選んでいなければ空。広い幅では下の段、狭い幅ではタブ）。選ぶのをやめるのは、Esc と、図の空いた所。
 // ケーブルを選ぶと、その線（この部屋に描かれていて、種類で絞って消えていなければ）に印を付ける。
 // 部屋を変える・消す・足すは、管理のモーダル。
-// 選んでいるものは、ここで持つ（タブを替えても残る）。選ぶと「詳細」に出し、選んだ箱を図の枠の中に見せる
+// 選んでいるものは、ここで持つ（タブを替えても残る）。部屋を切り替えると、ページが作り直す（実物を選んでいれば、選んだまま）。選ぶと「詳細」に出し、選んだ箱を図の枠の中に見せる
 // （結線図と同じ部品。workspace/useSelection、useShowNodes）。
 // 部屋が別の画面で消されていたときは、どの操作でも、usePlanActions の recheck が、理由の文を持って入口へ移る
-export default function PlanEditor({ graph, plan, panel, notice }: Props) {
+export default function PlanEditor({ graph, plan, panel, notice, carry }: Props) {
   const placeId = graph.place.id
   // 位置の保存の失敗も、部屋が消されていないかを確かめる（recheck は、保存の取り直しを待つ refresh を使うので、後で作る）
   const recheck = useRef(() => {})
@@ -73,8 +75,21 @@ export default function PlanEditor({ graph, plan, panel, notice }: Props) {
         : [],
     )
   }
-  const selected = useSelection<PlanSelection>({ exists: (s) => exists(s, graph, plan), keyOf, show: showSelection })
+  // 部屋を切り替える前に選んでいた実物が、この場所にあれば、選んだまま始める（「詳細」へは切り替えない）
+  const selected = useSelection<PlanSelection>({
+    exists: (s) => exists(s, graph, plan),
+    keyOf,
+    show: showSelection,
+    initial: () => {
+      const id = carry?.get() ?? null
+      return id !== null && graph.items.some((i) => i.id === id) ? { type: 'item', id } : null
+    },
+  })
   const { current } = selected
+  const carriedId = current?.type === 'item' ? current.id : null
+  useEffect(() => {
+    carry?.set(carriedId)
+  }, [carry, carriedId])
   // Esc で、選ぶのをやめる（詳細の中にあった焦点は、空の詳細の焦点の置き場へ）
   useEscapeDeselect(current !== null, selected.clear, selected.paneRef, selected.requestFocusEmpty)
   // 図に渡す選択（この部屋に箱の無い実物・ケーブルを選んでいるときは、図の上では何も選ばない）

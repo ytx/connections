@@ -23,6 +23,8 @@ export type ListRow = {
 }
 
 export const OFF_DIAGRAM_NOTE = 'この図に無い'
+// 線として描くケーブルで、この図に線が無い（両端の実物が、この図に揃っていない）
+export const LINE_CABLE_NOTE = '両端がこの図に載ると、線で出ます'
 export const WARNING_NOTE = '警告があります'
 // 配置図の行の文
 export const NOT_PLACED_NOTE = '置いていません'
@@ -43,6 +45,7 @@ export function sortRows(rows: ListRow[], sort: ListSort): ListRow[] {
 
 // 結線図の一覧の行（graph の順）。content は、種類で絞る前の中身（toDiagram の結果）。
 // 出ている：箱がある実物と、線として描くケーブル。出ていない行は「この図に無い」と添え、載せられる実物（offDiagram）には put。
+// 線として描くケーブルで、この図に線が無いものは「両端がこの図に載ると、線で出ます」（載せるボタンは無い）。
 // 警告：警告のある線の両端の実物と、その線のケーブル（線は allLines で 1 回だけ作る。実物ごとに作り直さない）
 export function diagramRows(graph: Graph, content: DiagramContent, diagramId: number): ListRow[] {
   const definitions = new Map(graph.definitions.map((d) => [d.id, d]))
@@ -50,7 +53,9 @@ export function diagramRows(graph: Graph, content: DiagramContent, diagramId: nu
   for (const line of content.lines) if (line.cableItemId !== null) shown.add(line.cableItemId)
   const off = new Set(offDiagram(graph, diagramId).map((i) => i.id))
   const warned = new Set<number>()
+  const lineCables = new Set<number>()
   for (const line of allLines(graph)) {
+    if (line.cableItemId !== null) lineCables.add(line.cableItemId)
     if (warningTexts(line).length === 0) continue
     warned.add(line.from.item_id)
     warned.add(line.to.item_id)
@@ -68,7 +73,7 @@ export function diagramRows(graph: Graph, content: DiagramContent, diagramId: nu
       // ケーブルは、同じ題名でも見分けられるよう、長さをつける
       title: d.kind === 'cable' ? cableLabel(item, d) : itemTitle(item, d),
       shown: on,
-      note: on ? null : OFF_DIAGRAM_NOTE,
+      note: on ? null : lineCables.has(item.id) ? LINE_CABLE_NOTE : OFF_DIAGRAM_NOTE,
       warning: warned.has(item.id) ? WARNING_NOTE : null,
       action: !on && off.has(item.id) ? 'put' : null,
     })

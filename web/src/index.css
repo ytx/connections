@@ -2089,20 +2089,10 @@ input[type='checkbox'] {
   align-items: center;
 }
 
-/* 行のアイコンのボタンは 44 px（「足す」のタブの「載せる」） */
+/* 行のアイコンのボタンは 44 px（一覧の行の「載せる」「置く」） */
 .list-actions .icon-button {
   width: 44px;
   height: 44px;
-}
-
-/* 種類の印と名前（印は文の頭に、文と同じ行で） */
-.list-text.list-text-kind {
-  display: block;
-}
-
-.list-more {
-  display: grid;
-  gap: 0.1rem;
 }
 
 /* 選んでいる行：薄い地と、左の端の印（幅 3 px の線。色だけにしないため、aria-current と合わせる） */
@@ -2839,7 +2829,7 @@ input[type='checkbox'] {
   overflow-wrap: anywhere;
 }
 
-/* 結線図の「足す」の、この図に無い実物と、部屋の実物をまとめて載せる */
+/* 結線図の「足す」の、部屋の実物をまとめて載せる */
 .off-diagram-rooms {
   margin-top: 0.75rem;
 }

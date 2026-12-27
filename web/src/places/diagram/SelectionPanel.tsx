@@ -10,7 +10,7 @@ import { useEscapeClose } from '../workspace/useEscapeClose'
 import DeleteButton from './DeleteButton'
 import ItemForm from './ItemForm'
 import { cableLabel, endText, itemTitle, warningTexts } from './labels'
-import { stubKey, type Box, type Line, type Selection, type Stub } from './model'
+import { allLines, stubKey, type Box, type Line, type Selection, type Stub } from './model'
 import { cableMidpoint } from './placement'
 import ReplugForm from './ReplugForm'
 import type { LineEnd } from './useConnecting'
@@ -37,6 +37,10 @@ type Props = {
   // この図に載せられる実物か（offDiagram に入っている。線として描くケーブルは偽）
   canPutOn?: (itemId: number) => boolean
 }
+
+// 線として描くケーブルを、この図に線が出ていないまま選んだときの文（両端の実物が揃っていない／種類で絞っていて見えない）
+export const LINE_OFF_DIAGRAM_TEXT = '両端の実物がこの図に載ると、線として出ます'
+export const LINE_FILTERED_TEXT = 'いまの絞り込みでは、線が表示されません'
 
 // 実物を消すときの確かめの文（count は、その実物の結線の数）
 const removeText = (count: number) => (count > 0 ? `この実物の結線 ${count} 本も消えます（すべての図から消えます）` : 'この実物を消します（すべての図から消えます）')
@@ -178,6 +182,14 @@ export default function SelectionPanel(props: Props) {
     const count = graph.connections.filter((c) => c.a.item_id === item.id || c.b.item_id === item.id).length
     const { links, free } = itemLinks(graph, item.id)
     const onBoard = (itemId: number) => boxes.some((b) => b.itemId === itemId)
+    // 線として描くケーブルで、その線がいまの図に出ていないときの文（両端の箱があれば、種類で絞って見えないだけ）
+    const own = definition.kind === 'cable' ? allLines(graph).find((l) => l.cableItemId === item.id) : undefined
+    const lineNote =
+      own === undefined || lines.some((l) => l.key === own.key)
+        ? null
+        : onBoard(own.from.item_id) && onBoard(own.to.item_id)
+          ? LINE_FILTERED_TEXT
+          : LINE_OFF_DIAGRAM_TEXT
     const put = async () => {
       if (!putOn) return
       const outcome = await putOn(item.id)
@@ -208,6 +220,7 @@ export default function SelectionPanel(props: Props) {
             onConfirm: () => void actions.deleteItem(item.id).then((o) => finish(o)),
           }}
         >
+          {lineNote !== null && <p className="field-hint">{lineNote}</p>}
           {putOn && canPutOn?.(item.id) && (
             <div className="actions">
               <button type="button" aria-disabled={actions.busy} onClick={() => void put()}>

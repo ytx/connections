@@ -51,6 +51,31 @@ describe('itemLinks', () => {
     expect(links.every((l) => l.other.itemId === 1)).toBe(true)
   })
 
+  test('線にまとめたケーブルそのもの：ケーブルの 2 つの端子ごとに 1 行（相手は線の端の機器）。key はその線、cable は null、警告はその線の警告', () => {
+    const g = graphWith([conn(1, [1, 11], [4, 31]), conn(2, [4, 32], [2, 21], 'gender')])
+    expect(itemLinks(g, 4)).toEqual({
+      links: [
+        {
+          key: 'k4',
+          portId: 31,
+          portLabel: '端 1',
+          other: { itemId: 1, title: 'メーカー PC-1 パソコン', portLabel: 'HDMI 出力' },
+          cable: null,
+          warnings: ['オスとメスの組み合わせが合いません'],
+        },
+        {
+          key: 'k4',
+          portId: 32,
+          portLabel: '端 2',
+          other: { itemId: 2, title: 'モニター', portLabel: 'HDMI 入力' },
+          cable: null,
+          warnings: ['オスとメスの組み合わせが合いません'],
+        },
+      ],
+      free: 0,
+    })
+  })
+
   test('片側だけつながったケーブルの箱：ケーブルの側から見た、相手の実物', () => {
     const g = graphWith([conn(1, [1, 11], [5, 31])])
     expect(itemLinks(g, 5)).toEqual({

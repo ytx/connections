@@ -68,6 +68,8 @@ export const JOINED_KEPT_TEXT = 'つなぎました。「詳細」の書きか�
 
 // 種類で絞っている間に、その仲間でない端子どうしをつないだ（つないだ線が、いまの図に出ない）
 export const hiddenByFilterText = (only: Family) => `つなぎました。いまの絞り込み（${familyLabel(only)}）では表示されません`
+// 種類で絞っている間に挿し直して、その線が、いまの図に出ない（「挿し直しました」の文に替えて出す）
+export const replugHiddenByFilterText = (only: Family) => `挿し直しました。いまの絞り込み（${familyLabel(only)}）では表示されません`
 
 // 線の端を、別の端子へ挿し直した
 export const REPLUGGED_TEXT = '挿し直しました'
@@ -98,7 +100,8 @@ export function useDiagramActions(
   const mutateAsync = mutation.mutateAsync
   const [notice, setNotice] = useState<Notice[]>([])
   // 種類で絞っている間につないだ結線（取り直した graph で、その線がいまの絞り込みで見えるかを決めてから知らせる）
-  const [filtered, setFiltered] = useState<{ ids: number[]; only: Family } | null>(null)
+  // replugged：挿し直した（知らせは「挿し直しました」に替えて出す）
+  const [filtered, setFiltered] = useState<{ ids: number[]; only: Family; replugged: boolean } | null>(null)
   // 絞り方を変えたら、その知らせは消す（前の絞り方の名前のまま残さない。元の絞り方に戻しても、出し直さない）
   const [filteredFor, setFilteredFor] = useState(only)
   if (filteredFor !== only) {
@@ -176,11 +179,11 @@ export function useDiagramActions(
     [run, mutateAsync, refresh, client, failed],
   )
 
-  // つないだ・替えた後の知らせ。checkFilter は、つないだ線が、いまの絞り込みで見えるかを確かめるか
+  // つないだ・替えた後の知らせ。checkFilter は、つないだ線が、いまの絞り込みで見えるかを確かめるか。replugged は、挿し直したか
   const showNotices = useCallback(
-    (texts: Notice[], ids: number[], checkFilter: boolean) => {
+    (texts: Notice[], ids: number[], checkFilter: boolean, replugged = false) => {
       setNotice(texts)
-      setFiltered(checkFilter && only !== null ? { ids, only } : null)
+      setFiltered(checkFilter && only !== null ? { ids, only, replugged } : null)
     },
     [only],
   )
@@ -193,13 +196,19 @@ export function useDiagramActions(
     if (!filtered.ids.every((id) => ids.has(id))) return null
     try {
       const line = allLines(graph).find((l) => l.connectionIds.some((id) => filtered.ids.includes(id)))
-      return line && !line.families.includes(filtered.only) ? hiddenByFilterText(filtered.only) : null
+      if (!line || line.families.includes(filtered.only)) return null
+      return filtered.replugged ? replugHiddenByFilterText(filtered.only) : hiddenByFilterText(filtered.only)
     } catch {
       return null
     }
   }, [filtered, graph])
-  // 「表示されません」は、つないだこと（うまくいった）の知らせ。警告ではない
-  const notices = useMemo(() => (hiddenText === null ? notice : [...notice, info(hiddenText)]), [notice, hiddenText])
+  // 「表示されません」は、つないだこと（うまくいった）の知らせ。警告ではない。
+  // 挿し直したときは、「挿し直しました」を、その 1 つの文に替える（「挿し直しました つなぎました。…」と重ねない）
+  const notices = useMemo(() => {
+    if (hiddenText === null) return notice
+    if (filtered?.replugged) return notice.map((n) => (n.kind === 'info' && n.text === REPLUGGED_TEXT ? info(hiddenText) : n))
+    return [...notice, info(hiddenText)]
+  }, [notice, hiddenText, filtered])
 
   // つないだ・挿し直した後：取り直しに失敗した（終わったのに、つないだ結線が graph に無い）ときは、その線を選ぶのをやめる
   // （後で別の操作の取り直しが成功した時点で、利用者がその間に選んだものを置き換えないように）。
@@ -265,7 +274,7 @@ export function useDiagramActions(
             ids = r.connections.map((c) => c.id)
             // 警告（形・オス・メス、向き）は、図の 1 本の線としての両端（残る側の端と、挿す先）で決める
             const ends = { a: line[end === 'from' ? 'to' : 'from'], b: to }
-            showNotices([info(REPLUGGED_TEXT), ...connectNotices(r, ends, graphRef.current).map(warning)], ids, true)
+            showNotices([info(REPLUGGED_TEXT), ...connectNotices(r, ends, graphRef.current).map(warning)], ids, true, true)
             setJoined(ids)
           },
         )

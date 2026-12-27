@@ -274,7 +274,8 @@ function CableBody({ graph, whole, item, def, actions }: { graph: Graph; whole: 
   }
   const line = allLines(graph).find((l) => l.cableItemId === item.id)
   const link = whole.links.find((l) => l.cableItemId === item.id)
-  // 線にならないケーブルの両端：片方だけつながっていれば、その相手と「（つながっていません）」。どこにもなければ「つながっていません」
+  // 線にならないケーブルの両端：片方だけつながっていれば、その相手と「（つながっていません）」。どこにもなければ「つながっていません」。
+  // 相手が 2 つ以上（ケーブルどうしの鎖、3 ポートのケーブル、同じ実物の 2 端子）なら、相手の名前を「 — 」でつなぐ
   const ends = graph.connections.flatMap((c) => (c.a.item_id === item.id ? [c.b.item_id] : c.b.item_id === item.id ? [c.a.item_id] : []))
   const endsText = line
     ? `${titleOf(line.from.item_id)} — ${titleOf(line.to.item_id)}`
@@ -282,11 +283,11 @@ function CableBody({ graph, whole, item, def, actions }: { graph: Graph; whole: 
       ? 'つながっていません'
       : ends.length === 1
         ? `${titleOf(ends[0])} — （つながっていません）`
-        : null
+        : ends.map(titleOf).join(' — ')
   return (
     <>
       <ItemForm key={item.id} item={item} definition={def} withName={false} actions={actions} />
-      {endsText !== null && <p>{endsText}</p>}
+      <p>{endsText}</p>
       {link ? (
         <>
           <p>{distanceText(link.distance_cm)}</p>

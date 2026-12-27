@@ -102,10 +102,10 @@ describe('diagramRows', () => {
     expect(byId(7)).toMatchObject({ shown: false, note: 'この図に無い', action: 'put' })
   })
 
-  test('線として描くケーブルで、この図に線が無いもの（両端がこの図に無い）は、出ていないが、載せるボタンは無い', () => {
+  test('線として描くケーブルで、この図に線が無いもの（両端がこの図に無い）は、出ていないが、載せるボタンは無い。文は「両端がこの図に載ると、線で出ます」', () => {
     // 図 2 には、予備の PC だけ。ケーブル 4 の線は図 2 に無い
     const off = diagramRows(graph, toDiagram(graph, 2), 2).find((r) => r.itemId === 4)
-    expect(off).toMatchObject({ shown: false, note: 'この図に無い', action: null })
+    expect(off).toMatchObject({ shown: false, note: '両端がこの図に載ると、線で出ます', action: null })
   })
 
   test('種類で絞る前の中身を渡す（線を除いた中身なら、ケーブルは出ていない扱い）', () => {

@@ -476,6 +476,41 @@ describe('SelectionPanel：箱が無い実物（この図に無い、線とし�
     expect(await screen.findByRole('alert')).toHaveTextContent('実物が見つかりません')
   })
 
+  test('線として描くケーブルで、両端の片方がこの図に無い：つながり（ケーブルの 2 つの端子と相手）と、「両端の実物がこの図に載ると、線として出ます」', () => {
+    // モニター（2）が図に無い。線 k4 は、この図に描かれない（PC の側に印）
+    const g: Graph = { ...graph, diagram_items: graph.diagram_items.filter((r) => r.item_id !== 2) }
+    stubApi({ 'GET /api/definitions': () => json({ definitions: [] }) })
+    const { boxes, lines, stubs } = toDiagram(g, 1)
+    renderWithActions(g, (actions) => (
+      <SelectionPanel graph={g} boxes={boxes} lines={lines} stubs={stubs} selection={{ type: 'item', itemId: 4 }} actions={actions} onClose={vi.fn()} onSelect={vi.fn()} />
+    ))
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    const links = within(panel).getByRole('region', { name: 'つながり' })
+    const rows = within(links).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('端 1 → メーカー PC-1 パソコン — HDMI 出力')
+    expect(rows[0]).not.toHaveTextContent('（この図に無い）')
+    expect(rows[1]).toHaveTextContent('端 2 → メーカー MON-27 モニター — HDMI 入力')
+    expect(rows[1]).toHaveTextContent('（この図に無い）')
+    expect(within(links).queryByText('つながっていません')).not.toBeInTheDocument()
+    // 読むだけ（押して選べる線が、図に無い）
+    expect(within(links).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(panel).getByText('両端の実物がこの図に載ると、線として出ます')).toBeInTheDocument()
+    expect(within(panel).queryByText('いまの絞り込みでは、線が表示されません')).not.toBeInTheDocument()
+  })
+
+  test('線として描くケーブルで、種類で絞っていて線が見えない：つながりと、「いまの絞り込みでは、線が表示されません」', () => {
+    // ネットワークで絞る：ケーブルの線 k4（HDMI）は見えない（両端の箱は図にある）
+    renderPanel({ type: 'item', itemId: 4 }, {}, graph, 'network')
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    const rows = within(within(panel).getByRole('region', { name: 'つながり' })).getAllByRole('listitem')
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringContaining('端 1 → メーカー PC-1 パソコン — HDMI 出力'),
+      expect.stringContaining('端 2 → メーカー MON-27 モニター — HDMI 入力'),
+    ])
+    expect(within(panel).getByText('いまの絞り込みでは、線が表示されません')).toBeInTheDocument()
+    expect(within(panel).queryByText('両端の実物がこの図に載ると、線として出ます')).not.toBeInTheDocument()
+  })
+
   test('載せられない実物（線として描くケーブル）には、「この図に載せる」を出さない', () => {
     renderOff({ type: 'item', itemId: 4 }, undefined, () => false)
     const panel = screen.getByRole('region', { name: '選んだもの' })

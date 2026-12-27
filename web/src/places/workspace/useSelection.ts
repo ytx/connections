@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { isSheet } from './media'
 
+// 図・部屋を切り替えるときに持ち越す、選んでいる実物の id（ページが持つ。図・部屋ごとに編集の部品を作り直すため。
+// 線、相手の印、家具は、持ち越さない）
+export type SelectionCarry = { get: () => number | null; set: (itemId: number | null) => void }
+
 type Options<S> = {
   // 選んでいるものが、いまの図にあるか（消した・外した後に、無くなったものを指したまま残らないように）
   exists: (selection: S) => boolean
@@ -8,7 +12,7 @@ type Options<S> = {
   keyOf: (selection: S) => string
   // 選んだものを、「詳細」に出し（たたんであれば開く）、図の中で見えるようにする
   show: (selection: S) => void
-  // はじめに選んでおくもの（結線図で、図を切り替える前に選んでいた実物）。はじめのものは show を呼ばない（「詳細」へ切り替えない）
+  // はじめに選んでおくもの（図・部屋を切り替える前に選んでいた実物）。はじめのものは show を呼ばない（「詳細」へ切り替えない）
   initial?: () => S | null
 }
 

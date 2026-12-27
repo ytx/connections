@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useRef, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { FROM_LANDING, useDropLandingMark, useRememberLast } from '../../app/lastOpened'
 import { codeOf } from '../../app/queryClient'
@@ -12,6 +12,7 @@ import FrameOnly, { EmptyFrame } from '../workspace/FrameOnly'
 import type { Panel } from '../workspace/usePanel'
 import { usePanel } from '../workspace/usePanel'
 import { useNotice } from '../workspace/useNotice'
+import type { SelectionCarry } from '../workspace/useSelection'
 import { useOnly } from '../families'
 import { usePlacePaths } from '../placePaths'
 import PlanEditor from './PlanEditor'
@@ -33,7 +34,7 @@ function PlanFrameOnly({ graph, panel, notice, children }: { graph: Graph; panel
 }
 
 // 1 つの部屋の配置図。graph から部屋の分を作り（種類で絞っていれば、その仲間の線だけ）、編集（PlanEditor）に渡す
-function RoomPlan({ graph, roomId, panel, notice }: { graph: Graph; roomId: number; panel: Panel; notice: ReactNode }) {
+function RoomPlan({ graph, roomId, panel, notice, carry }: { graph: Graph; roomId: number; panel: Panel; notice: ReactNode; carry: SelectionCarry }) {
   const only = useOnly()
   const plan = useMemo(() => {
     try {
@@ -51,7 +52,7 @@ function RoomPlan({ graph, roomId, panel, notice }: { graph: Graph; roomId: numb
       </PlanFrameOnly>
     )
   }
-  return <PlanEditor graph={graph} plan={plan} panel={panel} notice={notice} />
+  return <PlanEditor graph={graph} plan={plan} panel={panel} notice={notice} carry={carry} />
 }
 
 // 場所の配置図（/places/:id/plan と /places/:id/plan/:roomId）。図の画面の骨組み（Workspace）に載せる。
@@ -69,6 +70,9 @@ export default function PlanPage() {
   const paths = usePlacePaths()
   const location = useLocation()
   const roomId = params.roomId === undefined ? null : idFromParam(params.roomId)
+  // 選んでいる実物（部屋を切り替えても、選んだまま。部屋ごとに PlanEditor を作り直すので、ここで持つ。結線図の DiagramPage と同じ）
+  const carried = useRef<number | null>(null)
+  const carry = useMemo<SelectionCarry>(() => ({ get: () => carried.current, set: (itemId) => (carried.current = itemId) }), [])
 
   // 開けた（場所が読めた）ら、最後に開いていた図として覚える（入口から最初の部屋へ移る途中は、移った先で覚える）
   const opened = id !== null && graph.data !== undefined && !(graph.isError && codeOf(graph.error) === 'NOT_FOUND')
@@ -103,7 +107,7 @@ export default function PlanPage() {
     </p>
   )
 
-  if (room) return <RoomPlan key={room.id} graph={graph.data} roomId={room.id} panel={panel} notice={noticeNode} />
+  if (room) return <RoomPlan key={room.id} graph={graph.data} roomId={room.id} panel={panel} notice={noticeNode} carry={carry} />
   return (
     <PlanFrameOnly graph={graph.data} panel={panel} notice={noticeNode}>
       {params.roomId === undefined ? (

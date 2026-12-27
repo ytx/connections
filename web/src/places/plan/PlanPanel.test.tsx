@@ -378,6 +378,34 @@ describe('PlanPanel：つながり', () => {
     expect(screen.getByText('この部屋に線がありません')).toBeInTheDocument()
   })
 
+  test('ケーブルの詳細：相手が 2 つ以上（ケーブルどうしの鎖）なら、相手の名前を「 — 」でつなぐ', async () => {
+    // PC — ケーブル 4 — ケーブル 5（延長）— モニター。どちらのケーブルも線にまとまらない
+    stubApi({
+      'GET /api/places/1/graph': () =>
+        json(
+          graphOf({
+            rooms: [roomOf({ id: 4 })],
+            definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()],
+            items: [
+              itemOf({ id: 1, name: 'PC', room_id: 4, plan_x_cm: 100, plan_y_cm: 80 }),
+              itemOf({ id: 2, definition_id: 2, name: 'モニター', room_id: 4, plan_x_cm: 300, plan_y_cm: 200 }),
+              itemOf({ id: 4, definition_id: 3 }),
+              itemOf({ id: 5, definition_id: 3, name: '延長' }),
+            ],
+            connections: [
+              connectionOf({ id: 1, a: { item_id: 1, port_id: 11 }, b: { item_id: 4, port_id: 31 } }),
+              connectionOf({ id: 2, a: { item_id: 4, port_id: 32 }, b: { item_id: 5, port_id: 31 } }),
+              connectionOf({ id: 3, a: { item_id: 5, port_id: 32 }, b: { item_id: 2, port_id: 21 } }),
+            ],
+          }),
+        ),
+    })
+    renderPicking({ type: 'item', id: 4 })
+    expect(await screen.findByRole('heading', { name: 'ケーブル HDMI ケーブル（150 cm）' })).toBeInTheDocument()
+    expect(screen.getByText('PC — 延長')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'つながり' })).not.toBeInTheDocument()
+  })
+
   test('ケーブルの詳細：どこにもつながっていないケーブルは「つながっていません」', async () => {
     stubApi({
       'GET /api/places/1/graph': () =>

@@ -140,6 +140,21 @@ describe('PlanPage', () => {
     expect(roomButton()).toHaveTextContent('書斎')
   })
 
+  test('実物を選んでいれば、部屋を替えても選んだまま（結線図で図を替えるのと同じ）', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json({ ...twoRooms(), items: [itemOf({ id: 1, name: 'PC', room_id: 4, plan_x_cm: 100, plan_y_cm: 80 })] }) })
+    const r = renderAt('/places/1/plan/4')
+    await screen.findByRole('button', { name: '部屋を選ぶ：書斎' })
+    await openTab(r, '一覧')
+    await r.user.click(within(within(shownTab()).getByRole('region', { name: '実物' })).getByRole('button', { name: /^機器 PC/ }))
+    const selected = () => within(sidePanel()).getByRole('region', { name: '選んだもの' })
+    expect(within(selected()).getByRole('heading', { name: '機器 PC' })).toBeInTheDocument()
+    await chooseRoom(r, '居間')
+    expect(await screen.findByRole('button', { name: '部屋を選ぶ：居間' })).toBeInTheDocument()
+    // 居間には置いていないので、部屋に無い実物の詳細（「この部屋へ移す」）
+    expect(within(selected()).getByRole('heading', { name: '機器 PC' })).toBeInTheDocument()
+    expect(within(selected()).getByRole('button', { name: 'この部屋へ移す' })).toBeInTheDocument()
+  })
+
   test('名前と大きさを変える（管理のモーダル）→ 送って、モーダルの行と帯のメニューが変わる。フォーカスは鉛筆へ戻る', async () => {
     const saved = roomOf({ id: 4, name: '仕事部屋', width_cm: 450, depth_cm: 300 })
     let done = false

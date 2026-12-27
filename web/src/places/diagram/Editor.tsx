@@ -7,7 +7,7 @@ import type { Graph, GraphDiagram } from '../types'
 import type { Panel, PanelTab } from '../workspace/usePanel'
 import { useEscapeDeselect } from '../workspace/useEscapeDeselect'
 import { useListSort } from '../workspace/useListSort'
-import { useSelection } from '../workspace/useSelection'
+import { useSelection, type SelectionCarry } from '../workspace/useSelection'
 import { useShowRequest } from '../workspace/useShowNodes'
 import Workspace from '../workspace/Workspace'
 import Diagram, { type DiagramView } from './Diagram'
@@ -44,8 +44,6 @@ type Props = {
   carry?: SelectionCarry
 }
 
-// 図を切り替えるときに持ち越す、選んでいる実物（線や相手の印は、持ち越さない）
-export type SelectionCarry = { get: () => number | null; set: (itemId: number | null) => void }
 
 // 選んでいるものが、まだあるか（消した・外した後に、無くなったものを指したまま残らないように）。
 // 実物は、この図に箱が無くても、場所にあればよい（一覧の、この図に無い行から選べる）。線と印は、いまの図にあるもの

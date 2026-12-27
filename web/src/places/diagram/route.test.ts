@@ -155,8 +155,38 @@ describe('oppositeSideRoute', () => {
   const middle: Rect = { x: 440, y: 0, width: 200, height: 140 }
   const right: Rect = { x: 880, y: 0, width: 200, height: 140 }
 
-  test('間に箱が無ければ null（これまでのベジェ曲線を使う）', () => {
+  test('間に箱が無ければ null（ふつうの通り道 stepRoute を使う）', () => {
     expect(oppositeSideRoute({ x: 200, y: 100 }, { x: 440, y: 100 }, left, middle, [right])).toBeNull()
+  })
+
+  describe('null を返す条件（stepRoute が箱を通るか）', () => {
+    // 右下の箱（高さが違うので、stepRoute は両端の中ほど x = 540 で 1 度だけ縦に折れる）
+    const lower: Rect = { x: 880, y: 300, width: 200, height: 140 }
+    const s = { x: 200, y: 100 }
+    const t = { x: 880, y: 350 }
+
+    test('途中に箱が無い（高さが違っても）→ null', () => {
+      expect(stepRoute(s, t).points).toHaveLength(4)
+      expect(oppositeSideRoute(s, t, left, lower, [])).toBeNull()
+    })
+
+    test('間の箱が、縦の線分にだけ当たる（横の線分には当たらない）→ 折れ線を返す', () => {
+      // x = 540 の縦の線分（y 100〜350）に当たる。y = 100 と y = 350 の横の線分には当たらない
+      const pillar: Rect = { x: 500, y: 180, width: 80, height: 80 }
+      const r = oppositeSideRoute(s, t, left, lower, [pillar])
+      expect(r).not.toBeNull()
+      expect(r!.points.length).toBeGreaterThan(2)
+      expect(hitsAny(r!.points, [pillar], [left, lower])).toBe(false)
+    })
+
+    test('戻る向き（右の端子が、相手の左の端子より右）→ 間に箱が無くても null にならない', () => {
+      // 右の縁の端子（x 640）が、相手の左の縁の端子（x 600）より右。stepRoute の縦の線分（x 620）が、両端の箱を通る
+      const a: Rect = { x: 440, y: 0, width: 200, height: 140 }
+      const b: Rect = { x: 600, y: 300, width: 200, height: 140 }
+      const r = oppositeSideRoute({ x: 640, y: 100 }, { x: 600, y: 350 }, a, b, [])
+      expect(r).not.toBeNull()
+      expect(throughEnds(r!.points, [a, b])).toBe(false)
+    })
   })
 
   test('横に 3 台：左の出力と右の入力。真ん中の箱を通らず、ラベルはどの箱とも重ならない', () => {

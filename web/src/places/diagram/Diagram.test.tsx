@@ -95,9 +95,15 @@ describe('Diagram：線の端の掴む所（細かく指せる道具があると
 
   test('マウスなどがあれば、選んでいる線の両端の端子は「掴む所の端」（port-grabbed）。選んでいない線の端は、ふつう', () => {
     finePointer(true)
-    const { container } = renderDiagram({ type: 'line', key: 'c9' })
+    const { container, unmount } = renderDiagram({ type: 'line', key: 'c9' })
     expect(handleOf(container, 'item-1', 'port-11')).toHaveClass('port-grabbed')
     expect(handleOf(container, 'item-2', 'port-21')).toHaveClass('port-grabbed')
+    unmount()
+    // 箱を選んでいる（線 c9 は選んでいない）：線の端の端子は、つながった端子（port-taken）のまま、掴む所の端にしない
+    const other = renderDiagram({ type: 'item', itemId: 1 })
+    expect(handleOf(other.container, 'item-1', 'port-11')).toHaveClass('port-taken')
+    expect(handleOf(other.container, 'item-1', 'port-11')).not.toHaveClass('port-grabbed')
+    expect(handleOf(other.container, 'item-2', 'port-21')).not.toHaveClass('port-grabbed')
   })
 
   test('指だけの端末（any-pointer: fine が偽）では、選んでいる線にも、掴む所を出さない', () => {

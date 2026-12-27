@@ -18,7 +18,8 @@ export type ItemLink = {
 }
 
 // 端がこの実物の線（allLines）を、定義の端子の順に。free は、結線の無い端子の数。
-// 線として描くケーブルそのもの（その線の端ではない）を渡すと、links は空（呼ぶ側は、箱として出ている実物だけを渡す）
+// 線として描くケーブルそのもの（どの線の端にもならない）を渡すと、ケーブルの 2 つの端子ごとに 1 行
+// （相手は、その線の端の実物。key はその線の key、cable は null、警告はその線の警告）
 export function itemLinks(graph: Graph, itemId: number): { links: ItemLink[]; free: number } {
   const item = graph.items.find((i) => i.id === itemId)
   const definitions = new Map(graph.definitions.map((d) => [d.id, d]))
@@ -41,7 +42,21 @@ export function itemLinks(graph: Graph, itemId: number): { links: ItemLink[]; fr
   }
 
   const links: ItemLink[] = []
+  // 線にまとめたケーブル：1 つ目の端子の側が線の from、2 つ目の側が to（model.ts の eachLine）
+  const own = lines.find((l) => l.cableItemId === itemId)
   definition.ports.forEach((port, i) => {
+    if (own) {
+      const there = i === 0 ? own.from : own.to
+      links.push({
+        key: own.key,
+        portId: port.id,
+        portLabel: names[i],
+        other: { itemId: there.item_id, title: titleOf(there.item_id), portLabel: portLabelOf(there.item_id, there.port_id) },
+        cable: null,
+        warnings: warningTexts(own),
+      })
+      return
+    }
     const at = (e: { item_id: number; port_id: number }) => e.item_id === itemId && e.port_id === port.id
     const line = lines.find((l) => at(l.from) || at(l.to))
     if (!line) return

@@ -335,6 +335,21 @@ describe('useDiagramActions：挿し直す（replug）', () => {
     expect(kinds()).toHaveTextContent(/^info,warning$/)
   })
 
+  test('種類で絞っている中で挿し直して、線がいまの絞り込みで見えないときは、取り直した後に「挿し直しました。いまの絞り込み（…）では表示されません」の 1 つの文', async () => {
+    const line = directLine()
+    const to = { item_id: 1, port_id: 12 }
+    const moved = connectionOf({ id: 70, a: line.from, b: to })
+    const r = renderActions({ 'POST /api/connections/3/move': () => json({ connections: [moved], item: null, definition: null }) }, graph, 'usb')
+    await act(async () => {
+      await r.actions().replug(line, 'to', to)
+    })
+    // 取り直すまでは、「挿し直しました」だけ
+    expect(notices()).toHaveTextContent(/^挿し直しました$/)
+    r.setGraph({ ...graph, connections: [graph.connections[0], graph.connections[1], moved] })
+    expect(notices()).toHaveTextContent(/^挿し直しました。いまの絞り込み（USB）では表示されません$/)
+    expect(kinds()).toHaveTextContent(/^info$/)
+  })
+
   test('409 PORT_TAKEN → つなぐと同じ文。取り直す', async () => {
     const r = renderActions({ 'POST /api/connections/3/move': () => failure(409, 'PORT_TAKEN') })
     let outcome
