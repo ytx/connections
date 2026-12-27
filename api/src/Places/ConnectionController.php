@@ -13,7 +13,7 @@ use App\Http\Request;
 use App\Http\Response;
 
 /**
- * 結線の API（つなぐ、外す、ケーブルを替える、直接つなぐに変える、直接の線にケーブルをはさむ）。
+ * 結線の API（つなぐ、外す、ケーブルを替える、直接つなぐに変える、直接の線にケーブルをはさむ、端を別の端子へ替える）。
  * ほかの人の場所、実物、結線は、あることも教えない（無いものと同じ 404）。持ち主を確かめてから本文を読む。
  * 本文の中の実物、ポート、ケーブルの定義が、この場所・自分のものでないときは、どれも同じ 422（あるかどうかを教えない）。
  *
@@ -188,6 +188,40 @@ final class ConnectionController
         }
         $written = $this->write(fn (): array => $this->connections->insertCable($id, $viewerId, $via, $diagramId));
         return Response::json($this->result($written, $via['definition_id'] ?? null), 201);
+    }
+
+    /**
+     * 結線の端を、別の端子へ替える。本文は {"from": {"item_id","port_id"}, "to": {"item_id","port_id"}}。
+     * 応答は、つなぐ API で直接つないだときと同じ形（結線 1 つ）。替えたときは 201、to が from と同じで何も変えなかったときは 200
+     */
+    public function move(Request $request, string $connectionId): Response
+    {
+        $viewerId = $this->viewer($request);
+        $id = Ids::path($connectionId);
+        $placeId = $this->connections->placeIdOf($id);
+        if ($placeId === null || $this->places->ownedBy($placeId, $viewerId) === null) {
+            throw self::notFound();
+        }
+        $body = $request->json();
+
+        $e = [];
+        $from = self::end($body['from'] ?? null);
+        $to = self::end($body['to'] ?? null);
+        if ($from === null) {
+            $e['from'] = Connections::END_MESSAGE;
+        }
+        if ($to === null) {
+            $e['to'] = Connections::END_MESSAGE;
+        }
+        // 一番上の段のキーは from と to だけ
+        if (array_diff(array_map('strval', array_keys($body)), ['from', 'to']) !== []) {
+            $e['body'] = self::UNKNOWN_KEY_MESSAGE;
+        }
+        if ($e !== [] || $from === null || $to === null) {
+            throw ItemInput::invalid($e);
+        }
+        $written = $this->write(fn (): array => $this->connections->move($id, $viewerId, $from, $to));
+        return Response::json($this->result($written, null), $from === $to ? 200 : 201);
     }
 
     /**

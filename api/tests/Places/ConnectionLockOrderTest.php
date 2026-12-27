@@ -157,6 +157,31 @@ final class ConnectionLockOrderTest extends PlaceCase
         });
     }
 
+    public function testMoveLocksPlaceFirst(): void
+    {
+        $this->assertLocksPlaceFirst(static function (Connections $c, array $f): void {
+            $c->move($f['connection'], $f['owner'], ['item_id' => $f['tv'], 'port_id' => $f['tvPort']], ['item_id' => $f['stick'], 'port_id' => $f['stickPort']]);
+        });
+    }
+
+    public function testMoveReadsAfterThePlaceLock(): void
+    {
+        $second = RecordingPdo::open();
+        $from = $this->connections($this->pdo)->byIds([$this->f['connection']])[0]['a'];
+        $this->connections($second)->move($this->f['connection'], $this->f['owner'], $from, ['item_id' => $this->f['tv'], 'port_id' => $this->f['tvPort']]);
+        // 直接の結線を作るだけなので、定義の行は押さえない。結線の読み直しと、ポートの FOR SHARE が、場所の行のロックの後にある
+        $all = implode("\n", $second->sqls);
+        $begin = array_search('BEGIN', $second->sqls, true);
+        $this->assertIsInt($begin, $all);
+        $in = array_slice($second->sqls, $begin + 1);
+        $this->assertMatchesRegularExpression('/FROM places p WHERE p\.id = \? AND p\.owner_id = \? FOR UPDATE/', $in[0], $all);
+        foreach (['/FROM connections WHERE id = \? AND place_id = \?/', '/FROM definition_ports WHERE id IN .*FOR SHARE/s'] as $pattern) {
+            $found = array_keys(array_filter($in, static fn (string $s): bool => preg_match($pattern, $s) === 1));
+            $this->assertNotSame([], $found, $all);
+            $this->assertGreaterThan(0, min($found), $all);
+        }
+    }
+
     public function testBypassReadsAfterThePlaceLock(): void
     {
         // ケーブルのもう一方の端を、スティックにつなぐ（両端がつながる）

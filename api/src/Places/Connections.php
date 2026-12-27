@@ -352,8 +352,67 @@ final class Connections
     }
 
     /**
-     * 結線を作る処理のうち、場所の行を押さえた後の部分（検査と、作る部分）。connect と insertCable が使う。
-     * $replacing を渡すと、その結線（両端が $a と $b のもの）のポートは空いているとみなし、検査がすべて通った後で、
+     * 結線の端を、別の端子へ替える（挿し直し）。$from（その結線の、どちらかの端）を外し、残る側と $to を直接つなぐ。
+     * 残る側は、元の結線で居た側（a か b）のまま。元の結線を消して新しく作るので、結線の id は変わる。
+     * $to が $from と同じなら、何も変えずに、いまの結線を返す。
+     * 形やオス・メスが合わなくても、つなぐこと自体は止めない（警告は、読むときに計算する）。
+     * 残る側と $to が同じ実物なら誤り（つなぐ API の直接の結線と同じ。残る側がケーブルの端子なら、ケーブルと $to の実物は別なので通る）。
+     * 結線の place_id はトランザクションの前に読み、場所の行を押さえた後に、結線がまだその場所のものかを読み直す。
+     * 消すのと作るのは 1 つのトランザクションなので、途中で失敗したら、元の結線は残る
+     *
+     * @param End $from
+     * @param End $to
+     * @return Written 新しい結線（変えなかったときは、元の結線）の id
+     * @throws \OutOfBoundsException その人の結線が無い
+     * @throws InvalidConnection $from がその結線の端でない（from の欄）。$to がこの場所の実物の端子でない・残る側と同じ実物（to の欄）
+     * @throws PortTaken $to に、すでに結線がある
+     */
+    public function move(int $connectionId, int $ownerId, array $from, array $to): array
+    {
+        $placeId = $this->placeIdOf($connectionId) ?? throw new \OutOfBoundsException('結線がありません');
+        return $this->transaction(function () use ($connectionId, $ownerId, $from, $to, $placeId): array {
+            if ($this->places->ownedBy($placeId, $ownerId, true) === null) {
+                throw new \OutOfBoundsException('結線がありません');
+            }
+            // ロックの後の読み直し。読んだ後に、結線が消えていれば、見つからない扱い
+            $st = $this->pdo->prepare('SELECT a_item_id, a_port_id, b_item_id, b_port_id FROM connections WHERE id = ? AND place_id = ?');
+            $st->execute([$connectionId, $placeId]);
+            $r = $st->fetch(\PDO::FETCH_ASSOC);
+            if (!is_array($r)) {
+                throw new \OutOfBoundsException('結線がありません');
+            }
+            $a = ['item_id' => (int) $r['a_item_id'], 'port_id' => (int) $r['a_port_id']];
+            $b = ['item_id' => (int) $r['b_item_id'], 'port_id' => (int) $r['b_port_id']];
+            if ($from === $a) {
+                [$side, $staying] = ['a', $b];
+            } elseif ($from === $b) {
+                [$side, $staying] = ['b', $a];
+            } else {
+                throw new InvalidConnection(['from' => self::END_MESSAGE]);
+            }
+            if ($to === $from) {
+                return ['connections' => [$connectionId], 'item_id' => null];
+            }
+            if ($to['item_id'] === $staying['item_id']) {
+                throw new InvalidConnection(['to' => ConnectionController::SAME_ITEM_MESSAGE]);
+            }
+            [$newA, $newB] = $side === 'a' ? [$to, $staying] : [$staying, $to];
+            try {
+                return $this->connectInLockedPlace($placeId, $ownerId, $newA, $newB, null, null, $connectionId);
+            } catch (InvalidConnection $e) {
+                // connectInLockedPlace の欄（a、b）を、この API の欄に写す。動かした側は to、残る側は from
+                $fields = [];
+                foreach ($e->fields as $key => $message) {
+                    $fields[$key === $side ? 'to' : ($key === 'a' || $key === 'b' ? 'from' : $key)] = $message;
+                }
+                throw new InvalidConnection($fields);
+            }
+        });
+    }
+
+    /**
+     * 結線を作る処理のうち、場所の行を押さえた後の部分（検査と、作る部分）。connect、insertCable、move が使う。
+     * $replacing を渡すと、その結線（insertCable では両端が $a と $b のもの、move では片方の端を替える前のもの）のポートは空いているとみなし、検査がすべて通った後で、
      * 新しい結線を作る直前に消す（ロックする読みを、書き込みより先に済ませるため）
      *
      * @param End $a
