@@ -6,6 +6,9 @@ import { banner, openSettings, settingsDialog, startButton } from './flow'
 // 復元用のキー（設計書 5.16）。キーの値は、テストの出力にも画像にも出さない
 // （確かめは、真偽だけを比べる。expect に値そのものを渡すと、失敗したときに出力に出るため）
 
+// トレース・画像・動画は残さない（失敗したときの記録に、ファイルの中身や貼った欄の値として、キーが入りうるため）
+test.use({ trace: 'off', screenshot: 'off', video: 'off' })
+
 const KEY_LINE = /^cxk1_[A-Za-z0-9_-]{43}\n$/
 const NO_KEY_NOTE = '復元用のキーを、まだダウンロードしていません'
 const AGAIN_TEXT = 'ダウンロードが始まらなかったときは、もう一度、ダウンロードしてください（前のキーは、もう使えません）'
@@ -69,25 +72,23 @@ test('キーをダウンロード → 別のブラウザで、案内の画面か
     await expect(startButton(second)).toHaveCount(0)
 
     // キーを作り直す（1 人目の画面）。古いキーは「キーが正しくありません」。新しいキーは通る。
-    // 復元の失敗は、同じ IP アドレスから 1 時間に 10 回までなので、古いキーを試すのは、片方の幅だけ
+    // （復元の失敗の上限は、手元の設定 accounts.restore_fails_per_hour で大きくしてある）
     const renewed = await downloadKey(page, { replace: true })
     expect(renewed === first, '作り直したキーは、前のキーと違う').toBe(false)
-    if (testInfo.project.name === 'desktop') {
-      const third = await freshContext(browser, testInfo)
-      try {
-        const p3 = await third.newPage()
-        await p3.goto('/')
-        await p3.getByRole('button', { name: '復元する' }).click()
-        await p3.getByLabel('復元用のキーを貼る').fill(first.trim())
-        await p3.locator('form.restore-form').getByRole('button', { name: '復元する' }).click()
-        await expect(p3.getByRole('alert')).toHaveText('キーが正しくありません')
-        await p3.getByLabel('復元用のキーを貼る').fill(renewed.trim())
-        await p3.locator('form.restore-form').getByRole('button', { name: '復元する' }).click()
-        await expect(p3.getByRole('heading', { name: '復元の確かめ', level: 1 })).toBeVisible()
-        await leave(p3)
-      } finally {
-        await third.close()
-      }
+    const third = await freshContext(browser, testInfo)
+    try {
+      const p3 = await third.newPage()
+      await p3.goto('/')
+      await p3.getByRole('button', { name: '復元する' }).click()
+      await p3.getByLabel('復元用のキーを貼る').fill(first.trim())
+      await p3.locator('form.restore-form').getByRole('button', { name: '復元する' }).click()
+      await expect(p3.getByRole('alert')).toHaveText('キーが正しくありません')
+      await p3.getByLabel('復元用のキーを貼る').fill(renewed.trim())
+      await p3.locator('form.restore-form').getByRole('button', { name: '復元する' }).click()
+      await expect(p3.getByRole('heading', { name: '復元の確かめ', level: 1 })).toBeVisible()
+      await leave(p3)
+    } finally {
+      await third.close()
     }
   } finally {
     // 復元した先の文脈も、後片付け（同じ利用者。1 人目の後片付けは 401 になる）

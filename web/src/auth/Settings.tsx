@@ -30,7 +30,7 @@ function ThemeChoice() {
   )
 }
 
-// 退会（このブラウザのデータを、サーバのデータごと、すべて消す）
+// 退会（サーバのデータを、すべて消す。同じデータを使う、ほかの端末からも消える。ログアウトは無いので、消える範囲を書く）
 function Leave() {
   // 退会の後始末（useLeave）
   const leave = useLeave()
@@ -50,7 +50,7 @@ function Leave() {
           {messageFor(codeOf(leave.error))}
         </p>
       )}
-      <p className="small">このブラウザのデータを、すべて消します</p>
+      <p className="small">あなたのデータ（場所、定義、復元用のキー）を、サーバから、すべて消します。同じデータを使っている、ほかの端末からも消えます</p>
       {!confirming && (
         <div className="actions">
           <button type="button" ref={opener} className="danger-outline" onClick={() => !busy && setConfirming(true)} aria-disabled={busy || undefined}>
@@ -68,7 +68,7 @@ function Leave() {
             if (!busy) setConfirming(false)
           }}
         >
-          <p>このブラウザのデータを、すべて消します。サーバに保存したデータも消えるので、復元用のキーを持っていても、元に戻せません</p>
+          <p>サーバのデータを、すべて消します。ほかの端末からも見えなくなり、復元用のキーを持っていても、元に戻せません</p>
           <div className="actions">
             <button type="button" className="danger" onClick={send} aria-disabled={busy || undefined}>
               退会を確定する

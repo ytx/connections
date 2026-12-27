@@ -1,14 +1,16 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Me } from '../api/session'
 import App from '../App'
 import { failure, json, signedIn, stubApi } from '../test/definitions'
 import { renderWithProviders } from '../test/render'
 import SettingsModal from './SettingsModal'
+import { useModal } from './useModal'
 
 const signedOut: Me = { user: null, accounts_open: true }
 const withKey: Me = { ...signedIn, user: { ...signedIn.user!, has_key: true } }
-const LEAVE_TEXT = 'このブラウザのデータを、すべて消します。サーバに保存したデータも消えるので、復元用のキーを持っていても、元に戻せません'
+const LEAVE_TEXT = 'サーバのデータを、すべて消します。ほかの端末からも見えなくなり、復元用のキーを持っていても、元に戻せません'
 const AGAIN_TEXT = 'ダウンロードが始まらなかったときは、もう一度、ダウンロードしてください（前のキーは、もう使えません）'
 const REPLACE_TEXT = '新しいキーを作ります。前にダウンロードしたキーは、使えなくなります'
 const NO_RETURN_TEXT = 'いまのデータには、戻れなくなります'
@@ -92,6 +94,12 @@ describe('SettingsModal', () => {
     expect(document.getElementById('root')).toHaveAttribute('inert')
   })
 
+  test('退会の説明は、消える範囲（サーバのデータ、ほかの端末）を書く', () => {
+    const { dialog } = open()
+    const region = within(dialog).getByRole('region', { name: '退会' })
+    expect(within(region).getByText('あなたのデータ（場所、定義、復元用のキー）を、サーバから、すべて消します。同じデータを使っている、ほかの端末からも消えます')).toBeInTheDocument()
+  })
+
   test('利用者の番号は、読むだけ。説明つき', () => {
     const { dialog } = open()
     const region = within(dialog).getByRole('region', { name: '利用者の番号' })
@@ -140,8 +148,9 @@ describe('SettingsModal', () => {
       expect(await textOf(dl.blobs[0])).toBe(`${KEY}\n`)
       expect(dl.blobs[0].type).toBe('text/plain')
       await waitFor(() => expect(dl.revoke).toHaveBeenCalledWith('blob:test/1'), { timeout: 3000 })
-      // 保存を始めた後は、始まらなかったときの文
+      // 保存を始めた後は、始まらなかったときの文（前もって置いた role="status" の中。読み上げに届く）
       expect(await within(r.dialog).findByText(AGAIN_TEXT)).toBeInTheDocument()
+      expect(within(r.dialog).getByRole('status')).toHaveTextContent(AGAIN_TEXT)
       // me を取り直して、has_key が true に
       await waitFor(() => expect(r.client.getQueryData<Me>(['me'])?.user?.has_key).toBe(true))
       expect(calls.map((c) => c.key)).toEqual(['POST /api/account/key', 'GET /api/me'])
@@ -214,6 +223,8 @@ describe('SettingsModal', () => {
         'GET /api/me': () => json(withKey),
       })
       const r = open()
+      // 知らせの入れ物（role="status"）は、前もって置いてある（空）
+      expect(within(r.dialog).getByRole('status')).toHaveTextContent('')
       const button = within(r.dialog).getByRole('button', { name: '復元用のキーをダウンロード' })
       await r.user.click(button)
       await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'))
@@ -270,6 +281,29 @@ describe('SettingsModal', () => {
       await r.user.type(within(region).getByLabelText('復元用のキーを貼る'), KEY)
       await r.user.click(within(region).getByRole('button', { name: '復元する' }))
       await waitFor(() => expect(r.path()).toBe('/places/1?only=usb'))
+    })
+
+    test('自分のキーの復元を送っている間に、設定が閉じられた（ブラウザの「戻る」など）：通っても、もう閉じない（もう 1 つ戻らない）', async () => {
+      let finish!: (r: Response) => void
+      stubApi({ 'POST /api/account/restore': () => new Promise<Response>((res) => (finish = res)) })
+      let go!: (to: string) => void
+      // ?m=settings のときだけ、設定を描く（AppShell の Modals と同じ）
+      function Host() {
+        const { current } = useModal()
+        const navigate = useNavigate()
+        go = (to) => void navigate(to)
+        return current?.kind === 'settings' ? <SettingsModal /> : null
+      }
+      const r = renderWithProviders(<Host />, { route: '/places/1?only=usb&m=settings', me: withKey, root: true })
+      const region = within(screen.getByRole('dialog', { name: '設定' })).getByRole('region', { name: '復元用のキー' })
+      await r.user.click(within(region).getByRole('button', { name: '復元する' }))
+      await r.user.type(within(region).getByLabelText('復元用のキーを貼る'), KEY)
+      await r.user.click(within(region).getByRole('button', { name: '復元する' }))
+      act(() => go('/places/2'))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      await act(async () => finish(json({ user: withKey.user })))
+      await waitFor(() => expect(r.client.getMutationCache().getAll().every((m) => m.state.status !== 'pending')).toBe(true))
+      expect(r.path()).toBe('/places/2')
     })
 
     test('キーを無くしたときのことを書く', () => {

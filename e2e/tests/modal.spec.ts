@@ -88,11 +88,11 @@ test('モーダルの中の退会の確かめ: 押せる。Esc は確かめだ�
   await page.goto(`${url}?m=settings`)
   const dialog = settings(page)
   await dialog.getByRole('button', { name: '退会する' }).click()
-  await expect(dialog.getByText('このブラウザのデータを、すべて消します。サーバに保存したデータも消えるので、復元用のキーを持っていても、元に戻せません')).toBeVisible()
+  await expect(dialog.getByText('サーバのデータを、すべて消します。ほかの端末からも見えなくなり、復元用のキーを持っていても、元に戻せません')).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'やめる' })).toBeFocused()
 
   await page.keyboard.press('Escape')
-  await expect(dialog.getByText('このブラウザのデータを、すべて消します。サーバに保存したデータも消えるので、復元用のキーを持っていても、元に戻せません')).toHaveCount(0)
+  await expect(dialog.getByText('サーバのデータを、すべて消します。ほかの端末からも見えなくなり、復元用のキーを持っていても、元に戻せません')).toHaveCount(0)
   await expect(dialog).toBeVisible()
   await expect(page).toHaveURL(/[?&]m=settings/)
   await expect(dialog.getByRole('button', { name: '退会する' })).toBeFocused()

@@ -165,34 +165,32 @@ describe('App', () => {
     expect(r.path()).toBe('/')
   })
 
-  test('利用者が A から B に替わったら（復元、別のタブ）、前の利用者の定義の問い合わせは、すべて古い扱いになる。URL の ?m= は外す', async () => {
-    let listCalls = 0
-    let finish!: (r: Response) => void
-    stubApi({
+  test('利用者が A から B に替わったら（復元、別のタブ）、A の問い合わせを B の鍵で打ち直さずに捨てる。/ へ移り、そこで使う問い合わせだけを読み直す。URL の ?m= は外す', async () => {
+    let detailCalls = 0
+    const calls = stubApi({
       'GET /api/definitions/5': () => {
-        listCalls++
-        if (listCalls === 1) return json({ definition: detailOf({ id: 5 }) })
-        return new Promise<Response>((res) => (finish = res))
+        detailCalls++
+        return json({ definition: detailOf({ id: 5 }) })
       },
     })
     // 定義の内容のモーダル（?m=def:5）が、定義を問い合わせる
     const r = renderWithProviders(<App />, { route: '/?m=def:5', me: signedIn })
     await screen.findByRole('dialog', { name: 'メーカー X-1 USB ハブ' })
-    await waitFor(() => expect(listCalls).toBe(1))
-    // モーダルが使っている問い合わせと、使われていない問い合わせ
+    await waitFor(() => expect(detailCalls).toBe(1))
+    await screen.findByText('場所がありません')
+    const placesBefore = calls.filter((c) => c === 'GET /api/places').length
+    // 使われていない問い合わせ
     r.client.setQueryData(['definitions', 'detail', 6], { name: '前の利用者のデータ' })
 
     const other: Me = { ...signedIn, user: { ...user, public_id: 'other0000002' } }
     act(() => r.client.setQueryData(['me'], other))
     await waitFor(() => expect(r.path()).toBe('/'))
 
-    // 使っている問い合わせは、B として取り直している最中。使われていない問い合わせは捨てた
-    await waitFor(() => expect(listCalls).toBe(2))
-    const left = r.client.getQueryCache().findAll({ queryKey: ['definitions'] })
-    expect(left.length).toBeGreaterThan(0)
-    for (const q of left) expect(q.state.isInvalidated).toBe(true)
-    expect(r.client.getQueryData(['definitions', 'detail', 6])).toBeUndefined()
-    await act(async () => finish(json({ definition: detailOf({ id: 5 }) })))
+    // / で使う問い合わせ（場所の一覧）は、B として読み直す
+    await waitFor(() => expect(calls.filter((c) => c === 'GET /api/places').length).toBeGreaterThan(placesBefore))
+    // A のモーダルの問い合わせは、B の鍵で打ち直さない。A の問い合わせは、すべて捨てた
+    expect(detailCalls).toBe(1)
+    await waitFor(() => expect(r.client.getQueryCache().findAll({ queryKey: ['definitions'] })).toEqual([]))
   })
 
   test('利用者が A から B に直接替わったら、深いパスにいても / へ移る（前の利用者の場所の id を使わない）', async () => {

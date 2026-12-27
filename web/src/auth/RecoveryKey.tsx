@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { createKey, messageFor, type Me, type User } from '../api/session'
 import { codeOf } from '../app/queryClient'
 import { useBusy } from '../app/useBusy'
@@ -97,7 +97,10 @@ function DownloadKey({ hasKey }: { hasKey: boolean }) {
           </div>
         </div>
       )}
-      {started && <p className="notice">ダウンロードが始まらなかったときは、もう一度、ダウンロードしてください（前のキーは、もう使えません）</p>}
+      {/* 知らせの入れ物は、前もって置く（後から role="status" ごと足すと、読み上げに届かないことがある） */}
+      <div role="status">
+        {started && <p className="notice">ダウンロードが始まらなかったときは、もう一度、ダウンロードしてください（前のキーは、もう使えません）</p>}
+      </div>
     </>
   )
 }
@@ -111,8 +114,16 @@ function Restore({ publicId, hasKey }: { publicId: string; hasKey: boolean }) {
   // me に利用者を入れる。別の利用者に替わったら、App が、前の利用者の問い合わせを捨て、/ へ移す（モーダルも閉じる。
   // / が、復元した利用者の最後の図へ送る）。そのときは close を呼ばない（close の「1 つ戻る」は遅れて届き、/ への移動を打ち消す）。
   // 同じ利用者のキーなら、閉じるだけ
+  // 送っている間に設定が閉じられた（ブラウザの「戻る」など）ときは、古い close を呼ばない（もう 1 つ戻ってしまう）
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const enter = (user: User) => {
-    if (user.public_id === publicId) close()
+    if (user.public_id === publicId && mounted.current) close()
     client.setQueryData<Me>(meKey, (m) => (m ? { ...m, user } : m))
   }
 
