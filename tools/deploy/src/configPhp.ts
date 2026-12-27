@@ -1,14 +1,71 @@
+export type ReviewSettings = { apiKey: string; model: string; dailyMax: number };
+
+// 任意の設定（.env.<環境> → config.php）。書かなければ、サーバの既定と同じ値になる
+export type OptionalSettings = {
+  accountsOpen: boolean;
+  accountsMax: number;
+  adminUsers: string;   // カンマ区切りの public_id。'' は管理者なし
+  review: ReviewSettings;   // apiKey が '' なら、Claude を使わない
+};
+
 export type ConfigValues = {
   env: 'staging' | 'production';
   appUrl: string;
   release: string;
   deployToken: string;
   db: { host: string; port: number; name: string; user: string; password: string };
-  googleClientId: string;
-  allowedEmails: string;   // カンマ区切り。'' はだれでも
-};
+} & OptionalSettings;
 
-export const GOOGLE_CLIENT_ID_PATTERN = /^[0-9a-z-]+\.apps\.googleusercontent\.com$/;
+export const DEFAULT_ACCOUNTS_MAX = 1000;
+export const DEFAULT_REVIEW_MODEL = 'claude-haiku-5-5';
+export const DEFAULT_REVIEW_DAILY_MAX = 200;
+
+const PUBLIC_ID_PATTERN = /^[0-9a-z]{12}$/;
+const MODEL_PATTERN = /^[A-Za-z0-9._-]{1,100}$/;
+const DIGITS = /^\d{1,9}$/;
+
+// 値はメッセージに入れない（キーの名前だけ）
+function checkNat(name: string, n: number): void {
+  if (!Number.isInteger(n) || n < 0 || n > 999_999_999) throw new Error(`${name} は 0 以上の整数にする`);
+}
+
+function checkAdminUsers(list: string): void {
+  if (list === '') return;
+  for (const id of list.split(',')) {
+    if (!PUBLIC_ID_PATTERN.test(id)) throw new Error('ADMIN_USERS の形が正しくない（12 文字の小文字の英数字を、カンマで区切る）');
+  }
+}
+
+function checkReview(r: ReviewSettings): void {
+  if (/[\s\0]/.test(r.apiKey)) throw new Error('REVIEW_API_KEY に空白や制御文字は使えない');
+  if (!MODEL_PATTERN.test(r.model)) throw new Error('REVIEW_MODEL の形が正しくない');
+  checkNat('REVIEW_DAILY_MAX', r.dailyMax);
+}
+
+// 環境変数から、任意の設定を読む。空の値は、書かなかったのと同じ（既定）。
+// 古いキー（GOOGLE_CLIENT_ID、ALLOWED_EMAILS）は、読まない（書いてあっても誤りにしない）
+export function settingsFromEnv(env: Record<string, string | undefined>): OptionalSettings {
+  const get = (k: string): string => (env[k] ?? '').trim();
+  const nat = (k: string, dflt: number): number => {
+    const v = get(k);
+    if (v === '') return dflt;
+    if (!DIGITS.test(v)) throw new Error(`${k} は 0 以上の整数にする`);
+    return Number(v);
+  };
+  const open = get('ACCOUNTS_OPEN');
+  if (open !== '' && open !== 'true' && open !== 'false') throw new Error('ACCOUNTS_OPEN は true か false にする');
+  const admin = get('ADMIN_USERS').split(',').map((x) => x.trim()).filter((x) => x !== '').join(',');
+  if (admin !== '' && !admin.split(',').every((id) => PUBLIC_ID_PATTERN.test(id))) {
+    throw new Error('ADMIN_USERS の形が正しくない（12 文字の小文字の英数字を、カンマで区切る）');
+  }
+  const review: ReviewSettings = {
+    apiKey: get('REVIEW_API_KEY'),
+    model: get('REVIEW_MODEL') || DEFAULT_REVIEW_MODEL,
+    dailyMax: nat('REVIEW_DAILY_MAX', DEFAULT_REVIEW_DAILY_MAX),
+  };
+  checkReview(review);
+  return { accountsOpen: open !== 'false', accountsMax: nat('ACCOUNTS_MAX', DEFAULT_ACCOUNTS_MAX), adminUsers: admin, review };
+}
 
 // PHP の単一引用符の文字列。\ と ' だけを逃がせばよい（$ や改行はそのまま入る）
 function q(s: string): string {
@@ -23,8 +80,9 @@ export function renderConfigPhp(v: ConfigValues): string {
   if (!Number.isInteger(v.db.port) || v.db.port < 1 || v.db.port > 65535) {
     throw new Error('DB_PORT は 1〜65535 の整数にする');
   }
-  // 値はメッセージに入れない
-  if (!GOOGLE_CLIENT_ID_PATTERN.test(v.googleClientId)) throw new Error('GOOGLE_CLIENT_ID の形が正しくない');
+  checkNat('ACCOUNTS_MAX', v.accountsMax);
+  checkAdminUsers(v.adminUsers);
+  checkReview(v.review);
   return `<?php
 // deploy の道具が生成した設定。手で編集しない
 return [
@@ -39,11 +97,17 @@ return [
         'user' => ${q(v.db.user)},
         'password' => ${q(v.db.password)},
     ],
-    'google' => [
-        'client_id' => ${q(v.googleClientId)},
+    'accounts' => [
+        'open' => ${v.accountsOpen ? 'true' : 'false'},
+        'max' => ${v.accountsMax},
     ],
-    'auth' => [
-        'allowed_emails' => ${q(v.allowedEmails)},
+    'admin' => [
+        'users' => ${q(v.adminUsers)},
+    ],
+    'review' => [
+        'api_key' => ${q(v.review.apiKey)},
+        'model' => ${q(v.review.model)},
+        'daily_max' => ${v.review.dailyMax},
     ],
 ];
 `;

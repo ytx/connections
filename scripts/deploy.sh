@@ -18,13 +18,14 @@ if [ "$#" -eq 2 ]; then
   yes=1
 fi
 
-# 2. 接続情報（.env.<環境>）。存在と権限を確かめ、15 個のキーだけを安全に読む（実行も展開もしない）
+# 2. 接続情報（.env.<環境>）。存在と権限を確かめ、決まったキーだけを安全に読む（実行も展開もしない）
 envfile=".env.$target"
 [ -f "$envfile" ] || die "$envfile がありません。.env.deploy.example を $envfile に写し、値を書いて、chmod 600 $envfile してください"
 mode="$(stat -c '%a' "$envfile" 2> /dev/null || stat -f '%Lp' "$envfile")"
 [ "$mode" = 600 ] || die "$envfile の権限が 600 ではありません。chmod 600 $envfile を実行してください"
-required="FTP_HOST FTP_USER FTP_PASSWORD DEPLOY_DIR APP_URL DEPLOY_TOKEN DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD GOOGLE_CLIENT_ID"
-allowed="$required ALLOWED_EMAILS FTP_PORT FTP_INSECURE"
+required="FTP_HOST FTP_USER FTP_PASSWORD DEPLOY_DIR APP_URL DEPLOY_TOKEN DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD"
+# 任意のキー。GOOGLE_CLIENT_ID と ALLOWED_EMAILS は、区切り 11 でやめた（古い .env に残っていても誤りにせず、読まない）
+allowed="$required ACCOUNTS_OPEN ACCOUNTS_MAX ADMIN_USERS REVIEW_API_KEY REVIEW_MODEL REVIEW_DAILY_MAX GOOGLE_CLIENT_ID ALLOWED_EMAILS FTP_PORT FTP_INSECURE"
 conn=() # KEY=VALUE の並び。子のプロセスにだけ渡す（自分の環境には入れない）
 n=0
 while IFS= read -r line || [ -n "$line" ]; do
@@ -47,24 +48,7 @@ APP_URL="$(get APP_URL)"; DEPLOY_TOKEN="$(get DEPLOY_TOKEN)"
 [ "$(printf '%s' "$DEPLOY_TOKEN" | fold -w1 | sort -u | wc -l)" -ge 8 ] \
   || die "DEPLOY_TOKEN の文字の種類が少なすぎます。openssl rand -hex 32 で作り直してください"
 APP_URL="${APP_URL%/}"
-# Google のログインの設定。サーバにつなぐ前に形を確かめる。どちらも、値は出さずにキーの名前だけを出す
-GOOGLE_CLIENT_ID="$(get GOOGLE_CLIENT_ID)"; ALLOWED_EMAILS="$(get ALLOWED_EMAILS)"
-[[ "$GOOGLE_CLIENT_ID" =~ ^[0-9a-z-]+\.apps\.googleusercontent\.com$ ]] \
-  || die "GOOGLE_CLIENT_ID の形が正しくありません（例: 123456789012-xxxx.apps.googleusercontent.com）"
-if [ -n "$ALLOWED_EMAILS" ]; then
-  [[ "$ALLOWED_EMAILS" =~ ^[A-Za-z0-9._%+@,\ -]+$ ]] \
-    || die "ALLOWED_EMAILS に使えない文字があります（英数字と . _ % + - @ , 空白だけ）"
-  # 空でない値は、アドレスが 1 つ以上あること（区切りだけだと、サーバは「だれも入れない」とみなす）。各要素は、前後の空白を除いてアドレスの形
-  addr_re='^[^@ ,]+@[^@ ,]+\.[^@ ,]+$'; addr_count=0
-  IFS=',' read -r -a addr_list <<< "$ALLOWED_EMAILS,"
-  for addr in "${addr_list[@]}"; do
-    addr="${addr#"${addr%%[![:space:]]*}"}"; addr="${addr%"${addr##*[![:space:]]}"}"
-    [ -n "$addr" ] || continue
-    [[ "$addr" =~ $addr_re ]] || die "ALLOWED_EMAILS にアドレスの形でない要素があります"
-    addr_count=$((addr_count + 1))
-  done
-  [ "$addr_count" -ge 1 ] || die "ALLOWED_EMAILS にアドレスがありません（区切りだけの値は使えません。だれでも入れるなら、値を空にします）"
-fi
+# 任意の設定（ACCOUNTS_* ADMIN_USERS REVIEW_*）の形は、道具の render-config が、サーバにつなぐ前に確かめる（値は出さない）
 # 子のプロセスに接続情報を渡して実行する（export は組み込みなので、引数に載らない）
 with_conn() { ( export "${conn[@]}"; exec "$@" ); }
 
@@ -103,8 +87,7 @@ send="$(printf '%s' "$plan" | sed -n 's/^送る \([0-9]*\) 件、消す \([0-9]*
 del="$(printf '%s' "$plan" | sed -n 's/^送る \([0-9]*\) 件、消す \([0-9]*\) 件.*/\2/p')"
 [ -n "$send" ] && [ -n "$del" ] || die "dry-run の結果を読み取れませんでした"
 
-# 8. production は、人が端末で yes と入力したときだけ進む（ステージングもインターネットに出ているので、空の警告はどちらにも出す）
-[ -n "$ALLOWED_EMAILS" ] || echo "ALLOWED_EMAILS が空です。だれでもログインできます"
+# 8. production は、人が端末で yes と入力したときだけ進む
 if [ "$target" = production ]; then
   read -r -p "本番に、送る $send 件、消す $del 件。続けますか（yes と入力）: " answer < /dev/tty
   [ "$answer" = yes ] || die "中止しました"
@@ -140,7 +123,7 @@ echo "migrate: $(grep -o '"applied":\[[^]]*\]' "$out" || echo '適用した一�
 echo "generic: $(grep -o '"generic":{[^}]*}' "$out" || echo '汎用の定義の件数を読み取れませんでした')"
 
 # 11. 外からの確認
-SMOKE_TOKEN="$DEPLOY_TOKEN" SMOKE_DEV_LOGIN=absent scripts/smoke.sh "$APP_URL" || post_fail "外からの確認（smoke）" "migrate は成功しています。"
+SMOKE_TOKEN="$DEPLOY_TOKEN" scripts/smoke.sh "$APP_URL" || post_fail "外からの確認（smoke）" "migrate は成功しています。"
 
 # 12. 動いているのが、いま出したコミットであること。opcache が古いファイルを少しの間返すことがあるので、2 秒おきに 5 回まで確かめる
 matched=0

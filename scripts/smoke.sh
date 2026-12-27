@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 外から動作を確かめる: scripts/smoke.sh <ベース URL> [合言葉]
-# 環境変数 SMOKE_DEV_LOGIN: absent（既定。代替のログインが無いこと）か present（手元の dist。あること。確認で作った利用者は、終わりに消す）
+# 利用者は作らない（POST /api/account を呼ばない）。作る確認は、画面の通しの確認（e2e）が行う
 # 合言葉は、環境変数 SMOKE_TOKEN でも渡せる（コマンドの引数は ps で見えるので、こちらを勧める）
 # 出力にベース URL と合言葉を含めない。curl の引数にも合言葉を載せない。全部の確認を実行してから、NG があれば 1 で終わる
 set -uo pipefail
@@ -18,8 +18,6 @@ tmp="$(mktemp)"
 hdr="$(mktemp)"   # 合言葉のヘッダを入れる一時ファイル（権限 600）
 jar="$(mktemp)"   # Cookie の入れ物（権限 600。中身は出力しない）
 trap 'rm -f "$tmp" "$hdr" "$jar"' EXIT
-dev_login="${SMOKE_DEV_LOGIN:-absent}"
-case "$dev_login" in absent | present) ;; *) echo "SMOKE_DEV_LOGIN は absent か present" >&2; exit 2 ;; esac
 [ -z "$token" ] || printf 'X-Deploy-Token: %s\n' "$token" > "$hdr"
 
 # req <メソッド> <パス> [本文] [合言葉] [独自のヘッダ 1 か空]: 本文を $tmp に、状態コードを $code に入れる
@@ -93,12 +91,10 @@ req PUT /api/nope '{"name":"x"}' "" 1
 ok=1; [ "$code" = 404 ] && body_has '"code":"NOT_FOUND"' && ok=0
 report "$ok" "PUT /api/nope は 404 NOT_FOUND（アプリまで届く）"
 
-# --- ログイン ---
+# --- 利用者（ブラウザの鍵。利用者は作らない） ---
 req GET /api/me
-ok=1; [ "$code" = 200 ] && body_has '"user":null' && ok=0
-report "$ok" "GET /api/me はログインなしで user が null"
-# サーバのクライアント ID が空かどうかで、にせのトークンへの答えが変わる（空: 503 LOGIN_UNAVAILABLE、あり: 401 INVALID_CREDENTIAL）。値は出さない
-if grep -q '"google_client_id":""' "$tmp"; then want_code=503; want_err=LOGIN_UNAVAILABLE; else want_code=401; want_err=INVALID_CREDENTIAL; fi
+ok=1; [ "$code" = 200 ] && body_has '"user":null' && { body_has '"accounts_open":true' || body_has '"accounts_open":false'; } && ok=0
+report "$ok" "GET /api/me は鍵なしで user が null、accounts_open が真偽値"
 
 req GET /api/definitions
 ok=1; [ "$code" = 401 ] && body_has '"code":"UNAUTHENTICATED"' && ok=0
@@ -108,57 +104,12 @@ req GET /api/places
 ok=1; [ "$code" = 401 ] && body_has '"code":"UNAUTHENTICATED"' && ok=0
 report "$ok" "GET /api/places はログインなしで 401"
 
-req POST /api/auth/logout
-ok=1; [ "$code" = 403 ] && body_has '"code":"CSRF"' && ok=0
-report "$ok" "POST /api/auth/logout は独自のヘッダなしで 403"
-
-# ID トークンの形をした、でたらめの文字列（約 900 文字。3 つの部分、base64url の文字だけ）。WAF に、本物のトークンと同じに見せる
-b64url() { base64 | tr -d '\n' | tr '+/' '-_' | tr -d '='; }
-fake_token="$(printf '%s' '{"alg":"RS256","kid":"smoke","typ":"JWT"}' | b64url).$(head -c 390 /dev/urandom | b64url).$(head -c 256 /dev/urandom | b64url)"
-if [ "${#fake_token}" -lt 800 ]; then
-  report 1 "にせのトークンを作れなかった"
-else
-  req POST /api/auth/google "{\"credential\":\"$fake_token\"}" "" 1
-  ok=1; [ "$code" = "$want_code" ] && body_has "\"code\":\"$want_err\"" && ok=0
-  [ "$code" = 403 ] && echo "INFO にせのトークンが 403 で止まった（WAF が止めている可能性）"
-  report "$ok" "POST /api/auth/google は、にせのトークンを $want_code で断る"
-fi
-
-dev_body='{"email":"user@example.com","name":"x"}'
-if [ "$dev_login" = absent ]; then
-  req POST /api/auth/dev-login "$dev_body" "" 1
+# やめた経路（Google ログイン、代替のログイン、ログアウト）は、アプリが 404 で断る
+for gone in google dev-login logout; do
+  req POST "/api/auth/$gone" '{}' "" 1
   ok=1; [ "$code" = 404 ] && body_has '"code":"NOT_FOUND"' && ok=0
-  report "$ok" "代替のログインが無い"
-else
-  : > "$jar"
-  jreq POST /api/auth/dev-login "$dev_body" "" 1
-  ok=1; [ "$code" = 200 ] && ok=0
-  report "$ok" "代替のログインがある"
-  jreq GET /api/me
-  ok=1; [ "$code" = 200 ] && body_has '"email":"user@example.com"' && ok=0
-  report "$ok" "代替のログインの Cookie で GET /api/me が利用者を返す"
-  # 定義を登録し、検索で見つけ、消す。名前に、実行ごとに違う印を入れる（ほかの定義と混ざらない）
-  mark="smoke-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
-  def_name="確認用の定義 $mark"
-  jreq POST /api/definitions "{\"kind\":\"device\",\"name\":\"$def_name\",\"ports\":[{\"label\":\"入力\",\"shape\":\"usb-c\",\"gender\":\"female\"}]}" "" 1
-  def_id="$(sed -n 's/^{"definition":{"id":\([0-9][0-9]*\),.*/\1/p' "$tmp")"
-  ok=1; [ "$code" = 201 ] && [ -n "$def_id" ] && ok=0
-  report "$ok" "POST /api/definitions で定義を登録できる"
-  jreq GET "/api/catalog?q=$mark"
-  ok=1; [ "$code" = 200 ] && body_has "\"name\":\"$def_name\"" && ok=0
-  report "$ok" "GET /api/catalog で登録した定義が見つかる"
-  if [ -n "$def_id" ]; then
-    jreq DELETE "/api/definitions/$def_id" "" "" 1
-    ok=1; [ "$code" = 200 ] && ok=0
-  else
-    ok=1
-  fi
-  report "$ok" "DELETE /api/definitions/<id> で定義を消せる"
-  # 確認で作った利用者を消す（何度実行しても、利用者が残らない）
-  jreq DELETE /api/me "" "" 1
-  ok=1; [ "$code" = 200 ] && ok=0
-  report "$ok" "DELETE /api/me で確認用の利用者を消せる"
-fi
+  report "$ok" "POST /api/auth/$gone は 404（やめた経路）"
+done
 
 # Host を別の名前にすると、アプリは 421 で断る。ホスティングによっては、手前の仕組みが別のサイトへ振り分けるので、200 でなければよい
 code="$(curl -q -s -o "$tmp" -w '%{http_code}' --connect-timeout 5 --max-time 20 -H 'Host: other.example.net' "$base/api/health" 2>/dev/null)" || code=000

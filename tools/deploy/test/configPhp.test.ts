@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import { renderConfigPhp, type ConfigValues } from '../src/configPhp.js';
+import { renderConfigPhp, settingsFromEnv, type ConfigValues } from '../src/configPhp.js';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const token = '0123456789abcdef'.repeat(2);
@@ -10,7 +10,8 @@ function base(password = 'pw'): ConfigValues {
   return {
     env: 'staging', appUrl: 'https://connections.example.com', release: 'r1', deployToken: token,
     db: { host: 'db.example.com', port: 3306, name: 'connections', user: 'u', password },
-    googleClientId: '000000000000-test.apps.googleusercontent.com', allowedEmails: 'user@example.com',
+    accountsOpen: true, accountsMax: 1000, adminUsers: '',
+    review: { apiKey: '', model: 'claude-haiku-5-5', dailyMax: 200 },
   };
 }
 
@@ -42,15 +43,34 @@ test('短い合言葉は拒否する', () => {
   expect(() => renderConfigPhp({ ...base(), deployToken: 'abcdefg'.repeat(10) })).toThrow();   // 7 種類
 });
 
-test('設定の形が Config の期待どおり', () => {
+test('設定の形が Config の期待どおり。google と auth は書かない', () => {
   const got = evalPhp(renderConfigPhp(base()));
   expect(got).toEqual({
     env: 'staging', app_url: 'https://connections.example.com', release: 'r1', deploy_token: token,
     db: { host: 'db.example.com', port: 3306, name: 'connections', user: 'u', password: 'pw' },
-    google: { client_id: '000000000000-test.apps.googleusercontent.com' },
-    auth: { allowed_emails: 'user@example.com' },
+    accounts: { open: true, max: 1000 },
+    admin: { users: '' },
+    review: { api_key: '', model: 'claude-haiku-5-5', daily_max: 200 },
   });
-  expect(typeof (got as { db: { port: unknown } }).db.port).toBe('number');
+  const o = got as { db: { port: unknown }; accounts: { open: unknown; max: unknown }; review: { daily_max: unknown } };
+  expect(typeof o.db.port).toBe('number');
+  expect(typeof o.accounts.open).toBe('boolean');
+  expect(typeof o.accounts.max).toBe('number');
+  expect(typeof o.review.daily_max).toBe('number');
+});
+
+test('accounts.open は false も、そのまま真偽値で戻る', () => {
+  const got = evalPhp(renderConfigPhp({ ...base(), accountsOpen: false, accountsMax: 5 })) as { accounts: { open: boolean; max: number } };
+  expect(got.accounts).toEqual({ open: false, max: 5 });
+});
+
+test('管理者の番号と、Claude の設定が、元の値と一致する（引用符も安全）', () => {
+  const got = evalPhp(renderConfigPhp({
+    ...base(), adminUsers: 'abcdefghij12,0123456789ab',
+    review: { apiKey: "k'ey\\x", model: 'claude-opus-5-5', dailyMax: 7 },
+  })) as { admin: { users: string }; review: { api_key: string; model: string; daily_max: number } };
+  expect(got.admin.users).toBe('abcdefghij12,0123456789ab');
+  expect(got.review).toEqual({ api_key: "k'ey\\x", model: 'claude-opus-5-5', daily_max: 7 });
 });
 
 test('port が整数でなければ拒否する', () => {
@@ -58,26 +78,55 @@ test('port が整数でなければ拒否する', () => {
   expect(() => renderConfigPhp({ ...base(), db: { ...base().db, port: NaN } })).toThrow();
 });
 
-test('google.client_id と auth.allowed_emails が元の値と一致する', () => {
-  const got = evalPhp(renderConfigPhp({ ...base(), allowedEmails: 'a@example.com, b@example.com' })) as
-    { google: { client_id: string }; auth: { allowed_emails: string } };
-  expect(got.google.client_id).toBe('000000000000-test.apps.googleusercontent.com');
-  expect(got.auth.allowed_emails).toBe('a@example.com, b@example.com');
+test('settingsFromEnv：何も書かなければ既定の値', () => {
+  expect(settingsFromEnv({})).toEqual({
+    accountsOpen: true, accountsMax: 1000, adminUsers: '',
+    review: { apiKey: '', model: 'claude-haiku-5-5', dailyMax: 200 },
+  });
 });
 
-test('allowedEmails の引用符や空の値が、そのまま戻る', () => {
-  for (const v of ['a\'b@example.com, "c"@example.com', '', "x'); system('id'); //", 'a\\b']) {
-    const got = evalPhp(renderConfigPhp({ ...base(), allowedEmails: v })) as { auth: { allowed_emails: string } };
-    expect(got.auth.allowed_emails).toBe(v);
-  }
+test('settingsFromEnv：書いた値が入る。管理者は前後の空白と空の要素を除く', () => {
+  expect(settingsFromEnv({
+    ACCOUNTS_OPEN: 'false', ACCOUNTS_MAX: '50', ADMIN_USERS: ' abcdefghij12 , 0123456789ab,',
+    REVIEW_API_KEY: 'sk-test-value', REVIEW_MODEL: 'claude-sonnet-5-5', REVIEW_DAILY_MAX: '0',
+  })).toEqual({
+    accountsOpen: false, accountsMax: 50, adminUsers: 'abcdefghij12,0123456789ab',
+    review: { apiKey: 'sk-test-value', model: 'claude-sonnet-5-5', dailyMax: 0 },
+  });
 });
 
-test('googleClientId が形に合わなければ拒否する。メッセージに値を入れない', () => {
-  for (const bad of ["'; phpinfo(); //", '', 'abc.apps.googleusercontent.com.evil', 'A-1.apps.googleusercontent.com', ' 1-a.apps.googleusercontent.com']) {
+test('settingsFromEnv：空の値は、書かなかったのと同じ（既定）', () => {
+  const s = settingsFromEnv({ ACCOUNTS_OPEN: '', ACCOUNTS_MAX: '', REVIEW_MODEL: '', REVIEW_DAILY_MAX: '' });
+  expect(s.accountsOpen).toBe(true);
+  expect(s.accountsMax).toBe(1000);
+  expect(s.review.model).toBe('claude-haiku-5-5');
+  expect(s.review.dailyMax).toBe(200);
+});
+
+test('settingsFromEnv：古いキー（GOOGLE_CLIENT_ID、ALLOWED_EMAILS）があっても誤りにしない', () => {
+  expect(() => settingsFromEnv({ GOOGLE_CLIENT_ID: 'x.apps.googleusercontent.com', ALLOWED_EMAILS: 'user@example.com' })).not.toThrow();
+});
+
+test.each([
+  ['ACCOUNTS_OPEN', 'yes'], ['ACCOUNTS_OPEN', 'TRUE'], ['ACCOUNTS_MAX', '-1'], ['ACCOUNTS_MAX', '1.5'], ['ACCOUNTS_MAX', 'abc'],
+  ['ADMIN_USERS', 'short'], ['ADMIN_USERS', 'ABCDEFGHIJ12'], ['ADMIN_USERS', 'abcdefghij12;abcdefghij13'], ['ADMIN_USERS', 'abcdefghij12,bad!'],
+  ['REVIEW_MODEL', "x'; phpinfo(); //"], ['REVIEW_DAILY_MAX', '2e3'], ['REVIEW_API_KEY', 'has space'],
+])('settingsFromEnv：%s=%j は誤り。メッセージにキーの名前を入れ、値を入れない', (key, bad) => {
+  let msg = '';
+  try { settingsFromEnv({ [key]: bad }); } catch (e) { msg = (e as Error).message; }
+  expect(msg).toContain(key);
+  expect(msg).not.toContain(bad);
+});
+
+test('renderConfigPhp も、形の違う値を拒否する（値は出さない）', () => {
+  const bad = ['ZZZ', 'abc'];
+  for (const v of [
+    { ...base(), adminUsers: 'ZZZ' }, { ...base(), accountsMax: -1 }, { ...base(), accountsMax: 1.5 },
+    { ...base(), review: { ...base().review, dailyMax: -1 } }, { ...base(), review: { ...base().review, model: '' } },
+  ]) {
     let msg = '';
-    try { renderConfigPhp({ ...base(), googleClientId: bad }); } catch (e) { msg = (e as Error).message; }
-    expect(msg, JSON.stringify(bad)).not.toBe('');
-    if (bad) expect(msg).not.toContain(bad.trim() || 'x');
-    expect(msg).toContain('GOOGLE_CLIENT_ID');
+    try { renderConfigPhp(v); } catch (e) { msg = (e as Error).message; }
+    expect(msg).not.toBe('');
+    for (const b of bad) expect(msg).not.toContain(b);
   }
 });
