@@ -132,10 +132,11 @@ describe('PlanPage', () => {
     await r.user.keyboard('{Escape}')
     expect(screen.getByRole('region', { name: '配置図' })).toBeInTheDocument()
     await openTab(r, '一覧')
-    expect(within(shownTab()).getByText('まだ何も置いていません')).toBeInTheDocument()
+    // どちらの部屋にも何も置いていない（一覧は、場所の実物の全部で、どれも「置いていません」）
+    expect(within(shownTab()).getAllByText('置いていません')).toHaveLength(2)
     await chooseRoom(r, '書斎')
     expect(r.path()).toBe('/places/1/plan/4')
-    expect(await within(shownTab()).findByText('まだ何も置いていません')).toBeInTheDocument()
+    expect(await within(shownTab()).findAllByText('置いていません')).toHaveLength(2)
     expect(roomButton()).toHaveTextContent('書斎')
   })
 
@@ -365,43 +366,31 @@ describe('PlanPage', () => {
         ],
       })
 
-    test('入口（/plan?only=network）から最初の部屋へ移っても絞ったまま。「一覧」は、出ている線と距離だけ。「足りない」も出ない', async () => {
+    test('入口（/plan?only=network）から最初の部屋へ移っても絞ったまま。図の線は、その仲間だけ。「一覧」は絞らない（行は減らず、上に「絞っています」も出ない）', async () => {
       stubApi({ 'GET /api/places/1/graph': () => json(filtered()) })
       const r = renderAt('/places/1/plan?only=network')
       await screen.findByRole('region', { name: '配置図' })
       expect(r.path()).toBe('/places/1/plan/4?only=network')
       expect(screen.getByRole('button', { name: /^種類で絞る/ })).toHaveTextContent('ネットワーク')
       expect(screen.getByRole('link', { name: '結線図' })).toHaveAttribute('href', '/places/1?only=network')
+      expect([...r.container.querySelectorAll('.react-flow__edge')].map((e) => e.getAttribute('data-id'))).toEqual(['c3'])
       await openTab(r, '一覧')
-      expect(within(shownTab()).getByText('ネットワークだけを表示しています')).toBeVisible()
-      const cables = within(shownTab()).getByRole('heading', { name: 'ケーブル' }).parentElement!
-      expect(within(cables).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['PC — PC 3：ケーブルをはさまない、直線 6 m'])
-      expect(within(shownTab()).queryByText('足りないかもしれません')).not.toBeInTheDocument()
-      // 置いてあるものは、どれも残る
-      expect(within(within(shownTab()).getByRole('heading', { name: '置いてあるもの' }).parentElement!).getAllByRole('listitem')).toHaveLength(3)
+      expect(within(shownTab()).queryByText(/だけを表示しています/)).not.toBeInTheDocument()
+      const rows = within(within(shownTab()).getByRole('region', { name: '実物' })).getAllByRole('listitem')
+      expect(rows).toHaveLength(4)
+      // 絞って見えない線のケーブルも、出ている扱い（この部屋に線がある）。「足りない」の ⚠ も残る
+      const cable = rows.find((li) => li.textContent?.includes('HDMI ケーブル'))!
+      expect(cable).not.toHaveClass('is-off')
+      expect(within(cable).getByRole('img', { name: 'ケーブルが短い' })).toBeInTheDocument()
     })
 
-    test('線が 1 本も残らない絞り方では、「ケーブル」と「別の部屋へ」に「この絞り込みの結線はありません」', async () => {
-      stubApi({ 'GET /api/places/1/graph': () => json(filtered()) })
-      const r = renderAt('/places/1/plan/4?only=audio')
-      await screen.findByRole('region', { name: '配置図' })
-      await openTab(r, '一覧')
-      expect(within(shownTab()).getAllByText('この絞り込みの結線はありません')).toHaveLength(2)
-      expect(within(shownTab()).queryByText('ありません', { exact: true })).not.toBeInTheDocument()
-    })
-
-    test('映像に絞ると、ケーブルの線と「足りない」。「すべて表示する」で、すべての線に戻る', async () => {
+    test('映像に絞ると、図の線はケーブルの線（「足りない」の線）だけ', async () => {
       stubApi({ 'GET /api/places/1/graph': () => json(filtered()) })
       const r = renderAt('/places/1/plan/4?only=video')
       await screen.findByRole('region', { name: '配置図' })
-      await openTab(r, '一覧')
-      const cables = () => within(within(shownTab()).getByRole('heading', { name: 'ケーブル' }).parentElement!).getAllByRole('listitem')
-      expect(cables()).toHaveLength(1)
-      expect(within(shownTab()).getByText('足りないかもしれません')).toBeInTheDocument()
-      await r.user.click(within(shownTab()).getByRole('link', { name: 'すべて表示する' }))
-      expect(r.path()).toBe('/places/1/plan/4')
-      expect(cables()).toHaveLength(2)
-      expect(within(shownTab()).queryByText(/だけを表示しています/)).not.toBeInTheDocument()
+      const edges = () => [...r.container.querySelectorAll('.react-flow__edge')].map((e) => e.getAttribute('data-id'))
+      expect(edges()).toEqual(['k5'])
+      expect(r.container.querySelectorAll('.plan-edge-short')).toHaveLength(1)
     })
   })
 })

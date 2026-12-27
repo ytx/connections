@@ -1438,6 +1438,12 @@ input[type='checkbox'] {
   stroke-dasharray: 8 5;
 }
 
+/* 選んだケーブルの線（一覧や「つながり」から選んだ）。色に加えて太さでも分かる（結線図の選んだ線と同じ） */
+.plan .plan-edge.is-selected .react-flow__edge-path {
+  stroke: var(--accent);
+  stroke-width: 5;
+}
+
 /* 線のラベル。箱より上に重ね（箱に隠れない）、押しても箱の操作のじゃまをしない */
 .plan-label {
   position: absolute;
@@ -1459,75 +1465,8 @@ input[type='checkbox'] {
   border: 1px dashed var(--danger);
 }
 
-/* 配置図の文字の一覧（左のパネルの「一覧」のタブ）。置いてあるものの行は、文と「選ぶ」を並べる */
-.plan-list-section h3:first-child {
-  margin-top: 0;
-}
-
-.plan-list-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.5rem;
-  align-items: center;
-  justify-content: space-between;
-}
-
-/* 選べる行（名前のボタン）の並びは、点を付けない */
-.plan-list-section ul:has(> .plan-list-row) {
-  padding-left: 0;
-  list-style: none;
-}
-
-.plan-list-section h3 {
-  margin: 1rem 0 0.4rem;
-  font-size: 1rem;
-}
-
-.plan-list-section ul {
-  margin: 0;
-  padding-left: 1.25rem;
-}
-
-.plan-list-section li {
-  margin: 0.2rem 0;
-}
-
-.plan-list-empty {
-  color: var(--muted);
-}
-
-.side-panel .unplaced-list {
-  margin-top: 1.5rem;
-}
-
 .plan-height-form .actions {
   margin-bottom: 0;
-}
-
-.unplaced-list ul {
-  margin: 0.5rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.unplaced-list li {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.4rem 0;
-  border-top: 1px solid var(--line);
-}
-
-.unplaced-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.unplaced-list .field-hint {
-  margin: 0;
 }
 
 /* 結線図（React Flow）。ライブラリの CSS は xyflow の層にあり、ここ（層の外）が優先する */
@@ -2131,14 +2070,12 @@ input[type='checkbox'] {
 }
 
 /* 選んでいる行：薄い地と、左の端の印（幅 3 px の線。色だけにしないため、aria-current と合わせる） */
-.list-rows li.is-current,
-.plan-list-section li.is-current {
+.list-rows li.is-current {
   background: color-mix(in srgb, var(--brand) 18%, transparent);
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
-.list-rows li.is-current .list-select:hover,
-.plan-list-section li.is-current .list-select:hover {
+.list-rows li.is-current .list-select:hover {
   background: color-mix(in srgb, var(--brand) 14%, transparent);
 }
 
@@ -2321,25 +2258,6 @@ input[type='checkbox'] {
   height: 0.5rem;
   background: currentColor;
   border-radius: 50%;
-}
-
-/* 「一覧」のタブの上の、絞っていることの知らせ */
-.filter-note {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
-  align-items: center;
-  margin: 0 0 0.75rem;
-  padding: 0.5rem 0.75rem;
-  background: color-mix(in srgb, var(--brand) 10%, var(--bg));
-  border-left: 4px solid var(--accent);
-  border-radius: 0.25rem;
-}
-
-.filter-note a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
 }
 
 /* 左のパネルと図の枠 */

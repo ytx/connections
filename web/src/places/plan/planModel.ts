@@ -77,11 +77,13 @@ export function clampToRoom(x_cm: number, y_cm: number, room: Room): { x_cm: num
 export type PlacedItem = { item: Item; title: string; footprint: Footprint; on: Furniture | null; dim: boolean }
 // この部屋に置いていない機器とアダプタ。ほかの部屋にあれば、その部屋の名前
 export type PlanCandidate = { item: Item; title: string; roomName: string | null }
-// 両端がこの部屋にある線。ケーブルをはさまない線は label と length_cm が null、short は false
+// 両端がこの部屋にある線。ケーブルをはさまない線は cableItemId、label、length_cm が null、short は false
 export type PlanLink = {
   key: string
   fromItemId: number
   toItemId: number
+  // 線にはさんだケーブル（一覧の行と、選んだ線の印に使う）
+  cableItemId: number | null
   label: string | null
   distance_cm: number
   length_cm: number | null
@@ -141,7 +143,7 @@ export function toPlan(graph: Graph, roomId: number, only: Family | null = null)
     if (a && b) {
       const distance_cm = distanceCm(a, b)
       const length_cm = cable ? (cable.cable_length_cm ?? defOf(cable).cable_length_cm) : null
-      links.push({ key: line.key, fromItemId: a.id, toItemId: b.id, label, distance_cm, length_cm, short: isShort(length_cm, distance_cm) })
+      links.push({ key: line.key, fromItemId: a.id, toItemId: b.id, cableItemId: line.cableItemId, label, distance_cm, length_cm, short: isShort(length_cm, distance_cm) })
     } else if (a || b) {
       const mine = (a ?? b)!
       const otherId = a ? line.to.item_id : line.from.item_id

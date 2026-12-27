@@ -217,7 +217,7 @@ describe('toPlan', () => {
 
     test('(0,0) と (300,400) は 500。ラベルはケーブルの名前と長さ。150 < 500 で足りない', () => {
       expect(toPlan(hdmi(), 1).links).toEqual([
-        { key: 'k3', fromItemId: 1, toItemId: 2, label: 'HDMI ケーブル（150 cm）', distance_cm: 500, length_cm: 150, short: true },
+        { key: 'k3', fromItemId: 1, toItemId: 2, cableItemId: 3, label: 'HDMI ケーブル（150 cm）', distance_cm: 500, length_cm: 150, short: true },
       ])
     })
 
@@ -275,13 +275,13 @@ describe('toPlan', () => {
         connections: viaCable(1, 3, { item_id: 1, port_id: 11 }, { item_id: 2, port_id: 41 }),
       })
       expect(toPlan(graph, 1).links).toEqual([
-        { key: 'k3', fromItemId: 1, toItemId: 2, label: 'HDMI ケーブル（150 cm）', distance_cm: 50, length_cm: 150, short: false },
+        { key: 'k3', fromItemId: 1, toItemId: 2, cableItemId: 3, label: 'HDMI ケーブル（150 cm）', distance_cm: 50, length_cm: 150, short: false },
       ])
     })
 
     test('ケーブルをはさまない線は、ラベルと長さが null、short は false', () => {
       const graph = graphOf({ rooms, definitions: defs, items: [pc(), monitor()], connections: [connectionOf({ id: 7 })] })
-      expect(toPlan(graph, 1).links).toEqual([{ key: 'c7', fromItemId: 1, toItemId: 2, label: null, distance_cm: 500, length_cm: null, short: false }])
+      expect(toPlan(graph, 1).links).toEqual([{ key: 'c7', fromItemId: 1, toItemId: 2, cableItemId: null, label: null, distance_cm: 500, length_cm: null, short: false }])
     })
 
     test('8. 相手がケーブル（ケーブルどうしの鎖）→ 距離を計算しない。「別の部屋へ」にも出さない（ケーブルは置けないため）', () => {
@@ -319,7 +319,7 @@ describe('toPlan', () => {
         connections: viaCable(1, 3, { item_id: 1, port_id: 11 }, { item_id: 1, port_id: 12 }),
       })
       expect(toPlan(graph, 1).links).toEqual([
-        { key: 'k3', fromItemId: 1, toItemId: 1, label: 'HDMI ケーブル（150 cm）', distance_cm: 0, length_cm: 150, short: false },
+        { key: 'k3', fromItemId: 1, toItemId: 1, cableItemId: 3, label: 'HDMI ケーブル（150 cm）', distance_cm: 0, length_cm: 150, short: false },
       ])
     })
   })
@@ -359,7 +359,7 @@ describe('toPlan', () => {
     test('ネットワーク：その仲間の線だけ。距離と「足りない」も、出ている線の分だけ。仲間の端子を持たない実物は dim', () => {
       const plan = toPlan(graph(), 1, 'network')
       expect(plan.only).toBe('network')
-      expect(plan.links).toEqual([{ key: 'c3', fromItemId: 1, toItemId: 3, label: null, distance_cm: 600, length_cm: null, short: false }])
+      expect(plan.links).toEqual([{ key: 'c3', fromItemId: 1, toItemId: 3, cableItemId: null, label: null, distance_cm: 600, length_cm: null, short: false }])
       expect(plan.links.some((l) => l.short)).toBe(false)
       expect(plan.elsewhere).toEqual([])
       // モニターは LAN を持たない

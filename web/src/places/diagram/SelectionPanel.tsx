@@ -1,11 +1,10 @@
 import { useId, useState, type ReactNode, type Ref, type RefObject } from 'react'
-import ModalLink from '../../app/ModalLink'
 import KindIcon from '../../definitions/KindIcon'
 import IconButton from '../../ui/IconButton'
 import { IconClose, IconDelete } from '../../ui/icons'
 import { itemLinks, type ItemLink } from '../links'
 import type { Graph, SwapWith } from '../types'
-import LinkList from '../workspace/LinkList'
+import ItemDetail from '../workspace/ItemDetail'
 import CableChooser from './CableChooser'
 import DeleteButton from './DeleteButton'
 import ItemForm from './ItemForm'
@@ -35,6 +34,9 @@ type Props = {
   // この図に載せられる実物か（offDiagram に入っている。線として描くケーブルは偽）
   canPutOn?: (itemId: number) => boolean
 }
+
+// 実物を消すときの確かめの文（count は、その実物の結線の数）
+const removeText = (count: number) => (count > 0 ? `この実物の結線 ${count} 本も消えます（すべての図から消えます）` : 'この実物を消します（すべての図から消えます）')
 
 // 選んだもの（箱、箱の無い実物、ケーブルの線、直接の線）の操作。左のパネルの「詳細」の中に出す。
 // 箱は「この図から外す」（実物は残る）と「実物を消す」（すべての図から消える）を、別のボタンにする。
@@ -79,41 +81,36 @@ export default function SelectionPanel(props: Props) {
     )
     body = (
       <>
-        <ItemForm key={item.id} item={item} definition={definition} withName actions={actions} onDraft={onDraft} />
-        <div className="actions">
-          <ModalLink to={{ kind: 'def', id: definition.id }} className="button-link">
-            定義を見る
-          </ModalLink>
-        </div>
-        <LinkList
+        <ItemDetail
+          item={item}
+          definition={definition}
+          actions={actions}
+          onDraft={onDraft}
           links={links}
           free={free}
-          note={(link) => (onBoard(link.other.itemId) ? null : '（この図に無い）')}
+          linkNote={(link) => (onBoard(link.other.itemId) ? null : '（この図に無い）')}
           canPick={(link) => target(link) !== null}
           onPick={(link) => {
             const next = target(link)
             if (next) onSelect(next)
           }}
-        />
-        {/* 説明は、ボタンの上（配置図の「部屋から外す」と同じ並べ方。狭い画面でも、ボタンと一緒に目に入る） */}
-        <div className="take-off">
-          <p id={`${id}-take-off`} className="field-hint">
-            図から外しても、実物と結線は消えません（ほかの図と配置図に残ります）
-          </p>
-          <div className="actions">
-            <button type="button" aria-disabled={actions.busy} aria-describedby={`${id}-take-off`} onClick={() => void actions.takeOff(item.id).then((o) => finish(o))}>
-              この図から外す
-            </button>
+          remove={{
+            confirmText: removeText(count),
+            onConfirm: () => void actions.deleteItem(item.id).then((o) => finish(o)),
+          }}
+        >
+          {/* 説明は、ボタンの上（配置図の「部屋から外す」と同じ並べ方。狭い画面でも、ボタンと一緒に目に入る） */}
+          <div className="take-off">
+            <p id={`${id}-take-off`} className="field-hint">
+              図から外しても、実物と結線は消えません（ほかの図と配置図に残ります）
+            </p>
+            <div className="actions">
+              <button type="button" aria-disabled={actions.busy} aria-describedby={`${id}-take-off`} onClick={() => void actions.takeOff(item.id).then((o) => finish(o))}>
+                この図から外す
+              </button>
+            </div>
           </div>
-        </div>
-        <div className="actions">
-          <DeleteButton
-            label="実物を消す"
-            confirmText={count > 0 ? `この実物の結線 ${count} 本も消えます（すべての図から消えます）` : 'この実物を消します（すべての図から消えます）'}
-            busy={actions.busy}
-            onConfirm={() => void actions.deleteItem(item.id).then((o) => finish(o))}
-          />
-        </div>
+        </ItemDetail>
       </>
     )
   } else if (selection.type === 'item' && item && definition) {
@@ -139,28 +136,27 @@ export default function SelectionPanel(props: Props) {
     )
     body = (
       <>
-        <ItemForm key={item.id} item={item} definition={definition} withName actions={actions} onDraft={onDraft} />
-        <div className="actions">
-          <ModalLink to={{ kind: 'def', id: definition.id }} className="button-link">
-            定義を見る
-          </ModalLink>
-        </div>
-        <LinkList links={links} free={free} note={(link) => (onBoard(link.other.itemId) ? null : '（この図に無い）')} />
-        {putOn && canPutOn?.(item.id) && (
-          <div className="actions">
-            <button type="button" aria-disabled={actions.busy} onClick={() => void put()}>
-              この図に載せる
-            </button>
-          </div>
-        )}
-        <div className="actions">
-          <DeleteButton
-            label="実物を消す"
-            confirmText={count > 0 ? `この実物の結線 ${count} 本も消えます（すべての図から消えます）` : 'この実物を消します（すべての図から消えます）'}
-            busy={actions.busy}
-            onConfirm={() => void actions.deleteItem(item.id).then((o) => finish(o))}
-          />
-        </div>
+        <ItemDetail
+          item={item}
+          definition={definition}
+          actions={actions}
+          onDraft={onDraft}
+          links={links}
+          free={free}
+          linkNote={(link) => (onBoard(link.other.itemId) ? null : '（この図に無い）')}
+          remove={{
+            confirmText: removeText(count),
+            onConfirm: () => void actions.deleteItem(item.id).then((o) => finish(o)),
+          }}
+        >
+          {putOn && canPutOn?.(item.id) && (
+            <div className="actions">
+              <button type="button" aria-disabled={actions.busy} onClick={() => void put()}>
+                この図に載せる
+              </button>
+            </div>
+          )}
+        </ItemDetail>
       </>
     )
   } else if (line && line.cableItemId !== null && item && definition) {

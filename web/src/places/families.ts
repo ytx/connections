@@ -70,9 +70,6 @@ export function dimmed(only: Family | null, shapes: string[], onVisibleLine: boo
   return only !== null && !onVisibleLine && !shapes.some((s) => familyOf(s) === only)
 }
 
-// 種類で絞って、線が 1 本も残らないときの「一覧」の文（結線図と配置図で同じ）
-export const FILTERED_EMPTY_TEXT = 'この絞り込みの結線はありません'
-
 // URL の検索の部分のキー
 export const ONLY_PARAM = 'only'
 

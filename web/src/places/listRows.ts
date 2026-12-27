@@ -1,8 +1,9 @@
 // 左のパネルの「一覧」の行（設計書 5.15）。結線図と配置図で、同じ 1 つの並び：この場所の実物の全部。
 // いまの図に出ていない行は薄くし、理由の文を添える。React に頼らない、ただの関数だけを置く
 import type { Kind } from '../definitions/types'
-import { cableLabel, itemTitle, warningTexts } from './diagram/labels'
+import { cableLabel, distanceText, itemTitle, warningTexts } from './diagram/labels'
 import { allLines, offDiagram, type DiagramContent } from './diagram/model'
+import { toPlan, type PlacedItem, type Plan } from './plan/planModel'
 import type { Graph } from './types'
 
 export type ListSort = 'name' | 'kind'
@@ -23,6 +24,10 @@ export type ListRow = {
 
 export const OFF_DIAGRAM_NOTE = 'この図に無い'
 export const WARNING_NOTE = '警告があります'
+// 配置図の行の文
+export const NOT_PLACED_NOTE = '置いていません'
+export const NO_LINE_NOTE = 'この部屋に線がありません'
+export const SHORT_CABLE_WARNING = 'ケーブルが短い'
 
 // 名前の順（日本語の並び。数字は数として比べる：「機器 2」は「機器 10」の前）
 const collator = new Intl.Collator('ja', { numeric: true })
@@ -66,6 +71,68 @@ export function diagramRows(graph: Graph, content: DiagramContent, diagramId: nu
       note: on ? null : OFF_DIAGRAM_NOTE,
       warning: warned.has(item.id) ? WARNING_NOTE : null,
       action: !on && off.has(item.id) ? 'put' : null,
+    })
+  }
+  return rows
+}
+
+// 配置図の、置いてある実物の位置の文。「左から 120 cm、奥から 80 cm、0 度、床から 72.5 cm、机の上」
+// （部屋の左上が原点。上の辺を「奥」と呼ぶ）
+export function positionText(p: PlacedItem): string {
+  const { item } = p
+  const height = item.height_cm === null ? '高さの指定なし' : `床から ${item.height_cm} cm`
+  const on = p.on ? `${p.on.name}の上` : '床'
+  return `左から ${item.plan_x_cm} cm、奥から ${item.plan_y_cm} cm、${item.rotation} 度、${height}、${on}`
+}
+
+// 配置図の一覧の行（graph の順）。出ている・警告は、種類で絞る前の中身で決める（絞った plan を渡されたら、絞らずに作り直す）。
+// 機器・アダプタ：この部屋に置いてあれば出ている（文は位置）。ほかの部屋なら「（部屋）にあります」、どこにも無ければ「置いていません」と place。
+// ケーブル：この部屋に線が描かれていれば出ている（文は両端と距離）。無ければ「この部屋に線がありません」。部屋には置けないのでボタンは無い。
+// 警告：短いケーブルと、その両端の実物（plan.links を 1 回なめて決める）
+export function planRows(graph: Graph, plan: Plan, roomId: number): ListRow[] {
+  const whole = plan.only === null ? plan : toPlan(graph, roomId, null)
+  const definitions = new Map(graph.definitions.map((d) => [d.id, d]))
+  const roomNames = new Map(graph.rooms.map((r) => [r.id, r.name]))
+  const placed = new Map(whole.placed.map((p) => [p.item.id, p]))
+  const cableLinks = new Map<number, (typeof whole.links)[number]>()
+  const warned = new Set<number>()
+  for (const link of whole.links) {
+    if (link.cableItemId !== null && !cableLinks.has(link.cableItemId)) cableLinks.set(link.cableItemId, link)
+    if (!link.short) continue
+    warned.add(link.fromItemId)
+    warned.add(link.toItemId)
+    if (link.cableItemId !== null) warned.add(link.cableItemId)
+  }
+  const titleOf = (itemId: number) => placed.get(itemId)?.title ?? '？'
+
+  const rows: ListRow[] = []
+  for (const item of graph.items) {
+    const d = definitions.get(item.definition_id)
+    if (!d) continue
+    const warning = warned.has(item.id) ? SHORT_CABLE_WARNING : null
+    if (d.kind === 'cable') {
+      const link = cableLinks.get(item.id)
+      rows.push({
+        itemId: item.id,
+        kind: d.kind,
+        title: cableLabel(item, d),
+        shown: link !== undefined,
+        note: link ? `${titleOf(link.fromItemId)} — ${titleOf(link.toItemId)}、${distanceText(link.distance_cm)}` : NO_LINE_NOTE,
+        warning,
+        action: null,
+      })
+      continue
+    }
+    const here = placed.get(item.id)
+    const elsewhere = here === undefined && item.room_id !== null && item.room_id !== roomId ? (roomNames.get(item.room_id) ?? null) : null
+    rows.push({
+      itemId: item.id,
+      kind: d.kind,
+      title: itemTitle(item, d),
+      shown: here !== undefined,
+      note: here ? positionText(here) : elsewhere !== null ? `${elsewhere}にあります` : NOT_PLACED_NOTE,
+      warning,
+      action: here === undefined && elsewhere === null ? 'place' : null,
     })
   }
   return rows

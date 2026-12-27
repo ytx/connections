@@ -310,6 +310,50 @@ describe('PlanPanel：つながり', () => {
     expect(rows[1]).toHaveTextContent('置いていません')
   })
 
+  const renderPicking = (selection: PlanSelection, route = '/places/1/plan/4') => {
+    const onSelect = vi.fn()
+    const r = renderWithProviders(
+      <PlanHarness roomId={4}>
+        {({ graph, plan, actions }) => <PlanPanel graph={graph} plan={plan} selection={selection} actions={actions} onClose={vi.fn()} onSelect={onSelect} />}
+      </PlanHarness>,
+      { route, me: signedIn },
+    )
+    return { ...r, onSelect }
+  }
+
+  test('onSelect を渡すと、ケーブルがはさまっている行だけがボタン。押すと、そのケーブルを伝える', async () => {
+    linkServer()
+    const r = renderPicking({ type: 'item', id: 1 })
+    const links = await linksOf()
+    expect(links.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['HDMI 出力のつながりを選ぶ: モニター'])
+    await r.user.click(links.getByRole('button', { name: 'HDMI 出力のつながりを選ぶ: モニター' }))
+    expect(r.onSelect).toHaveBeenCalledWith({ type: 'item', id: 4 })
+  })
+
+  test('ほかの部屋の実物の詳細：相手がこの部屋にあっても距離は出さず、居場所の文。「この部屋へ移す」とその説明', async () => {
+    linkServer()
+    renderPicking({ type: 'item', id: 3 })
+    expect(await screen.findByRole('heading', { name: '機器 予備の PC' })).toBeInTheDocument()
+    const rows = (await linksOf()).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('LAN → PC — LAN')
+    expect(rows[0]).toHaveTextContent('書斎に置いてあります')
+    expect(rows[0]).not.toHaveTextContent('直線')
+    expect(screen.getByRole('button', { name: 'この部屋へ移す' })).toHaveAccessibleDescription('いまは寝室にあります。移すと、この部屋の真ん中に置きます')
+    expect(screen.queryByRole('button', { name: '実物を消す' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '部屋から外す' })).not.toBeInTheDocument()
+  })
+
+  test('ケーブルの詳細：長さが足りれば警告は無い。「結線図で開く」は ?only= を引き継ぐ', async () => {
+    linkServer(300)
+    renderPicking({ type: 'item', id: 4 }, '/places/1/plan/4?only=usb')
+    expect(await screen.findByRole('heading', { name: 'ケーブル HDMI ケーブル（3 m）' })).toBeInTheDocument()
+    expect(screen.getByText('PC — モニター')).toBeInTheDocument()
+    expect(screen.getByText('直線 233.2 cm')).toBeInTheDocument()
+    expect(screen.queryByText('足りないかもしれません')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '結線図で開く' })).toHaveAttribute('href', '/places/1?only=usb')
+    expect(screen.queryByRole('region', { name: 'つながり' })).not.toBeInTheDocument()
+  })
+
   test('家具の詳細には出さない', async () => {
     linkServer()
     renderPanel({ type: 'furniture', id: 8 })
