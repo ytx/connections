@@ -329,4 +329,102 @@ final class RecoveryEndpointTest extends AccountCase
         $stored = $this->pdo->query('SELECT DISTINCT ip_hash FROM account_attempts')->fetchAll(\PDO::FETCH_COLUMN);
         $this->assertSame([$ipHash], $stored);
     }
+
+    public function testSweepFailureDoesNotStopStart(): void
+    {
+        $log = $this->logPath = $this->dir . '/captured.log';
+        $k = $this->kernel([], static fn (): \PDO => FailingPdo::open(
+            static fn (string $sql): bool => str_starts_with($sql, 'DELETE u FROM users'),
+        ));
+        $res = $this->start($k);
+        $this->assertSame(201, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertSame(1, $this->rows('users'));
+        $out = (string) file_get_contents($log);
+        // クラスの名前だけ。例外の文、public_id、IP アドレスは書かない
+        $this->assertStringContainsString('RuntimeException', $out);
+        $this->assertStringNotContainsString('blocked by test', $out);
+        $this->assertStringNotContainsString($res->body['user']['public_id'], $out);
+        $this->assertStringNotContainsString(self::IP, $out);
+    }
+
+    public function testOldAttemptsArePurgedOutsideTheTransactionAndFailureIsIgnored(): void
+    {
+        $seen = [];
+        $k = $this->kernel([], static function () use (&$seen): \PDO {
+            return FailingPdo::open(static function (string $sql, \PDO $pdo) use (&$seen): bool {
+                if (str_starts_with($sql, 'DELETE FROM account_attempts')) {
+                    $seen[] = $pdo->inTransaction();
+                    return true;
+                }
+                return false;
+            });
+        });
+        $this->assertSame(201, $this->start($k)->status);
+        $this->assertError($this->restore($k, self::strangerKey()), 401, 'INVALID_KEY');
+        $this->assertSame([false, false], $seen);
+        $this->assertSame(1, $this->attempts('create'));
+        $this->assertSame(1, $this->attempts('restore_fail'));
+    }
+
+    public function testIpv6IsCountedPerSlash64(): void
+    {
+        $k = $this->kernel();
+        foreach (['2001:db8:1:2::1', '2001:db8:1:2::2', '2001:DB8:1:2:abcd::9', '2001:0db8:0001:0002:ffff:ffff:ffff:ffff', '2001:db8:1:2:1:2:3:4'] as $ip) {
+            $this->assertSame(201, $this->start($k, [], $ip)->status, $ip);
+        }
+        // 同じ /64 の、まだ使っていないアドレスも、同じに数える
+        $this->assertError($this->start($k, [], '2001:db8:1:2:9:9:9:9'), 429, 'TOO_MANY_ATTEMPTS');
+        // 別の /64 は、別
+        $this->assertSame(201, $this->start($k, [], '2001:db8:1:3::1')->status);
+        // IPv4 を包んだ IPv6 は、IPv4 として数える。IPv4 は、アドレスごと
+        for ($i = 0; $i < 5; $i++) {
+            $this->assertSame(201, $this->start($k, [], $i % 2 === 0 ? '192.0.2.50' : '::ffff:192.0.2.50')->status);
+        }
+        $this->assertError($this->start($k, [], '::ffff:192.0.2.50'), 429, 'TOO_MANY_ATTEMPTS');
+        $this->assertError($this->start($k, [], '192.0.2.50'), 429, 'TOO_MANY_ATTEMPTS');
+        $this->assertSame(201, $this->start($k, [], '192.0.2.51')->status);
+    }
+
+    public function testMeOfUserWithKeyDoesNotCountUsers(): void
+    {
+        $u = $this->newUser($this->kernel());
+        // 上限 0 でも、利用者の応答は、accounts.open だけで決まる（数えない）
+        $full = $this->kernel(['accounts' => ['max' => 0]]);
+        $this->assertTrue($this->me($full, $u['cookies'][self::COOKIE])->body['accounts_open']);
+        $this->assertFalse($this->me($full, null)->body['accounts_open']);
+        $closed = $this->kernel(['accounts' => ['open' => false]]);
+        $this->assertFalse($this->me($closed, $u['cookies'][self::COOKIE])->body['accounts_open']);
+    }
+
+    public function testMeWithoutCookieWhenDbIsDownIsClosedNot500(): void
+    {
+        $log = $this->logPath = $this->dir . '/captured.log';
+        $k = $this->kernel([], static fn (): \PDO => throw new \PDOException('SQLSTATE[HY000] [2002] Connection refused (db-secret-host)'));
+        $res = $this->me($k, null);
+        $this->assertSame(200, $res->status);
+        $this->assertSame(['user' => null, 'accounts_open' => false], $res->body);
+        $out = (string) file_get_contents($log);
+        $this->assertStringContainsString('PDOException', $out);
+        $this->assertStringNotContainsString('db-secret-host', $out);
+    }
+
+    public function testEmptyDeployTokenRefusesStartAndRestore(): void
+    {
+        $log = $this->logPath = $this->dir . '/captured.log';
+        $k = $this->kernel(['deploy_token' => '']);
+        $res = $this->start($k);
+        $this->assertError($res, 503, 'ACCOUNTS_UNAVAILABLE');
+        $this->assertSame([], $res->cookies);
+        $this->assertError($this->restore($k, self::strangerKey()), 503, 'ACCOUNTS_UNAVAILABLE');
+        $this->assertSame(0, $this->rows('users'));
+        $this->assertSame(0, $this->rows('account_attempts'));
+        $lines = array_values(array_filter(explode("\n", (string) file_get_contents($log))));
+        $this->assertCount(2, $lines);
+        foreach ($lines as $line) {
+            $this->assertStringContainsString('deploy_token', $line);
+        }
+        // 鍵を持つブラウザの「はじめる」（いまの利用者を返す）は、断らない
+        $u = $this->newUser($this->kernel());
+        $this->assertSame(200, $this->start($k, $u['cookies'])->status);
+    }
 }

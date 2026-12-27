@@ -5,7 +5,8 @@ namespace App\Auth;
 
 /**
  * 作りすぎへの備え（設計書 5.16）。「はじめる」と「復元する」の失敗を、IP アドレスごとに数える。
- * IP アドレスは、そのままでは持たず、アプリの秘密の値と合わせたハッシュ（HMAC-SHA256）で、2 日だけ持つ
+ * IP アドレスは、そのままでは持たず、アプリの秘密の値と合わせたハッシュ（HMAC-SHA256）で、2 日だけ持つ。
+ * IPv6 は /64 ごとに数える
  */
 final class AccountLimits
 {
@@ -14,7 +15,7 @@ final class AccountLimits
     public const CREATE_PER_DAY = 20;
     /** 「復元する」の失敗は、1 時間に 10 回まで */
     public const RESTORE_FAILURES_PER_HOUR = 10;
-    /** これより古い行は、書くときに消す */
+    /** これより古い行は、purgeOld で消す */
     private const KEEP_SECONDS = 2 * 86400;
 
     /**
@@ -60,9 +61,17 @@ final class AccountLimits
         return (int) $st->fetchColumn();
     }
 
-    private function record(string $kind, string $ip): void
+    /**
+     * 2 日より古い行を消す。数えて書くトランザクションの外で呼ぶ
+     * （トランザクションの中で created_at の範囲を消すと、索引が無いので、表の全体をロックするため）
+     */
+    public function purgeOld(): void
     {
         $this->pdo->prepare('DELETE FROM account_attempts WHERE created_at < ?')->execute([$this->ago(self::KEEP_SECONDS)]);
+    }
+
+    private function record(string $kind, string $ip): void
+    {
         $st = $this->pdo->prepare('INSERT INTO account_attempts (kind, ip_hash, created_at) VALUES (?, ?, ?)');
         $st->bindValue(1, $kind);
         $st->bindValue(2, $this->ipHash($ip), \PDO::PARAM_LOB);
@@ -70,10 +79,32 @@ final class AccountLimits
         $st->execute();
     }
 
-    /** IP アドレスが空（REMOTE_ADDR が無い）ときも、空の文字として、同じに数える */
     private function ipHash(string $ip): string
     {
-        return hash_hmac('sha256', $ip, $this->secret, true);
+        return hash_hmac('sha256', self::bucket($ip), $this->secret, true);
+    }
+
+    /**
+     * 同じ人として数える単位。IPv4 は、アドレスそのまま。IPv4 を包んだ IPv6（::ffff:a.b.c.d）は、IPv4 として。
+     * IPv6 は、/64 に切り詰める（1 人が、同じ /64 の中で、いくらでも別のアドレスに化けられないように）。
+     * 形が読めない値（REMOTE_ADDR が無いときの空の文字も）は、そのままの文字で数える
+     */
+    private static function bucket(string $ip): string
+    {
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false) {
+            return $ip;
+        }
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+            return $ip;
+        }
+        $bin = inet_pton($ip);
+        if ($bin === false || strlen($bin) !== 16) {
+            return $ip;
+        }
+        if (str_starts_with($bin, str_repeat("\0", 10) . "\xff\xff")) {
+            return (string) inet_ntop(substr($bin, 12));
+        }
+        return inet_ntop(substr($bin, 0, 8) . str_repeat("\0", 8)) . '/64';
     }
 
     private function ago(int $seconds): string

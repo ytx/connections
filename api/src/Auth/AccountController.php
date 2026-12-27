@@ -42,11 +42,31 @@ final class AccountController
         $user = $this->currentUser($request);
         $res = Response::json([
             'user' => $user === null ? null : $this->publicUser($user),
-            // 新しく始められるか（設定 accounts.open で開いていて、利用者の数が上限に達していない）
-            'accounts_open' => $this->accountsOpen() && $this->users()->count() < $this->accountsMax(),
+            'accounts_open' => $this->accountsOpenFor($user),
         ]);
         // Cookie があるのに使えないときは、消す
         return ($user === null && $request->cookie($this->cookieName()) !== null) ? $this->clearCookie($res) : $res;
+    }
+
+    /**
+     * 新しく始められるか（設定 accounts.open で開いていて、利用者の数が上限に達していない）。
+     * 案内の画面でしか使わない値なので、利用者の応答では数えず、設定だけで決める。
+     * 数えられない（DB につなげない）ときは、500 にせず、false
+     */
+    private function accountsOpenFor(?array $user): bool
+    {
+        if (!$this->accountsOpen()) {
+            return false;
+        }
+        if ($user !== null) {
+            return true;
+        }
+        try {
+            return $this->users()->count() < $this->accountsMax();
+        } catch (\Throwable $e) {
+            self::logFailure('利用者の数を数えられません', $e);
+            return false;
+        }
     }
 
     /**
@@ -65,8 +85,14 @@ final class AccountController
         if (!$this->accountsOpen()) {
             throw new HttpError(403, 'ACCOUNTS_CLOSED', 'いまは、新しく始められません');
         }
-        $this->users()->sweep();
-        $created = $this->createCounted($request->remoteAddr());
+        $limits = $this->limits();
+        try {
+            $this->users()->sweep();
+        } catch (\Throwable $e) {
+            self::logFailure('片付けに失敗しました', $e);
+        }
+        $this->purgeOldAttempts($limits);
+        $created = $this->createCounted($limits, $request->remoteAddr());
         try {
             (new Places($this->pdo(), $this->clock))->ensureFirst($created['id']);
             // 使えなくなった古い鍵は、使い回さずに捨てる
@@ -94,10 +120,9 @@ final class AccountController
      *
      * @return array{id:int, public_id:string}
      */
-    private function createCounted(string $ip): array
+    private function createCounted(AccountLimits $limits, string $ip): array
     {
         $pdo = $this->pdo();
-        $limits = $this->limits();
         $pdo->beginTransaction();
         try {
             if (!$limits->allowCreate($ip)) {
@@ -147,6 +172,7 @@ final class AccountController
         }
         $found = (new RecoveryKeys($this->pdo(), $this->clock))->findUser($key);
         if ($found === null) {
+            $this->purgeOldAttempts($limits);
             $limits->recordRestoreFailure($ip);
             throw new HttpError(401, 'INVALID_KEY', '復元用のキーが違います');
         }
@@ -260,9 +286,34 @@ final class AccountController
         return is_string($v) && preg_match('/\A\d{1,9}\z/', $v) === 1 ? (int) $v : 0;
     }
 
+    /**
+     * IP アドレスのハッシュの鍵は、設定の deploy_token。空なら、鍵の無いハッシュで IP アドレスを残さないように、
+     * 「はじめる」と「復元する」を 503 で断る（DB にはつながない）
+     */
     private function limits(): AccountLimits
     {
-        return new AccountLimits($this->pdo(), $this->clock, $this->setting('deploy_token'));
+        $secret = $this->setting('deploy_token');
+        if ($secret === '') {
+            error_log('設定 deploy_token が空なので、利用者を作れず、復元もできません');
+            throw new HttpError(503, 'ACCOUNTS_UNAVAILABLE', 'いまは、新しく始めることも、復元することもできません');
+        }
+        return new AccountLimits($this->pdo(), $this->clock, $secret);
+    }
+
+    /** 古い回数の行を消す。失敗しても、先へ進む（次に書くときに、また消す） */
+    private function purgeOldAttempts(AccountLimits $limits): void
+    {
+        try {
+            $limits->purgeOld();
+        } catch (\Throwable $e) {
+            self::logFailure('古い回数の行を消せません', $e);
+        }
+    }
+
+    /** 失敗を、例外のクラスの名前とコードだけで書く（例外の文には、接続先や値が入りうるので書かない） */
+    private static function logFailure(string $what, \Throwable $e): void
+    {
+        error_log(sprintf('%s: %s (%s)', $what, $e::class, (string) $e->getCode()));
     }
 
     private function cookieSecure(): bool

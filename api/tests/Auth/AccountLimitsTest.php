@@ -94,15 +94,38 @@ final class AccountLimitsTest extends TestCase
         $this->assertTrue($this->limits->allowRestore(''));
     }
 
-    public function testOldRowsAreRemovedOnWrite(): void
+    public function testPurgeOldRemovesRowsOlderThanTwoDays(): void
     {
         $this->limits->recordCreate('192.0.2.10');
         $this->limits->recordRestoreFailure('192.0.2.11');
         $this->clock->advance(2 * 86400);
         $this->limits->recordCreate('192.0.2.12');
-        $this->assertSame(3, $this->rowCount());   // ちょうど 2 日は、まだ残す
+        // 書くだけでは消さない（消すのは、数えて書くトランザクションの外で、purgeOld が行う）
         $this->clock->advance(1);
         $this->limits->recordRestoreFailure('192.0.2.12');
+        $this->assertSame(4, $this->rowCount());
+        $this->clock->advance(-1);
+        $this->limits->purgeOld();
+        $this->assertSame(4, $this->rowCount());   // ちょうど 2 日は、まだ残す
+        $this->clock->advance(1);
+        $this->limits->purgeOld();
         $this->assertSame(2, $this->rowCount());
+    }
+
+    public function testIpv6IsBucketedBySlash64(): void
+    {
+        $this->limits->recordCreate('2001:db8:aa:bb::1');
+        $this->limits->recordCreate('2001:db8:aa:bb:ffff:1:2:3');
+        $this->limits->recordCreate('2001:db8:aa:bc::1');
+        $this->limits->recordCreate('::ffff:192.0.2.9');
+        $this->limits->recordCreate('192.0.2.9');
+        $this->limits->recordCreate('not an address');
+        $hashes = $this->pdo->query('SELECT ip_hash FROM account_attempts ORDER BY id')->fetchAll(\PDO::FETCH_COLUMN);
+        $this->assertSame($hashes[0], $hashes[1]);
+        $this->assertNotSame($hashes[0], $hashes[2]);
+        $this->assertSame($hashes[3], $hashes[4]);
+        $this->assertSame(hash_hmac('sha256', '192.0.2.9', self::SECRET, true), $hashes[4]);
+        $this->assertSame(hash_hmac('sha256', 'not an address', self::SECRET, true), $hashes[5]);
+        $this->assertCount(4, array_unique($hashes));
     }
 }

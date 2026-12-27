@@ -6,7 +6,6 @@ namespace Tests\Auth;
 use App\Auth\Sessions;
 use App\Http\HttpError;
 use App\Http\Request;
-use Tests\TestDb;
 use Tests\TestHost;
 
 /** 「はじめる」（POST /account）、GET /me、退会（DELETE /account）と、Cookie の鍵の扱い */
@@ -388,21 +387,9 @@ final class AccountEndpointTest extends AccountCase
         // 最初の場所を作れず、後始末（利用者の削除）も失敗する。ログには、元の失敗が残る
         $log = $this->logPath = $this->dir . '/captured.log';
         // 利用者の削除（後始末）だけを失敗させる接続
-        $db = TestDb::values()['db'];
-        $k = $this->kernel([], static fn (): \PDO => new class (
-            sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $db['host'], $db['port'], $db['name']),
-            $db['user'],
-            $db['password'],
-            [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC, \PDO::ATTR_EMULATE_PREPARES => false],
-        ) extends \PDO {
-            public function prepare(string $query, array $options = []): \PDOStatement|false
-            {
-                if ($query === 'DELETE FROM users WHERE id = ? AND system_key IS NULL') {
-                    throw new \RuntimeException('cleanup blocked');
-                }
-                return parent::prepare($query, $options);
-            }
-        });
+        $k = $this->kernel([], static fn (): \PDO => FailingPdo::open(
+            static fn (string $sql): bool => $sql === 'DELETE FROM users WHERE id = ? AND system_key IS NULL',
+        ));
         $this->pdo->exec('RENAME TABLE diagrams TO diagrams_away');
         try {
             $res = $this->start($k);
@@ -413,7 +400,7 @@ final class AccountEndpointTest extends AccountCase
         $this->assertSame([], $res->cookies);
         $out = (string) file_get_contents($log);
         $this->assertStringContainsString('diagrams', $out);
-        $this->assertStringNotContainsString('cleanup blocked', $out);
+        $this->assertStringNotContainsString('blocked by test', $out);
         $this->assertSame(1, $this->rows('users'));   // 後始末は、本当に失敗した
     }
 

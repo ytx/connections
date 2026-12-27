@@ -55,7 +55,7 @@ abstract class AccountCase extends TestCase
         $prev = ini_set('error_log', $this->logPath);
         $this->oldErrorLog ??= $prev === false ? '' : $prev;
         return new Kernel(
-            new Config(array_replace_recursive(TestDb::values(), ['deploy_token' => 'test-deploy-token'], $over)),
+            new Config(array_replace_recursive(TestDb::values(), $over)),
             function () use ($connect): \PDO {
                 $this->pdoCalls++;
                 return $connect === null ? TestDb::connect() : $connect();
