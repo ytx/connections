@@ -80,7 +80,7 @@ describe('PlanPanel（実物）', () => {
     expect(within(panel).getByRole('link', { name: '結線図で見る' })).toHaveAttribute('href', '/places/1?only=power')
   })
 
-  test('実物の名前を変える（結線図の「選択」と同じ欄）。送ると取り直し、見出しが新しい名前になる。空にすると null（定義の名前）', async () => {
+  test('実物の名前を変える（結線図の「詳細」と同じ欄）。送ると取り直し、見出しが新しい名前になる。空にすると null（定義の名前）', async () => {
     const server = serverWith(
       {},
       {

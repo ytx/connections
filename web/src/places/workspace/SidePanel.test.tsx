@@ -239,6 +239,12 @@ describe('SidePanel（狭い画面）', () => {
     const panel = screen.getByRole('complementary', { name: 'パネル' })
     expect(panel).toHaveClass('side-panel-sheet')
     expect(within(panel).getAllByRole('tab').map((t) => t.textContent)).toEqual(['一覧', '足す', '詳細'])
+    // アイコンの形：一覧は List、足すは Plus、詳細は Info（昔の「選ぶ」の矢印ではない）
+    expect(within(panel).getAllByRole('tab').map((t) => t.querySelector('svg')?.getAttribute('class'))).toEqual([
+      expect.stringContaining('lucide-list'),
+      expect.stringContaining('lucide-plus'),
+      expect.stringContaining('lucide-info'),
+    ])
     expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
     await user.click(screen.getByRole('tab', { name: '一覧' }))
     expect(screen.getByText('一覧の中身')).toBeVisible()

@@ -225,15 +225,17 @@ describe('Editor（結線図の、左のパネル）', () => {
     expect(screen.getByText('選択 なし')).toBeInTheDocument()
   })
 
-  test('「一覧」に文字の一覧。行の名前を押すと、詳細に出て、選んだものの見出しへフォーカス（上の段は「一覧」のまま）', async () => {
+  test('「一覧」に文字の一覧。広い画面で行の名前を押すと、詳細に出て、焦点は行のボタンに残る（上の段は「一覧」のまま）', async () => {
     const r = renderEditor()
     await r.user.click(tab('一覧'))
     expect(within(panel()).getByRole('heading', { name: '実物と結線' })).toBeVisible()
     const rows = within(within(panel()).getByRole('region', { name: '実物' })).getAllByRole('listitem')
     expect(rows).toHaveLength(2)
-    await r.user.click(within(rows[1]).getByRole('button', { name: '機器 メーカー MON-27 モニター' }))
+    const monitor = within(rows[1]).getByRole('button', { name: '機器 メーカー MON-27 モニター' })
+    await r.user.click(monitor)
     expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('heading', { name: '機器 メーカー MON-27 モニター' })).toHaveFocus()
+    expect(within(detail()).getByRole('heading', { name: '機器 メーカー MON-27 モニター' })).toBeInTheDocument()
+    expect(monitor).toHaveFocus()
     expect(screen.getByText('選択 {"type":"item","itemId":2}')).toBeInTheDocument()
   })
 
@@ -271,7 +273,8 @@ describe('Editor（結線図の、左のパネル）', () => {
     await r.user.type(within(detail()).getByRole('textbox', { name: '名前' }), '書きかけ')
     const rows = within(within(panel()).getByRole('region', { name: '実物' })).getAllByRole('listitem')
     await r.user.click(within(rows[1]).getByRole('button', { name: '機器 メーカー MON-27 モニター' }))
-    expect(within(detail()).getByRole('heading', { name: '機器 メーカー MON-27 モニター' })).toHaveFocus()
+    expect(within(detail()).getByRole('heading', { name: '機器 メーカー MON-27 モニター' })).toBeInTheDocument()
+    expect(within(rows[1]).getByRole('button', { name: '機器 メーカー MON-27 モニター' })).toHaveFocus()
     expect(within(detail()).getByRole('textbox', { name: '名前' })).not.toHaveValue('書きかけ')
   })
 
@@ -325,7 +328,7 @@ describe('Editor（結線図の、左のパネル）', () => {
     expect(within(panel()).getByRole('searchbox', { name: '定義を語で絞る' })).toHaveValue('予備')
   })
 
-  test('「選択」で名前を書きかけのまま、別の端子どうしをつなぐと、つなぐが、選択は変えない。書きかけは残り、そのことを知らせる', async () => {
+  test('「詳細」で名前を書きかけのまま、別の端子どうしをつなぐと、つなぐが、選択は変えない。書きかけは残り、そのことを知らせる', async () => {
     const r = renderEditor({ 'POST /api/places/1/connections': connected }, joinedGraph)
     await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
     await r.user.type(within(panel()).getByRole('textbox', { name: '名前' }), '書きかけ')

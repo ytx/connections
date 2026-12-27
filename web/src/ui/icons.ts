@@ -12,7 +12,8 @@ export {
   Funnel as IconFilter,
   Network as IconDiagram,
   Map as IconPlan,
-  MousePointer2 as IconSelect,
+  // 「詳細」のタブ
+  Info as IconDetail,
   List as IconList,
   PanelLeftClose as IconCollapse,
   PanelLeftOpen as IconExpand,
@@ -29,8 +30,6 @@ export {
   ArrowUp as IconUp,
   ArrowDown as IconDown,
   Armchair as IconFurniture,
-  // 実物を図から外す（ごみ箱の「消す」とは別の形）
-  SquareMinus as IconDetach,
   // 結線を外す
   Unlink as IconUnlink,
 } from 'lucide-react'

@@ -69,6 +69,9 @@ export function layoutPositions(moves: Move[]): Position[] {
 // 図で選んでいるもの（箱、線、相手がこの図に無い線の印）。線は Line.key、印は Stub.key で指す
 export type Selection = { type: 'item'; itemId: number } | { type: 'line'; key: string } | { type: 'stub'; key: string }
 
+// 選んでいるものを見分ける文字（Editor の useSelection と、一覧の「選んでいる行」の印で共用）
+export const selectionKey = (s: Selection): string => (s.type === 'item' ? `i${s.itemId}` : s.key)
+
 // 出力と出力、入力と入力なら、ぶつかっている向きの言葉（両端の形に合った言葉。definitions/directionWords.ts）。
 // どちらかが指定なしなら、警告しない（null）
 export function directionClash(a: Direction, shapeA: string, b: Direction, shapeB: string): string | null {

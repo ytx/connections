@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
 import { describe, expect, test, vi } from 'vitest'
 import { failure, json, signedIn, stubApi } from '../test/definitions'
@@ -102,7 +102,10 @@ describe('結線図の選択と、途中までの失敗', () => {
     stubApi({ 'GET /api/places/1/graph': () => json(graph) })
     const r = renderAt()
     const panel = await selectFirstLine(r.user)
-    expect(within(panel).getByRole('heading', { name: /^ケーブル HDMI ケーブル/ })).toHaveFocus()
+    // 広い画面では、焦点は一覧の行に残る。利用者が詳細の中へ移ってから、線が無くなる形にする
+    const heading = within(panel).getByRole('heading', { name: /^ケーブル HDMI ケーブル/ })
+    act(() => heading.focus())
+    expect(heading).toHaveFocus()
     graph = graphWith([])
     await r.client.invalidateQueries({ queryKey: placeKeys.graph(1) })
     await waitFor(() => expect(screen.getByText('選択 なし')).toBeInTheDocument())

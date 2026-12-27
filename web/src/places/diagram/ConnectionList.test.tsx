@@ -87,10 +87,10 @@ describe('ConnectionList', () => {
       'メーカー MON-27 モニター',
       '予備の PC',
       'HDMI ケーブル（2 m）',
-      'メーカー PC-1 パソコン — HDMI 出力 と メーカー MON-27 モニター — HDMI 入力 の結線',
-      'メーカー PC-1 パソコン — HDMI 出力 と メーカー MON-27 モニター — HDMI 入力 の結線を外す',
-      '予備の PC — LAN と メーカー MON-27 モニター — USB-C の結線',
-      '予備の PC — LAN と メーカー MON-27 モニター — USB-C の結線を外す',
+      'メーカー PC-1 パソコン — HDMI 出力、相手: メーカー MON-27 モニター — HDMI 入力 の結線',
+      'メーカー PC-1 パソコン — HDMI 出力、相手: メーカー MON-27 モニター — HDMI 入力 の結線を外す',
+      '予備の PC — LAN、相手: メーカー MON-27 モニター — USB-C の結線',
+      '予備の PC — LAN、相手: メーカー MON-27 モニター — USB-C の結線を外す',
     ])
     expectUniqueNames(screen.getByRole('region', { name: '実物' }).parentElement as HTMLElement)
     expect(screen.queryByRole('button', { name: /を選ぶ$/ })).not.toBeInTheDocument()
@@ -98,11 +98,11 @@ describe('ConnectionList', () => {
     const pc = screen.getByRole('button', { name: '機器 メーカー PC-1 パソコン' })
     expect(pc).toHaveAttribute('title', 'メーカー PC-1 パソコン')
     // 結線の名前のボタン：ケーブルと警告は、説明で読む。title に全文
-    const warned = screen.getByRole('button', { name: '予備の PC — LAN と メーカー MON-27 モニター — USB-C の結線' })
+    const warned = screen.getByRole('button', { name: '予備の PC — LAN、相手: メーカー MON-27 モニター — USB-C の結線' })
     expect(warned).toHaveAccessibleDescription(/端子の形が合いません/)
     expect(warned.getAttribute('title')).toContain('相手: メーカー MON-27 モニター — USB-C')
     // 「外す」はアイコンだけ（見える文字は無い。title は「外す」）
-    const unlink = screen.getByRole('button', { name: /^予備の PC — LAN と .* の結線を外す$/ })
+    const unlink = screen.getByRole('button', { name: /^予備の PC — LAN、相手: .* の結線を外す$/ })
     expect(unlink).toHaveClass('icon-button')
     expect(unlink).toHaveTextContent(/^$/)
     expect(unlink).toHaveAttribute('title', '外す')

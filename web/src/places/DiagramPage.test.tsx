@@ -314,7 +314,7 @@ describe('DiagramPage', () => {
     await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
     const item = within(await screen.findByRole('region', { name: '実物' })).getAllByRole('listitem')[0]
     await r.user.click(within(item).getByRole('button', { name: '機器 メーカー PC-1 パソコン' }))
-    expect(screen.getByRole('heading', { name: '機器 メーカー PC-1 パソコン' })).toHaveFocus()
+    expect(screen.getByRole('heading', { name: '機器 メーカー PC-1 パソコン' })).toBeInTheDocument()
     await r.user.click(screen.getByRole('button', { name: '実物を消す' }))
     await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('見つかりません。ほかの画面で消された可能性があります')

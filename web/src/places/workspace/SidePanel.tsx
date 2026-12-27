@@ -1,7 +1,7 @@
 import { Activity, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import IconButton from '../../ui/IconButton'
-import { IconAdd, IconClose, IconCollapse, IconExpand, IconList, IconSelect, type IconType } from '../../ui/icons'
+import { IconAdd, IconClose, IconCollapse, IconDetail, IconExpand, IconList, type IconType } from '../../ui/icons'
 import { useSheet } from './media'
 import Splitter from './Splitter'
 import { useStoredSize } from './useResize'
@@ -33,7 +33,7 @@ const SPLIT_INITIAL = 0.5
 const validSplit = (n: number) => n >= SPLIT_MIN && n <= SPLIT_MAX
 
 // タブのアイコン（どの幅でも、アイコンと文字。狭い幅は下の帯で、アイコンの下に小さな文字。広い幅は横に並べる）
-const TAB_ICONS: Record<PanelTabId, IconType> = { selection: IconSelect, list: IconList, add: IconAdd }
+const TAB_ICONS: Record<PanelTabId, IconType> = { selection: IconDetail, list: IconList, add: IconAdd }
 
 // 左のパネル（設計書 5.12、5.14）。
 // 広い幅：上の段（side-panel-upper）は、タブ（「一覧」「足す」）と、選ばれたタブの中身。下の段（side-panel-detail）は「詳細」

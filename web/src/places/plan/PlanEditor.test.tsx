@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { Route, Routes } from 'react-router'
-import { beforeAll, describe, expect, test } from 'vitest'
+import { beforeAll, describe, expect, test, vi } from 'vitest'
 import { failure, json, signedIn, stubApi, summaryOf } from '../../test/definitions'
 import { furnitureOf, graphOf, itemOf, monitorDefinition, roomOf } from '../../test/places'
 import { renderWithProviders } from '../../test/render'
@@ -206,7 +206,7 @@ describe('PlanEditor', () => {
     expect(detail().textContent).toBe('図の中の家具か実物を選んでください')
   })
 
-  test('「一覧」：置いてあるもの、ケーブル、別の部屋へ。行の名前を押すと、詳細に出て、見出しへフォーカス（上の段は「一覧」のまま）。図でも選ばれる。もう一度押しても選んだまま', async () => {
+  test('「一覧」：置いてあるもの、ケーブル、別の部屋へ。広い画面で行の名前を押すと、詳細に出て、焦点は行のボタンに残る（上の段は「一覧」のまま）。図でも選ばれる。もう一度押しても選んだまま', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(full()) })
     const r = renderAt('/places/1/plan/4')
     await screen.findByRole('region', { name: '配置図' })
@@ -217,13 +217,30 @@ describe('PlanEditor', () => {
     expect(within(list).getByRole('heading', { name: '別の部屋へ' })).toBeInTheDocument()
     await r.user.click(within(list).getByRole('button', { name: 'PC' }))
     expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
-    const heading = await within(within(detail()).getByRole('region', { name: '選んだもの' })).findByRole('heading', { name: '機器 PC' })
-    await waitFor(() => expect(heading).toHaveFocus())
+    await within(within(detail()).getByRole('region', { name: '選んだもの' })).findByRole('heading', { name: '機器 PC' })
     await waitFor(() => expect(nodeOf(r.container, 'item-1')).toHaveClass('selected'))
     expect(within(list).getByRole('button', { name: 'PC' })).toHaveAttribute('aria-current', 'true')
+    expect(within(list).getByRole('button', { name: 'PC' })).toHaveFocus()
     await r.user.click(within(list).getByRole('button', { name: 'PC' }))
     expect(within(list).getByRole('button', { name: 'PC' })).toHaveAttribute('aria-current', 'true')
     expect(within(within(detail()).getByRole('region', { name: '選んだもの' })).getByRole('heading', { name: '機器 PC' })).toBeInTheDocument()
+  })
+
+  test('狭い画面：一覧で名前を押すと、「詳細」のタブに切り替わって開き、見出しへフォーカス', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+    stubApi({ 'GET /api/places/1/graph': () => json(full()) })
+    const r = renderAt('/places/1/plan/4')
+    await screen.findByRole('region', { name: '配置図' })
+    // 狭い画面のタブは、下の帯にある（パネルの外）
+    const barTab = (name: string) => screen.getByRole('tab', { name })
+    await r.user.click(barTab('一覧'))
+    expect(barTab('一覧')).toHaveAttribute('aria-selected', 'true')
+    await r.user.click(within(screen.getByRole('tabpanel', { name: '一覧' })).getByRole('button', { name: 'PC' }))
+    expect(barTab('詳細')).toHaveAttribute('aria-selected', 'true')
+    const panel = within(screen.getByRole('tabpanel', { name: '詳細' })).getByRole('region', { name: '選んだもの' })
+    expect(panel).toBeVisible()
+    const heading = within(panel).getByRole('heading', { name: '機器 PC' })
+    await waitFor(() => expect(heading).toHaveFocus())
   })
 
   test('「足す」のタブを開いたまま、図で家具を選ぶと、詳細に出る（上の段は「足す」のまま）。選ぶのをやめると、詳細は空', async () => {

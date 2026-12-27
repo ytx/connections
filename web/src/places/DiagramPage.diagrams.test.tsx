@@ -358,7 +358,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     expect(apart).toBe(true)
   })
 
-  test('「選択」の「この図から外す」：実物を消さずに図から外す（実物を消すのは別のボタン）。外すと「足す」に戻り、相手の箱に印', async () => {
+  test('「詳細」の「この図から外す」：実物を消さずに図から外す（実物を消すのは別のボタン）。外すと「足す」に戻り、相手の箱に印', async () => {
     let removed = false
     const calls = stubApi({
       'GET /api/places/1/graph': () => json(removed ? twoDiagrams({ diagram_items: [onDiagram(1), onDiagram(1, 40, 50, 2)] }) : twoDiagrams()),
@@ -393,7 +393,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     expect(within(selected).getByRole('link', { name: '全体' })).toHaveAttribute('href', '/places/1/diagrams/1?only=video')
   })
 
-  test('相手の印を選ぶと、「選択」に相手の名前、「この図に載せる」、相手が載っている図へのリンク。載せると印が線に変わる', async () => {
+  test('相手の印を選ぶと、「詳細」に相手の名前、「この図に載せる」、相手が載っている図へのリンク。載せると印が線に変わる', async () => {
     let n = 0
     const calls = stubApi({
       'GET /api/places/1/graph': () =>
@@ -432,10 +432,14 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]).toHaveTextContent('メーカー PC-1 パソコン — HDMI 出力')
     expect(rows[0]).toHaveTextContent('相手: （この図に無い）メーカー MON-27 モニター')
+    // 名前のボタンの読み上げの名前は、見える文字の順（WCAG 2.5.3）
+    expect(within(rows[0]).getByRole('button', { name: 'メーカー PC-1 パソコン — HDMI 出力、相手: （この図に無い）メーカー MON-27 モニター の結線' })).toBeInTheDocument()
     // 実物の一覧は、この図に載っているものだけ
     expect(within(within(panel()).getByRole('region', { name: '実物' })).getAllByRole('listitem')).toHaveLength(1)
     await r.user.click(within(rows[0]).getByRole('button', { name: /の結線$/ }))
-    expect(within(panel()).getByRole('heading', { name: 'この図に無い相手: メーカー MON-27 モニター' })).toHaveFocus()
+    expect(within(panel()).getByRole('heading', { name: 'この図に無い相手: メーカー MON-27 モニター' })).toBeInTheDocument()
+    // 広い画面では、焦点は行のボタンに残る
+    expect(within(rows[0]).getByRole('button', { name: /の結線$/ })).toHaveFocus()
   })
 
   // 管理のモーダル（ManageModal。細かい動きは ManageModal.test）を、帯のメニューから開いて、ページと通して確かめる

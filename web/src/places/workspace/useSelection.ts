@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { isSheet } from './media'
 
 type Options<S> = {
   // 選んでいるものが、いまの図にあるか（消した・外した後に、無くなったものを指したまま残らないように）
@@ -12,7 +13,9 @@ type Options<S> = {
 // 図の画面（結線図、配置図）で、選んでいるものと、「詳細」への切り替え、フォーカスの行き先を持つ（設計書 5.12）。
 // - 図で選んだもの（setSelection）が変わったら、show を呼ぶ。選択を外しても（null）、タブは変えない。
 // - 同じものを押し直したとき（図の onPick）は、pick を呼ぶ（選んでいるものは変わらないので、ここでは気付けない）。
-// - 一覧の行から選んだとき（choose）は、選んだものの見出し（headingRef）へフォーカスを移す。
+// - 足した・置いたものを選んだとき（choose）は、選んだものの見出し（headingRef）へフォーカスを移す。
+// - 一覧の名前から選んだとき（chooseFromList）は、狭い画面では choose と同じ（「詳細」に切り替わり、見出しへ）。
+//   広い画面では、フォーカスを行のボタンに残す（一覧が見えたままなので、キーボードで行を順に見ていけるように）。
 // - 選んだものの欄が消えたとき（close：「選ぶのをやめる」など。または、選んでいたものが図から無くなった）で、
 //   フォーカスが欄（paneRef。PaneFocus で覚える）の中にあったときは、何も選んでいないときの文（emptyRef）へ移す
 export function useSelection<S>({ exists, keyOf, show }: Options<S>) {
@@ -66,9 +69,15 @@ export function useSelection<S>({ exists, keyOf, show }: Options<S>) {
     setSelection,
     // 図で箱を押した・タップした（同じものを押し直したときも、「詳細」に出して見せる）
     pick: show,
-    // 一覧の行から選んだ（または、足した・置いたものを選ぶ）。選んだものの見出しへフォーカスを移す
+    // 足した・置いたものを選ぶ。選んだものの見出しへフォーカスを移す
     choose: (s: S) => {
       focusHeading.current = true
+      setSelection(s)
+      show(s)
+    },
+    // 一覧の名前から選ぶ。狭い画面では見出しへフォーカスを移し、広い画面では行のボタンに残す
+    chooseFromList: (s: S) => {
+      focusHeading.current = isSheet()
       setSelection(s)
       show(s)
     },

@@ -230,7 +230,7 @@ test('広い画面：パネルの右の境目を引くと幅が変わり、読�
   expect(await stored('cx.panel.split')).toBeNull()
 })
 
-test('広い画面：キーボードだけで、タブを移り、「一覧」から実物と線を選び（下の段の詳細の見出しへ移る）、詳細で線を外す', async ({ page, signIn }, testInfo) => {
+test('広い画面：キーボードだけで、タブを移り、「一覧」から実物と線を選び（焦点は行に残り、下の段の詳細に出る）、詳細で線を外す', async ({ page, signIn }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'キーボードの操作は幅によらない')
   await signIn(page)
   const [pcDef, monitorDef, cableDef] = await Promise.all([PC, MONITOR, HDMI_CABLE].map((d) => createDefinition(page, d)))
@@ -264,7 +264,7 @@ test('広い画面：キーボードだけで、タブを移り、「一覧」�
 
   // 一覧の並びは、実物 → 結線
   await expect(panel.getByRole('heading', { level: 3 })).toHaveText(['実物', '結線'])
-  // 「実物」の PC の名前へ Tab で進み、Enter → 下の段（詳細）に出て、見出しにフォーカス。上の段は「一覧」のまま
+  // 「実物」の PC の名前へ Tab で進み、Enter → 下の段（詳細）に出る。焦点は行の名前に残る（一覧を順に見ていけるように）。上の段は「一覧」のまま
   // 行の名前がボタン（「選ぶ」の矢印は無い）。種類は印（読み上げの名前「機器」）
   const pcRow = listRegion('実物').getByRole('listitem').filter({ has: page.getByRole('img', { name: '機器', exact: true }) }).filter({ hasText: /^\s*PC\s*$/ })
   const pcName = pcRow.getByRole('button', { name: '機器 PC', exact: true })
@@ -272,7 +272,8 @@ test('広い画面：キーボードだけで、タブを移り、「一覧」�
   await tabUntil(page, pcName)
   await page.keyboard.press('Enter')
   await expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
-  await expect(panel.getByRole('region', { name: '詳細', exact: true }).getByRole('heading', { name: '機器 PC' })).toBeFocused()
+  await expect(panel.getByRole('region', { name: '詳細', exact: true }).getByRole('heading', { name: '機器 PC' })).toBeVisible()
+  await expect(pcName).toBeFocused()
   await expect(box(page, '機器: PC')).toHaveClass(/selected/)
   // 選んでいる行の名前に aria-current="true"。もう一度押しても、選んだまま
   await expect(pcName).toHaveAttribute('aria-current', 'true')
@@ -280,13 +281,15 @@ test('広い画面：キーボードだけで、タブを移り、「一覧」�
   await expect(pcName).toHaveAttribute('aria-current', 'true')
   await expect(box(page, '機器: PC')).toHaveClass(/selected/)
 
-  // Shift+Tab で上の段の一覧へ戻り、線の行の名前で、線を選ぶ（見出しにフォーカス）
+  // 一覧のまま Tab で線の行の名前へ進み、線を選ぶ（焦点は行の名前に残り、詳細に線が出る）
   const lineRow = listRegion('結線').getByRole('listitem').first()
-  await tabUntil(page, lineRow.getByRole('button', { name: /の結線$/ }), { back: true })
+  const lineButton = lineRow.getByRole('button', { name: /の結線$/ })
+  await tabUntil(page, lineButton)
   await page.keyboard.press('Enter')
   await expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
-  await expect(chosen(page).getByRole('heading', { name: 'ケーブル HDMI ケーブル（2 m）' })).toBeFocused()
-  await expect(lineRow.getByRole('button', { name: /の結線$/ })).toHaveAttribute('aria-current', 'true')
+  await expect(chosen(page).getByRole('heading', { name: 'ケーブル HDMI ケーブル（2 m）' })).toBeVisible()
+  await expect(lineButton).toBeFocused()
+  await expect(lineButton).toHaveAttribute('aria-current', 'true')
   await expect(pcName).not.toHaveAttribute('aria-current')
 
   // 詳細の「外す（ケーブルは残す）」へ Tab で進み、Enter → 線が消える
@@ -374,13 +377,13 @@ test('狭い画面：パネルは、下の帯の上に、下から出る。閉�
   await expect.poll(async () => (await rect(diagram(page))).height).toBeGreaterThan(shrunk.height + 100)
   near((await rect(diagram(page))).y + (await rect(diagram(page))).height, bb.y, '広がった枠の下の端は、下の帯の上の端')
 
-  // 「一覧」を開き、モニターの名前を押す →「詳細」に切り替わり、モニターが出る。名前のボタンは 44 px 以上
+  // 「一覧」を開き、モニターの名前を押す →「詳細」に切り替わり、モニターが出て、見出しに焦点。名前のボタンは 44 px 以上
   await panelTab(page, '一覧').tap()
   const monitorName = sidePanel(page).getByRole('region', { name: '実物', exact: true }).getByRole('button', { name: '機器 モニター', exact: true })
   expect((await rect(monitorName)).height).toBeGreaterThanOrEqual(44)
   await monitorName.tap()
   await expect(panelTab(page, '詳細')).toHaveAttribute('aria-selected', 'true')
-  await expect(chosen(page).getByRole('heading', { name: '機器 モニター' })).toBeVisible()
+  await expect(chosen(page).getByRole('heading', { name: '機器 モニター' })).toBeFocused()
   await expect(box(page, '機器: モニター')).toHaveClass(/selected/)
 })
 

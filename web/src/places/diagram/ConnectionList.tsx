@@ -5,7 +5,7 @@ import { IconUnlink } from '../../ui/icons'
 import { FILTERED_EMPTY_TEXT } from '../families'
 import type { End, Graph } from '../types'
 import { cableLabel, itemTitle, warningTexts } from './labels'
-import type { Box, Line, Selection, Stub } from './model'
+import { selectionKey, type Box, type Line, type Selection, type Stub } from './model'
 import { unplacedText, type DiagramActions } from './useDiagramActions'
 
 type Props = {
@@ -25,7 +25,7 @@ type Props = {
 // 図と同じ内容（開いている図に出ている実物と線、相手がこの図に無い線）を、文で読める形にしたもの。
 // 図を使わなくても（キーボードだけでも）読めて、外せて、選べる。左のパネルの「一覧」のタブの中に出す。
 // 並びは、実物 → 結線（設計書 5.14）。行の名前がボタンで、押すと選ぶ（もう一度押しても、選んだまま）。
-// 結線の行の名前には相手を入れる（同じ一覧に、同じ名前のボタンが並ばないように）。「外す」はアイコンだけ（名前に相手を入れる）
+// 結線の行の名前には相手を入れ、見える文字の順にする（同じ一覧に、同じ名前のボタンが並ばないように）。「外す」はアイコンだけ（名前に相手を入れる）
 export default function ConnectionList({ graph, boxes, lines, stubs, actions, onSelect, selected = null, filtered = false }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
@@ -93,9 +93,10 @@ export default function ConnectionList({ graph, boxes, lines, stubs, actions, on
           <ul className="list-rows">
             {lines.map((line) => {
               const warnings = warningTexts(line)
-              const target = `${end(line.from)} と ${end(line.to)} の結線`
-              const cable = line.cableItemId !== null ? `ケーブル: ${line.label}` : null
               const other = `相手: ${end(line.to)}`
+              // 読み上げの名前は、見える文字を順に含む（「A — 端子、相手: B — 端子 の結線」。WCAG 2.5.3）
+              const target = `${end(line.from)}、${other} の結線`
+              const cable = line.cableItemId !== null ? `ケーブル: ${line.label}` : null
               const selection: Selection = { type: 'line', key: line.key }
               const current = isCurrent(selection)
               // ケーブルと警告は、名前のボタンの説明（外すのボタンにも同じ説明）
@@ -148,7 +149,7 @@ export default function ConnectionList({ graph, boxes, lines, stubs, actions, on
                   <button
                     type="button"
                     className="list-select"
-                    aria-label={`${from} と ${stub.other.title}（この図に無い）の結線`}
+                    aria-label={`${from}、${other} の結線`}
                     aria-current={current ? 'true' : undefined}
                     title={`${from}\n${other}`}
                     onClick={() => onSelect(selection)}
@@ -166,9 +167,4 @@ export default function ConnectionList({ graph, boxes, lines, stubs, actions, on
       </section>
     </div>
   )
-}
-
-// 選んでいるものを見分ける文字（Editor の keyOf と同じ形）
-function selectionKey(s: Selection): string {
-  return s.type === 'item' ? `i${s.itemId}` : s.key
 }

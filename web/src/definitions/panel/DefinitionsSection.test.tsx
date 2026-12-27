@@ -239,7 +239,7 @@ describe('「定義から置く」（自分の定義の一覧）', () => {
   })
 
   test('知らせを書いたときに出す所（「足す」の一覧）が無ければ、捨てる（後から「足す」を開いても、古い知らせを出さない）', async () => {
-    // 例：「選択」のタブのリンクから開いた定義を消した
+    // 例：「詳細」のタブのリンクから開いた定義を消した
     tellBehind('「メーカー X-1 USB ハブ」を消しました', ROUTE)
     renderPanels({ 'GET /api/definitions': () => json({ definitions: mine }) })
     await within(section()).findAllByRole('listitem')

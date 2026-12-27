@@ -12,7 +12,7 @@ import DiagramAddTab from './DiagramAddTab'
 import DiagramListTab from './DiagramListTab'
 import DiagramSelectionTab from './DiagramSelectionTab'
 import type { Notice } from './notices'
-import { offDiagram, type Box, type Line, type Move, type Selection, type Stub } from './model'
+import { offDiagram, selectionKey, type Box, type Line, type Move, type Selection, type Stub } from './model'
 import { cableMidpoint, placeMany, placeNear } from './placement'
 import { useDiagramActions } from './useDiagramActions'
 
@@ -50,8 +50,6 @@ function noticeClass(notices: Notice[]): string {
   return notices.some((n) => n.kind === 'warning') ? 'notice diagram-notice diagram-notice-warning' : 'notice diagram-notice'
 }
 
-const keyOf = (s: Selection) => (s.type === 'item' ? `i${s.itemId}` : s.key)
-
 // 1 枚の結線図を編集する。図の画面の骨組み（Workspace）に載せる。図は画面いっぱい、操作は左のパネル：
 // 「一覧」（文字の一覧）、「足す」（この図に無い実物を載せる、定義から実物を作る）、
 // 「詳細」（選んだものの操作、相手の印。広い幅では下の段、狭い幅ではタブ）。図を作る・名前を変える・消すは、管理のモーダル。
@@ -86,9 +84,9 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
   }
   // 図で何かを選んだら（押した、キーボードで選んだ）、「詳細」へ。選択を外しても、タブは変えない。
   // 箱を引いて動かすだけでは、選ばれない（Diagram の selectNodesOnDrag）ので、開かない
-  const selected = useSelection<Selection>({ exists: (s) => exists(s, boxes, lines, stubs), keyOf, show: showSelection })
+  const selected = useSelection<Selection>({ exists: (s) => exists(s, boxes, lines, stubs), keyOf: selectionKey, show: showSelection })
   const { current, setSelection } = selected
-  const currentKey = current === null ? null : keyOf(current)
+  const currentKey = current === null ? null : selectionKey(current)
   const { joined, clearJoined } = actions
   // つないだ線を選ぶ前に、利用者が自分で選び直した（箱や線を選んだ、選ぶのをやめた）なら、その線は選ばない。
   // 書きかけの印も、選んでいるものが変わったら、無いに戻す。
@@ -135,7 +133,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
           lines={lines}
           stubs={stubs}
           actions={actions}
-          onSelect={selected.choose}
+          onSelect={selected.chooseFromList}
           selected={current}
           only={only}
         />
