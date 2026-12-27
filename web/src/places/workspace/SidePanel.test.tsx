@@ -1,6 +1,6 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import SidePanel from './SidePanel'
 import type { PanelTab, PanelTabId } from './usePanel'
@@ -31,11 +31,11 @@ const tabs: PanelTab[] = [
   { id: 'selection', label: '詳細', content: <Field label="詳細の欄" /> },
 ]
 
-function Harness({ initialOpen = true, initialTab = 'list' }: { initialOpen?: boolean; initialTab?: PanelTabId }) {
+function Harness({ initialOpen = true, initialTab = 'list', widthHandle }: { initialOpen?: boolean; initialTab?: PanelTabId; widthHandle?: ReactNode }) {
   const [tab, setTab] = useState<PanelTabId>(initialTab)
   const [upper, setUpper] = useState<'list' | 'add'>('list')
   const [open, setOpen] = useState(initialOpen)
-  return <SidePanel tabs={tabs} tab={tab} onTab={setTab} upper={upper} onUpper={setUpper} open={open} onOpenChange={setOpen} />
+  return <SidePanel tabs={tabs} tab={tab} onTab={setTab} upper={upper} onUpper={setUpper} open={open} onOpenChange={setOpen} widthHandle={widthHandle} />
 }
 
 const detail = () => screen.getByRole('region', { name: '詳細' })
@@ -65,14 +65,21 @@ describe('SidePanel（広い画面）', () => {
     expect(within(detail()).getByRole('textbox', { name: '詳細の欄' })).toBeVisible()
   })
 
-  test('並び（DOM＝Tab の順）は、タブの並び → 上の段（side-panel-upper）→ 下の段（side-panel-detail）→ たたむボタン', () => {
-    render(<Harness />)
+  test('並び（DOM＝Tab の順）は、タブの並び → 上の段（side-panel-upper）→ 上下の境目 → 下の段（side-panel-detail）→ たたむボタン → 幅の境目（widthHandle）', () => {
+    render(<Harness widthHandle={<div role="separator" aria-label="幅のにせもの" />} />)
     const panel = screen.getByRole('complementary', { name: 'パネル' })
     const upper = panel.querySelector('.side-panel-upper') as HTMLElement
     const lower = panel.querySelector('.side-panel-detail') as HTMLElement
     expect(upper).toContainElement(screen.getByText('一覧の中身'))
     expect(lower).toBe(detail())
-    const order = [screen.getByRole('tablist'), upper, lower, screen.getByRole('button', { name: 'パネルをたたむ' })]
+    const order = [
+      screen.getByRole('tablist'),
+      upper,
+      screen.getByRole('separator', { name: '一覧と詳細の境目' }),
+      lower,
+      screen.getByRole('button', { name: 'パネルをたたむ' }),
+      within(panel).getByRole('separator', { name: '幅のにせもの' }),
+    ]
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     }
@@ -144,6 +151,81 @@ describe('SidePanel（広い画面）', () => {
     const opener = screen.getByRole('button', { name: 'パネルを開く' })
     expect(opener).toHaveTextContent('パネルを開く')
     expect(opener.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+  })
+})
+
+describe('SidePanel（上下の境目）', () => {
+  beforeEach(() => {
+    stubWidth(1280)
+    localStorage.clear()
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  })
+
+  const panel = () => screen.getByRole('complementary', { name: 'パネル' })
+  const splitter = () => screen.getByRole('separator', { name: '一覧と詳細の境目' })
+  // 上の段と下の段の高さ（jsdom は高さを測らないので、上の段＋下の段で 400 px とする）
+  function stubHeights() {
+    for (const el of [panel().querySelector('.side-panel-upper'), panel().querySelector('.side-panel-detail')] as HTMLElement[]) {
+      Object.defineProperty(el, 'offsetHeight', { configurable: true, value: 200 })
+    }
+  }
+
+  test('最初は、上の段が 5 割（--panel-split）。境目は横向きで、百分率を伝える', () => {
+    render(<Harness />)
+    expect(panel().style.getPropertyValue('--panel-split')).toBe('0.5')
+    expect(splitter()).toHaveAttribute('aria-orientation', 'horizontal')
+    expect(splitter()).toHaveAttribute('aria-valuenow', '50')
+    expect(splitter()).toHaveAttribute('aria-valuemin', '20')
+    expect(splitter()).toHaveAttribute('aria-valuemax', '80')
+  })
+
+  test('cx.panel.split=0.3 なら、上の段が 3 割', () => {
+    localStorage.setItem('cx.panel.split', '0.3')
+    render(<Harness />)
+    expect(panel().style.getPropertyValue('--panel-split')).toBe('0.3')
+    expect(splitter()).toHaveAttribute('aria-valuenow', '30')
+  })
+
+  test.each(['0.1', '0.9', 'abc'])('cx.panel.split=%s（範囲の外・読めない）は、5 割', (raw) => {
+    localStorage.setItem('cx.panel.split', raw)
+    render(<Harness />)
+    expect(panel().style.getPropertyValue('--panel-split')).toBe('0.5')
+  })
+
+  test('引くと分け方が変わり、覚える。↓ で 16 px 分ずつ。2 回続けて押すと 5 割に戻り、キーを消す', async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+    stubHeights()
+    fireEvent.pointerDown(splitter(), { clientX: 0, clientY: 200, pointerId: 1, button: 0 })
+    fireEvent.pointerMove(splitter(), { clientX: 0, clientY: 120, pointerId: 1 })
+    fireEvent.pointerUp(splitter(), { clientX: 0, clientY: 120, pointerId: 1 })
+    expect(Number(panel().style.getPropertyValue('--panel-split'))).toBeCloseTo(0.3)
+    expect(Number(localStorage.getItem('cx.panel.split'))).toBeCloseTo(0.3)
+    splitter().focus()
+    await user.keyboard('{ArrowDown}')
+    expect(Number(panel().style.getPropertyValue('--panel-split'))).toBeCloseTo(0.34)
+    await user.dblClick(splitter())
+    expect(panel().style.getPropertyValue('--panel-split')).toBe('0.5')
+    expect(localStorage.getItem('cx.panel.split')).toBeNull()
+  })
+
+  test('たたんでいるときは、境目を描かない', async () => {
+    const user = userEvent.setup()
+    render(<Harness />)
+    await user.click(screen.getByRole('button', { name: 'パネルをたたむ' }))
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument()
+  })
+
+  test('狭い画面では、境目を描かない（渡された幅の境目も描かない）', async () => {
+    vi.unstubAllGlobals()
+    stubWidth(767)
+    const user = userEvent.setup()
+    render(<Harness initialOpen={false} widthHandle={<div role="separator" aria-label="幅のにせもの" />} />)
+    await user.click(screen.getByRole('tab', { name: '詳細' }))
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument()
   })
 })
 

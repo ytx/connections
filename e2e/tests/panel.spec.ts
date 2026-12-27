@@ -135,6 +135,101 @@ test('広い画面：図の枠は、帯とパネルを除いた残りの全部�
   await fills(plan(page), 360)
 })
 
+test('広い画面：パネルの右の境目を引くと幅が変わり、読み込み直しても同じ。上の段と下の段の境目も引ける。どちらもキーボードで動き、2 回続けて押すと最初の値に戻る。図の倍率と位置は変わらない', async ({ page, signIn }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', '境目は広い画面だけ')
+  await signIn(page)
+  const pcDef = await createDefinition(page, PC)
+  const placeId = await createPlace(page, '自宅')
+  const whole = await firstDiagram(page, placeId)
+  await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
+  await page.goto(`/places/${placeId}/diagrams/${whole}`)
+  await waitFitted(diagram(page))
+
+  const widthHandle = sidePanel(page).getByRole('separator', { name: 'パネルの幅' })
+  const splitHandle = sidePanel(page).getByRole('separator', { name: '一覧と詳細の境目' })
+  const upper = sidePanel(page).locator('.side-panel-upper')
+  const lower = sidePanel(page).getByRole('region', { name: '詳細' })
+  const viewportTransform = () => diagram(page).locator('.react-flow__viewport').evaluate((el) => (el as HTMLElement).style.transform)
+  const stored = (key: string) => page.evaluate((k) => localStorage.getItem(k), key)
+  // 上の段の割合（上の段と下の段の高さから）
+  const share = async () => {
+    const u = await rect(upper)
+    const l = await rect(lower)
+    return u.height / (u.height + l.height)
+  }
+  // 境目の真ん中から、dx・dy だけ引く
+  const dragBy = async (handle: Locator, dx: number, dy: number) => {
+    const h = await rect(handle)
+    const x = h.x + h.width / 2
+    const y = h.y + h.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + dx / 2, y + dy / 2)
+    await page.mouse.move(x + dx, y + dy)
+    await page.mouse.up()
+  }
+
+  // はじめは 360 px。境目は、パネルの右の線の上
+  near((await rect(sidePanel(page))).width, 360, 'パネルの幅')
+  await expect(widthHandle).toHaveAttribute('aria-valuenow', '360')
+  const before = await viewportTransform()
+
+  // 右へ 120 px 引く → 480 px。図の枠は、その右の残り。図の倍率と位置は変わらない。覚える
+  await dragBy(widthHandle, 120, 0)
+  await expect(widthHandle).toHaveAttribute('aria-valuenow', '480')
+  near((await rect(sidePanel(page))).width, 480, '引いた後のパネルの幅')
+  near((await rect(diagram(page))).x, 480, '引いた後の図の枠の左の端')
+  expect(await viewportTransform()).toBe(before)
+  expect(await stored('cx.panel.w')).toBe('480')
+
+  // 読み込み直しても 480 px
+  await page.reload()
+  await waitFitted(diagram(page))
+  near((await rect(sidePanel(page))).width, 480, '読み込み直した後のパネルの幅')
+
+  // キーボード：← で 16 px ずつ。Home で 240 px（端）
+  await widthHandle.focus()
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  await expect(widthHandle).toHaveAttribute('aria-valuenow', '448')
+  near((await rect(sidePanel(page))).width, 448, '← の後のパネルの幅')
+  await page.keyboard.press('Home')
+  near((await rect(sidePanel(page))).width, 240, 'Home の後のパネルの幅')
+  expect(await stored('cx.panel.w')).toBe('240')
+  // 2 回続けて押すと 360 px に戻り、覚えた値を消す
+  await widthHandle.dblclick()
+  await expect(widthHandle).toHaveAttribute('aria-valuenow', '360')
+  near((await rect(sidePanel(page))).width, 360, '戻した後のパネルの幅')
+  expect(await stored('cx.panel.w')).toBeNull()
+
+  // 上の段と下の段：はじめは半々。下へ 80 px 引くと、上の段が 80 px 高くなる
+  expect(await share()).toBeCloseTo(0.5, 1)
+  const u0 = (await rect(upper)).height
+  await dragBy(splitHandle, 0, 80)
+  await expect.poll(async () => (await rect(upper)).height).toBeGreaterThan(u0 + 79)
+  expect((await rect(upper)).height).toBeLessThan(u0 + 81)
+  const afterDrag = await share()
+  expect(Number(await stored('cx.panel.split'))).toBeCloseTo(afterDrag, 2)
+  // ↑ で 16 px 分、上へ
+  await splitHandle.focus()
+  await page.keyboard.press('ArrowUp')
+  near((await rect(upper)).height, u0 + 64, '↑ の後の上の段の高さ')
+  // 読み込み直しても同じ分け方
+  const kept = await share()
+  await page.reload()
+  await waitFitted(diagram(page))
+  expect(await share()).toBeCloseTo(kept, 2)
+  // End で 8 割。2 回続けて押すと半々に戻り、覚えた値を消す
+  await splitHandle.focus()
+  await page.keyboard.press('End')
+  await expect(splitHandle).toHaveAttribute('aria-valuenow', '80')
+  expect(await share()).toBeCloseTo(0.8, 2)
+  await splitHandle.dblclick()
+  await expect(splitHandle).toHaveAttribute('aria-valuenow', '50')
+  expect(await share()).toBeCloseTo(0.5, 2)
+  expect(await stored('cx.panel.split')).toBeNull()
+})
+
 test('広い画面：キーボードだけで、タブを移り、「一覧」から実物と線を選び（下の段の詳細の見出しへ移る）、詳細で線を外す', async ({ page, signIn }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'キーボードの操作は幅によらない')
   await signIn(page)

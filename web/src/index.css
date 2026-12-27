@@ -2025,7 +2025,6 @@ input[type='checkbox'] {
 /* ---- 図の画面の骨組み（設計書 5.12）。上の帯、左のパネル、残りの全部が図の枠。ページはスクロールしない ---- */
 
 .workspace {
-  --panel-width: 360px;
   /* 幅 768 px 未満で、下から出したパネルの高さ（上の帯と下の帯の間の、5 割。残りの 5 割に図が見える） */
   --sheet-open-height: 50%;
   /* 下の帯の高さ（端末の下の余白は、別に足す） */
@@ -2210,7 +2209,8 @@ input[type='checkbox'] {
   position: relative;
   display: grid;
   flex: 1;
-  grid-template-columns: var(--panel-width) minmax(0, 1fr);
+  /* パネルの幅（--panel-w）は、Workspace が style で渡す（引いて変えられる。設計書 5.14） */
+  grid-template-columns: var(--panel-w, 360px) minmax(0, 1fr);
   min-height: 0;
 }
 
@@ -2270,7 +2270,8 @@ input[type='checkbox'] {
   flex: none;
 }
 
-/* 上の段（「一覧」「足す」の中身）と、下の段（詳細）。広い幅では縦に並べ、高さは半々。それぞれの中で巻く。
+/* 上の段（「一覧」「足す」の中身）と、下の段（詳細）。広い幅では縦に並べ、高さは --panel-split の割合（上の段。SidePanel が
+   style で渡す）。中身の量によらず、割合どおり（flex-basis は 0）。それぞれの中で巻く。
    狭い幅では、見せている 1 つだけが、パネルの高さいっぱい（もう 1 つは hidden） */
 .side-panel-upper,
 .side-panel-detail {
@@ -2285,8 +2286,84 @@ input[type='checkbox'] {
   display: none;
 }
 
+.side-panel:not(.side-panel-sheet) > .side-panel-upper {
+  flex-grow: var(--panel-split, 0.5);
+}
+
 .side-panel:not(.side-panel-sheet) > .side-panel-detail {
-  border-top: 1px solid var(--line);
+  flex-grow: calc(1 - var(--panel-split, 0.5));
+}
+
+/* 境目（パネルの幅、上の段と下の段の分け方）。当たりは 7 px、見た目は 1 px の線（いままでの区切りの線と同じ所）。
+   重ねたとき・焦点・引いている間は、3 px の --accent の線 */
+.splitter {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  touch-action: none;
+  user-select: none;
+}
+
+.splitter::before {
+  position: absolute;
+  background: var(--line);
+  content: '';
+}
+
+.splitter:focus {
+  outline: none;
+}
+
+.splitter:hover::before,
+.splitter:focus-visible::before,
+.splitter[data-dragging='true']::before {
+  background: var(--accent);
+}
+
+/* 上の段と下の段の境目：場所は 1 px だけ取る（上下に 3 px ずつ、段に重ねる） */
+.splitter-horizontal {
+  height: 7px;
+  margin: -3px 0;
+  cursor: row-resize;
+}
+
+.splitter-horizontal::before {
+  top: 3px;
+  right: 0;
+  left: 0;
+  height: 1px;
+}
+
+.splitter-horizontal:hover::before,
+.splitter-horizontal:focus-visible::before,
+.splitter-horizontal[data-dragging='true']::before {
+  top: 2px;
+  height: 3px;
+}
+
+/* パネルの幅の境目：パネルの右の線（border-right）に重ねる。図の枠へ 3 px はみ出す */
+.splitter-vertical {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  z-index: 20;
+  width: 7px;
+  cursor: col-resize;
+}
+
+.splitter-vertical::before {
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+}
+
+.splitter-vertical:hover::before,
+.splitter-vertical:focus-visible::before,
+.splitter-vertical[data-dragging='true']::before {
+  left: 2px;
+  width: 3px;
 }
 
 .side-panel-content {
