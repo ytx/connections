@@ -9,7 +9,7 @@ import { useSelection } from './useSelection'
 
 type HarnessProps = { onCancelName?: () => void; initial?: boolean; blocked?: () => boolean; onDeselect?: () => void; onFocusEmpty?: () => void }
 
-// 図・一覧・詳細を真似た、小さな画面。詳細の中に、名前の欄、消す前の確かめ、メニュー、自前の一覧（listbox）を置く
+// 図・一覧・詳細を真似た、小さな画面。詳細の中に、名前の欄、消す前の確かめ、メニュー、偽の listbox を置く
 function Harness({ onCancelName, initial = true, blocked, onDeselect, onFocusEmpty }: HarnessProps) {
   const selected = useSelection<string>({ exists: () => true, keyOf: (s) => s, show: () => {}, initial: () => (initial ? 'tv' : null) })
   const active = selected.current !== null
@@ -59,9 +59,9 @@ function Harness({ onCancelName, initial = true, blocked, onDeselect, onFocusEmp
                 </div>
               )}
             </MenuButton>
-            <div role="listbox" aria-label="ケーブル" tabIndex={0}>
+            <div role="listbox" aria-label="偽の一覧" tabIndex={0}>
               <div role="option" aria-selected="false">
-                HDMI
+                項目
               </div>
             </div>
             <div role="group" aria-label="名前のフォーム">
@@ -165,10 +165,10 @@ describe('useEscapeDeselect', () => {
     expect(deselect).not.toHaveBeenCalled()
   })
 
-  test('自前の一覧（listbox）の中で Esc を押しても、やめない', () => {
+  test('listbox の中では、やめない（偽の一覧。いまのアプリに、この形の部品は無い）', () => {
     const deselect = vi.fn()
     renderWithProviders(<Harness onDeselect={deselect} />)
-    screen.getByRole('listbox', { name: 'ケーブル' }).focus()
+    screen.getByRole('listbox', { name: '偽の一覧' }).focus()
     esc()
     expect(deselect).not.toHaveBeenCalled()
   })

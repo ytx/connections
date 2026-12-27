@@ -643,6 +643,22 @@ test('幅 390 のタッチで、端子を順にタップしてつなぐ', async 
   expect((await getGraph(page, placeId)).connections).toHaveLength(1)
 })
 
+test('箱を選んだまま、端子を 1 つ押して（つなぎ始めて）Esc を押しても、選んだまま', async ({ page, signIn }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'マウスで押すのは広い画面だけ（タッチは、上のテスト）')
+  await signIn(page)
+  const [pcDef, monitorDef] = await Promise.all([PC, MONITOR].map((d) => createDefinition(page, d)))
+  const placeId = await createPlace(page, '居間')
+  await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
+  await addItem(page, placeId, { definition_id: monitorDef.id, x: 300, y: 0 })
+  await openDiagram(page, placeId, 2)
+  await box(page, '機器: PC').getByText('PC', { exact: true }).click()
+  await expect(panel(page).getByRole('heading', { name: '機器 PC' })).toBeVisible()
+  await freePort(box(page, '機器: モニター'), 'HDMI 入力').click()
+  await expect(diagram(page)).toHaveClass(/connecting/)
+  await page.keyboard.press('Escape')
+  await expect(panel(page).getByRole('heading', { name: '機器 PC' })).toBeVisible()
+})
+
 test('つないだ線の内容が出ても、図を押し下げない（広い画面では、枠も箱も動かない）', async ({ page, signIn }, testInfo) => {
   await signIn(page)
   const [pcDef, monitorDef] = await Promise.all([PC, MONITOR].map((d) => createDefinition(page, d)))

@@ -6,6 +6,7 @@ import { itemLinks, type ItemLink } from '../links'
 import type { Graph, SwapWith } from '../types'
 import ItemDetail from '../workspace/ItemDetail'
 import CableChooser from './CableChooser'
+import { useEscapeClose } from '../workspace/useEscapeClose'
 import DeleteButton from './DeleteButton'
 import ItemForm from './ItemForm'
 import { cableLabel, itemTitle, lineText } from './labels'
@@ -45,8 +46,8 @@ export default function SelectionPanel(props: Props) {
   const { graph, boxes, lines, stubs, selection, actions, onClose, onSelect, onDraft, panelRef, headingRef, putOn, canPutOn } = props
   const id = useId()
   const [error, setError] = useState<string | null>(null)
-  // ケーブルを選ぶ一覧を開いているか（ケーブルの線では「替える」、直接の線では「はさむ」）
-  const [swapping, setSwapping] = useState(false)
+  // ケーブルを選ぶ一覧を開いているか（ケーブルの線では「替える」、直接の線では「はさむ」）。欄の中の Esc は、欄だけを閉じる
+  const { open: swapping, setOpen: setSwapping, opener: swapOpener, onKeyDown: onSwapKeyDown } = useEscapeClose()
 
   // 終わったら閉じる（消した・外した・替えたものは、もう無い）。ページの側で扱った誤り（404、途中までの失敗など）でも閉じる。
   // ほかの失敗の文は、このパネルに出す
@@ -174,7 +175,7 @@ export default function SelectionPanel(props: Props) {
         <p>{lineText(line, boxes)}</p>
         <ItemForm key={item.id} item={item} definition={definition} withName={false} actions={actions} onDraft={onDraft} />
         <div className="actions">
-          <button type="button" aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>
+          <button type="button" ref={swapOpener} aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>
             ケーブルを替える
           </button>
           <button type="button" aria-disabled={actions.busy} onClick={() => void actions.disconnect(line.connectionIds).then((o) => finish(o))}>
@@ -188,7 +189,7 @@ export default function SelectionPanel(props: Props) {
           />
         </div>
         {swapping && (
-          <div className="swap">
+          <div className="swap" onKeyDown={onSwapKeyDown}>
             <h3>替えるケーブルを選ぶ</h3>
             <CableChooser graph={graph} busy={actions.busy} onPick={swap} />
           </div>
@@ -225,7 +226,7 @@ export default function SelectionPanel(props: Props) {
         <p>{lineText(line, boxes)}</p>
         <div className="actions">
           {canInsert && (
-            <button type="button" aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>
+            <button type="button" ref={swapOpener} aria-expanded={swapping} onClick={() => setSwapping((v) => !v)}>
               ケーブルをはさむ
             </button>
           )}
@@ -239,7 +240,7 @@ export default function SelectionPanel(props: Props) {
           />
         </div>
         {canInsert && swapping && (
-          <div className="swap">
+          <div className="swap" onKeyDown={onSwapKeyDown}>
             <h3>はさむケーブルを選ぶ</h3>
             <CableChooser graph={graph} busy={actions.busy} onPick={insert} />
           </div>

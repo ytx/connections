@@ -240,6 +240,24 @@ describe('SelectionPanel：ケーブルをはさむ', () => {
     expect(screen.getByRole('status', { name: '知らせ' })).toHaveTextContent('HDMI ケーブル をはさんでつなぎました')
   })
 
+  test.each<[string, string, string, string]>([
+    ['ケーブルの線', 'k4', 'ケーブルを替える', '替えるケーブルを選ぶ'],
+    ['直接の線', 'c3', 'ケーブルをはさむ', 'はさむケーブルを選ぶ'],
+  ])('%s：ケーブルを選ぶ欄の中で Esc → 欄だけが閉じ、焦点は開いたボタンへ（選んだまま）', async (_name, key, opener, title) => {
+    const r = renderPanel({ type: 'line', key }, {
+      'GET /api/definitions': () => json({ definitions: [summaryOf({ id: 3, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル', port_count: 2 })] }),
+    })
+    const panel = screen.getByRole('region', { name: '選んだもの' })
+    const open = within(panel).getByRole('button', { name: opener })
+    await r.user.click(open)
+    ;(await within(panel).findByRole('button', { name: 'HDMI ケーブル' })).focus()
+    await r.user.keyboard('{Escape}')
+    expect(within(panel).queryByRole('heading', { name: title })).not.toBeInTheDocument()
+    expect(open).toHaveAttribute('aria-expanded', 'false')
+    expect(open).toHaveFocus()
+    expect(r.onClose).not.toHaveBeenCalled()
+  })
+
   test('汎用の定義から取り込んだケーブルの定義は、題名の後に「（汎用）」', async () => {
     const r = renderPanel(
       { type: 'line', key: 'c3' },

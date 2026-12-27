@@ -63,4 +63,16 @@ describe('Diagram', () => {
     // 箱の無い実物は、ページの側では選ばれている（図には null）
     expect(resultOf(onSelectionChange, selection ?? { type: 'item', itemId: 99 })).toBeNull()
   })
+
+  // つなぎ始めた後の Esc を図の外へ伝えないこと（onKeyDownCapture）は、jsdom では線を引く途中を起こせないので、e2e で確かめる
+  test('つないでいないときの Esc は、document へ伝わる（ページが、選ぶのをやめる）', () => {
+    const { container } = renderDiagram({ type: 'item', itemId: 1 })
+    const monitor = container.querySelector<HTMLElement>('.react-flow__node[data-id="item-2"]')!
+    const seen = vi.fn()
+    document.addEventListener('keydown', seen)
+    monitor.focus()
+    fireEvent.keyDown(monitor, { key: 'Escape' })
+    document.removeEventListener('keydown', seen)
+    expect(seen).toHaveBeenCalledTimes(1)
+  })
 })

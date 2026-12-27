@@ -824,6 +824,33 @@ test('家具や実物を引いて動かすだけでは、パネルを開かな�
   }
 })
 
+test('実物を選んだまま、部屋の床から引いて図を動かしても、選んだまま（詳細が残る）', async ({ page, signIn }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'マウスで引くのは広い画面だけ')
+  await signIn(page)
+  const pcDef = await createDefinition(page, PC)
+  const placeId = await createPlace(page, '自宅')
+  const roomId = await createRoom(page, placeId, '書斎', 400, 300)
+  await createFurniture(page, roomId, { name: '棚', x_cm: 60, y_cm: 60, width_cm: 100, depth_cm: 50 })
+  const pc = await addItem(page, placeId, { definition_id: pcDef.id })
+  await placeItem(page, pc.item.id, { room_id: roomId, x_cm: 300, y_cm: 200 })
+  await openPlan(page, placeId, roomId, 1)
+  await planBox(page, '実物: PC').click()
+  await expect(panel(page).getByRole('heading', { name: '機器 PC' })).toBeVisible()
+  const viewport = plan(page).locator('.react-flow__viewport')
+  const before = await viewport.getAttribute('style')
+  // 部屋の床（左下。家具と実物の無い所）から、右上へ引く
+  const room = (await plan(page).locator('.react-flow__node[data-id="room"]').boundingBox())!
+  const from = { x: room.x + room.width * 0.15, y: room.y + room.height * 0.85 }
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 40, from.y - 30, { steps: 5 })
+  await page.mouse.move(from.x + 80, from.y - 60, { steps: 5 })
+  await page.mouse.up()
+  await expect.poll(() => viewport.getAttribute('style')).not.toBe(before)
+  await expect(panel(page).getByRole('heading', { name: '機器 PC' })).toBeVisible()
+  await expect(planBox(page, '実物: PC')).toHaveClass(/selected/)
+})
+
 test('帯の部屋のメニュー：開くと部屋のリンクが並び、押すとその部屋へ移る。Esc と外を押すと閉じる。部屋が多ければ一覧の中で巻く', async ({ page, signIn }) => {
   await signIn(page)
   const placeId = await createPlace(page, '自宅')

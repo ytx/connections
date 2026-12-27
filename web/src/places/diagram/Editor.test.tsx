@@ -355,6 +355,25 @@ describe('Editor（結線図の、左のパネル）', () => {
     expect(within(detail()).getByRole('button', { name: '実物を消す' })).toHaveFocus()
   })
 
+  test('ケーブルを選ぶ欄の中で Esc → 欄だけが閉じ、線は選んだまま。焦点は「ケーブルを替える」へ', async () => {
+    const r = renderEditor(
+      { 'GET /api/definitions': () => json({ definitions: [summaryOf({ id: 3, kind: 'cable', maker: '', model: '', name: 'HDMI ケーブル', port_count: 2 })] }) },
+      cableGraph,
+      { start: cableGraph },
+    )
+    await r.user.click(screen.getByRole('button', { name: 'ケーブルの線を選ぶ' }))
+    const open = within(detail()).getByRole('button', { name: 'ケーブルを替える' })
+    await r.user.click(open)
+    ;(await within(detail()).findByRole('button', { name: 'HDMI ケーブル' })).focus()
+    await r.user.keyboard('{Escape}')
+    expect(within(detail()).queryByRole('heading', { name: '替えるケーブルを選ぶ' })).not.toBeInTheDocument()
+    expect(screen.getByText('選択 {"type":"line","key":"k4"}')).toBeInTheDocument()
+    expect(open).toHaveFocus()
+    // もう一度 Esc（焦点は詳細のボタン）→ 選ぶのをやめる
+    await r.user.keyboard('{Escape}')
+    expect(screen.getByText('選択 なし')).toBeInTheDocument()
+  })
+
   test('狭い画面：「詳細」のタブで Esc → 詳細は空になり、タブは「詳細」のまま', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
     const r = renderEditor()

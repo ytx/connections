@@ -173,7 +173,12 @@ export default function Diagram(props: DiagramProps) {
 
   const connect = useConnecting(boxes, onConnect)
   useEffect(() => {
-    if (connectingRef) connectingRef.current = connect.connecting
+    if (!connectingRef) return
+    connectingRef.current = connect.connecting
+    // 図が外れるとき（箱が 0 になった、など）は、引いている途中のまま残さない
+    return () => {
+      connectingRef.current = false
+    }
   }, [connectingRef, connect.connecting])
   const view = useDiagramView<ItemNodeType, LineEdgeType>(viewRef, nodes.length > 0 && nodes.every((n) => n.measured), show ?? null)
   // 押した箱・線を伝える（端子を押したときは、つなぐ操作なので伝えない）
@@ -206,6 +211,12 @@ export default function Diagram(props: DiagramProps) {
       role="region"
       aria-label="結線図"
       data-fitted={view.fitted ? 'true' : undefined}
+      // 線を引いている途中の Esc は、図の外へ伝えない（ページの、選ぶのをやめる Esc を効かせない）。
+      // React Flow にも渡さない（焦点のある、選ばれていない箱で Esc を押すと、React Flow は、その箱を選んでしまう。
+      // 端子を押すと、焦点は、その端子の箱に移る）
+      onKeyDownCapture={(e) => {
+        if (e.key === 'Escape' && connect.connecting) e.stopPropagation()
+      }}
     >
       <StubContext value={stubContext}>
       <ReactFlow<ItemNodeType, LineEdgeType>
