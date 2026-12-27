@@ -192,6 +192,31 @@ export async function expectDetailShown(page: Page) {
   await expect(detailPane(page)).toBeVisible()
 }
 
+// 何も選んでいないときの詳細の、焦点の置き場（文は読み上げだけ）
+export const emptyTarget = (page: Page) => detailPane(page).locator('.panel-empty-target')
+
+// 焦点が、何も選んでいないときの詳細にあり、目に見える（キーボードで操作した後）。
+// 置き場は 1 px の文ではなく、詳細の幅と高さいっぱいで、焦点の輪（outline）は、詳細の見えている範囲の内側に出る
+export async function expectEmptyFocusVisible(page: Page) {
+  const target = emptyTarget(page)
+  await expect(target).toBeFocused()
+  const pane = await detailPane(page).boundingBox()
+  const r = await target.boundingBox()
+  if (!pane || !r) throw new Error('詳細が描かれていません')
+  expect(r.width, '置き場の幅').toBeGreaterThan(pane.width * 0.8)
+  expect(r.height, '置き場の高さ').toBeGreaterThan(pane.height * 0.5)
+  expect(r.y + r.height, '置き場の下の端は、詳細の中').toBeLessThanOrEqual(pane.y + pane.height + 1)
+  const outline = await target.evaluate((el) => {
+    const s = getComputedStyle(el)
+    return { style: s.outlineStyle, width: parseFloat(s.outlineWidth), offset: parseFloat(s.outlineOffset), visible: el.matches(':focus-visible') }
+  })
+  expect(outline.visible, ':focus-visible').toBe(true)
+  expect(outline.style).toBe('solid')
+  expect(outline.width).toBeGreaterThanOrEqual(2)
+  // 輪は内側（巻く入れ物に切られない）
+  expect(outline.offset).toBeLessThanOrEqual(-outline.width)
+}
+
 // 左のパネルのタブを開く（name は「一覧」「足す」「詳細」）。たたんであれば、開いてから選ぶ。
 // 広い画面の「詳細」はタブではなく、下の段（開いていれば、いつも見えている）なので、パネルを開くだけ。
 // 幅 768 px 未満（下から出す形）では、タブを押すとパネルが開く。開いているタブを押すと閉じるので、そのときは押さない

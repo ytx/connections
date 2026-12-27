@@ -43,9 +43,9 @@ export default function SidePanel({ tabs, tab, onTab, upper, onUpper, open, onOp
   if (shownIds.some((t) => !visited.has(t))) setVisited(new Set([...visited, ...shownIds]))
 
   // タブの並び（広い幅は「詳細」を除く）と、選ばれたタブ
-  const tabbed = sheet ? tabs : tabs.filter((t) => t.id !== 'selection')
-  const selectedTab: PanelTabId = sheet ? tab : upper
   const upperTabs = tabs.filter((t) => t.id !== 'selection')
+  const tabbed = sheet ? tabs : upperTabs
+  const selectedTab: PanelTabId = sheet ? tab : upper
   const detailTab = tabs.find((t) => t.id === 'selection')
 
   // 横に置く形でたたんだときは、タブの並びも隠す（図が画面の幅いっぱいになる）。下から出す形では、タブ（下の帯）は残す

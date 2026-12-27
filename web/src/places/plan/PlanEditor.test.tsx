@@ -92,7 +92,7 @@ describe('PlanEditor', () => {
     await waitFor(() => expect(r.container.querySelector('.react-flow__node[data-id="furniture-8"]')).toBeNull())
     expect(graphCalls(calls)).toBe(2)
     // 欄の中にあったフォーカスは、何も選んでいないときの文へ移る（行き場を失わない）
-    await waitFor(() => expect(screen.getByText('図の中の家具か実物を選んでください')).toHaveFocus())
+    await waitFor(() => expect(screen.getByText('図の中の家具か実物を選んでください').closest('p')).toHaveFocus())
   })
 
   test('別のタブで消された実物を回す（404）→ 文を出して取り直し、選択が消える', async () => {
@@ -234,7 +234,7 @@ describe('PlanEditor', () => {
     await r.user.click(within(panel).getByRole('button', { name: '選ぶのをやめる' }))
     expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
     expect(within(detail()).queryByRole('heading')).not.toBeInTheDocument()
-    expect(screen.getByText('図の中の家具か実物を選んでください')).toHaveFocus()
+    expect(screen.getByText('図の中の家具か実物を選んでください').closest('p')).toHaveFocus()
   })
 
   test('選んでいる箱を、たたんだ状態から押し直すと、開いて詳細に出る（上の段のタブは変えない）', async () => {

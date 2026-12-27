@@ -251,7 +251,12 @@ describe('Editor（結線図の、左のパネル）', () => {
     const r = renderEditor()
     await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
     await r.user.click(within(panel()).getByRole('button', { name: '選ぶのをやめる' }))
-    expect(within(detail()).getByText('図の中の箱か線を選んでください')).toHaveFocus()
+    expect(within(detail()).getByText('図の中の箱か線を選んでください').closest('p')).toHaveFocus()
+    // 焦点の置き場は、目に見えない 1 px の文ではなく、詳細の高さいっぱいの段落（焦点の輪が見えるように）
+    const target = document.activeElement as HTMLElement
+    expect(target).toHaveClass('panel-empty-target')
+    expect(target).not.toHaveClass('visually-hidden')
+    expect(within(target).getByText('図の中の箱か線を選んでください')).toHaveClass('visually-hidden')
     expect(within(detail()).queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
     expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
   })

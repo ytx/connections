@@ -26,6 +26,7 @@ import {
   detailPane,
   expectDetailShown,
   expectDragKeepsPanel,
+  expectEmptyFocusVisible,
   freePort,
   line,
   lines,
@@ -166,13 +167,14 @@ test('置いて、つなぐ', async ({ page, signIn }) => {
   await expect(line(page, `${ends}（ケーブル: HDMI ケーブル）`)).toBeAttached()
 
   // 「直接つなぐに変える」（キーボードで押す）→ 直接の線（メスどうしなので警告）。汎用のケーブルは、名前も長さも無いので消える。
-  // 押した後の焦点は、何も選んでいないときの文へ
+  // 押した後の焦点は、何も選んでいないときの詳細（の置き場）へ
   await panel(page).getByRole('button', { name: '直接つなぐに変える' }).focus()
   await page.keyboard.press('Enter')
   const directName = `${ends}。注意: オスとメスの組み合わせが合いません`
   await expect(line(page, directName)).toBeAttached()
   await expect(status).toContainText('オスとメスの組み合わせが合っていません。つないだままにできます')
-  await expect(sidePanel(page).getByText('図の中の箱か線を選んでください')).toBeFocused()
+  // 詳細は空。焦点は、詳細いっぱいの置き場にあり、焦点の輪が見える
+  await expectEmptyFocusVisible(page)
   await expect(diagram(page).getByRole('group', { name: /^ケーブル: / })).toHaveCount(0)
 
   // 直接の線を選ぶ →「ケーブルをはさむ」→ 自分のケーブルの定義を選ぶ（キーボードで押す）→ 焦点は、何も選んでいないときの文へ
@@ -183,7 +185,7 @@ test('置いて、つなぐ', async ({ page, signIn }) => {
     .getByRole('button', { name: '細い HDMI ケーブル', exact: true })
   await pick.focus()
   await page.keyboard.press('Enter')
-  await expect(sidePanel(page).getByText('図の中の箱か線を選んでください')).toBeFocused()
+  await expectEmptyFocusVisible(page)
   await expect(status).toContainText('細い HDMI ケーブル をはさんでつなぎました')
 
   const name = `${ends}（ケーブル: 細い HDMI ケーブル（2 m））`

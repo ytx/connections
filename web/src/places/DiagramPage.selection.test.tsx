@@ -88,7 +88,7 @@ describe('結線図の選択と、途中までの失敗', () => {
     await waitFor(() => expect(screen.getByText('線 k6')).toBeInTheDocument())
     expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
     expect(screen.getByText('選択 なし')).toBeInTheDocument()
-    expect(screen.getByText('図の中の箱か線を選んでください')).toHaveFocus()
+    expect(screen.getByText('図の中の箱か線を選んでください').closest('p')).toHaveFocus()
     // ケーブル 4 を、また別の結線にはさむ（ほかの画面で）→ k4 が戻る
     graph = graphWith(via(4, [7, 8]))
     await r.client.invalidateQueries({ queryKey: placeKeys.graph(1) })
@@ -107,7 +107,7 @@ describe('結線図の選択と、途中までの失敗', () => {
     await r.client.invalidateQueries({ queryKey: placeKeys.graph(1) })
     await waitFor(() => expect(screen.getByText('選択 なし')).toBeInTheDocument())
     expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
-    expect(screen.getByText('図の中の箱か線を選んでください')).toHaveFocus()
+    expect(screen.getByText('図の中の箱か線を選んでください').closest('p')).toHaveFocus()
     // 同じ線が戻っても、開かない
     graph = graphWith(via(4))
     await r.client.invalidateQueries({ queryKey: placeKeys.graph(1) })

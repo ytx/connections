@@ -2338,6 +2338,18 @@ input[type='checkbox'] {
   outline-offset: 2px;
 }
 
+/* 何も選んでいないときの詳細の、焦点の置き場（文は読み上げだけ）。詳細の高さいっぱいに広げ、焦点の輪を内側の縁に出す
+   （外へ出すと、巻く入れ物（overflow: auto）に切られて見えない） */
+.panel-empty.panel-empty-target {
+  box-sizing: border-box;
+  min-height: 100%;
+  margin: 0;
+}
+
+.panel-empty.panel-empty-target:focus-visible {
+  outline-offset: -3px;
+}
+
 .side-panel .selection-panel {
   margin: 0;
   padding: 0;
