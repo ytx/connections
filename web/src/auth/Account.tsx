@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { deleteAccount, messageFor } from '../api/session'
-import Avatar from '../app/Avatar'
 import { codeOf } from '../app/queryClient'
 import { useBusy } from '../app/useBusy'
 import { useLeave } from '../app/useLeave'
 import { useMe } from '../app/useMe'
 
-// アカウントの中身（名前、メールアドレス、写真（読めなければ頭の 1 文字）、退会）。設定のモーダルで使う（ログアウトは、アバターのメニューにある）
+// 設定のモーダルの中身（いまは退会だけ。復元用のキーと配色は、後で足す）
 export default function Account() {
   const user = useMe().data?.user
-  // 退会の後始末は、ログアウトと同じ（useLeave）
+  // 退会の後始末（useLeave）
   const leave = useLeave()
   // 送信中のボタンは aria-disabled（焦点を残す。確かめの中の Esc を、確かめが受け続けられる）。二重の送信は useBusy で防ぐ
   const sending = useBusy()
@@ -36,13 +35,6 @@ export default function Account() {
           {messageFor(codeOf(leave.error))}
         </p>
       )}
-      <div className="profile">
-        <Avatar user={user} large />
-        <div>
-          <p className="name">{user.name}</p>
-          <p className="small">{user.email}</p>
-        </div>
-      </div>
       <div className="actions">
         {!confirming && (
           <button

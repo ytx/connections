@@ -1,0 +1,177 @@
+import { screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { Me } from '../api/session'
+import { json, signedIn, stubApi } from '../test/definitions'
+import { renderWithProviders } from '../test/render'
+import MainMenu from './MainMenu'
+
+const admin: Me = { ...signedIn, user: { ...signedIn.user!, is_admin: true } }
+
+// OS の配色を差し替える（jsdom には matchMedia が無い）
+function stubOsTheme(dark: boolean) {
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(prefers-color-scheme: dark)' ? dark : false, media: q }))
+}
+
+function renderMenu({ me = signedIn, release = 'abcdef0123456789', route = '/places/1/diagrams/2?only=usb' } = {}) {
+  stubApi({ 'GET /api/health': () => json({ ok: true, db: true, release }) })
+  const r = renderWithProviders(
+    <>
+      <MainMenu />
+      <button type="button">外のボタン</button>
+    </>,
+    { route, me },
+  )
+  return { ...r, button: screen.getByRole('button', { name: 'メニュー' }) }
+}
+
+// メニューの中の、項目と区切り線の並び（読み上げの名前）
+function rolesOf(menu: HTMLElement): string[] {
+  const out: string[] = []
+  for (const el of menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="separator"], .main-menu-version')) {
+    if (el.getAttribute('role') === 'separator') out.push('---')
+    else if (el.classList.contains('main-menu-version')) out.push(`(${el.textContent})`)
+    else {
+      const by = el.getAttribute('aria-labelledby')
+      out.push(el.getAttribute('aria-label') ?? (by ? document.getElementById(by)! : el).textContent!.trim())
+    }
+  }
+  return out
+}
+
+describe('MainMenu', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    document.documentElement.removeAttribute('data-theme')
+    stubOsTheme(false)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    localStorage.clear()
+    document.documentElement.removeAttribute('data-theme')
+  })
+
+  test('ボタン：名前と説明は「メニュー」。aria-haspopup="menu"。開くと role="menu"', async () => {
+    const r = renderMenu()
+    expect(r.button).toHaveAttribute('aria-haspopup', 'menu')
+    expect(r.button).toHaveAttribute('aria-expanded', 'false')
+    expect(r.button).toHaveAttribute('title', 'メニュー')
+    await r.user.click(r.button)
+    expect(r.button).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('menu', { name: 'メニュー' })).toBeInTheDocument()
+  })
+
+  test('項目の並び：日・英と配色の行、バージョン、設定、マニュアル、リリースノート。名前、写真、ログアウト、管理は無い', async () => {
+    const r = renderMenu()
+    await r.user.click(r.button)
+    const menu = screen.getByRole('menu')
+    expect(await within(menu).findByText('v abcdef0')).toBeInTheDocument()
+    expect(rolesOf(menu)).toEqual(['日本語 / English', 'ダークにする', '(v abcdef0)', '---', '設定', '---', 'マニュアル', 'リリースノート'])
+    // バージョンは項目でなく、メニューの説明
+    expect(menu).toHaveAccessibleDescription('v abcdef0')
+    expect(screen.queryByRole('menuitem', { name: /ログアウト|管理/ })).not.toBeInTheDocument()
+    expect(menu.querySelector('img')).toBeNull()
+  })
+
+  test('管理者には「管理」（設定の下）。押すと、メニューを閉じて ?m=review を開く', async () => {
+    const r = renderMenu({ me: admin })
+    await r.user.click(r.button)
+    expect(rolesOf(screen.getByRole('menu'))).toEqual([
+      '日本語 / English',
+      'ダークにする',
+      '(v abcdef0)',
+      '---',
+      '設定',
+      '管理',
+      '---',
+      'マニュアル',
+      'リリースノート',
+    ])
+    await r.user.click(screen.getByRole('menuitem', { name: '管理' }))
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(r.path()).toBe('/places/1/diagrams/2?only=usb&m=review')
+  })
+
+  test('押せない 3 つ（日本語 / English、マニュアル、リリースノート）：aria-disabled と説明「準備中」。押しても何も起きず、閉じない', async () => {
+    const r = renderMenu()
+    await r.user.click(r.button)
+    for (const name of ['日本語 / English', 'マニュアル', 'リリースノート']) {
+      const item = screen.getByRole('menuitem', { name })
+      expect(item).toHaveAttribute('aria-disabled', 'true')
+      expect(item).toHaveAccessibleDescription('準備中')
+      expect(within(item).getByText('準備中')).toBeVisible()
+      await r.user.click(item)
+      item.focus()
+      await r.user.keyboard('{Enter}')
+      expect(screen.getByRole('menu')).toBeInTheDocument()
+      expect(r.path()).toBe('/places/1/diagrams/2?only=usb')
+    }
+    expect(screen.getByRole('menuitem', { name: '設定' })).not.toHaveAttribute('aria-disabled')
+  })
+
+  test('開くと最初の項目へ焦点。矢印のキーで移る（端では反対の端へ）。Home・End', async () => {
+    const r = renderMenu()
+    r.button.focus()
+    await r.user.keyboard('{Enter}')
+    expect(screen.getByRole('menuitem', { name: '日本語 / English' })).toHaveFocus()
+    await r.user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: 'ダークにする' })).toHaveFocus()
+    await r.user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: '設定' })).toHaveFocus()
+    await r.user.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}')
+    expect(screen.getByRole('menuitem', { name: 'リリースノート' })).toHaveFocus()
+    await r.user.keyboard('{Home}')
+    expect(screen.getByRole('menuitem', { name: '日本語 / English' })).toHaveFocus()
+    await r.user.keyboard('{End}')
+    expect(screen.getByRole('menuitem', { name: 'リリースノート' })).toHaveFocus()
+  })
+
+  test('Esc で閉じて、焦点は ☰ へ戻る。外を押しても閉じる', async () => {
+    const r = renderMenu()
+    await r.user.click(r.button)
+    await r.user.keyboard('{ArrowDown}')
+    await r.user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(r.button).toHaveFocus()
+    await r.user.click(r.button)
+    await r.user.click(screen.getByRole('button', { name: '外のボタン' }))
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  test('配色のボタン：押すたびに <html data-theme> が入れ替わり、覚える。アイコンと読み上げの名前も替わる。メニューは閉じない', async () => {
+    const r = renderMenu()
+    await r.user.click(r.button)
+    const toggle = screen.getByRole('menuitem', { name: 'ダークにする' })
+    expect(toggle).toHaveAttribute('title', 'ダークにする')
+    // いまの配色（ライト）のアイコン（太陽）
+    expect(toggle.querySelector('[data-icon="sun"]')).not.toBeNull()
+    await r.user.click(toggle)
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark')
+    expect(localStorage.getItem('cx.theme')).toBe('dark')
+    expect(toggle).toHaveAccessibleName('ライトにする')
+    expect(toggle.querySelector('[data-icon="moon"]')).not.toBeNull()
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+    // キーボード（Enter）でも
+    toggle.focus()
+    await r.user.keyboard('{Enter}')
+    expect(document.documentElement).toHaveAttribute('data-theme', 'light')
+    expect(toggle).toHaveAccessibleName('ダークにする')
+    expect(toggle).toHaveFocus()
+  })
+
+  test('配色のボタン：OS がダークで、OS に合わせているときは「ライトにする」', async () => {
+    stubOsTheme(true)
+    const r = renderMenu()
+    await r.user.click(r.button)
+    await r.user.click(screen.getByRole('menuitem', { name: 'ライトにする' }))
+    expect(document.documentElement).toHaveAttribute('data-theme', 'light')
+  })
+
+  test('「設定」：メニューを閉じて、設定のモーダルを開く（?m=settings。?only= は残る）。焦点は ☰ へ', async () => {
+    const r = renderMenu()
+    await r.user.click(r.button)
+    await r.user.click(screen.getByRole('menuitem', { name: '設定' }))
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(r.path()).toBe('/places/1/diagrams/2?only=usb&m=settings')
+    expect(r.button).toHaveFocus()
+  })
+})

@@ -10,13 +10,13 @@ export const codeOf = (e: unknown): string => (e instanceof ApiFailure ? e.error
 // なるので、送り直すと、登録や写しが 2 つできる
 const retry = (failureCount: number, error: unknown) => failureCount < 1 && codeOf(error) === 'NETWORK'
 
-// ['me'] の user を null にする（ログインの画面に切り替わる）
+// ['me'] の user を null にする（案内の画面に切り替わる）
 export function markSignedOut(client: QueryClient): void {
   client.setQueryData<Me>(meKey, (me) => (me ? { ...me, user: null } : me))
 }
 
 // ['me'] 以外の問い合わせの結果を捨てる（前の利用者のデータを、次の利用者に見せない）。
-// ページが外れた後に呼ぶ。いま画面が使っている問い合わせ（ログインの画面の版など）は残す。
+// ページが外れた後に呼ぶ。いま画面が使っている問い合わせ（案内の画面の版など）は残す。
 // 使われている問い合わせを捨てると、画面がすぐに取り直すため
 export function forgetUserData(client: QueryClient): void {
   client.removeQueries({ type: 'inactive', predicate: (q) => q.queryKey[0] !== meKey[0] })

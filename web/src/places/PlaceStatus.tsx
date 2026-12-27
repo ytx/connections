@@ -18,7 +18,7 @@ export function PlaceNotFound({ placeId }: { placeId: number | null }) {
   )
 }
 
-// 場所の内容（graph）を読めなかった。やり直せる（ログインの切れは、ログインの画面に任せるので、呼ぶ側で除く）
+// 場所の内容（graph）を読めなかった。やり直せる（鍵の切れは、案内の画面に任せるので、呼ぶ側で除く）
 export function GraphLoadFailed({ code, onRetry, retrying }: { code: string; onRetry: () => void; retrying: boolean }) {
   return (
     <div role="alert" className="error">

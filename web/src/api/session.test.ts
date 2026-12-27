@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { ApiFailure } from './client'
-import { deleteAccount, fetchMe, messageFor, signInWithGoogle, signOut } from './session'
+import { createKey, deleteAccount, fetchMe, messageFor, restoreAccount, startAccount } from './session'
 
 type Call = { url: string; init: RequestInit }
 
@@ -13,65 +13,89 @@ function recorder(body: unknown, status = 200): { fetchImpl: typeof fetch; calls
   return { fetchImpl, calls }
 }
 
-const user = { id: 1, email: 'user@example.com', name: '利用者', picture_url: null }
+const user = { public_id: 'abc123def456', has_key: false, is_admin: false }
 
 describe('fetchMe', () => {
   test('形の正しい本文をそのまま返す', async () => {
-    const body = { user: { ...user, picture_url: 'https://example.com/p.png' }, google_client_id: 'cid', dev_login: false }
+    const body = { user: { ...user, has_key: true, is_admin: true }, accounts_open: true }
     expect(await fetchMe(recorder(body).fetchImpl)).toEqual(body)
   })
 
-  test('user が null でも、picture_url が null でも通る', async () => {
-    const a = { user: null, google_client_id: '', dev_login: true }
-    const b = { user, google_client_id: 'c', dev_login: false }
+  test('user が null でも通る（accounts_open が false でも）', async () => {
+    const a = { user: null, accounts_open: false }
     expect(await fetchMe(recorder(a).fetchImpl)).toEqual(a)
-    expect(await fetchMe(recorder(b).fetchImpl)).toEqual(b)
   })
 
-  test('user が文字列なら UNKNOWN', async () => {
-    const f = recorder({ user: 'x', google_client_id: 'c', dev_login: false }).fetchImpl
-    const err = await fetchMe(f).catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(ApiFailure)
-    expect((err as ApiFailure).error.code).toBe('UNKNOWN')
+  test('余計な欄は捨てる', async () => {
+    const body = { user: { ...user, email: 'x' }, accounts_open: true, extra: 1 }
+    expect(await fetchMe(recorder(body).fetchImpl)).toEqual({ user, accounts_open: true })
   })
 
-  test('google_client_id が無ければ UNKNOWN', async () => {
-    const err = await fetchMe(recorder({ user: null, dev_login: false }).fetchImpl).catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(ApiFailure)
-    expect((err as ApiFailure).error.code).toBe('UNKNOWN')
+  test('user の形が違えば UNKNOWN（古い形も）', async () => {
+    for (const bad of [
+      { user: 'x', accounts_open: true },
+      { user: { id: 1, email: 'user@example.com', name: '利用者', picture_url: null }, accounts_open: true },
+      { user: { ...user, has_key: 'yes' }, accounts_open: true },
+      { user: null },
+      { user: null, accounts_open: 'true' },
+    ]) {
+      const err = await fetchMe(recorder(bad).fetchImpl).catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(ApiFailure)
+      expect((err as ApiFailure).error.code).toBe('UNKNOWN')
+    }
   })
 })
 
 describe('操作', () => {
-  test('signInWithGoogle は POST /api/auth/google に credential を送り user を返す', async () => {
-    const { fetchImpl, calls } = recorder({ user })
-    expect(await signInWithGoogle('tok', fetchImpl)).toEqual(user)
-    expect(calls[0].url).toBe('/api/auth/google')
+  test('startAccount は POST /api/account（本文なし）で、user を返す', async () => {
+    const { fetchImpl, calls } = recorder({ user }, 201)
+    expect(await startAccount(fetchImpl)).toEqual(user)
+    expect(calls[0].url).toBe('/api/account')
     expect(calls[0].init.method).toBe('POST')
-    expect(calls[0].init.body).toBe('{"credential":"tok"}')
+    expect(calls[0].init.body).toBeUndefined()
+    expect((calls[0].init.headers as Record<string, string>)['X-Connections-Request']).toBe('1')
   })
 
-  test('signOut は POST /api/auth/logout', async () => {
-    const { fetchImpl, calls } = recorder({ ok: true })
-    await signOut(fetchImpl)
-    expect(calls[0].url).toBe('/api/auth/logout')
+  test('restoreAccount は POST /api/account/restore に key を送り、user を返す', async () => {
+    const restored = { ...user, has_key: true }
+    const { fetchImpl, calls } = recorder({ user: restored })
+    expect(await restoreAccount('cxk1_abc', fetchImpl)).toEqual(restored)
+    expect(calls[0].url).toBe('/api/account/restore')
     expect(calls[0].init.method).toBe('POST')
+    expect(calls[0].init.body).toBe('{"key":"cxk1_abc"}')
   })
 
-  test('deleteAccount は DELETE /api/me', async () => {
+  test('restoreAccount の誤りは、コードのまま投げる', async () => {
+    const { fetchImpl } = recorder({ error: { code: 'INVALID_KEY', message: 'x' } }, 401)
+    const err = await restoreAccount('cxk1_abc', fetchImpl).catch((e: unknown) => e)
+    expect((err as ApiFailure).error.code).toBe('INVALID_KEY')
+  })
+
+  test('createKey は POST /api/account/key で、キーの文字を返す。形が違えば UNKNOWN', async () => {
+    const { fetchImpl, calls } = recorder({ key: 'cxk1_new' })
+    expect(await createKey(fetchImpl)).toBe('cxk1_new')
+    expect(calls[0].url).toBe('/api/account/key')
+    expect(calls[0].init.method).toBe('POST')
+    const err = await createKey(recorder({ key: 1 }).fetchImpl).catch((e: unknown) => e)
+    expect((err as ApiFailure).error.code).toBe('UNKNOWN')
+  })
+
+  test('deleteAccount は DELETE /api/account', async () => {
     const { fetchImpl, calls } = recorder({ ok: true })
     await deleteAccount(fetchImpl)
-    expect(calls[0].url).toBe('/api/me')
+    expect(calls[0].url).toBe('/api/account')
     expect(calls[0].init.method).toBe('DELETE')
   })
 })
 
 describe('messageFor', () => {
   test('コードごとの文', () => {
-    expect(messageFor('NOT_ALLOWED')).toBe('このアカウントでは、まだ利用できません')
-    expect(messageFor('SUSPENDED')).toBe('このアカウントは停止されています')
-    expect(messageFor('LOGIN_UNAVAILABLE')).toBe('いま、ログインできません。しばらくしてから試してください')
-    expect(messageFor('INVALID_CREDENTIAL')).toBe('ログインを確認できませんでした。もう一度試してください')
+    expect(messageFor('INVALID_KEY')).toBe('キーが正しくありません')
+    expect(messageFor('INVALID_KEY_FORMAT')).toBe('キーの形が正しくありません')
+    expect(messageFor('TOO_MANY_ATTEMPTS')).toBe('回数が多すぎます。しばらくしてから、試してください')
+    expect(messageFor('ACCOUNTS_CLOSED')).toBe('いまは、新しく始められません')
+    expect(messageFor('ACCOUNTS_FULL')).toBe('いまは、新しく始められません')
+    expect(messageFor('ACCOUNTS_UNAVAILABLE')).toBe('いまは、使えません。しばらくしてから、試してください')
     expect(messageFor('NETWORK')).toBe('サーバにつながりません')
     expect(messageFor('BLOCKED')).toBe(
       '送れませんでした。入力した文に、サーバの防御のしくみが攻撃と見なす並び（SQL の文、HTML のタグなど）が含まれている可能性があります。言い回しを変えて試してください',
@@ -89,7 +113,9 @@ describe('messageFor', () => {
     expect(messageFor('LAST_PLACE')).toBe('場所は、1 つ以上が要ります。最後の場所は消せません')
   })
 
-  test('知らないコードは「エラーが起きました」', () => {
+  test('知らないコード（やめた Google ログインのコードも）は「エラーが起きました」', () => {
     expect(messageFor('WHATEVER')).toBe('エラーが起きました')
+    expect(messageFor('INVALID_CREDENTIAL')).toBe('エラーが起きました')
+    expect(messageFor('NOT_ALLOWED')).toBe('エラーが起きました')
   })
 })

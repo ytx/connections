@@ -16,15 +16,14 @@ async function openDiagram(page: Page): Promise<string> {
 const settings = (page: Page) => page.getByRole('dialog', { name: '設定' })
 const noModal = (page: Page) => expect(page).not.toHaveURL(/[?&]m=/)
 
-test('?m=settings で設定が開く。名前とメールアドレス。Esc で閉じ、URL から m が消える', async ({ page, account, signIn }) => {
+test('?m=settings で設定が開く。Esc で閉じ、URL から m が消える', async ({ page, signIn }) => {
   await signIn(page)
   const url = await openDiagram(page)
   await page.goto(`${url}?m=settings`)
   const dialog = settings(page)
   await expect(dialog).toBeVisible()
   await expect(dialog).toHaveAttribute('aria-modal', 'true')
-  await expect(dialog.getByText(account.name)).toBeVisible()
-  await expect(dialog.getByText(account.email)).toBeVisible()
+  await expect(dialog.getByRole('button', { name: '退会する' })).toBeVisible()
   // 開いたら、焦点は中（欄が無いので、閉じるボタン）
   await expect(dialog.getByRole('button', { name: '閉じる' })).toBeFocused()
 

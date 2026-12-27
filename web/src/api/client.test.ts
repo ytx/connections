@@ -35,18 +35,18 @@ describe('apiFetch', () => {
 
   test('body があれば JSON と Content-Type を付ける', async () => {
     const { fetchImpl, calls } = recorder(ok)
-    await apiFetch('/auth/google', { method: 'POST', body: { credential: 'tok' } }, fetchImpl)
+    await apiFetch('/account/restore', { method: 'POST', body: { key: 'cxk1_x' } }, fetchImpl)
     expect(headerOf(calls[0].init, 'Content-Type')).toBe('application/json')
-    expect(calls[0].init.body).toBe('{"credential":"tok"}')
+    expect(calls[0].init.body).toBe('{"key":"cxk1_x"}')
   })
 
   test('誤りの形の本文は ApiFailure になる', async () => {
-    const body = { error: { code: 'INVALID_CREDENTIAL', message: 'x' } }
+    const body = { error: { code: 'INVALID_KEY', message: 'x' } }
     const { fetchImpl } = recorder(() => new Response(JSON.stringify(body), { status: 401 }))
-    const err = await apiFetch('/auth/google', { method: 'POST' }, fetchImpl).catch((e: unknown) => e)
+    const err = await apiFetch('/account/restore', { method: 'POST' }, fetchImpl).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(ApiFailure)
     expect((err as ApiFailure).error.status).toBe(401)
-    expect((err as ApiFailure).error.code).toBe('INVALID_CREDENTIAL')
+    expect((err as ApiFailure).error.code).toBe('INVALID_KEY')
   })
 
   test('本文が HTML の 500 は code UNKNOWN', async () => {

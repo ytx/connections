@@ -1,5 +1,5 @@
 import { test, expect, HEADERS, createDefinition, createPlace, firstDiagram, getDefinition, updateDefinition } from './fixtures'
-import { catalogSection, defRow, defSection, dialog, expectTouchHeight, hitsAt, openCatalog, openDefinition, openDefinitions, panelTab, panelTabs, viewLink } from './flow'
+import { catalogSection, defRow, defSection, dialog, expectTouchHeight, hitsAt, openCatalog, openDefinition, openDefinitions, panelTab, panelTabs, startButton, viewLink } from './flow'
 
 // 定義は、結線図と配置図の左のパネルの「足す」から見る。内容・登録・変更は、図の上のモーダル（?m=def…）
 const EMPTY = 'まだ、定義がありません'
@@ -201,12 +201,15 @@ test('古い URL（/definitions/{id}）を直接開くと、最後の図の上�
   await page.goto('/definitions/abc')
   await expect(page.getByRole('heading', { name: 'ページが見つかりません' })).toBeVisible()
 
-  // 未ログイン（Cookie を消す）で同じパスを開くと、ログインの画面。パスは変わらない
+  // 鍵が無い（Cookie を消す）ときに同じパスを開くと、案内の画面。パスは変わらない
+  const saved = await context.cookies()
   await context.clearCookies()
   await page.goto(path)
-  await expect(page.getByText('このサーバでは、Google ログインが設定されていません')).toBeVisible()
+  await expect(startButton(page)).toBeVisible()
   await expect(dialog(page, '直接開く機器')).toHaveCount(0)
   expect(new URL(page.url()).pathname).toBe(path)
+  // 後片付け（退会）のために、鍵を戻す
+  await context.addCookies(saved)
 })
 
 test('幅 390：「足す」の行は、題名を 2 行で切り（3 行目は見えない）、題名・「更新があります」・置くボタンの押せる範囲は 44 px 以上で、重ならない', async ({ page, other, signIn }, testInfo) => {

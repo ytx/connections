@@ -76,7 +76,7 @@ test('持ち主が出ない', async ({ page, other, signIn }, testInfo) => {
   const tag = tagOf(testInfo)
   const title = `持ち主の見えない機器 ${tag}`
   await signIn(page)
-  await other.signIn()
+  const otherId = await other.signIn()
   const { id } = await createDefinition(other.page, { name: title })
 
   const path = await openPlace(page)
@@ -98,15 +98,13 @@ test('持ち主が出ない', async ({ page, other, signIn }, testInfo) => {
   texts.push(await visibleAndLabels(page))
 
   for (const text of texts) {
-    expect(text).not.toContain(other.account.email)
-    expect(text).not.toContain(other.account.name)
+    expect(text).not.toContain(otherId)
   }
   const responses = await Promise.all(bodies)
   // 探す、定義の表示の応答が含まれている
   expect(responses.some((b) => b.includes(title))).toBe(true)
   for (const body of responses) {
-    expect(body).not.toContain(other.account.email)
-    expect(body).not.toContain(other.account.name)
+    expect(body).not.toContain(otherId)
     expect(body).not.toContain('（読めなかった応答）')
   }
 })

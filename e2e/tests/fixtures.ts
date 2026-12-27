@@ -1,82 +1,60 @@
-import { basename } from 'node:path'
-import { test as base, expect, type Page, type TestInfo } from '@playwright/test'
+import { test as base, expect, type Page } from '@playwright/test'
 
 // API に送る要求に付けるヘッダ（CSRF の印）
 export const HEADERS = { 'X-Connections-Request': '1' }
 
-export type Account = { email: string; name: string }
-
-export type Other = { page: Page; account: Account; signIn: () => Promise<number> }
+export type Other = { page: Page; signIn: () => Promise<string> }
 
 type Fixtures = {
-  account: Account
-  signIn: (page: Page) => Promise<number>
+  signIn: (page: Page) => Promise<string>
   other: Other
 }
 
-async function login(page: Page, account: Account): Promise<number> {
-  const res = await page.request.post('/api/auth/dev-login', { headers: HEADERS, data: account })
-  expect(res.ok()).toBeTruthy()
-  return (await res.json()).user.id as number
+// 「はじめる」と同じ API で、新しい利用者を作る（鍵は、その page の文脈の Cookie に入る）。public_id を返す
+async function start(page: Page): Promise<string> {
+  const res = await page.request.post('/api/account', { headers: HEADERS })
+  expect(res.status()).toBe(201)
+  return (await res.json()).user.public_id as string
 }
 
-// 退会で消す。消せなかったときは、テストを落とさず、記録と警告（状態コードだけ）を残す
-async function cleanup(page: Page, account: Account, annotate: (description: string) => void) {
-  let res = await page.request.delete('/api/me', { headers: HEADERS })
-  if (res.status() === 401) {
-    // 退会済みで入れなくなっているだけなら、入り直して消す
-    const again = await page.request.post('/api/auth/dev-login', { headers: HEADERS, data: account })
-    if (again.ok()) res = await page.request.delete('/api/me', { headers: HEADERS })
-    else res = again
-  }
-  if (res.status() !== 200) {
+// 退会で消す。消せなかったときは、テストを落とさず、記録と警告（状態コードだけ）を残す。
+// 鍵が無い（テストの中で退会した、Cookie を消した）ときの 401 は、消す相手がいないだけなので、そのまま
+async function cleanup(page: Page, annotate: (description: string) => void) {
+  const res = await page.request.delete('/api/account', { headers: HEADERS })
+  if (res.status() !== 200 && res.status() !== 401) {
     const msg = `後片付けで利用者を消せなかった（状態コード ${res.status()}）`
     annotate(msg)
     console.warn(msg)
   }
 }
 
-// テストを見分ける印（ファイルの名前と行）。ファイルが違えば、同じ行でも別のアドレスになる
-// （2 つの worker が別のファイルの同じ行のテストを同時に動かしても、利用者が重ならないように）
-const idOf = (testInfo: TestInfo) => `${basename(testInfo.file, '.spec.ts')}-l${testInfo.line}`
-
-// テストごとに別のメールアドレスを使い、終わったら（失敗しても）退会で消す
+// テストごとに新しい利用者を作り、終わったら（失敗しても）退会で消す
 export const test = base.extend<Fixtures>({
-  account: async ({}, use, testInfo) => {
-    const account = { email: `e2e-${idOf(testInfo)}-${testInfo.project.name}@example.com`, name: '通し 太郎' }
-    await use(account)
-  },
-  signIn: async ({ account, page }, use, testInfo) => {
+  signIn: async ({ page }, use, testInfo) => {
     let signedIn = false
     await use(async (p: Page) => {
-      const id = await login(p, account)
+      const id = await start(p)
       signedIn = true
       return id
     })
-    if (signedIn) await cleanup(page, account, (description) => testInfo.annotations.push({ type: 'cleanup', description }))
+    if (signedIn) await cleanup(page, (description) => testInfo.annotations.push({ type: 'cleanup', description }))
   },
-  // 2 人目の利用者。別のブラウザの文脈（Cookie が別）で、1 人目と同じ幅で動く。
-  // 名前は、ほかの文に偶然現れない特徴のある文字列にする（持ち主が出ないことの確認に使う）
+  // 2 人目の利用者。別のブラウザの文脈（Cookie が別）で、1 人目と同じ幅で動く
   other: async ({ browser }, use, testInfo) => {
     const { baseURL, viewport, isMobile, hasTouch, userAgent } = testInfo.project.use
     const context = await browser.newContext({ baseURL, viewport, isMobile, hasTouch, userAgent })
     const page = await context.newPage()
-    const account = {
-      email: `e2e-${idOf(testInfo)}-${testInfo.project.name}-b@example.com`,
-      name: '寿限無寿限無五劫の擦り切れ',
-    }
     let signedIn = false
     await use({
       page,
-      account,
       signIn: async () => {
-        const id = await login(page, account)
+        const id = await start(page)
         signedIn = true
         return id
       },
     })
     try {
-      if (signedIn) await cleanup(page, account, (description) => testInfo.annotations.push({ type: 'cleanup', description }))
+      if (signedIn) await cleanup(page, (description) => testInfo.annotations.push({ type: 'cleanup', description }))
     } finally {
       await context.close()
     }

@@ -21,7 +21,7 @@ const NO_ERRORS: Errors = { fields: {}, top: null }
 // 送る内容。大きさは、withSize のときだけ入る
 export type NameInput = { name: string; width_cm?: number; depth_cm?: number }
 
-// サーバの誤り。欄のある文は欄に、ほかはフォームの上に出す。ログインの切れは、ログインの画面に任せる
+// サーバの誤り。欄のある文は欄に、ほかはフォームの上に出す。鍵の切れは、案内の画面に任せる
 function errorsOf(error: unknown, tooManyText: string): Errors {
   if (error instanceof ApiFailure && Object.keys(error.error.fields).length > 0) {
     const fields: Errors['fields'] = {}

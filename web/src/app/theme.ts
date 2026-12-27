@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 
-// 配色。system は「端末に合わせる」（設計書 5.14）
+// 配色。system は「OS に合わせる」（設計書 5.14、5.16）
 export type Theme = 'system' | 'light' | 'dark'
 
 // 選んだ配色を覚えるキー。値は light か dark。端末に合わせるときは、覚えない
@@ -30,7 +30,19 @@ export function applyTheme(t: Theme): void {
   }
 }
 
-// いまの配色と、選ぶ関数（アバターのメニューが使う）
+// いま見えている配色（選んだ配色。OS に合わせているときは、OS の配色）。メニューの配色のボタンの、アイコンと読み上げの名前に使う
+export function visibleTheme(): 'light' | 'dark' {
+  const t = document.documentElement.getAttribute('data-theme')
+  if (t === 'light' || t === 'dark') return t
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
+// いま見えている配色の反対を選んで覚える（メニューの配色のボタン。OS に合わせているときは、OS の配色の反対）
+export function toggleTheme(): void {
+  applyTheme(visibleTheme() === 'dark' ? 'light' : 'dark')
+}
+
+// いまの配色と、選ぶ関数（設定の「OS に合わせる」が使う）
 export function useTheme(): [Theme, (t: Theme) => void] {
   const [theme, setThemeState] = useState<Theme>(readTheme)
   const setTheme = useCallback((t: Theme) => {

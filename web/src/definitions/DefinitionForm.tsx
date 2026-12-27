@@ -75,7 +75,7 @@ export default function DefinitionForm({ initial, submitLabel, error, onSubmit, 
     if (t.row === null) return !PLACED.has(key) || (key === 'cable_length_cm' && state.kind !== 'cable')
     return true
   })
-  // ログインが切れたときは、ログインの画面に移るので、ここでは出さない
+  // 鍵が切れたときは、案内の画面に移るので、ここでは出さない
   // 結線で使っているポートを消そうとしたときは、サーバの文（消せないポートの名前入り）を優先して出す
   const serverMessage = code === 'PORT_IN_USE' && error instanceof ApiFailure ? error.error.message : ''
   const topMessage =

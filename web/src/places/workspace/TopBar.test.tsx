@@ -209,7 +209,7 @@ describe('TopBar', () => {
       ['音声', '/places/3/diagrams/7?only=audio', null],
       ['そのほか', '/places/3/diagrams/7?only=other', null],
     ])
-    // いまの項目には、色と太字だけでなく、形の印（✓。アバターのメニューの配色と同じ）。ほかの項目には無い
+    // いまの項目には、色と太字だけでなく、形の印（✓）。ほかの項目には無い
     const marks = within(list).getAllByRole('link').map((l) => l.querySelector('svg') !== null)
     expect(marks).toEqual([true, false, false, false, false, false, false])
     expect(within(list).getByRole('link', { name: 'すべて' }).querySelector('svg')).toHaveAttribute('aria-hidden', 'true')

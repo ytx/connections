@@ -1,11 +1,11 @@
-import { createContext, lazy, Suspense, useContext, useState, type ReactNode } from 'react'
+import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, Outlet, useLocation } from 'react-router'
 import DefinitionModals from '../definitions/DefinitionModals'
 import { placeViewOf } from '../places/placeView'
-import AvatarMenu from './AvatarMenu'
 import LoadBoundary from './LoadBoundary'
 import Logo from './Logo'
+import MainMenu from './MainMenu'
 import { useModal } from './useModal'
 
 // モーダルの中身は、開いたときに読み込む（最初に読み込む JavaScript を小さくする）
@@ -13,7 +13,7 @@ const SettingsModal = lazy(() => import('./SettingsModal'))
 const PlacesModal = lazy(() => import('../places/PlacesModal'))
 const ManageModal = lazy(() => import('../places/ManageModal'))
 
-// 帯の真ん中（ロゴとアバターの間）の置き場。ページ（図の画面の TopBar）が、
+// 帯の真ん中（ロゴとメニューの間）の置き場。ページ（図の画面の TopBar）が、
 // BarPortal で中身を差し込む。undefined は「枠の外」（部品のテスト）、null は「置き場がまだ描かれていない」
 const BarSlot = createContext<HTMLElement | null | undefined>(undefined)
 
@@ -23,6 +23,13 @@ export function BarPortal({ children }: { children: ReactNode }) {
   if (slot === undefined) return children
   if (slot === null) return null
   return createPortal(children, slot)
+}
+
+// 管理（?m=review）の中身は、まだ無い。何も出さずに閉じる
+function CloseNow() {
+  const { close } = useModal()
+  useEffect(() => close(), [close])
+  return null
 }
 
 // ?m= のモーダル（設定、場所、結線図・部屋の管理、定義）。1 度に 1 つだけ描く。
@@ -41,6 +48,7 @@ function Modals() {
       </LoadBoundary>
     )
   }
+  if (current?.kind === 'review') return <CloseNow />
   if (current?.kind === 'settings') {
     return (
       <LoadBoundary key="settings" message="設定を表示できませんでした">
@@ -62,9 +70,9 @@ function Modals() {
   return <DefinitionModals />
 }
 
-// ログインしているときの、ただ 1 つの枠（設計書 5.14）。上の帯（左にロゴ、真ん中にページの道具、右の端にアバター）と、ページ。
+// ログインしているときの、ただ 1 つの枠（設計書 5.14）。上の帯（左にロゴ、真ん中にページの道具、右の端にメニュー（☰））と、ページ。
 // 帯の真ん中は、ページが BarPortal で差し込む（図の画面は TopBar。見つからないページなどは、何も差し込まない）。
-// DOM の順（＝Tab の順）は、ロゴ → ページの道具 → アバター
+// DOM の順（＝Tab の順）は、ロゴ → ページの道具 → メニュー
 export default function AppShell() {
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   return (
@@ -75,7 +83,7 @@ export default function AppShell() {
           <Logo size="mark" alt="" />
         </Link>
         <div className="app-bar-slot" ref={setSlot} />
-        <AvatarMenu />
+        <MainMenu />
       </header>
       <BarSlot.Provider value={slot}>
         <main className="app-main">

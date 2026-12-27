@@ -21,7 +21,7 @@ import { usePanel } from './workspace/usePanel'
 import { useNotice } from './workspace/useNotice'
 import { useRecheck } from './workspace/useRecheck'
 
-// 内容が壊れているとき（ありえない）。図の画面の骨組みを使わない（枠の帯の道具は出ない。ロゴとアバターは出る）
+// 内容が壊れているとき（ありえない）。図の画面の骨組みを使わない（枠の帯の道具は出ない。ロゴとメニューは出る）
 function Broken({ graph, onRetry, retrying }: { graph: Graph; onRetry: () => void; retrying: boolean }) {
   const paths = usePlacePaths()
   return (
@@ -94,7 +94,7 @@ function DiagramView({ graph, diagram, panel, onMove, refresh, recheck, notice, 
 // 箱を動かすと、その図の上の位置を保存する。置く、つなぐ、外す、消す、載せるは Editor。
 // 左のパネルの開閉とタブは、ここで持つ（図を切り替えても、開いているタブは変えない）。
 // 図が別の画面で消されていたときは、どの操作でも、入口へ移って理由の文を出す（useRecheck。配置図の部屋と同じ道）。
-// 読み込み中、見つからない、読めない、のときは、骨組みを使わない（枠の帯の道具は出ない。ロゴとアバターは出る）。
+// 読み込み中、見つからない、読めない、のときは、骨組みを使わない（枠の帯の道具は出ない。ロゴとメニューは出る）。
 // このページは、図（React Flow）と一緒に、経路の側（routes.tsx）で後から読み込む
 export default function DiagramPage() {
   const params = useParams()
