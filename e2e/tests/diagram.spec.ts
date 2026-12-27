@@ -690,11 +690,26 @@ test('線を選び、端を掴んで、別の空いている端子へ引くと�
   await expect(freePort(box(page, '機器: PC'), 'HDMI 出力')).toBeAttached()
   await expect(lines(page)).toHaveCount(1)
 
-  // 端子の無い所で放しても、元の端子に戻しても、何も変わらない
+  // 端子の無い所で放しても、元の端子に戻して放しても、何も変わらない（送らない。結線の id も同じ）
+  const idBefore = (await getGraph(page, placeId)).connections[0].id
   await dragTo(page, grabMarks(now).first(), { dx: 0, dy: 120 })
-  await dragTo(page, grabMarks(now).last(), { dx: 30, dy: 0 })
+  // 印の 2 つ目は、線の to の側の端（名前の「 — 」の後ろ）
+  const toEnd = (await now.getAttribute('aria-label'))?.startsWith('ゲーム機')
+    ? takenPort(box(page, '機器: モニター'), 'HDMI 入力')
+    : takenPort(box(page, '機器: ゲーム機'), 'HDMI 出力')
+  await dragTo(page, grabMarks(now).last(), toEnd)
   await expect(lines(page)).toHaveCount(1)
   await expect(now).toHaveAccessibleName(after)
+  expect((await getGraph(page, placeId)).connections.map((c) => c.id)).toEqual([idBefore])
+
+  // 選んでいる線の端の端子を押しても、箱は選ばれず、線を選んだまま（掴む所も残る）。端子の、箱の内側の半分を押す
+  const toBox = await toEnd.boundingBox()
+  if (!toBox) throw new Error('端子が見えません')
+  const inward = (await now.getAttribute('aria-label'))?.startsWith('ゲーム機') ? 2 : -2
+  await page.mouse.click(toBox.x + toBox.width / 2 + inward, toBox.y + toBox.height / 2)
+  await expect(panel(page).getByRole('heading', { name: '直接の線' })).toBeVisible()
+  await expect(now).toHaveAccessibleName(after)
+  await expect(grabMarks(now)).toHaveCount(2)
 
   await page.reload()
   await expect(lines(page)).toHaveCount(1)
@@ -703,6 +718,23 @@ test('線を選び、端を掴んで、別の空いている端子へ引くと�
   expect(graph.connections).toHaveLength(1)
   const ends = [graph.connections[0].a.item_id, graph.connections[0].b.item_id].sort()
   expect(ends).toEqual([monitor.item.id, graph.items.find((i) => i.definition_id === playerDef.id)!.id].sort())
+})
+
+test('指だけの端末（タッチ）では、選んでいる線に掴む所を出さない（詳細の「挿し直す」を使う）', async ({ page, signIn }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile', 'hasTouch の端末だけ')
+  await signIn(page)
+  const [pcDef, monitorDef] = await Promise.all([PC, MONITOR].map((d) => createDefinition(page, d)))
+  const placeId = await createPlace(page, '居間')
+  const pc = await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
+  const monitor = await addItem(page, placeId, { definition_id: monitorDef.id, x: 400, y: 0 })
+  expect((await connect(page, placeId, portOf(pc, 'HDMI 出力'), portOf(monitor, 'HDMI 入力'))).status).toBe(201)
+  await openDiagram(page, placeId, 2)
+  const name = 'PC の HDMI 出力 — モニター の HDMI 入力。注意: オスとメスの組み合わせが合いません'
+  await selectLine(page, name)
+  await expect(line(page, name)).toHaveClass(/selected/)
+  await expect(panel(page).getByRole('button', { name: '（モニター — HDMI 入力）の側を挿し直す' })).toBeVisible()
+  await expect(grabMarks(line(page, name))).toHaveCount(0)
+  await expect(line(page, name).locator('.react-flow__edgeupdater')).toHaveCount(0)
 })
 
 test('線の詳細の「挿し直す」から、別の空いている端子へ挿し直す（キーボードでも）', async ({ page, signIn }) => {

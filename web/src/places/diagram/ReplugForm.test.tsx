@@ -63,18 +63,16 @@ describe('ReplugForm', () => {
     expect(r.onSubmit).not.toHaveBeenCalled()
   })
 
-  test('「やめる」と Esc で onCancel。Esc は preventDefault する（選ぶのをやめる Esc に渡さない）', async () => {
-    const r = renderForm('c3', 'to')
-    await r.user.click(screen.getByRole('button', { name: 'やめる' }))
-    expect(r.onCancel).toHaveBeenCalledTimes(1)
-    const seen: boolean[] = []
-    const listener = (e: KeyboardEvent) => seen.push(e.defaultPrevented)
-    document.addEventListener('keydown', listener)
+  test('「やめる」で onCancel。欄の中のキー（Esc など）は onKeyDown へ（閉じるのは、開いた側の useEscapeClose。SelectionPanel のテスト）', async () => {
+    const onKeyDown = vi.fn()
+    const onCancel = vi.fn()
+    const user = userEvent.setup()
+    render(<ReplugForm line={lineOf('c3')} end="to" boxes={boxes} busy={false} onSubmit={vi.fn()} onCancel={onCancel} onKeyDown={onKeyDown} />)
+    await user.click(screen.getByRole('button', { name: 'やめる' }))
+    expect(onCancel).toHaveBeenCalledTimes(1)
     screen.getByRole('combobox', { name: '挿し直す先' }).focus()
-    await r.user.keyboard('{Escape}')
-    document.removeEventListener('keydown', listener)
-    expect(r.onCancel).toHaveBeenCalledTimes(2)
-    expect(seen).toEqual([true])
+    await user.keyboard('{Escape}')
+    expect(onKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: 'Escape' }))
   })
 
   test('空いている端子が無ければ「空いている端子がありません」（選ぶ欄と「挿し直す」は無い。「やめる」はある）', () => {

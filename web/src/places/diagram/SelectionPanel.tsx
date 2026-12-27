@@ -52,11 +52,13 @@ export default function SelectionPanel(props: Props) {
   const { open: swapping, setOpen: setSwapping, opener: swapOpener, onKeyDown: onSwapKeyDown } = useEscapeClose()
   // 挿し直す欄を開いている端（一度に 1 つ）。閉じたら、焦点を、その端の「挿し直す」へ戻す。
   // 選んでいるものが変わると、このパネルは作り直される（DiagramSelectionTab の key）ので、ほかの線を選べば閉じる
-  const [replugging, setReplugging] = useState<LineEnd | null>(null)
+  const [replugEnd, setReplugEnd] = useState<LineEnd>('from')
   const replugOpeners = useRef<Record<LineEnd, HTMLButtonElement | null>>({ from: null, to: null })
-  const closeReplug = (end: LineEnd) => {
-    setReplugging(null)
-    replugOpeners.current[end]?.focus()
+  const replug = useEscapeClose(() => replugOpeners.current[replugEnd])
+  const replugging = replug.open ? replugEnd : null
+  const toggleReplug = (end: LineEnd) => {
+    replug.setOpen(replugging !== end)
+    setReplugEnd(end)
   }
   // 線の両端の文と、それぞれの「挿し直す」（押すと、その端の欄が開く）。警告は、その下に文で
   const lineEnds = (line: Line) => {
@@ -75,7 +77,7 @@ export default function SelectionPanel(props: Props) {
                   }}
                   aria-label={`（${endText(line[end], boxes, ' — ')}）の側を挿し直す`}
                   aria-expanded={replugging === end}
-                  onClick={() => setReplugging((v) => (v === end ? null : end))}
+                  onClick={() => toggleReplug(end)}
                 >
                   挿し直す
                 </button>
@@ -90,10 +92,11 @@ export default function SelectionPanel(props: Props) {
                   // 断られた文は、つなぐと同じく、ページの知らせの場所に出る（欄は開いたまま、選び直せる）
                   onSubmit={(to) =>
                     void actions.replug(line, end, to).then((o) => {
-                      if (o.ok || o.closed) closeReplug(end)
+                      if (o.ok || o.closed) replug.close()
                     })
                   }
-                  onCancel={() => closeReplug(end)}
+                  onCancel={replug.close}
+                  onKeyDown={replug.onKeyDown}
                 />
               )}
             </li>

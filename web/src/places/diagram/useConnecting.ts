@@ -37,6 +37,13 @@ export function useConnecting(boxes: Box[], onConnect: (a: End, b: End) => void,
 
   // 付け替えで掴んでいる線（React Flow は、掴んだ直後から isValidConnection を呼ぶので、描き直しを待たずに読める ref に置く）
   const grabbed = useRef<Grabbed | null>(null)
+  // 図が外れるときは、掴んだまま残さない
+  useEffect(
+    () => () => {
+      grabbed.current = null
+    },
+    [],
+  )
 
   const isValidConnection = useCallback(
     (c: Ends) => {

@@ -12,13 +12,15 @@ type Props = {
   busy: boolean
   onSubmit: (to: End) => void
   onCancel: () => void
+  // 欄の中のキー（開いた側の useEscapeClose の onKeyDown。Esc で、欄だけを閉じる）
+  onKeyDown?: (e: KeyboardEvent) => void
 }
 
 // 線の片方の端を、別の端子へ挿し直す欄（詳細の、両端の文の横の「挿し直す」で開く。図の上で端を掴む操作の代わり）。
 // 選べるのは、この図の、空いている端子（形やオス・メスが合わなくても挿せる。サーバは警告を返す）。
 // 直接の線では、残る側と同じ実物の端子は入れない（サーバも 422）。ケーブルの線は、残る側がケーブルなので当たらない。
-// Esc は、欄だけを閉じる（preventDefault して、選ぶのをやめる Esc に渡さない）
-export default function ReplugForm({ line, end, boxes, busy, onSubmit, onCancel }: Props) {
+// Esc で閉じるのは、開いた側（SelectionPanel の useEscapeClose）が onKeyDown で受ける
+export default function ReplugForm({ line, end, boxes, busy, onSubmit, onCancel, onKeyDown }: Props) {
   const id = useId()
   const [value, setValue] = useState('')
   const select = useRef<HTMLSelectElement>(null)
@@ -36,12 +38,6 @@ export default function ReplugForm({ line, end, boxes, busy, onSubmit, onCancel 
   useEffect(() => {
     select.current?.focus()
   }, [])
-
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || e.nativeEvent.isComposing || e.defaultPrevented) return
-    e.preventDefault()
-    onCancel()
-  }
 
   return (
     <div className="replug" onKeyDown={onKeyDown}>

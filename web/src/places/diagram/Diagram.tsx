@@ -14,6 +14,7 @@ import type { Rect } from './placement'
 import { useConnecting, type LineEnd } from './useConnecting'
 import { useSelectChanges } from './useSelectChanges'
 import FitViewButton from './FitViewButton'
+import { useFinePointer } from '../workspace/media'
 import { FIT_MAX_ZOOM, FIT_PADDING, MIN_ZOOM, useDiagramView, useRevealPlaced, type ShowRequest } from './useDiagramView'
 
 // 図の外から読む、いまの見え方（実物を置く位置を決めるため）
@@ -26,7 +27,7 @@ export type DiagramView = {
 
 // 結線図（React Flow）。ページと一緒に、後から読み込む（routes.tsx の React.lazy）。
 // 箱を動かす、箱や線を選ぶ、端子から端子へ引いてつなぐ（マウスで引く、または端子を順にタップ）、
-// 選んでいる線の端を掴んで、別の端子へ挿し直す（両端に掴む所が出る。マウスで引く）
+// 選んでいる線の端を掴んで、別の端子へ挿し直す（マウスなどがあるときだけ、両端に掴む所が出る）
 export type DiagramProps = {
   boxes: Box[]
   lines: Line[]
@@ -101,8 +102,10 @@ export default function Diagram(props: DiagramProps) {
   }
 
   // 掴んで挿し直せる線：選んでいる線だけ（送っている最中は無し）。React Flow は、線ごとに決めないと、どの線の端も掴めるので、
-  // ほかの線は false にする
-  const grabbing = connectable ? selectedEdgeId(selection) : null
+  // ほかの線は false にする。指だけの端末では、どの線も掴ませない（React Flow の掴む所は、マウスの操作しか受けない。
+  // 設計書 9.1。そのときは、詳細の「挿し直す」を使う）
+  const finePointer = useFinePointer()
+  const grabbing = connectable && finePointer ? selectedEdgeId(selection) : null
   const edges = useMemo<LineEdgeType[]>(
     () =>
       lines.map((line) => {

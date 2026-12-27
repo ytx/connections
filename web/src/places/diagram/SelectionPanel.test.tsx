@@ -539,7 +539,13 @@ describe('SelectionPanel：挿し直す', () => {
     expect(screen.getAllByRole('combobox', { name: '挿し直す先' })).toHaveLength(1)
     expect(from).toHaveAttribute('aria-expanded', 'false')
     expect(to).toHaveAttribute('aria-expanded', 'true')
+    const seen: boolean[] = []
+    const listener = (e: KeyboardEvent) => seen.push(e.defaultPrevented)
+    document.addEventListener('keydown', listener)
     await r.user.keyboard('{Escape}')
+    document.removeEventListener('keydown', listener)
+    // 選ぶのをやめる Esc には渡さない
+    expect(seen).toEqual([true])
     expect(screen.queryByRole('combobox', { name: '挿し直す先' })).not.toBeInTheDocument()
     expect(to).toHaveFocus()
     await r.user.click(to)
@@ -574,7 +580,10 @@ describe('SelectionPanel：挿し直す', () => {
         canPutOn={() => false}
       />
     ))
-    expect(screen.getByRole('heading', { level: 2 })).toBeInTheDocument()
+    // 印の詳細そのものは出ている（見出しは相手の名前、つながりの文、「この図に載せる」）
+    expect(screen.getByRole('heading', { level: 2, name: 'この図に無い相手: メーカー MON-27 モニター' })).toBeInTheDocument()
+    expect(screen.getByText('予備の PC の LAN は、メーカー MON-27 モニター につながっています')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'この図に載せる' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /挿し直す/ })).not.toBeInTheDocument()
   })
 })

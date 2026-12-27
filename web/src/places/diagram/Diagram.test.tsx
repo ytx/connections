@@ -1,6 +1,6 @@
 import { fireEvent, render } from '@testing-library/react'
 import type { SetStateAction } from 'react'
-import { beforeAll, describe, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 import { connectionOf, graphOf } from '../../test/places'
 import Diagram from './Diagram'
 import { toDiagram, type Selection } from './model'
@@ -75,5 +75,36 @@ describe('Diagram', () => {
     fireEvent.keyDown(monitor, { key: 'Escape' })
     document.removeEventListener('keydown', seen)
     expect(seen).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Diagram：線の端の掴む所（細かく指せる道具があるときだけ）', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+  // (any-pointer: fine) の答えを決める（ほかの問い合わせは偽）
+  const finePointer = (fine: boolean) =>
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(any-pointer: fine)' ? fine : false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+  const handleOf = (container: HTMLElement, node: string, port: string) =>
+    container.querySelector<HTMLElement>(`.react-flow__handle[data-nodeid="${node}"][data-handleid="${port}"]`)!
+
+  test('マウスなどがあれば、選んでいる線の両端の端子は「掴む所の端」（port-grabbed）。選んでいない線の端は、ふつう', () => {
+    finePointer(true)
+    const { container } = renderDiagram({ type: 'line', key: 'c9' })
+    expect(handleOf(container, 'item-1', 'port-11')).toHaveClass('port-grabbed')
+    expect(handleOf(container, 'item-2', 'port-21')).toHaveClass('port-grabbed')
+  })
+
+  test('指だけの端末（any-pointer: fine が偽）では、選んでいる線にも、掴む所を出さない', () => {
+    finePointer(false)
+    const { container } = renderDiagram({ type: 'line', key: 'c9' })
+    expect(handleOf(container, 'item-1', 'port-11')).not.toHaveClass('port-grabbed')
+    expect(handleOf(container, 'item-2', 'port-21')).not.toHaveClass('port-grabbed')
+    expect(container.querySelectorAll('.react-flow__edgeupdater, .line-grab')).toHaveLength(0)
   })
 })

@@ -1823,9 +1823,23 @@ input[type='checkbox'] {
   border-radius: 50%;
 }
 
-/* 選んでいる線の両端の端子（ふさがっている）は、押した知らせを受けない。下にある、線の端を掴む所（React Flow の丸）へ通す */
+/* 選んでいる線の両端の端子（ふさがっている。マウスなどがあるときだけ付く）。箱の外側の半分は、押した知らせを受けず、
+   下にある、線の端を掴む所（React Flow の丸。端子から外側へずれて置かれる）へ通す。箱の内側の半分（広げた当たりを含む）は、
+   これまでどおり端子が受ける（押しても箱は選ばれず、動かない） */
 .diagram .react-flow__handle.port-grabbed {
   pointer-events: none;
+}
+
+.diagram .react-flow__handle.port-grabbed::after {
+  pointer-events: auto;
+}
+
+.diagram .react-flow__handle-left.port-grabbed::after {
+  left: 50%;
+}
+
+.diagram .react-flow__handle-right.port-grabbed::after {
+  right: 50%;
 }
 
 /* 線の端を掴む所の印（選んでいる線の両端。CableEdge の GrabMark）。端子と見分けられるよう、選んだ線の色の二重の丸 */
