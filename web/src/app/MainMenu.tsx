@@ -6,6 +6,9 @@ import { useModal } from './useModal'
 import { useRelease } from './useRelease'
 import { toggleTheme, visibleTheme } from './theme'
 
+// 復元用のキーを、まだダウンロードしていないことの文（☰ の説明と、「設定」の項目に添える）
+const NO_KEY_NOTE = '復元用のキーを、まだダウンロードしていません'
+
 // バージョンの短い形（release の先頭 7 文字。dev のときは dev）
 const versionText = (release: string | undefined) => `v ${release === undefined ? '…' : release.slice(0, 7)}`
 
@@ -15,12 +18,15 @@ type ItemProps = {
   onSelect?: () => void
   // 押せない項目（準備中）。焦点は入る（説明を読めるように）が、押しても何も起きない。右の端に「準備中」を見える文字で出す
   soon?: boolean
+  // 名前の下に添える、小さな文（説明として読ませる）
+  note?: string
 }
 
 // メニューの 1 項目（role="menuitem"）。焦点は矢印のキーで移す（Tab の順には入れない）。
 // 押せない項目の「準備中」は、説明（aria-describedby）として読ませ、名前（aria-labelledby）には混ぜない
-function Item({ icon: Icon, children, onSelect, soon = false }: ItemProps) {
+function Item({ icon: Icon, children, onSelect, soon = false, note }: ItemProps) {
   const id = useId()
+  const described = soon ? `${id}-soon` : note ? `${id}-note` : undefined
   return (
     <button
       type="button"
@@ -28,15 +34,24 @@ function Item({ icon: Icon, children, onSelect, soon = false }: ItemProps) {
       tabIndex={-1}
       className="main-menu-item"
       aria-disabled={soon ? true : undefined}
-      aria-labelledby={soon ? `${id}-name` : undefined}
-      aria-describedby={soon ? `${id}-soon` : undefined}
+      aria-labelledby={described ? `${id}-name` : undefined}
+      aria-describedby={described}
       title={soon ? '準備中' : undefined}
       onClick={() => {
         if (!soon) onSelect?.()
       }}
     >
       <Icon aria-hidden="true" focusable="false" />
-      <span id={`${id}-name`}>{children}</span>
+      {note ? (
+        <span className="main-menu-label">
+          <span id={`${id}-name`}>{children}</span>
+          <span id={`${id}-note`} className="main-menu-note">
+            {note}
+          </span>
+        </span>
+      ) : (
+        <span id={`${id}-name`}>{children}</span>
+      )}
       {soon && (
         <span id={`${id}-soon`} className="main-menu-soon">
           準備中
@@ -47,7 +62,7 @@ function Item({ icon: Icon, children, onSelect, soon = false }: ItemProps) {
 }
 
 // 開いたメニューの中身（設計書 5.16 の並び）。いちばん上の行に、日・英と配色のボタン
-function MenuContent({ isAdmin, close }: { isAdmin: boolean; close: () => void }) {
+function MenuContent({ isAdmin, hasKey, close }: { isAdmin: boolean; hasKey: boolean; close: () => void }) {
   const versionId = useId()
   const langId = useId()
   const release = useRelease()
@@ -99,7 +114,7 @@ function MenuContent({ isAdmin, close }: { isAdmin: boolean; close: () => void }
         {versionText(release)}
       </p>
       <div role="separator" />
-      <Item icon={IconSettings} onSelect={() => openModal('settings')}>
+      <Item icon={IconSettings} onSelect={() => openModal('settings')} note={hasKey ? undefined : NO_KEY_NOTE}>
         設定
       </Item>
       {isAdmin && (
@@ -119,7 +134,9 @@ function MenuContent({ isAdmin, close }: { isAdmin: boolean; close: () => void }
 }
 
 // 帯の右の端の、ハンバーガーのメニュー（☰。設計書 5.16）。名前、写真、ログアウトは無い
+// 復元用のキーを、まだダウンロードしていない間は、☰ に小さな丸（読み上げには、説明として文を。色だけにしない）
 export default function MainMenu() {
+  const noteId = useId()
   const user = useMe().data?.user
   if (!user) return null
   return (
@@ -128,10 +145,23 @@ export default function MainMenu() {
       popupClassName="main-menu-popup"
       buttonLabel="メニュー"
       buttonTitle="メニュー"
+      buttonDescribedBy={user.has_key ? undefined : noteId}
       menu
-      button={<IconMenu aria-hidden="true" focusable="false" />}
+      button={
+        <>
+          <IconMenu aria-hidden="true" focusable="false" />
+          {!user.has_key && (
+            <>
+              <span className="main-menu-dot" aria-hidden="true" />
+              <span id={noteId} className="visually-hidden">
+                {NO_KEY_NOTE}
+              </span>
+            </>
+          )}
+        </>
+      }
     >
-      {(close) => <MenuContent isAdmin={user.is_admin} close={close} />}
+      {(close) => <MenuContent isAdmin={user.is_admin} hasKey={user.has_key} close={close} />}
     </MenuButton>
   )
 }

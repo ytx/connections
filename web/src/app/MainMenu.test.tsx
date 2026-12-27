@@ -195,6 +195,28 @@ describe('MainMenu', () => {
     expect(document.documentElement).toHaveAttribute('data-theme', 'light')
   })
 
+  test('復元用のキーがまだ無い：☰ に小さな丸。説明は「復元用のキーを、まだダウンロードしていません」。「設定」の項目にも、同じ文（名前は「設定」のまま）', async () => {
+    const r = renderMenu()
+    const note = '復元用のキーを、まだダウンロードしていません'
+    expect(r.button).toHaveAccessibleName('メニュー')
+    expect(r.button).toHaveAccessibleDescription(note)
+    expect(r.button.querySelector('.main-menu-dot')).not.toBeNull()
+    await r.user.click(r.button)
+    const item = screen.getByRole('menuitem', { name: '設定' })
+    expect(item).toHaveAccessibleDescription(note)
+    expect(within(item).getByText(note)).toBeVisible()
+  })
+
+  test('復元用のキーがある：印も文も無い', async () => {
+    const r = renderMenu({ me: { ...signedIn, user: { ...signedIn.user!, has_key: true } } })
+    expect(r.button).not.toHaveAttribute('aria-describedby')
+    expect(r.button.querySelector('.main-menu-dot')).toBeNull()
+    await r.user.click(r.button)
+    const item = screen.getByRole('menuitem', { name: '設定' })
+    expect(item).not.toHaveAttribute('aria-describedby')
+    expect(screen.queryByText('復元用のキーを、まだダウンロードしていません')).not.toBeInTheDocument()
+  })
+
   test('「設定」：メニューを閉じて、設定のモーダルを開く（?m=settings。?only= は残る）。焦点は ☰ へ', async () => {
     const r = renderMenu()
     await r.user.click(r.button)

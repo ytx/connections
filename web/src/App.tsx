@@ -18,7 +18,8 @@ export default function App() {
   // 復元や別のタブで、ほかの利用者に直接替わったときは、ページが外れないので、
   // いま使われている問い合わせも古い扱いにして、新しい利用者として取り直す
   const prevUserId = useRef(userId)
-  // 利用者が変わったら、URL の ?m= を外す（前の利用者のモーダルを、次の利用者で開かない）
+  // 利用者が変わったら、URL の ?m= を外す（前の利用者のモーダルを、次の利用者で開かない）。
+  // 別の利用者に直接替わったときは、/ へ移る
   const location = useLocation()
   const navigate = useNavigate()
   const where = useRef(location)
@@ -29,7 +30,12 @@ export default function App() {
     const prev = prevUserId.current
     prevUserId.current = userId
     if (prev === null || prev === userId) return
-    if (new URLSearchParams(where.current.search).has('m')) {
+    if (userId !== null) {
+      // 別の利用者に直接替わった（設定からの復元、別のタブ）：前の利用者の場所の id を使わないよう、/ へ移る
+      // （/ が、新しい利用者の最後の図へ送る）。ここで読む where は、ルーターの移動（transition）が
+      // まだ描かれていない、古い場所のことがあるので、それを元にしない
+      void navigate('/', { replace: true })
+    } else if (new URLSearchParams(where.current.search).has('m')) {
       void navigate(withoutModal(where.current), { replace: true })
     }
     forgetUserData(client)

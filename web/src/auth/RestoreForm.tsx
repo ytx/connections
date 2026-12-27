@@ -91,7 +91,18 @@ export default function RestoreForm({ onRestored, onCancel, autoFocus = true }: 
       <label htmlFor={fileId}>復元用のキーのファイル</label>
       <input id={fileId} ref={fileInput} type="file" accept=".txt,text/plain" onChange={onFile} />
       <label htmlFor={pasteId}>復元用のキーを貼る</label>
-      <textarea id={pasteId} rows={2} spellCheck={false} autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} />
+      <textarea
+        id={pasteId}
+        rows={2}
+        spellCheck={false}
+        autoComplete="off"
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value)
+          // 打ち始めたら、ファイルの誤りは消す
+          setFileError(null)
+        }}
+      />
       <div className="actions">
         <button type="submit" className="primary" aria-disabled={busy || undefined}>
           復元する

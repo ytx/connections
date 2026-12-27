@@ -205,6 +205,7 @@ main {
 }
 
 .main-menu > button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -217,6 +218,18 @@ main {
 .main-menu > button svg {
   width: 1.5rem;
   height: 1.5rem;
+}
+
+/* 復元用のキーを、まだダウンロードしていない間の、☰ の右上の小さな丸（読み上げは、ボタンの説明の文） */
+.main-menu-dot {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.4rem;
+  width: 0.55rem;
+  height: 0.55rem;
+  background: var(--danger);
+  border: 2px solid var(--bg);
+  border-radius: 50%;
 }
 
 .main-menu-popup {
@@ -311,6 +324,18 @@ main {
   color: var(--muted);
   cursor: default;
   opacity: 1;
+}
+
+/* 名前の下に、小さな文を添えた項目（設定の「復元用のキーを、まだダウンロードしていません」） */
+.main-menu-label {
+  display: flex;
+  flex-direction: column;
+  padding: 0.35rem 0;
+}
+
+.main-menu-note {
+  font-size: 0.75rem;
+  color: var(--muted);
 }
 
 /* 押せない項目の右の端の「準備中」（小さな薄い文字） */
@@ -550,6 +575,36 @@ textarea:focus-visible {
 .restore-form textarea {
   font-family: ui-monospace, monospace;
   word-break: break-all;
+}
+
+/* 設定の画面の区切り（配色、復元用のキー、利用者の番号、退会） */
+.settings-part + .settings-part {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.settings-part h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.settings-check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.settings-id {
+  font-family: ui-monospace, monospace;
+  font-size: 1rem;
+  user-select: all;
+}
+
+.settings-restore > p:first-child {
+  margin-top: 0;
 }
 
 /* 狭い画面では、ファイルを選ぶ欄も、押せる大きさ（44 px）にする */

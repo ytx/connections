@@ -144,7 +144,7 @@ test('退会する', async ({ page, signIn }) => {
   const dialog = settingsDialog(page)
 
   await dialog.getByRole('button', { name: '退会する' }).click()
-  await expect(dialog.getByText('退会すると、登録した内容がすべて消えます。元に戻せません')).toBeVisible()
+  await expect(dialog.getByText('このブラウザのデータを、すべて消します。サーバに保存したデータも消えるので、復元用のキーを持っていても、元に戻せません')).toBeVisible()
   await dialog.getByRole('button', { name: '退会を確定する' }).click()
   await expect(startButton(page)).toBeVisible()
   // 退会の後、URL に ?m= は残らない

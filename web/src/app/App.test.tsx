@@ -195,6 +195,16 @@ describe('App', () => {
     await act(async () => finish(json({ definition: detailOf({ id: 5 }) })))
   })
 
+  test('利用者が A から B に直接替わったら、深いパスにいても / へ移る（前の利用者の場所の id を使わない）', async () => {
+    stubApi({})
+    const r = renderWithProviders(<App />, { route: '/nowhere/5?only=usb&m=settings', me: signedIn })
+    await screen.findByRole('dialog', { name: '設定' })
+    const other: Me = { ...signedIn, user: { ...user, public_id: 'other0000002' } }
+    act(() => r.client.setQueryData(['me'], other))
+    await waitFor(() => expect(r.path()).toBe('/'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   test('どこかの問い合わせが 401 UNAUTHENTICATED なら、案内の画面になる', async () => {
     stubApi({ 'GET /api/definitions': () => json({ error: { code: 'UNAUTHENTICATED', message: 'x' } }, 401) })
     const r = renderWithProviders(<App />, { route: '/', me: signedIn })

@@ -118,6 +118,15 @@ describe('RestoreForm（復元の欄）', () => {
     expect(r.paste().value).toBe('cxk1_typed')
   })
 
+  test('ファイルの誤りは、貼る欄に打ち始めると消える', async () => {
+    stubApi({})
+    const r = renderForm()
+    await r.user.upload(r.fileInput(), new File(['cxk1_\u0000abc'], 'bin.txt', { type: 'text/plain' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_KEY_FILE)
+    await r.user.type(r.paste(), 'c')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   test('改行・タブ・復帰は、制御文字として断らない（前後は取る）', async () => {
     stubApi({})
     const r = renderForm()
