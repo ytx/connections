@@ -25,14 +25,14 @@ final class ReviewSettings
         return is_string($v) && trim($v) !== '' ? trim($v) : self::DEFAULT_MODEL;
     }
 
-    /** review.daily_max。0 以上の整数（その形の文字も）。読めない値は既定 */
+    /** review.daily_max。整数（その形の文字も）。負の数は 0（呼ばない。費用を守る側）。数でない値は既定 */
     public static function dailyMax(Config $config): int
     {
         $v = self::get($config, 'review.daily_max');
-        if (is_int($v)) {
-            return $v >= 0 ? $v : self::DEFAULT_DAILY_MAX;
+        if (is_string($v) && preg_match('/\A-?\d{1,9}\z/', $v) === 1) {
+            $v = (int) $v;
         }
-        return is_string($v) && preg_match('/\A\d{1,9}\z/', $v) === 1 ? (int) $v : self::DEFAULT_DAILY_MAX;
+        return is_int($v) ? max(0, $v) : self::DEFAULT_DAILY_MAX;
     }
 
     private static function get(Config $config, string $key): string|int|bool|null

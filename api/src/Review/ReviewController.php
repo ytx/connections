@@ -156,6 +156,13 @@ final class ReviewController
         return Response::json(['result' => $result, 'reason' => $reason]);
     }
 
+    /** 登録の無いメソッド。管理者には 405、ほかは無い経路と同じ 404（あることを教えない） */
+    public function methodNotAllowed(Request $request): Response
+    {
+        $this->requireAdmin($request);
+        throw new HttpError(405, 'METHOD_NOT_ALLOWED', '許可されていないメソッドです');
+    }
+
     /** 呼んだ回の結果を書く。書けなくても、答えは返す（回数は、すでに数えてある） */
     private function finishCall(Reviews $reviews, int $callId, string $result, Verdict $verdict): void
     {

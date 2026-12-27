@@ -118,6 +118,14 @@ final class Kernel
         $this->router->add('GET', '/review/definitions', fn (Request $r, array $p): Response => $review->list($r));
         $this->router->add('POST', '/review/definitions/{id}/decide', fn (Request $r, array $p): Response => $review->decide($r, $p['id']));
         $this->router->add('POST', '/review/definitions/{id}/ask', fn (Request $r, array $p): Response => $review->ask($r, $p['id']));
+        // ほかのメソッドも、管理者でなければ 404（Router の 405 で、経路があることを教えない）
+        foreach (['/review/definitions' => 'GET', '/review/definitions/{id}/decide' => 'POST', '/review/definitions/{id}/ask' => 'POST'] as $path => $allowed) {
+            foreach (['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as $method) {
+                if ($method !== $allowed) {
+                    $this->router->add($method, $path, fn (Request $r, array $p): Response => $review->methodNotAllowed($r));
+                }
+            }
+        }
 
         $places = self::lazy(fn (): PlaceController => new PlaceController($placeRepo(), $auth));
         $placementRepo = self::lazy(fn (): Placement => new Placement(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $roomRepo()));

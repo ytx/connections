@@ -49,6 +49,35 @@ final class ReviewEndpointTest extends ReviewCase
         $this->assertSame('pending', $this->state((int) $d['id'])['publish_state']);
     }
 
+    public function testOtherMethodsOnReviewPathsAre404ForNonAdmins(): void
+    {
+        $d = $this->pendingOf('a');
+        $requests = [
+            ['GET', "/review/definitions/{$d['id']}/ask"],
+            ['GET', "/review/definitions/{$d['id']}/decide"],
+            ['POST', '/review/definitions'],
+            ['DELETE', '/review/definitions'],
+            ['PUT', "/review/definitions/{$d['id']}/ask"],
+        ];
+        $missing = $this->call('GET', '/no-such-path', null, [])->body;
+        foreach ([[], $this->loginAs('b')['cookies']] as $cookies) {
+            foreach ($requests as [$method, $path]) {
+                $res = $this->call($method, $path, null, $cookies);
+                $this->assertSame(404, $res->status, "$method $path");
+                // 無い経路と同じ本文
+                $this->assertSame($missing, $res->body, "$method $path");
+            }
+            // 登録の無い /review/… は、だれにでも 404
+            $this->assertError($this->call('GET', '/review/x', null, $cookies), 404, 'NOT_FOUND');
+        }
+        // 管理者には 405
+        foreach ($requests as [$method, $path]) {
+            $this->assertError($this->call($method, $path, null, $this->admin['cookies']), 405, 'METHOD_NOT_ALLOWED');
+        }
+        $this->assertError($this->call('GET', '/review/x', null, $this->admin['cookies']), 404, 'NOT_FOUND');
+        $this->assertSame([], $this->posts);
+    }
+
     public function testMeHasReviewAiOnlyForAdmins(): void
     {
         $me = $this->call('GET', '/me', null, $this->admin['cookies']);
@@ -289,8 +318,8 @@ final class ReviewEndpointTest extends ReviewCase
         $this->assertCount(1, $this->posts);
         $body = json_decode($this->posts[0]['body'], true, 512, JSON_THROW_ON_ERROR);
         $text = $body['messages'][0]['content'];
-        $this->assertMatchesRegularExpression('#\A<definition>(.*)</definition>\z#s', $text);
-        $inner = json_decode(substr($text, strlen('<definition>'), -strlen('</definition>')), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertMatchesRegularExpression('#\A<definition>(.*)</definition>\n[^<>]+\z#s', $text);
+        $inner = json_decode(substr($text, strlen('<definition>'), strrpos($text, '</definition>') - strlen('<definition>')), true, 512, JSON_THROW_ON_ERROR);
         $this->assertSame($this->definitionsRepo()->contentForReview((int) $d['id']), $inner);
         $this->assertSame($memo, $inner['memo']);
         $this->assertStringNotContainsString($memo, $body['system']);
@@ -361,10 +390,13 @@ final class ReviewEndpointTest extends ReviewCase
         // 読めない値は既定（200）
         $this->kernel = $this->reviewKernel(['review' => ['daily_max' => 'many']]);
         $this->assertSame('published', $this->ask($id)->body['result']);
-        // 0 は「呼ばない」
+        // 0 は「呼ばない」。負の数も 0 として扱う（費用を守る側）
         $id2 = (int) $this->pendingOf('a')['id'];
-        $this->kernel = $this->reviewKernel(['review' => ['daily_max' => 0]]);
-        $this->assertError($this->ask($id2), 429, 'REVIEW_AI_LIMIT');
+        foreach ([0, -1, '-5'] as $max) {
+            $this->kernel = $this->reviewKernel(['review' => ['daily_max' => $max]]);
+            $this->assertError($this->ask($id2), 429, 'REVIEW_AI_LIMIT');
+        }
+        $this->assertCount(1, $this->posts);
     }
 
     /** @return iterable<string, array{0:string}> */
