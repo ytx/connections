@@ -78,7 +78,8 @@ if [ -f scripts/build-dist.sh ] && [ -f scripts/smoke.sh ]; then
   # （e2e の利用者には、見分ける印が無い。開発サーバと同じ DB なので、数を比べる。
   # 「はじめる」の片付けが、もう戻れない古い利用者を消して、前より減ることはある）
   after="$(users_now)"
-  if [ "$before" = "?" ] || [ "$after" = "?" ] || [ "$after" -gt "$before" ]; then
+  # 数が読めない（数字でない、空の出力）ときも、失敗にする
+  if ! [[ "$before" =~ ^[0-9]+$ && "$after" =~ ^[0-9]+$ ]] || [ "$after" -gt "$before" ]; then
     echo "e2e のテスト用の利用者が残っています（前 ${before} 人、後 ${after} 人）" >&2
     status=1
   fi

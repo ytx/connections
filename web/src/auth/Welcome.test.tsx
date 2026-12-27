@@ -96,14 +96,15 @@ describe('Welcome（案内の画面）', () => {
     stubApi({})
     const r = renderWelcome()
     await r.user.click(screen.getByRole('button', { name: '復元する' }))
-    expect(screen.getByLabelText('復元用のキーのファイル')).toBeInTheDocument()
+    // 開くと、焦点は最初の欄
+    expect(screen.getByLabelText('復元用のキーのファイル')).toHaveFocus()
     expect(screen.getByLabelText('復元用のキーを貼る')).toBeInTheDocument()
     await r.user.click(screen.getByRole('button', { name: 'やめる' }))
     expect(screen.queryByLabelText('復元用のキーを貼る')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '復元する' })).toHaveFocus()
   })
 
-  test('復元すると、その利用者が入る（パスは変えない）', async () => {
+  test('復元すると、その利用者が入り、/ へ移る（前の場所の id の上に着かない）', async () => {
     const calls = stubApi({ 'POST /api/account/restore': () => json({ user: restored }) })
     const r = renderWelcome()
     await r.user.click(screen.getByRole('button', { name: '復元する' }))
@@ -111,6 +112,6 @@ describe('Welcome（案内の画面）', () => {
     await r.user.click(screen.getByRole('button', { name: '復元する' }))
     await waitFor(() => expect(meOf(r)?.user).toEqual(restored))
     expect(calls.list()).toEqual([{ key: 'POST /api/account/restore', body: { key: 'cxk1_abc' } }])
-    expect(r.path()).toBe('/definitions/5')
+    expect(r.path()).toBe('/')
   })
 })

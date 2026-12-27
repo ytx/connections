@@ -125,6 +125,35 @@ describe('MainMenu', () => {
     expect(screen.getByRole('menuitem', { name: 'リリースノート' })).toHaveFocus()
   })
 
+  test('Tab を押すと、メニューの外へ出て閉じる。その後の Esc でも落ちない', async () => {
+    const r = renderMenu()
+    await r.user.click(r.button)
+    expect(screen.getByRole('menuitem', { name: '日本語 / English' })).toHaveFocus()
+    await r.user.keyboard('{Tab}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '外のボタン' })).toHaveFocus()
+    await r.user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(r.button).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  test('Space：押せない項目は何も起きず閉じない。配色のボタンは入れ替わる', async () => {
+    const r = renderMenu()
+    await r.user.click(r.button)
+    for (const name of ['日本語 / English', 'マニュアル', 'リリースノート']) {
+      screen.getByRole('menuitem', { name }).focus()
+      await r.user.keyboard(' ')
+      expect(screen.getByRole('menu')).toBeInTheDocument()
+      expect(r.path()).toBe('/places/1/diagrams/2?only=usb')
+    }
+    expect(document.documentElement).not.toHaveAttribute('data-theme')
+    screen.getByRole('menuitem', { name: 'ダークにする' }).focus()
+    await r.user.keyboard(' ')
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dark')
+    expect(screen.getByRole('menuitem', { name: 'ライトにする' })).toHaveFocus()
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+  })
+
   test('Esc で閉じて、焦点は ☰ へ戻る。外を押しても閉じる', async () => {
     const r = renderMenu()
     await r.user.click(r.button)

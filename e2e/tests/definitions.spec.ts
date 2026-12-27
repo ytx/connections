@@ -204,12 +204,15 @@ test('古い URL（/definitions/{id}）を直接開くと、最後の図の上�
   // 鍵が無い（Cookie を消す）ときに同じパスを開くと、案内の画面。パスは変わらない
   const saved = await context.cookies()
   await context.clearCookies()
-  await page.goto(path)
-  await expect(startButton(page)).toBeVisible()
-  await expect(dialog(page, '直接開く機器')).toHaveCount(0)
-  expect(new URL(page.url()).pathname).toBe(path)
-  // 後片付け（退会）のために、鍵を戻す
-  await context.addCookies(saved)
+  try {
+    await page.goto(path)
+    await expect(startButton(page)).toBeVisible()
+    await expect(dialog(page, '直接開く機器')).toHaveCount(0)
+    expect(new URL(page.url()).pathname).toBe(path)
+  } finally {
+    // 後片付け（退会）のために、失敗しても鍵を戻す
+    await context.addCookies(saved)
+  }
 })
 
 test('幅 390：「足す」の行は、題名を 2 行で切り（3 行目は見えない）、題名・「更新があります」・置くボタンの押せる範囲は 44 px 以上で、重ならない', async ({ page, other, signIn }, testInfo) => {

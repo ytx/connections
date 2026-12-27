@@ -266,6 +266,18 @@ final class RecoveryEndpointTest extends AccountCase
         $this->assertError($this->start($k, [], $ip), 429, 'TOO_MANY_ATTEMPTS');
     }
 
+    /** 1 日の値だけが読めないとき：1 日は既定の 20 回（1 時間の値が大きくても、20 回で止まる） */
+    public function testUnreadableDayLimitFallsBackToTwentyEvenIfHourIsLarge(): void
+    {
+        $k = $this->kernel(['accounts' => ['create_per_hour' => 100, 'create_per_day' => 'many']]);
+        $ip = '203.0.113.9';
+        for ($i = 0; $i < 20; $i++) {
+            $this->assertSame(201, $this->start($k, [], $ip)->status, (string) $i);
+        }
+        $this->assertError($this->start($k, [], $ip), 429, 'TOO_MANY_ATTEMPTS');
+        $this->assertSame(20, $this->rows('users'));
+    }
+
     public function testEmptyIpIsCountedAsOneAddress(): void
     {
         $k = $this->kernel();

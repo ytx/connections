@@ -21,6 +21,18 @@ test('案内の画面：ロゴ、「はじめる」、「復元する」。本�
   }
 })
 
+test('復元の欄：開くと焦点はファイルの欄。押せるものは 44 px 以上（狭い画面）', async ({ page }, testInfo) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: '復元する' }).click()
+  const file = page.getByLabel('復元用のキーのファイル')
+  await expect(file).toBeFocused()
+  if (testInfo.project.name === 'mobile') {
+    for (const target of [file, page.getByLabel('復元用のキーを貼る'), page.getByRole('button', { name: '復元する' }), page.getByRole('button', { name: 'やめる' })]) {
+      expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    }
+  }
+})
+
 test('「はじめる」→ 図が開く → 読み込み直しても、そのまま', async ({ page }) => {
   // 画面から始めるので、fixture の signIn は使わない。後片付け（退会）は、ここで行う
   try {
@@ -49,12 +61,14 @@ test('Cookie を消すと、案内の画面', async ({ page, context, signIn }) 
   const saved = await context.cookies()
 
   await context.clearCookies()
-  await page.reload()
-  await expect(startButton(page)).toBeVisible()
-  await expect(page.getByRole('heading', { name: '自宅', level: 1 })).toHaveCount(0)
-
-  // 後片付け（退会）のために、鍵を戻す
-  await context.addCookies(saved)
+  try {
+    await page.reload()
+    await expect(startButton(page)).toBeVisible()
+    await expect(page.getByRole('heading', { name: '自宅', level: 1 })).toHaveCount(0)
+  } finally {
+    // 後片付け（退会）のために、失敗しても鍵を戻す
+    await context.addCookies(saved)
+  }
 })
 
 test('メニュー（☰）：日・英と配色の行、バージョン、設定。押せない項目。配色は押すたびに入れ替わり、読み込み直しても残る', async ({ page, signIn }) => {
@@ -79,6 +93,20 @@ test('メニュー（☰）：日・英と配色の行、バージョン、設�
   const items = await menu.getByRole('menuitem').all()
   expect(items).toHaveLength(5)
   for (const item of items) expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+
+  // 押せない項目の「準備中」は、右の端に見える文字で出し、名前と同じ 1 行に収める
+  for (const name of ['マニュアル', 'リリースノート']) {
+    const item = menu.getByRole('menuitem', { name, exact: true })
+    const soon = item.getByText('準備中', { exact: true })
+    await expect(soon).toBeVisible()
+    const [ib, sb] = [(await item.boundingBox())!, (await soon.boundingBox())!]
+    expect(ib.height).toBeLessThan(52)
+    expect(ib.x + ib.width - (sb.x + sb.width)).toBeLessThan(24)
+  }
+  // 日・英は、アイコンの横に「準備中」を 1 行で
+  const lang = menu.getByRole('menuitem', { name: '日本語 / English' })
+  await expect(lang.getByText('準備中', { exact: true })).toBeVisible()
+  expect((await lang.boundingBox())!.height).toBeLessThan(52)
 
   await menu.getByRole('menuitem', { name: 'ダークにする' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
@@ -128,6 +156,7 @@ test('退会する', async ({ page, signIn }) => {
 })
 
 test('別サイトからの書き込みは通らない', async ({ page }) => {
+  // ヘッダがあれば通る側は、fixtures.ts の start（「はじめる」で 201）が、どのテストでも確かめている
   const res = await page.request.post('/api/account')
   expect(res.status()).toBe(403)
   expect((await res.json()).error.code).toBe('CSRF')

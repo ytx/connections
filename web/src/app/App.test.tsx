@@ -123,6 +123,33 @@ describe('App', () => {
     expect(within(screen.getByRole('banner')).getByRole('button', { name: 'メニュー' })).toBeInTheDocument()
   })
 
+  test.each(['ACCOUNTS_CLOSED', 'ACCOUNTS_FULL'])('「はじめる」が 403 %s なら、文言を出し、me を取り直す（「はじめる」が消える）', async (code) => {
+    let me: Me = signedOut
+    const calls = stubApi({
+      'GET /api/me': () => json(me),
+      'POST /api/account': () => {
+        me = { user: null, accounts_open: false }
+        return json({ error: { code, message: 'x' } }, 403)
+      },
+    })
+    const r = renderWithProviders(<App />, { route: '/' })
+    await r.user.click(await screen.findByRole('button', { name: 'はじめる' }))
+    expect(await screen.findByText('いまは、新しく始められません')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'はじめる' })).not.toBeInTheDocument())
+    expect(calls.filter((c) => c === 'GET /api/me')).toHaveLength(2)
+  })
+
+  test('「はじめる」が 429 なら、me は取り直さない', async () => {
+    const calls = stubApi({
+      'GET /api/me': () => json(signedOut),
+      'POST /api/account': () => json({ error: { code: 'TOO_MANY_ATTEMPTS', message: 'x' } }, 429),
+    })
+    const r = renderWithProviders(<App />, { route: '/' })
+    await r.user.click(await screen.findByRole('button', { name: 'はじめる' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('回数が多すぎます')
+    expect(calls.filter((c) => c === 'GET /api/me')).toHaveLength(1)
+  })
+
   test('退会すると、案内の画面になり、ほかの問い合わせは捨てる。URL の ?m= は外す', async () => {
     const calls = stubApi({ 'DELETE /api/account': () => json({ ok: true }) })
     const r = renderWithProviders(<App />, { route: '/account', me: signedIn })

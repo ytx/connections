@@ -12,7 +12,7 @@ vi.mock('../places/DiagramPage', () => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('/places/:id の読み込みの失敗', () => {
-  test('「図を表示できませんでした」と「読み込み直す」。枠（ロゴとメニューのメニュー）は残る', async () => {
+  test('「図を表示できませんでした」と「読み込み直す」。枠（ロゴとメニュー（☰））は残る', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     stubApi({ 'GET /api/health': () => json({ ok: true, db: true, release: 'r1' }) })
     renderWithProviders(<AppRoutes />, { route: '/places/1', me: signedIn })

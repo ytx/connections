@@ -552,6 +552,13 @@ textarea:focus-visible {
   word-break: break-all;
 }
 
+/* 狭い画面では、ファイルを選ぶ欄も、押せる大きさ（44 px）にする */
+@media (max-width: 767.98px) {
+  .restore-form input[type='file'] {
+    min-height: 44px;
+  }
+}
+
 input {
   min-height: 40px;
   padding: 0 0.5rem;

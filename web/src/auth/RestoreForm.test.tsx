@@ -6,12 +6,28 @@ import RestoreForm from './RestoreForm'
 
 const restored = { public_id: 'old000000001', has_key: true, is_admin: false }
 
-function renderForm() {
+function renderForm(props: { autoFocus?: boolean } = {}) {
   const onRestored = vi.fn()
   const onCancel = vi.fn()
-  const r = renderWithProviders(<RestoreForm onRestored={onRestored} onCancel={onCancel} />)
-  return { ...r, onRestored, onCancel, paste: () => screen.getByLabelText<HTMLTextAreaElement>('復元用のキーを貼る') }
+  const r = renderWithProviders(<RestoreForm onRestored={onRestored} onCancel={onCancel} {...props} />)
+  return {
+    ...r,
+    onRestored,
+    onCancel,
+    paste: () => screen.getByLabelText<HTMLTextAreaElement>('復元用のキーを貼る'),
+    fileInput: () => screen.getByLabelText<HTMLInputElement>('復元用のキーのファイル'),
+  }
 }
+
+// 読み終わる時を、テストが決められるファイル
+function slowFile(name: string) {
+  const file = new File(['x'], name, { type: 'text/plain' })
+  let finish!: (body: string) => void
+  Object.defineProperty(file, 'text', { value: () => new Promise<string>((res) => (finish = res)) })
+  return { file, finish: (body: string) => finish(body) }
+}
+
+const NOT_KEY_FILE = '復元用のキーのファイルではありません'
 
 describe('RestoreForm（復元の欄）', () => {
   test('貼った文字の前後の空白と改行を取って送り、成功したら onRestored', async () => {
@@ -70,5 +86,68 @@ describe('RestoreForm（復元の欄）', () => {
     const r = renderForm()
     await r.user.click(screen.getByRole('button', { name: 'やめる' }))
     expect(r.onCancel).toHaveBeenCalled()
+  })
+
+  test('開くと、焦点は最初の欄（ファイル）。autoFocus={false} なら動かさない', () => {
+    stubApi({})
+    const r = renderForm()
+    expect(r.fileInput()).toHaveFocus()
+    r.unmount()
+    const again = renderForm({ autoFocus: false })
+    expect(again.fileInput()).not.toHaveFocus()
+  })
+
+  test('1,024 バイトを超えるファイルは、読まずに「復元用のキーのファイルではありません」', async () => {
+    stubApi({})
+    const r = renderForm()
+    const big = new File(['a'.repeat(1025)], 'big.txt', { type: 'text/plain' })
+    const read = vi.fn(() => Promise.resolve('cxk1_big'))
+    Object.defineProperty(big, 'text', { value: read })
+    await r.user.upload(r.fileInput(), big)
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_KEY_FILE)
+    expect(read).not.toHaveBeenCalled()
+    expect(r.paste().value).toBe('')
+  })
+
+  test('文字でないファイル（NUL などの制御文字がある）は、欄に入れずに、同じ文言', async () => {
+    stubApi({})
+    const r = renderForm()
+    await r.user.type(r.paste(), 'cxk1_typed')
+    await r.user.upload(r.fileInput(), new File(['cxk1_\u0000\u0001abc'], 'bin.txt', { type: 'text/plain' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_KEY_FILE)
+    expect(r.paste().value).toBe('cxk1_typed')
+  })
+
+  test('改行・タブ・復帰は、制御文字として断らない（前後は取る）', async () => {
+    stubApi({})
+    const r = renderForm()
+    await r.user.upload(r.fileInput(), new File(['\tcxk1_ok\r\n'], 'connections-key.txt'))
+    await waitFor(() => expect(r.paste().value).toBe('cxk1_ok'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  test('読み終える前に別のファイルを選んだら、古いほうの結果で上書きしない。選んだ後は、欄を空にする（同じファイルを選び直せる）', async () => {
+    stubApi({})
+    const r = renderForm()
+    const first = slowFile('first.txt')
+    const second = slowFile('second.txt')
+    await r.user.upload(r.fileInput(), first.file)
+    expect(r.fileInput().value).toBe('')
+    await r.user.upload(r.fileInput(), second.file)
+    second.finish('cxk1_second')
+    await waitFor(() => expect(r.paste().value).toBe('cxk1_second'))
+    first.finish('cxk1_first')
+    await new Promise((res) => setTimeout(res, 0))
+    expect(r.paste().value).toBe('cxk1_second')
+  })
+
+  test('キーは、問い合わせの覚え（mutation の variables）に残さない', async () => {
+    stubApi({ 'POST /api/account/restore': () => failure(401, 'INVALID_KEY') })
+    const r = renderForm()
+    await r.user.type(r.paste(), 'cxk1_secretvalue')
+    await r.user.click(screen.getByRole('button', { name: '復元する' }))
+    await screen.findByRole('alert')
+    const states = r.client.getMutationCache().getAll().map((m) => m.state)
+    expect(JSON.stringify(states)).not.toContain('cxk1_secretvalue')
   })
 })

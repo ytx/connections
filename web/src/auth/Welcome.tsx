@@ -16,12 +16,19 @@ export default function Welcome({ accountsOpen }: { accountsOpen: boolean }) {
   const sending = useBusy()
   const [restoring, setRestoring] = useState(false)
   const signedIn = (user: User) => client.setQueryData<Me>(meKey, (m) => (m ? { ...m, user } : m))
+  // 入った利用者の、最後の図（無ければ、いちばん新しい場所の結線図）へ。/ が送る。
+  // 前のパスの場所の id は、別の利用者のものかもしれない。この画面が外れる前に移る
+  const enter = (user: User) => {
+    void navigate('/', { replace: true })
+    signedIn(user)
+  }
   const start = useMutation({
     mutationFn: () => startAccount(),
-    onSuccess: (user) => {
-      // 最初の場所（「自宅」の結線図「全体」）へ。/ が送る。この画面が外れる前に移る
-      void navigate('/', { replace: true })
-      signedIn(user)
+    onSuccess: enter,
+    onError: (e) => {
+      // 閉じた・上限に達した：me を取り直す（「はじめる」を消し、「いまは、新しく始められません」を出す）
+      const code = codeOf(e)
+      if (code === 'ACCOUNTS_CLOSED' || code === 'ACCOUNTS_FULL') void client.invalidateQueries({ queryKey: meKey })
     },
   })
   // 「やめる」で欄を閉じたら、「復元する」へ焦点を戻す
@@ -62,7 +69,7 @@ export default function Welcome({ accountsOpen }: { accountsOpen: boolean }) {
       )}
       <section className="welcome-restore">
         {restoring ? (
-          <RestoreForm onRestored={signedIn} onCancel={() => setRestoring(false)} />
+          <RestoreForm onRestored={enter} onCancel={() => setRestoring(false)} />
         ) : (
           <button type="button" ref={opener} onClick={() => setRestoring(true)}>
             復元する

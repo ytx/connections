@@ -254,7 +254,7 @@ describe('AppShell（1 つの枠）', () => {
     expect(r.path()).toBe('/nowhere')
   })
 
-  test('画面の下に release: の表示は無い（メニューのメニューに移った）', async () => {
+  test('画面の下に release: の表示は無い（メニュー（☰）に移った）', async () => {
     renderApp('/places/1/diagrams/1')
     await screen.findByText('にせものの図 2')
     expect(screen.queryByText(/^release:/)).not.toBeInTheDocument()
