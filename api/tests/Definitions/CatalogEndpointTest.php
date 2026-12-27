@@ -20,6 +20,18 @@ final class CatalogEndpointTest extends ApiCase
         $this->b = $this->loginAs('b');
     }
 
+    /**
+     * 登録して、公開中にする（探すに出るのは、公開中の定義だけ）
+     *
+     * @param array<string,string> $cookies @param array<string,mixed> $over @return array<string,mixed>
+     */
+    private function published(array $cookies, array $over = []): array
+    {
+        $d = $this->create($cookies, $over);
+        $this->publishForTest($d['id']);
+        return $d;
+    }
+
     /** @param array<string,mixed> $query */
     private function search(array $query = []): Response
     {
@@ -38,8 +50,8 @@ final class CatalogEndpointTest extends ApiCase
 
     public function testFindsOthersAndMine(): void
     {
-        $mine = $this->create($this->a['cookies'], ['name' => '自分の']);
-        $theirs = $this->create($this->b['cookies'], ['name' => 'ほかの人の']);
+        $mine = $this->published($this->a['cookies'], ['name' => '自分の']);
+        $theirs = $this->published($this->b['cookies'], ['name' => 'ほかの人の']);
         $res = $this->search();
         $this->assertSame(200, $res->status);
         $this->assertSame(['definitions', 'page', 'has_more'], array_keys($res->body));
@@ -59,9 +71,9 @@ final class CatalogEndpointTest extends ApiCase
 
     public function testAllWordsMustMatch(): void
     {
-        $this->create($this->b['cookies'], ['maker' => 'Anker', 'model' => 'PowerExpand', 'name' => 'ハブ']);
-        $this->create($this->b['cookies'], ['maker' => 'Anker', 'model' => 'Nano', 'name' => '充電器']);
-        $this->create($this->b['cookies'], ['maker' => 'Belkin', 'model' => 'Nano', 'name' => '充電器 B']);
+        $this->published($this->b['cookies'], ['maker' => 'Anker', 'model' => 'PowerExpand', 'name' => 'ハブ']);
+        $this->published($this->b['cookies'], ['maker' => 'Anker', 'model' => 'Nano', 'name' => '充電器']);
+        $this->published($this->b['cookies'], ['maker' => 'Belkin', 'model' => 'Nano', 'name' => '充電器 B']);
         $this->assertSame(['充電器'], $this->names(['q' => 'anker nano']));
         $this->assertSame(['充電器'], $this->names(['q' => "  ANKER\u{3000}nano  "]));
         $this->assertSame(['ハブ', '充電器'], $this->names(['q' => 'anker']));
@@ -73,10 +85,10 @@ final class CatalogEndpointTest extends ApiCase
 
     public function testWildcardsAreLiteral(): void
     {
-        $this->create($this->b['cookies'], ['name' => '充電 100%']);
-        $this->create($this->b['cookies'], ['name' => 'snake_case']);
-        $this->create($this->b['cookies'], ['name' => 'back\\slash']);
-        $this->create($this->b['cookies'], ['name' => 'ふつう']);
+        $this->published($this->b['cookies'], ['name' => '充電 100%']);
+        $this->published($this->b['cookies'], ['name' => 'snake_case']);
+        $this->published($this->b['cookies'], ['name' => 'back\\slash']);
+        $this->published($this->b['cookies'], ['name' => 'ふつう']);
         $this->assertSame(['充電 100%'], $this->names(['q' => '%']));
         $this->assertSame(['snake_case'], $this->names(['q' => '_']));
         $this->assertSame(['back\\slash'], $this->names(['q' => '\\']));
@@ -86,9 +98,9 @@ final class CatalogEndpointTest extends ApiCase
 
     public function testCatalogFindsEmoji(): void
     {
-        $this->create($this->b['cookies'], ['name' => '電源タップ 🔌']);
-        $this->create($this->b['cookies'], ['name' => 'ゲーム機 🎮']);
-        $this->create($this->b['cookies'], ['name' => '絵文字なし']);
+        $this->published($this->b['cookies'], ['name' => '電源タップ 🔌']);
+        $this->published($this->b['cookies'], ['name' => 'ゲーム機 🎮']);
+        $this->published($this->b['cookies'], ['name' => '絵文字なし']);
         // 4 バイトの文字も、ほかの絵文字と取り違えずに探せる
         $this->assertSame(['電源タップ 🔌'], $this->names(['q' => '🔌']));
         $this->assertSame(['ゲーム機 🎮'], $this->names(['q' => '🎮']));
@@ -97,9 +109,9 @@ final class CatalogEndpointTest extends ApiCase
 
     public function testKindFilter(): void
     {
-        $this->create($this->b['cookies'], ['kind' => 'device', 'name' => '機器']);
-        $this->create($this->b['cookies'], ['kind' => 'cable', 'name' => 'ケーブル']);
-        $this->create($this->b['cookies'], ['kind' => 'adapter', 'name' => '変換']);
+        $this->published($this->b['cookies'], ['kind' => 'device', 'name' => '機器']);
+        $this->published($this->b['cookies'], ['kind' => 'cable', 'name' => 'ケーブル']);
+        $this->published($this->b['cookies'], ['kind' => 'adapter', 'name' => '変換']);
         $this->assertSame(['ケーブル'], $this->names(['kind' => 'cable']));
         $this->assertSame(['変換'], $this->names(['kind' => 'adapter']));
         $this->assertCount(3, $this->names(['kind' => '']));
@@ -107,9 +119,9 @@ final class CatalogEndpointTest extends ApiCase
 
     public function testHiddenIsExcluded(): void
     {
-        $mine = $this->create($this->a['cookies'], ['name' => '自分の隠された']);
-        $theirs = $this->create($this->b['cookies'], ['name' => 'ほかの人の隠された']);
-        $this->create($this->b['cookies'], ['name' => '見える']);
+        $mine = $this->published($this->a['cookies'], ['name' => '自分の隠された']);
+        $theirs = $this->published($this->b['cookies'], ['name' => 'ほかの人の隠された']);
+        $this->published($this->b['cookies'], ['name' => '見える']);
         $this->pdo->prepare('UPDATE definitions SET hidden_at = ? WHERE id IN (?, ?)')->execute(['2026-01-01 00:00:00', $mine['id'], $theirs['id']]);
         $this->assertSame(['見える'], $this->names([]));
     }
@@ -118,6 +130,7 @@ final class CatalogEndpointTest extends ApiCase
     {
         for ($i = 1; $i <= 31; $i++) {
             $this->insertDefinition($this->b['id'], [
+                'publish_state' => 'published',
                 'name' => sprintf('定義 %02d', $i),
                 'import_count' => $i === 5 ? 10 : 0,
                 'updated_at' => sprintf('2026-01-01 00:00:%02d', $i % 3 === 0 ? 0 : $i),
@@ -150,9 +163,9 @@ final class CatalogEndpointTest extends ApiCase
     {
         // 101 ページ目は 422 なので、100 ページ目の後に続きがあっても has_more は false
         $this->pdo->prepare(
-            'INSERT INTO definitions (owner_id, kind, maker, model, name, memo, created_at, updated_at)
+            'INSERT INTO definitions (owner_id, kind, maker, model, name, memo, publish_state, created_at, updated_at)
              WITH RECURSIVE seq (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 100)
-             SELECT ?, \'device\', \'\', \'\', \'Dock\', \'\', \'2026-01-01 00:00:00\', \'2026-01-01 00:00:00\'
+             SELECT ?, \'device\', \'\', \'\', \'Dock\', \'\', \'published\', \'2026-01-01 00:00:00\', \'2026-01-01 00:00:00\'
              FROM seq a CROSS JOIN seq b WHERE b.n <= 31'
         )->execute([$this->b['id']]);
         $p99 = $this->search(['page' => '99']);
@@ -187,8 +200,10 @@ final class CatalogEndpointTest extends ApiCase
 
     public function testMyCopyIds(): void
     {
-        $theirs = $this->create($this->b['cookies'], ['name' => 'B の']);
-        $copy = $this->insertDefinition($this->a['id'], ['name' => 'A の写し', 'source_definition_id' => $theirs['id'], 'source_version' => 1]);
+        $theirs = $this->published($this->b['cookies'], ['name' => 'B の']);
+        $copy = $this->insertDefinition($this->a['id'], [
+            'name' => 'A の写し', 'source_definition_id' => $theirs['id'], 'source_version' => 1, 'publish_state' => 'published',
+        ]);
         $byId = array_column($this->search()->body['definitions'], null, 'id');
         $this->assertSame([$copy], $byId[$theirs['id']]['my_copy_ids']);
         $this->assertSame([], $byId[$copy]['my_copy_ids']);
@@ -201,7 +216,7 @@ final class CatalogEndpointTest extends ApiCase
 
     public function testResponseHidesOwner(): void
     {
-        $this->create($this->b['cookies']);
+        $this->published($this->b['cookies']);
         $json = (string) json_encode($this->search()->body, JSON_UNESCAPED_UNICODE);
         $this->assertStringNotContainsString('owner', $json);
         // 持ち主の番号（public_id）も出ない
@@ -226,7 +241,7 @@ final class CatalogEndpointTest extends ApiCase
 
     public function testGenericComeFirstThenTheUsualOrder(): void
     {
-        $popular = $this->create($this->b['cookies'], ['name' => 'よく取り込まれる']);
+        $popular = $this->published($this->b['cookies'], ['name' => 'よく取り込まれる']);
         $this->pdo->exec('UPDATE definitions SET import_count = 999 WHERE id = ' . (int) $popular['id']);
         $this->syncGeneric();
         $total = count(GenericCatalog::entries());
@@ -284,7 +299,7 @@ final class CatalogEndpointTest extends ApiCase
 
     public function testGenericCanBeFilteredByKindAndWords(): void
     {
-        $this->create($this->b['cookies'], ['kind' => 'device', 'name' => 'HDMI 切替器']);
+        $this->published($this->b['cookies'], ['kind' => 'device', 'name' => 'HDMI 切替器']);
         $this->syncGeneric();
         $res = $this->search(['kind' => 'cable', 'q' => 'HDMI']);
         $this->assertSame(200, $res->status);

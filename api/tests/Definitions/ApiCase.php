@@ -150,6 +150,17 @@ abstract class ApiCase extends TestCase
         return (int) $this->pdo->lastInsertId();
     }
 
+    /**
+     * 定義を「公開中」にする（承認の仕組みを通さず、DB を直接書く）。ほかの人の定義を探す・見る・取り込むテストの前に使う。
+     * 中身を変える保存の後は「確認待ち」に戻るので、続けて見せるときは、もう一度呼ぶ
+     */
+    protected function publishForTest(int $id): void
+    {
+        $this->pdo->prepare(
+            "UPDATE definitions SET publish_state = 'published', publish_reason = NULL, publish_decided_at = ?, publish_decided_by = 'admin' WHERE id = ?"
+        )->execute(['2026-01-01 00:00:00', $id]);
+    }
+
     /** @param array<string,string> $cookies @return array<string,mixed> 登録した定義の Detail */
     protected function create(array $cookies, array $over = []): array
     {

@@ -11,6 +11,7 @@ use App\Http\HttpError;
  *
  * - 持ち主は users の system_key = 'generic' の行（0019 が入れ、0022 が印を付ける。「はじめる」では作られず、鍵も持てない）。
  * - 汎用の定義だけが definitions.generic_key を持つ。写しには写さない。
+ * - 汎用の定義は、いつも公開中（作るときに published にする。中身を直しても、確認待ちに戻らない。Definitions::backToPending）。
  * - 作る・直すは、ふつうの定義と同じ Definitions の処理を通す（版番号と updated_at の決まり、ポートキーでの突き合わせ）。
  * - ファイルから消えたものは、消さずに隠す。戻せば、隠すのをやめる。何度流しても同じ結果になる。
  *

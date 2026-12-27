@@ -95,6 +95,8 @@ final class Kernel
         $this->router->add('GET', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->show($r, $p['id'])));
         $this->router->add('PUT', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
         $this->router->add('DELETE', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
+        $this->router->add('POST', '/definitions/{id}/publish', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->publish($r, $p['id'])));
+        $this->router->add('DELETE', '/definitions/{id}/publish', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->unpublish($r, $p['id'])));
         $this->router->add('GET', '/catalog', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->catalog($r)));
         $this->router->add('POST', '/definitions/{id}/copy', $this->authed($imports, fn (ImportController $c, Request $r, array $p): Response => $c->copy($r, $p['id'])));
         $this->router->add('GET', '/definitions/{id}/diff', $this->authed($imports, fn (ImportController $c, Request $r, array $p): Response => $c->diff($r, $p['id'])));

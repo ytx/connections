@@ -1,0 +1,1 @@
+ALTER TABLE definitions ADD COLUMN publish_state ENUM('private','pending','published','rejected','held') NOT NULL DEFAULT 'private', ADD COLUMN publish_reason VARCHAR(200) NULL, ADD COLUMN publish_decided_at DATETIME NULL, ADD COLUMN publish_decided_by ENUM('claude','admin') NULL, ADD COLUMN publish_requested_at DATETIME NULL

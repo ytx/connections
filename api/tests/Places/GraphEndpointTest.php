@@ -171,6 +171,7 @@ final class GraphEndpointTest extends PlaceCase
             $this->assertArrayNotHasKey('id', $p);
         }
         $other = $this->create($this->b['cookies'], ['ports' => [['label' => '別', 'shape' => 'usb-a', 'gender' => 'male', 'standard' => '']]]);
+        $this->publishForTest($other['id']);
         $diff = $this->call('GET', "/definitions/{$hub['id']}/diff", null, $this->a['cookies'], ['other' => (string) $other['id']])->body['diff'];
         $this->assertStringNotContainsString('"id"', json_encode($diff['ports'], JSON_THROW_ON_ERROR));
         $this->assertNotEmpty($diff['ports']['added']);
