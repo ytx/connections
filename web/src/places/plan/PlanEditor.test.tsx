@@ -50,6 +50,8 @@ const ROOM_GONE = '部屋が見つかりません。ほかの画面で消され�
 const sidePanel = () => screen.getByRole('complementary', { name: 'パネル' })
 const tab = (name: string) => within(sidePanel()).getByRole('tab', { name })
 const shownTab = () => within(sidePanel()).getByRole('tabpanel')
+// 広い幅の、パネルの下の段（詳細）
+const detail = () => within(sidePanel()).getByRole('region', { name: '詳細' })
 const roomButton = () => screen.getByRole('button', { name: /^部屋を選ぶ/ })
 // 帯の部屋のメニューを開いて、部屋のリンクを返す（閉じるときは Esc）
 async function roomLinks(r: { user: { click: (e: Element) => Promise<void> } }) {
@@ -192,17 +194,19 @@ describe('PlanEditor', () => {
     await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled', 'true'))
   })
 
-  test('タブは「選択」「一覧」「足す」（「管理」のタブは無い）。何も選んでいないときの「選択」は、部屋の名前と大きさと、選び方の案内', async () => {
+  test('上の段のタブは「一覧」「足す」（はじめは「一覧」。「管理」のタブは無い）。何も選んでいないとき、詳細は空（部屋の名前と大きさを出さない。案内は読み上げだけ）', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(full()) })
     renderAt('/places/1/plan/4')
     await screen.findByRole('region', { name: '配置図' })
-    expect(within(sidePanel()).getAllByRole('tab').map((t) => t.textContent)).toEqual(['選択', '一覧', '足す'])
-    expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
-    expect(within(shownTab()).getByRole('heading', { name: '書斎　400 × 300 cm' })).toBeInTheDocument()
-    expect(within(shownTab()).getByText('図の中の家具か実物を選んでください')).toBeInTheDocument()
+    expect(within(sidePanel()).getAllByRole('tab').map((t) => t.textContent)).toEqual(['一覧', '足す'])
+    expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
+    expect(within(detail()).queryByRole('heading')).not.toBeInTheDocument()
+    expect(within(detail()).queryByText(/400 × 300/)).not.toBeInTheDocument()
+    expect(within(detail()).getByText('図の中の家具か実物を選んでください')).toHaveClass('visually-hidden')
+    expect(detail().textContent).toBe('図の中の家具か実物を選んでください')
   })
 
-  test('「一覧」：置いてあるもの、ケーブル、別の部屋へ。行の「選ぶ」で、「選択」に切り替わり、見出しへフォーカス。図でも選ばれる', async () => {
+  test('「一覧」：置いてあるもの、ケーブル、別の部屋へ。行の「選ぶ」で、詳細に出て、見出しへフォーカス（上の段は「一覧」のまま）。図でも選ばれる', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(full()) })
     const r = renderAt('/places/1/plan/4')
     await screen.findByRole('region', { name: '配置図' })
@@ -212,35 +216,40 @@ describe('PlanEditor', () => {
     expect(within(list).getByRole('heading', { name: 'ケーブル' })).toBeInTheDocument()
     expect(within(list).getByRole('heading', { name: '別の部屋へ' })).toBeInTheDocument()
     await r.user.click(within(list).getByRole('button', { name: /を選ぶ$/ }))
-    expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
-    const heading = await within(screen.getByRole('region', { name: '選んだもの' })).findByRole('heading', { name: '機器 PC' })
+    expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
+    const heading = await within(within(detail()).getByRole('region', { name: '選んだもの' })).findByRole('heading', { name: '機器 PC' })
     await waitFor(() => expect(heading).toHaveFocus())
     await waitFor(() => expect(nodeOf(r.container, 'item-1')).toHaveClass('selected'))
   })
 
-  test('「一覧」のタブを開いたまま、図で家具を選ぶと、「選択」に切り替わる。選ぶのをやめても、タブは変えない', async () => {
+  test('「足す」のタブを開いたまま、図で家具を選ぶと、詳細に出る（上の段は「足す」のまま）。選ぶのをやめると、詳細は空', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(full()) })
     const r = renderAt('/places/1/plan/4')
     await screen.findByRole('region', { name: '配置図' })
-    await openTab(r, '一覧')
+    await openTab(r, '足す')
     const panel = await pick(r.container, 'furniture-8')
-    expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
+    expect(detail()).toContainElement(panel)
+    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
     expect(within(panel).getByRole('heading', { name: '家具 机' })).toBeInTheDocument()
     await r.user.click(within(panel).getByRole('button', { name: '選ぶのをやめる' }))
-    expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
+    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
+    expect(within(detail()).queryByRole('heading')).not.toBeInTheDocument()
     expect(screen.getByText('図の中の家具か実物を選んでください')).toHaveFocus()
   })
 
-  test('選んでいる箱を、「一覧」のタブから押し直すと、「選択」に切り替わる', async () => {
+  test('選んでいる箱を、たたんだ状態から押し直すと、開いて詳細に出る（上の段のタブは変えない）', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(full()) })
     const r = renderAt('/places/1/plan/4')
     await pick(r.container, 'item-1')
-    await openTab(r, '一覧')
+    await openTab(r, '足す')
+    await r.user.click(within(sidePanel()).getByRole('button', { name: 'パネルをたたむ' }))
+    expect(screen.queryByRole('region', { name: '詳細' })).not.toBeInTheDocument()
     fireEvent.click(nodeOf(r.container, 'item-1')!)
-    expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
+    expect(within(detail()).getByRole('region', { name: '選んだもの' })).toBeVisible()
+    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
   })
 
-  test('「足す」：家具を足す → 部屋の真ん中に足し、取り直す。足した家具が選ばれて「選択」に切り替わる。足す欄は空に戻る', async () => {
+  test('「足す」：家具を足す → 部屋の真ん中に足し、取り直す。足した家具が選ばれて詳細に出る（上の段は「足す」のまま）。足す欄は空に戻る', async () => {
     let added = false
     const shelf = furnitureOf({ id: 9, room_id: 4, name: '棚', x_cm: 160, y_cm: 130, width_cm: 80, depth_cm: 40 })
     const calls = stubApi({
@@ -260,15 +269,14 @@ describe('PlanEditor', () => {
     await r.user.click(within(form).getByRole('button', { name: '家具を足す' }))
     await waitFor(() => expect(nodeOf(r.container, 'furniture-9')).not.toBeNull())
     expect(calls.find((c) => c.key === 'POST /api/rooms/4/furniture')?.body).toEqual({ name: '棚', x_cm: 160, y_cm: 130, width_cm: 80, depth_cm: 40 })
-    await waitFor(() => expect(tab('選択')).toHaveAttribute('aria-selected', 'true'))
-    const heading = await within(screen.getByRole('region', { name: '選んだもの' })).findByRole('heading', { name: '家具 棚' })
+    const heading = await within(detail()).findByRole('heading', { name: '家具 棚' })
     await waitFor(() => expect(heading).toHaveFocus())
+    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
     await waitFor(() => expect(nodeOf(r.container, 'furniture-9')).toHaveClass('selected'))
-    await openTab(r, '足す')
     expect(within(screen.getByRole('region', { name: '家具を足す' })).getByLabelText('家具の名前')).toHaveValue('')
   })
 
-  test('「足す」：「置く」→ 置いて取り直す。図に箱が現れ、置けるものから消える。置いた実物が選ばれて「選択」に切り替わる', async () => {
+  test('「足す」：「置く」→ 置いて取り直す。図に箱が現れ、置けるものから消える。置いた実物が選ばれて詳細に出る', async () => {
     let placed = false
     stubApi({
       'GET /api/places/1/graph': () =>
@@ -283,9 +291,8 @@ describe('PlanEditor', () => {
     await openTab(r, '足す')
     await r.user.click(screen.getByRole('button', { name: 'モニターを置く' }))
     await waitFor(() => expect(nodeOf(r.container, 'item-2')).not.toBeNull())
-    await waitFor(() => expect(tab('選択')).toHaveAttribute('aria-selected', 'true'))
-    expect(await within(screen.getByRole('region', { name: '選んだもの' })).findByRole('heading', { name: '機器 モニター' })).toBeInTheDocument()
-    await openTab(r, '足す')
+    expect(await within(detail()).findByRole('heading', { name: '機器 モニター' })).toBeInTheDocument()
+    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByText('置けるものは、ありません')).toBeInTheDocument()
   })
 
@@ -300,7 +307,7 @@ describe('PlanEditor', () => {
     expect(names).toEqual(['家具を足す', '定義から置く', '探して取り込む', '置けるもの'])
   })
 
-  test('「定義から置く」→ placement つきで作り（いまの部屋の真ん中、向き 0、高さなし。結線図には載せない）、取り直す。図に箱が現れ、選ばれて「選択」に切り替わる', async () => {
+  test('「定義から置く」→ placement つきで作り（いまの部屋の真ん中、向き 0、高さなし。結線図には載せない）、取り直す。図に箱が現れ、選ばれて詳細に出る', async () => {
     let created = false
     const made = itemOf({ id: 7, definition_id: 2, room_id: 4, plan_x_cm: 200, plan_y_cm: 150 })
     const calls = stubApi({
@@ -334,8 +341,8 @@ describe('PlanEditor', () => {
       placement: { room_id: 4, x_cm: 200, y_cm: 150, rotation: 0, height_cm: null },
     })
     await waitFor(() => expect(nodeOf(r.container, 'item-7')).not.toBeNull())
-    await waitFor(() => expect(tab('選択')).toHaveAttribute('aria-selected', 'true'))
-    expect(await within(screen.getByRole('region', { name: '選んだもの' })).findByRole('heading', { name: '機器 メーカー MON-27 モニター' })).toBeInTheDocument()
+    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
+    expect(await within(detail()).findByRole('heading', { name: '機器 メーカー MON-27 モニター' })).toBeInTheDocument()
   })
 
   test('「定義から置く」が 409 TOO_MANY → 「この場所の実物は 300 個までです」（家具の文ではない）', async () => {

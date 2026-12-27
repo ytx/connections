@@ -12,7 +12,7 @@ export const CABLE_NOT_PLACEABLE_TEXT = 'ケーブルは、部屋には置けま
 
 // 配置図の、左のパネルの「足す」のタブ。上から、家具を足す（部屋の真ん中）、定義から置く（新しい実物を作って、この部屋の真ん中に置く。
 // 結線図には載らない）、探して取り込む、置けるもの（置いていない実物、ほかの部屋の実物）。
-// 足した家具・置いた実物は、選ばれて「選択」のタブに切り替わる（PlanEditor）。家具を足す欄は、足したら空に戻す
+// 足した家具・置いた実物は、選ばれて「詳細」に出る（PlanEditor）。家具を足す欄は、足したら空に戻す
 export default function PlanAddTab({ placeId, plan, candidates, actions }: Props) {
   const id = useId()
   const [added, setAdded] = useState(0)

@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
 // モーダルが閉じた後（inert が外れた後）に showBehind を呼び、そのときに初めて「出す」状態にする（useShownBehind が文を返す）。
 // 書いたときの道（図の URL の pathname）と違う所では出さずに捨てる（場所や図を替えた後に、古い知らせを出さない）。
 // 出す側が無くなる（作り直す）と消す（dropShownBehind。1 度だけ出す）。
-// 書いたときに出す側が 1 つも無ければ（「足す」のタブを開いていない。例：「選択」のタブのリンクから開いた定義を消した）、
+// 書いたときに出す側が 1 つも無ければ（「足す」のタブを開いていない。例：「詳細」のリンクから開いた定義を消した）、
 // 捨てる（後から「足す」を開いたときに、古い知らせを出さない）
 type Notice = { text: string; path: string | null; shown: boolean }
 let notice: Notice | null = null

@@ -94,7 +94,7 @@ test('同じ実物が 2 枚の図に別の位置で出る。相手が図に無�
   await expect(rows).toHaveCount(2)
   await expect(rows.first()).toContainText('相手: （この図に無い）モニター')
 
-  // 印を押すと、「選択」に相手の名前、相手が載っている図へのリンク、「この図に載せる」
+  // 印を押すと、「詳細」に相手の名前、相手が載っている図へのリンク、「この図に載せる」
   await closeSheet(page)
   const at = await centerIn(diagram(page), toMonitor)
   await page.mouse.click(at.x, at.y)

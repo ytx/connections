@@ -33,13 +33,13 @@ export type PlanActions = {
   // 実物をこの部屋の真ん中に置く（向き 0、高さなし）。ほかの部屋にあれば、この部屋へ移す
   placeItem: (itemId: number) => Promise<Outcome>
   // 定義から新しい実物を作り、この部屋の真ん中に置く（向き 0、高さなし。どの結線図にも載らない）。
-  // 作った実物は、図に現れたら選ばれて「選択」に切り替わる（placeItem と同じ道）。ケーブルの定義はサーバが 422 で断る
+  // 作った実物は、図に現れたら選ばれて「詳細」に出る（placeItem と同じ道）。ケーブルの定義はサーバが 422 で断る
   createFromDefinition: (definitionId: number) => Promise<Outcome>
   // 置いてある実物を 90 度回す（位置と高さは、いまの値で送る。中心は動かない）
   rotateItem: (item: Item) => Promise<Outcome>
   // 床からの高さ（null は指定なし）。位置と向きは、いまの値で送る
   setItemHeight: (item: Item, height_cm: number | null) => Promise<Outcome>
-  // 実物の名前（と長さ）を変える（結線図の「選択」と同じ ItemForm から。取り直すと、結線図の箱の名前も新しくなる）
+  // 実物の名前（と長さ）を変える（結線図の「詳細」と同じ ItemForm から。取り直すと、結線図の箱の名前も新しくなる）
   updateItem: (itemId: number, input: ItemUpdate) => Promise<Outcome>
   // 部屋から外す（実物は消えない）
   unplaceItem: (itemId: number) => Promise<Outcome>

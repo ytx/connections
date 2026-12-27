@@ -25,7 +25,7 @@ describe('usePanel', () => {
   beforeEach(() => localStorage.clear())
   afterEach(() => localStorage.clear())
 
-  test('タブは 3 つ（「選択」「一覧」「足す」）。「管理」のタブは無い（モーダルへ移した）', () => {
+  test('タブは 3 つ（「一覧」「足す」「詳細」）。「管理」のタブは無い（モーダルへ移した）', () => {
     const ids: PanelTabId[] = ['selection', 'list', 'add']
     // @ts-expect-error 「管理」のタブは無い
     const manage: PanelTabId = 'manage'
@@ -33,10 +33,11 @@ describe('usePanel', () => {
     expect(ids).not.toContain(manage)
   })
 
-  test('はじめは開いていて、タブは「選択」', () => {
+  test('はじめは開いていて、上の段のタブは「一覧」。狭い幅のタブも「一覧」（何も選んでいないと「詳細」は空のため）', () => {
     const { result } = renderHook(() => usePanel(), { wrapper })
     expect(result.current.open).toBe(true)
-    expect(result.current.tab).toBe('selection')
+    expect(result.current.upper).toBe('list')
+    expect(result.current.tab).toBe('list')
   })
 
   test('開閉は localStorage（cx.panel）に残り、次に開いたときに使う', () => {
@@ -57,15 +58,34 @@ describe('usePanel', () => {
     expect(result.current.open).toBe(true)
   })
 
-  test('reveal は、タブを替えて、たたんであれば開く', () => {
+  test('広い幅の reveal(\'selection\') は、たたんであれば開くだけ（上の段のタブも、狭い幅のタブも変えない）', () => {
     localStorage.setItem('cx.panel', 'closed')
     const { result } = renderHook(() => usePanel(), { wrapper })
-    act(() => result.current.setTab('list'))
+    act(() => result.current.setUpper('add'))
+    expect(result.current.open).toBe(false)
+    act(() => result.current.reveal('selection'))
+    expect(result.current.upper).toBe('add')
+    expect(result.current.tab).toBe('list')
+    expect(result.current.open).toBe(true)
+    expect(localStorage.getItem('cx.panel')).toBe('open')
+  })
+
+  test('reveal(\'add\') は、どちらの幅でも「足す」（上の段も、狭い幅のタブも）', () => {
+    const { result } = renderHook(() => usePanel(), { wrapper })
+    act(() => result.current.reveal('add'))
+    expect(result.current.upper).toBe('add')
+    expect(result.current.tab).toBe('add')
+  })
+
+  test('狭い幅の reveal(\'selection\') は、「詳細」に切り替えて開く（上の段のタブは変えない）', () => {
+    stubWidth(true)
+    const { result } = renderHook(() => usePanel(), { wrapper })
     expect(result.current.open).toBe(false)
     act(() => result.current.reveal('selection'))
     expect(result.current.tab).toBe('selection')
+    expect(result.current.upper).toBe('list')
     expect(result.current.open).toBe(true)
-    expect(localStorage.getItem('cx.panel')).toBe('open')
+    vi.unstubAllGlobals()
   })
 
   test('幅 768 px 未満では、閉じた形（タブの帯だけ）で始まり、開閉を覚えない', () => {
@@ -136,6 +156,16 @@ describe('usePanel と幅の境目', () => {
     cross(true)
     expect(result.current.open).toBe(true)
     expect(result.current.tab).toBe('add')
+    // 上の段のタブと、狭い幅のタブは、それぞれ保つ（狭い幅で「詳細」、広い幅で「足す」）
+    act(() => result.current.reveal('selection'))
+    cross(false)
+    expect(result.current.upper).toBe('add')
+    act(() => result.current.setUpper('list'))
+    cross(true)
+    expect(result.current.tab).toBe('selection')
+    cross(false)
+    expect(result.current.upper).toBe('list')
+    cross(true)
     // 狭い幅で閉じてから回すと、戻ったときも閉じたまま
     act(() => result.current.setOpen(false))
     cross(false)
@@ -149,6 +179,7 @@ describe('usePanel と幅の境目', () => {
     localStorage.setItem('cx.panel', 'closed')
     const { result } = renderHook(() => usePanel(), { wrapper: at({ [OPEN_TAB]: 'add' }) })
     expect(result.current.tab).toBe('add')
+    expect(result.current.upper).toBe('add')
     expect(result.current.open).toBe(true)
   })
 

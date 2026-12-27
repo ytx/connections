@@ -13,7 +13,7 @@ type Props = {
 }
 
 // 幅 768 px 未満の、下の帯（設計書 5.14）。左から、「結線図」「配置図」の切り替え（リンク。いま見ているほうに aria-current="page"）、
-// 区切り（飾り）、パネルの 4 つのタブ（SidePanel が tabsRef の置き場へ描く）。どれも、アイコンと、その下の小さな文字。
+// 区切り（飾り）、パネルの 3 つのタブ（「一覧」「足す」「詳細」）（SidePanel が tabsRef の置き場へ描く）。どれも、アイコンと、その下の小さな文字。
 // 切り替えのリンクは tablist の中に入れない（役目が違う）。端末の下の余白（safe-area）は CSS で足す
 export default function BottomBar({ placeId, current, tabsRef }: Props) {
   const paths = usePlacePaths()

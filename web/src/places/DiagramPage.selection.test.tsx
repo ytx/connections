@@ -45,7 +45,7 @@ const via = (cable: number, ids: [number, number] = [1, 2]) => [
 const graphWith = (connections: Graph['connections']) =>
   graphOf({ definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()], items, connections })
 
-// 左のパネルの「一覧」のタブを開き、「結線」の 1 行目の「選ぶ」（「選択」のタブに切り替わる）
+// 左のパネルの「一覧」のタブを開き、「結線」の 1 行目の「選ぶ」（詳細に出る）
 async function selectFirstLine(user: ReturnType<typeof renderAt>['user']) {
   await user.click(await screen.findByRole('tab', { name: '一覧' }))
   const row = within(await screen.findByRole('region', { name: '結線' })).getAllByRole('listitem')[0]
@@ -97,7 +97,7 @@ describe('結線図の選択と、途中までの失敗', () => {
     expect(screen.getByText('選択 なし')).toBeInTheDocument()
   })
 
-  test('選んでいた線が、取り直しで無くなる → 選択を消し、フォーカスを「選択」のタブの案内の文へ', async () => {
+  test('選んでいた線が、取り直しで無くなる → 選択を消し、フォーカスを詳細の案内の文（読み上げだけ）へ', async () => {
     let graph = graphWith(via(4))
     stubApi({ 'GET /api/places/1/graph': () => json(graph) })
     const r = renderAt()
@@ -115,7 +115,7 @@ describe('結線図の選択と、途中までの失敗', () => {
     expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
   })
 
-  test('線を選んだまま絞り方を変え、その線が消える → 「選択」は、何も選んでいないときの文に戻る', async () => {
+  test('線を選んだまま絞り方を変え、その線が消える → 詳細は、何も選んでいないとき（空）に戻る', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(graphWith(via(4))) })
     const r = renderAt()
     const panel = await selectFirstLine(r.user)
@@ -125,10 +125,11 @@ describe('結線図の選択と、途中までの失敗', () => {
     await waitFor(() => expect(screen.getByText('選択 なし')).toBeInTheDocument())
     expect(screen.queryByText('線 k4')).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
-    expect(screen.getByText('図の中の箱か線を選んでください')).toBeVisible()
+    expect(screen.getByRole('region', { name: '詳細' })).toHaveTextContent(/^図の中の箱か線を選んでください$/)
+    expect(screen.getByText('図の中の箱か線を選んでください')).toHaveClass('visually-hidden')
   })
 
-  test('薄く描く箱も選べる（「選択」に、その箱の内容が出る）', async () => {
+  test('薄く描く箱も選べる（詳細に、その箱の内容が出る）', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(graphWith(via(4))) })
     // 電源に絞ると、線は無く、PC もモニターも薄い
     const r = renderAt('/places/1/diagrams/1?only=power')

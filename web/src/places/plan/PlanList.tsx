@@ -8,7 +8,7 @@ import type { PlanSelection } from './Plan'
 import type { ElsewhereLink, Plan, PlanLink, PlacedItem } from './planModel'
 
 // 配置図と同じ内容の文字の一覧（図を見られない人、キーボードの人のため。左のパネルの「一覧」のタブ）。
-// onSelect を渡すと、置いてあるものの行に「選ぶ」を出す（図でも選ばれ、「選択」のタブに切り替わる）。
+// onSelect を渡すと、置いてあるものの行に「選ぶ」を出す（図でも選ばれ、「詳細」に出る）。
 // 位置は「左から 120 cm、奥から 80 cm」（部屋の左上が原点。上の辺を「奥」と呼ぶ）
 
 function placedText(p: PlacedItem): string {

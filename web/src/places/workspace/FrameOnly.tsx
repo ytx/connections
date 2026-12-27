@@ -29,6 +29,8 @@ export default function FrameOnly({ graph, current, panel, notice, noticeLabel, 
       noticeLabel={noticeLabel}
       tab={panel.tab}
       onTab={panel.setTab}
+      upper={panel.upper}
+      onUpper={panel.setUpper}
       open={panel.open}
       onOpenChange={panel.setOpen}
       notice={notice}

@@ -175,11 +175,34 @@ export const sidePanel = (page: Page) => page.getByRole('complementary', { name:
 export const panelTabs = (page: Page) => page.getByRole('tablist', { name: 'パネルのタブ' })
 export const panelTab = (page: Page, name: string) => panelTabs(page).getByRole('tab', { name, exact: true })
 
-// 左のパネルのタブを開く（name は「選択」「一覧」「足す」）。たたんであれば、開いてから選ぶ。
+const isNarrow = (page: Page) => (page.viewportSize()?.width ?? 0) < 768
+
+// 詳細（選んだものの内容）。広い画面ではパネルの下の段（名前「詳細」のまとまり）、幅 768 px 未満では「詳細」のタブの中身
+export const detailPane = (page: Page) =>
+  isNarrow(page)
+    ? sidePanel(page).getByRole('tabpanel', { name: '詳細', exact: true })
+    : sidePanel(page).getByRole('region', { name: '詳細', exact: true })
+
+// 選んだものが、詳細に出ている（広い画面：下の段が見えている。幅 768 px 未満：「詳細」のタブに切り替わって開いている）
+export async function expectDetailShown(page: Page) {
+  if (isNarrow(page)) {
+    await expect(panelTab(page, '詳細')).toHaveAttribute('aria-selected', 'true')
+    await expect(panelTab(page, '詳細')).toHaveAttribute('aria-expanded', 'true')
+  }
+  await expect(detailPane(page)).toBeVisible()
+}
+
+// 左のパネルのタブを開く（name は「一覧」「足す」「詳細」）。たたんであれば、開いてから選ぶ。
+// 広い画面の「詳細」はタブではなく、下の段（開いていれば、いつも見えている）なので、パネルを開くだけ。
 // 幅 768 px 未満（下から出す形）では、タブを押すとパネルが開く。開いているタブを押すと閉じるので、そのときは押さない
 export async function openTab(page: Page, name: string) {
   const panel = sidePanel(page)
   const opener = panel.getByRole('button', { name: 'パネルを開く' })
+  if (name === '詳細' && !isNarrow(page)) {
+    if (await opener.isVisible()) await opener.click()
+    await expect(detailPane(page)).toBeVisible()
+    return
+  }
   const tab = panelTab(page, name)
   if ((await opener.isVisible()) && !(await tab.isVisible())) await opener.click()
   const shown = (await tab.getAttribute('aria-selected')) === 'true' && (await tab.getAttribute('aria-expanded')) !== 'false'
@@ -196,7 +219,7 @@ export async function expectSheetClosed(page: Page) {
   await expect(page.locator('aside.side-panel')).toBeHidden()
 }
 
-// 線を引くと、すぐつながる。合う汎用のケーブルがあれば、サーバが自動ではさみ、その線が「選択」に出る。
+// 線を引くと、すぐつながる。合う汎用のケーブルがあれば、サーバが自動ではさみ、その線が「詳細」に出る。
 // 直接の線にしたいときは、続けて、これを呼ぶ（「直接つなぐに変える」。汎用のケーブルで、名前も長さも無いものは、一緒に消える）
 export async function makeDirect(page: Page) {
   const chosen = sidePanel(page).getByRole('region', { name: '選んだもの' })
@@ -231,8 +254,9 @@ export async function pressable(frame: Locator, b: Locator): Promise<boolean> {
 }
 
 // 箱を引いて動かすだけでは、パネルを開かない（幅 768 px 未満）・タブを切り替えない（広い画面。「一覧」のまま）。
-// 「選択」のタブには、選んでいない文（empty）が出たまま。その後、同じ箱（grip）を押すと、「選択」に切り替わって開き、
-// 見出し（heading）が出る。moved は、箱が動いたことを確かめる。結線図（diagram.spec.ts）と配置図（plan.spec.ts）で使う
+// 詳細は空のまま（選び方の案内 empty は、読み上げだけ）。その後、同じ箱（grip）を押すと、詳細に出て（幅 390 では「詳細」に
+// 切り替わって開き）、見出し（heading）が出る。広い画面では、上の段のタブは「一覧」のまま。
+// moved は、箱が動いたことを確かめる。結線図（diagram.spec.ts）と配置図（plan.spec.ts）で使う
 export async function expectDragKeepsPanel(
   page: Page,
   frame: Locator,
@@ -241,9 +265,8 @@ export async function expectDragKeepsPanel(
 ) {
   const panel = sidePanel(page)
   const listTab = panelTab(page, '一覧')
-  const selectionTab = panelTab(page, '選択')
   const chosen = page.getByRole('region', { name: '選んだもの' })
-  const narrow = (page.viewportSize()?.width ?? 0) < 768
+  const narrow = isNarrow(page)
   // 閉じたパネル（幅 390）か、「一覧」のタブ（広い画面）から始める
   const settle = async () => {
     if (narrow) await closeSheet(page)
@@ -256,16 +279,18 @@ export async function expectDragKeepsPanel(
   if (narrow) await expectSheetClosed(page)
   else await expect(listTab).toHaveAttribute('aria-selected', 'true')
   await expect(chosen).toHaveCount(0)
-  // 「選択」のタブを開いて見ると、選んでいない文
-  await openTab(page, '選択')
-  await expect(panel.getByText(o.empty, { exact: true })).toBeVisible()
+  // 詳細を見ると、空（選び方の案内は、読み上げだけ）
+  await openTab(page, '詳細')
+  await expect(detailPane(page).getByText(o.empty, { exact: true })).toHaveClass(/visually-hidden/)
+  await expect(detailPane(page)).toHaveText(o.empty)
   await expect(chosen).toHaveCount(0)
 
-  // 元の形に戻して、同じ箱を押す → 選ばれて、「選択」に切り替わる（幅 390 では開く）
+  // 元の形に戻して、同じ箱を押す → 選ばれて、詳細に出る（幅 390 では「詳細」に切り替わって開く。広い画面では「一覧」のまま）
   await settle()
   await grip.click()
-  await expect(selectionTab).toHaveAttribute('aria-selected', 'true')
-  await expect(chosen.getByRole('heading', { name: o.heading })).toBeVisible()
+  await expectDetailShown(page)
+  if (!narrow) await expect(listTab).toHaveAttribute('aria-selected', 'true')
+  await expect(detailPane(page).getByRole('region', { name: '選んだもの' }).getByRole('heading', { name: o.heading })).toBeVisible()
   if (narrow) await expect(panel.getByRole('button', { name: 'パネルをたたむ' })).toBeVisible()
 }
 

@@ -143,7 +143,7 @@ function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; 
   const paths = usePlacePaths()
   return (
     <>
-      {/* 名前（結線図の「選択」と同じ欄。同じ定義から置いた実物を見分ける） */}
+      {/* 名前（結線図の「詳細」と同じ欄。同じ定義から置いた実物を見分ける） */}
       <ItemForm key={item.id} item={item} definition={def} withName actions={actions} />
       {size === null ? (
         <>
@@ -173,7 +173,7 @@ function ItemBody({ placeId, placed, def, actions, finish }: { placeId: number; 
   )
 }
 
-// 選んだもの（家具か、置いた実物）の操作。左のパネルの「選択」のタブに出す
+// 選んだもの（家具か、置いた実物）の操作。左のパネルの「詳細」に出す
 export default function PlanPanel({ graph, plan, selection, actions, onClose, panelRef, headingRef }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)

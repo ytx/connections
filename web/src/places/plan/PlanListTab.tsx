@@ -5,7 +5,7 @@ import type { Plan } from './planModel'
 
 type Props = {
   plan: Plan
-  // 行の「選ぶ」（PlanEditor が「選択」のタブへ切り替える）
+  // 行の「選ぶ」（PlanEditor が「詳細」に出す）
   onSelect: (selection: PlanSelection) => void
 }
 

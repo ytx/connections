@@ -101,7 +101,7 @@ describe('PlanPage', () => {
     await waitFor(() => expect(r.path()).toBe('/places/1/plan/4'))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(calls.find((c) => c.key === 'POST /api/places/1/rooms')?.body).toEqual({ name: '書斎', width_cm: 400, depth_cm: 300 })
-    expect(await screen.findByRole('heading', { name: '書斎　400 × 300 cm' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '部屋を選ぶ：書斎' })).toBeInTheDocument()
   })
   test('入口から最初の部屋へ移るとき、場所のモーダル（?m=places）は運ぶが、管理のモーダル（?m=manage）は運ばない（作った後に閉じる移動と競って、開き直さない）', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(twoRooms()), 'GET /api/places': () => json({ places: [] }) })
@@ -117,14 +117,16 @@ describe('PlanPage', () => {
     stubApi({ 'GET /api/places/1/graph': () => json(twoRooms()) })
     const r = renderAt('/places/1/plan')
     await waitFor(() => expect(r.path()).toBe('/places/1/plan/4'))
-    expect(await screen.findByRole('heading', { name: '書斎　400 × 300 cm' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '部屋を選ぶ：書斎' })).toBeInTheDocument()
   })
 
-  test('部屋が 2 つ → 帯の「配置図」の選びに 2 つ、いまの部屋が選ばれている。「選択」には部屋の名前と大きさ。選ぶと移る', async () => {
+  test('部屋が 2 つ → 帯の「配置図」の選びに 2 つ、いまの部屋が選ばれている。詳細には部屋の名前と大きさを出さない。選ぶと移る', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(twoRooms()) })
     const r = renderAt('/places/1/plan/5')
-    expect(await screen.findByRole('heading', { name: '居間　500 × 350 cm' })).toBeInTheDocument()
-    expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('button', { name: '部屋を選ぶ：居間' })).toBeInTheDocument()
+    expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
+    // 部屋の名前と大きさは、詳細には出さない（管理のモーダルで見る）
+    expect(within(sidePanel()).queryByText(/500 × 350/)).not.toBeInTheDocument()
     expect(roomButton()).toHaveTextContent('居間')
     expect((await roomLinks(r)).map((l) => l.textContent)).toEqual(['書斎', '居間'])
     await r.user.keyboard('{Escape}')
@@ -137,7 +139,7 @@ describe('PlanPage', () => {
     expect(roomButton()).toHaveTextContent('書斎')
   })
 
-  test('名前と大きさを変える（管理のモーダル）→ 送って、「選択」の見出しと帯のメニューが変わる。フォーカスは鉛筆へ戻る', async () => {
+  test('名前と大きさを変える（管理のモーダル）→ 送って、モーダルの行と帯のメニューが変わる。フォーカスは鉛筆へ戻る', async () => {
     const saved = roomOf({ id: 4, name: '仕事部屋', width_cm: 450, depth_cm: 300 })
     let done = false
     const calls = stubApi({
@@ -160,9 +162,11 @@ describe('PlanPage', () => {
     await r.user.click(within(row).getByRole('button', { name: '保存する' }))
     expect(await within(d).findByRole('button', { name: '仕事部屋の名前と大きさを変える' })).toHaveFocus()
     expect(calls.find((c) => c.key === 'PUT /api/rooms/4')?.body).toEqual({ name: '仕事部屋', width_cm: 450, depth_cm: 300 })
+    // 大きさは、モーダルの行で見る（詳細には出さない）
+    await waitFor(() => expect(within(d).getAllByRole('listitem')[0]).toHaveTextContent('450 × 300 cm'))
     await r.user.click(within(d).getByRole('button', { name: '閉じる' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(await screen.findByRole('heading', { name: '仕事部屋　450 × 300 cm' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '部屋を選ぶ：仕事部屋' })).toBeInTheDocument()
     expect(roomButton()).toHaveTextContent('仕事部屋')
   })
   test('部屋を縮めて、中のものがはみ出す（422）→ 欄に文。欄は開いたまま', async () => {
@@ -201,7 +205,7 @@ describe('PlanPage', () => {
     await r.user.click(within(add).getByRole('button', { name: '部屋を作る' }))
     await waitFor(() => expect(r.path()).toBe('/places/1/plan/6'))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(await screen.findByRole('heading', { name: '寝室　300 × 300 cm' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '部屋を選ぶ：寝室' })).toBeInTheDocument()
     expect(await roomLinks(r)).toHaveLength(2)
   })
   test('消す（管理のモーダル。確かめの文つき）→ 残った部屋へ移る。家具は消え、置いてあった実物は「置いていない」に戻る', async () => {
@@ -232,7 +236,7 @@ describe('PlanPage', () => {
     expect(calls.map((c) => c.key)).toContain('DELETE /api/rooms/4')
     await r.user.click(within(manageDialog()).getByRole('button', { name: '閉じる' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    expect(await screen.findByRole('heading', { name: '居間　400 × 300 cm' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '部屋を選ぶ：居間' })).toBeInTheDocument()
     const cached = r.client.getQueryData<Graph>(['places', 1, 'graph'])
     expect(cached?.rooms.map((x) => x.id)).toEqual([5])
     expect(cached?.furniture.map((x) => x.id)).toEqual([9])
@@ -339,7 +343,7 @@ describe('PlanPage', () => {
     const r = renderAt('/places/1/plan/4')
     const alert = await screen.findByRole('alert')
     await r.user.click(within(alert).getByRole('button', { name: 'やり直す' }))
-    expect(await screen.findByRole('heading', { name: '書斎　400 × 300 cm' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '部屋を選ぶ：書斎' })).toBeInTheDocument()
   })
 
   describe('種類で絞る（?only=）', () => {

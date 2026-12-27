@@ -52,18 +52,18 @@ function noticeClass(notices: Notice[]): string {
 
 const keyOf = (s: Selection) => (s.type === 'item' ? `i${s.itemId}` : s.key)
 
-// 1 枚の結線図を編集する。図の画面の骨組み（Workspace）に載せる。図は画面いっぱい、操作は左のパネルのタブ：
-// 「選択」（選んだものの操作、相手の印）、「一覧」（文字の一覧）、
-// 「足す」（この図に無い実物を載せる、定義から実物を作る）、「管理」（図を作る、名前を変える、消す）。
+// 1 枚の結線図を編集する。図の画面の骨組み（Workspace）に載せる。図は画面いっぱい、操作は左のパネル：
+// 「一覧」（文字の一覧）、「足す」（この図に無い実物を載せる、定義から実物を作る）、
+// 「詳細」（選んだものの操作、相手の印。広い幅では下の段、狭い幅ではタブ）。図を作る・名前を変える・消すは、管理のモーダル。
 // 選んでいるものは、ここで持つ（タブを替えても残る）。図を切り替えると、ページが作り直す。
 // フォームの書きかけは、タブの中身を隠したまま残す形で持つ（SidePanel の Activity）。
 // 端子から端子へ引くと、すぐ自動でつなぎ（合う汎用のケーブルがあれば、サーバがはさむ）、取り直した後に、つないだ線を選ぶ。
-// ただし「選択」に書きかけ（保存していない名前や長さ）があるときは、選択を変えない（書きかけを消さない。知らせだけ出す）
+// ただし「詳細」に書きかけ（保存していない名前や長さ）があるときは、選択を変えない（書きかけを消さない。知らせだけ出す）
 export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMove, refresh, recheck, panel, notice }: Props) {
   const actions = useDiagramActions(graph.place.id, diagram.id, graph, refresh, recheck, only)
   const { reveal } = panel
   const off = useMemo(() => offDiagram(graph, diagram.id), [graph, diagram.id])
-  // 「選択」の実物のフォームに、書きかけがあるか（ItemForm が、入力のたびに書く。選んでいるものが変わったら、無いに戻す）
+  // 「詳細」の実物のフォームに、書きかけがあるか（ItemForm が、入力のたびに書く。選んでいるものが変わったら、無いに戻す）
   const draft = useRef(false)
   const onDraft = useCallback((dirty: boolean) => {
     draft.current = dirty
@@ -72,7 +72,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
 
   // 見せたい箱（図が、見えていなければ、倍率を変えずに見える位置へ動かす）
   const [show, showBoxes] = useShowRequest<number>()
-  // 選んだものを、「選択」のタブに出し（たたんであれば開く）、図の中で見えるようにする。
+  // 選んだものを、「詳細」に出し（たたんであれば開く）、図の中で見えるようにする。
   // 線は、両端の箱（ケーブルの箱は描かない）。相手の印は、印のある箱
   const showSelection = (s: Selection) => {
     reveal('selection')
@@ -84,7 +84,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
     const line = lines.find((l) => l.key === s.key)
     showBoxes(line ? [line.from.item_id, line.to.item_id] : [])
   }
-  // 図で何かを選んだら（押した、キーボードで選んだ）、「選択」のタブへ。選択を外しても、タブは変えない。
+  // 図で何かを選んだら（押した、キーボードで選んだ）、「詳細」へ。選択を外しても、タブは変えない。
   // 箱を引いて動かすだけでは、選ばれない（Diagram の selectNodesOnDrag）ので、開かない
   const selected = useSelection<Selection>({ exists: (s) => exists(s, boxes, lines, stubs), keyOf, show: showSelection })
   const { current, setSelection } = selected
@@ -126,28 +126,6 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
 
   const tabs: PanelTab[] = [
     {
-      id: 'selection',
-      label: '選択',
-      content: (
-        <DiagramSelectionTab
-          graph={graph}
-          boxes={boxes}
-          lines={lines}
-          stubs={stubs}
-          diagrams={graph.diagrams}
-          position={position}
-          selection={current}
-          actions={actions}
-          onClose={selected.close}
-          onDraft={onDraft}
-          headingRef={selected.headingRef}
-          paneRef={selected.paneRef}
-          emptyRef={selected.emptyRef}
-          paneFocusedRef={selected.paneFocusedRef}
-        />
-      ),
-    },
-    {
       id: 'list',
       label: '一覧',
       content: (
@@ -167,6 +145,28 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
       label: '足す',
       content: <DiagramAddTab graph={graph} off={off} actions={actions} position={position} positions={positions} />,
     },
+    {
+      id: 'selection',
+      label: '詳細',
+      content: (
+        <DiagramSelectionTab
+          graph={graph}
+          boxes={boxes}
+          lines={lines}
+          stubs={stubs}
+          diagrams={graph.diagrams}
+          position={position}
+          selection={current}
+          actions={actions}
+          onClose={selected.close}
+          onDraft={onDraft}
+          headingRef={selected.headingRef}
+          paneRef={selected.paneRef}
+          emptyRef={selected.emptyRef}
+          paneFocusedRef={selected.paneFocusedRef}
+        />
+      ),
+    },
   ]
 
   return (
@@ -180,9 +180,15 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
       noticeLabel="結線図の知らせ"
       tab={panel.tab}
       onTab={(next) => {
-        // 利用者が別のタブを開いたら、つないだ線を選ぶのをやめる（「選択」へ引き戻さない）
+        // 利用者が別のタブを開いたら、つないだ線を選ぶのをやめる（狭い幅で「詳細」へ引き戻さない。
+        // 広い幅の上の段のタブでも、同じにする：つないだ後に別の操作を始めたら、選択を勝手に替えない）
         clearJoined()
         panel.setTab(next)
+      }}
+      upper={panel.upper}
+      onUpper={(next) => {
+        clearJoined()
+        panel.setUpper(next)
       }}
       open={panel.open}
       onOpenChange={panel.setOpen}

@@ -28,15 +28,16 @@ type Props = {
   paneFocusedRef: RefObject<boolean>
 }
 
-// 結線図の、左のパネルの「選択」のタブ。
+// 結線図の、左のパネルの「詳細」（広い幅では下の段、狭い幅ではタブ）。
 // 選んだものが相手の印なら、相手の名前と「この図に載せる」（OnOtherDiagram の StubPanel）。
-// 箱や線なら、その操作（SelectionPanel）。どちらでもなければ、選び方の案内
+// 箱や線なら、その操作（SelectionPanel）。何も選んでいなければ、空（設計書 5.14）。
+// 選び方の案内は、読み上げだけに残す（「選ぶのをやめる」の後に、フォーカスを置く先）
 export default function DiagramSelectionTab(props: Props) {
   const { graph, boxes, lines, stubs, selection, actions, headingRef, paneRef, emptyRef, paneFocusedRef } = props
   const stub = selection?.type === 'stub' ? stubs.find((s) => s.key === selection.key) : undefined
   if (!selection) {
     return (
-      <p ref={emptyRef} tabIndex={-1} className="panel-empty">
+      <p ref={emptyRef} tabIndex={-1} className="panel-empty visually-hidden">
         図の中の箱か線を選んでください
       </p>
     )

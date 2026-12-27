@@ -17,6 +17,8 @@ describe('Workspace', () => {
         tabs={[{ id: 'list', label: '一覧', content: <p>一覧の中身</p> }]}
         tab="list"
         onTab={onTab}
+        upper="list"
+        onUpper={vi.fn()}
         open
         onOpenChange={vi.fn()}
         notice={<p role="alert">位置を保存できませんでした</p>}
@@ -52,6 +54,8 @@ describe('Workspace', () => {
           tabs={[{ id: 'list', label: '一覧', content: <p>一覧の中身</p> }]}
           tab="list"
           onTab={vi.fn()}
+          upper="list"
+          onUpper={vi.fn()}
           open
           onOpenChange={vi.fn()}
         >

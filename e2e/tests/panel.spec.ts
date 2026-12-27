@@ -135,7 +135,7 @@ test('広い画面：図の枠は、帯とパネルを除いた残りの全部�
   await fills(plan(page), 360)
 })
 
-test('広い画面：キーボードだけで、タブを移り、「一覧」から実物と線を選び（「選択」の見出しへ移る）、「選択」で線を外す', async ({ page, signIn }, testInfo) => {
+test('広い画面：キーボードだけで、タブを移り、「一覧」から実物と線を選び（下の段の詳細の見出しへ移る）、詳細で線を外す', async ({ page, signIn }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'キーボードの操作は幅によらない')
   await signIn(page)
   const [pcDef, monitorDef, cableDef] = await Promise.all([PC, MONITOR, HDMI_CABLE].map((d) => createDefinition(page, d)))
@@ -154,34 +154,36 @@ test('広い画面：キーボードだけで、タブを移り、「一覧」�
   const tab = (name: string) => panel.getByRole('tab', { name, exact: true })
   const listRegion = (name: string) => panel.getByRole('region', { name, exact: true })
 
-  // ページの先頭から Tab で「選択」のタブへ入り、→ で「一覧」へ（フォーカスとタブが移る）
-  await expect(tab('選択')).not.toBeFocused()
-  await tabUntil(page, tab('選択'))
+  // 上の段のタブは「一覧」「足す」の 2 つ（「詳細」はタブではなく、下の段）
+  await expect(panel.getByRole('tab')).toHaveText(['一覧', '足す'])
+  // ページの先頭から Tab で「一覧」のタブ（はじめのタブ）へ入り、→ で「足す」へ、← で「一覧」へ戻る（フォーカスとタブが移る）
+  await expect(tab('一覧')).not.toBeFocused()
+  await tabUntil(page, tab('一覧'))
   await page.keyboard.press('ArrowRight')
+  await expect(tab('足す')).toBeFocused()
+  await expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('ArrowLeft')
   await expect(tab('一覧')).toBeFocused()
   await expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
   await expect(panel.getByRole('heading', { name: '実物と結線' })).toBeVisible()
 
-  // 「実物」の PC の「選ぶ」へ Tab で進み、Enter → 「選択」に切り替わり、見出しにフォーカス
+  // 「実物」の PC の「選ぶ」へ Tab で進み、Enter → 下の段（詳細）に出て、見出しにフォーカス。上の段は「一覧」のまま
   // 行の「選ぶ」はアイコンだけ。名前は「（題名）を選ぶ」。種類は印（読み上げの名前「機器」）
   const pcRow = listRegion('実物').getByRole('listitem').filter({ has: page.getByRole('img', { name: '機器', exact: true }) }).filter({ hasText: /^\s*PC\s*$/ })
   await tabUntil(page, pcRow.getByRole('button', { name: 'PCを選ぶ', exact: true }))
   await page.keyboard.press('Enter')
-  await expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
-  await expect(chosen(page).getByRole('heading', { name: '機器 PC' })).toBeFocused()
+  await expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
+  await expect(panel.getByRole('region', { name: '詳細', exact: true }).getByRole('heading', { name: '機器 PC' })).toBeFocused()
   await expect(box(page, '機器: PC')).toHaveClass(/selected/)
 
-  // Shift+Tab でタブへ戻り、→ で「一覧」へ。線の行の「選ぶ」で、線を選ぶ（見出しにフォーカス）
-  await tabUntil(page, tab('選択'), { back: true })
-  await page.keyboard.press('ArrowRight')
-  await expect(tab('一覧')).toBeFocused()
+  // Shift+Tab で上の段の一覧へ戻り、線の行の「選ぶ」で、線を選ぶ（見出しにフォーカス）
   const lineRow = listRegion('結線').getByRole('listitem').first()
-  await tabUntil(page, lineRow.getByRole('button', { name: /の結線を選ぶ$/ }))
+  await tabUntil(page, lineRow.getByRole('button', { name: /の結線を選ぶ$/ }), { back: true })
   await page.keyboard.press('Enter')
-  await expect(tab('選択')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
   await expect(chosen(page).getByRole('heading', { name: 'ケーブル HDMI ケーブル（2 m）' })).toBeFocused()
 
-  // 「選択」の「外す（ケーブルは残す）」へ Tab で進み、Enter → 線が消える
+  // 詳細の「外す（ケーブルは残す）」へ Tab で進み、Enter → 線が消える
   await tabUntil(page, chosen(page).getByRole('button', { name: '外す（ケーブルは残す）' }))
   await page.keyboard.press('Enter')
   await expect(lines(page)).toHaveCount(0)
@@ -189,7 +191,7 @@ test('広い画面：キーボードだけで、タブを移り、「一覧」�
   await expect.poll(async () => (await getGraph(page, placeId)).connections.length).toBe(0)
 })
 
-test('狭い画面：パネルは、下の帯の上に、下から出る。閉じているとき、図は上の帯と下の帯の間の全部。箱をタップすると開いて「選択」。開いたまま、縮んだ枠の中の箱をタップできる。開いているタブをもう一度押すと閉じる', async ({ page, signIn }, testInfo) => {
+test('狭い画面：パネルは、下の帯の上に、下から出る。閉じているとき、図は上の帯と下の帯の間の全部。箱をタップすると開いて「詳細」。開いたまま、縮んだ枠の中の箱をタップできる。開いているタブをもう一度押すと閉じる', async ({ page, signIn }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', '下から引き出す形だけ')
   await signIn(page)
   const [pcDef, monitorDef, tapDef] = await Promise.all([PC, MONITOR, TAP].map((d) => createDefinition(page, d)))
@@ -208,7 +210,9 @@ test('狭い画面：パネルは、下の帯の上に、下から出る。閉�
   // 閉じている：中身は見えない。下の帯（高さ 56 px）は画面の下の端に。タブは下の帯の中（パネルの中には無い）。
   // 図の枠は、上の帯の下から、下の帯の上まで、画面の幅いっぱい
   await expectSheetClosed(page)
-  await expect(panelTab(page, '選択')).toBeVisible()
+  // タブは「一覧」「足す」「詳細」の 3 つ。はじめは「一覧」（閉じた形）
+  await expect(panelTabs(page).getByRole('tab')).toHaveText(['一覧', '足す', '詳細'])
+  await expect(panelTab(page, '一覧')).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('aside [role=tab]')).toHaveCount(0)
   const bb = await rect(bottomBar(page))
   near(bb.height, 56, '下の帯の高さ')
@@ -221,14 +225,14 @@ test('狭い画面：パネルは、下の帯の上に、下から出る。閉�
   near(closed.y + closed.height, bb.y, '枠の下の端は、下の帯の上の端')
   expect(await noPageScroll(page)).toBe(true)
 
-  // 箱をタップ → パネルが開き（上の帯と下の帯の間の 5 割）、「選択」。枠はパネルの上に縮み、選んだ箱は枠の中で押せる
+  // 箱をタップ → パネルが開き（上の帯と下の帯の間の 5 割）、「詳細」。枠はパネルの上に縮み、選んだ箱は枠の中で押せる
   const monitor = box(page, '機器: モニター')
   await centerIn(diagram(page), monitor.getByText('モニター', { exact: true }))
   await monitor.getByText('モニター', { exact: true }).tap()
   await expect(chosen(page).getByRole('heading', { name: '機器 モニター' })).toBeVisible()
   await expect(closer(page)).toBeVisible()
-  await expect(panelTab(page, '選択')).toHaveAttribute('aria-selected', 'true')
-  await expect(panelTab(page, '選択')).toHaveAttribute('aria-expanded', 'true')
+  await expect(panelTab(page, '詳細')).toHaveAttribute('aria-selected', 'true')
+  await expect(panelTab(page, '詳細')).toHaveAttribute('aria-expanded', 'true')
   const between = bb.y - (b.y + b.height)
   await expect.poll(async () => (await rect(sidePanel(page))).height).toBeGreaterThan(between * 0.5 - 2)
   const opened = await rect(sidePanel(page))
@@ -249,7 +253,7 @@ test('狭い画面：パネルは、下の帯の上に、下から出る。閉�
   const attribution = diagram(page).locator('.react-flow__attribution')
   expect(await pressable(diagram(page), attribution)).toBe(true)
 
-  // 開いたまま、縮んだ枠の中のもう 1 つの箱（PC）をタップ → 「選択」が PC に替わる。パネルは開いたまま
+  // 開いたまま、縮んだ枠の中のもう 1 つの箱（PC）をタップ → 「詳細」が PC に替わる。パネルは開いたまま
   const pcTitle = box(page, '機器: PC').getByText('PC', { exact: true })
   await centerIn(diagram(page), pcTitle)
   await pcTitle.tap()
@@ -257,15 +261,15 @@ test('狭い画面：パネルは、下の帯の上に、下から出る。閉�
   await expect(closer(page)).toBeVisible()
   expect(await noPageScroll(page)).toBe(true)
 
-  // 開いているタブ（「選択」）をもう一度押す → 閉じて、図が広がる（選んだタブは保つ）
-  await panelTab(page, '選択').tap()
+  // 開いているタブ（「詳細」）をもう一度押す → 閉じて、図が広がる（選んだタブは保つ）
+  await panelTab(page, '詳細').tap()
   await expectSheetClosed(page)
-  await expect(panelTab(page, '選択')).toHaveAttribute('aria-selected', 'true')
+  await expect(panelTab(page, '詳細')).toHaveAttribute('aria-selected', 'true')
   await expect.poll(async () => (await rect(diagram(page))).height).toBeGreaterThan(shrunk.height + 100)
   near((await rect(diagram(page))).y + (await rect(diagram(page))).height, bb.y, '広がった枠の下の端は、下の帯の上の端')
 })
 
-test('幅 360：下の帯の 5 つ（結線図、配置図、選択、一覧、足す）が 1 行に収まり、どれも 44 px 以上。文字は切れない', async ({ page, signIn }, testInfo) => {
+test('幅 360：下の帯の 5 つ（結線図、配置図、一覧、足す、詳細）が 1 行に収まり、どれも 44 px 以上。文字は切れない', async ({ page, signIn }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', '下の帯だけ')
   await page.setViewportSize({ width: 360, height: 740 })
   await signIn(page)
@@ -275,7 +279,7 @@ test('幅 360：下の帯の 5 つ（結線図、配置図、選択、一覧、�
   await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
   await page.goto(`/places/${placeId}/diagrams/${whole}`)
   await waitFitted(diagram(page))
-  const items = [viewLink(page, '結線図'), viewLink(page, '配置図'), ...['選択', '一覧', '足す'].map((n) => panelTab(page, n))]
+  const items = [viewLink(page, '結線図'), viewLink(page, '配置図'), ...['一覧', '足す', '詳細'].map((n) => panelTab(page, n))]
   // 「管理」のタブは無い（帯のメニューから、モーダルで開く）
   await expect(panelTab(page, '管理')).toHaveCount(0)
   const bb = await rect(bottomBar(page))
@@ -301,7 +305,7 @@ test('幅 360：下の帯の 5 つ（結線図、配置図、選択、一覧、�
   expect(await noPageScroll(page)).toBe(true)
 })
 
-test('幅を 390 → 1280 → 390 と変えても、開いていたタブと、パネルの書きかけが保たれる', async ({ page, signIn }, testInfo) => {
+test('幅を 390 → 1280 → 390 と変えても、それぞれの幅のタブと、パネルの書きかけが保たれる', async ({ page, signIn }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', '狭い幅から始める')
   await signIn(page)
   const pcDef = await createDefinition(page, PC)
@@ -313,11 +317,17 @@ test('幅を 390 → 1280 → 390 と変えても、開いていたタブと、�
   const filter = (await openDefinitions(page)).getByRole('searchbox', { name: '定義を語で絞る' })
   await filter.fill('書きかけ')
 
-  // 広い幅：タブはパネルの上。下の帯は無い。「足す」が選ばれ、書きかけが残る
+  // 広い幅：タブはパネルの上。下の帯は無い。上の段のタブは、広い幅のタブ（はじめの「一覧」）を保つ。
+  // 「足す」の中身は、隠したまま残り、開くと書きかけが残っている
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect(bottomBar(page)).toHaveCount(0)
-  await expect(sidePanel(page).getByRole('tab', { name: '足す', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(sidePanel(page).getByRole('tab', { name: '一覧', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(filter).toBeHidden()
+  await sidePanel(page).getByRole('tab', { name: '足す', exact: true }).click()
+  await expect(filter).toBeVisible()
   await expect(filter).toHaveValue('書きかけ')
+  // 上の段を「一覧」に戻してから、狭い幅へ（狭い幅のタブは「足す」のまま）
+  await sidePanel(page).getByRole('tab', { name: '一覧', exact: true }).click()
 
   // 狭い幅へ戻す：下の帯の「足す」が開いたまま。書きかけも残る
   await page.setViewportSize({ width: 390, height: 844 })
@@ -326,6 +336,9 @@ test('幅を 390 → 1280 → 390 と変えても、開いていたタブと、�
   await expect(panelTab(page, '足す')).toHaveAttribute('aria-expanded', 'true')
   await expect(sidePanel(page).getByRole('tabpanel', { name: '足す', exact: true })).toBeVisible()
   await expect(filter).toHaveValue('書きかけ')
+  // もう一度広い幅へ：上の段は「一覧」のまま
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(sidePanel(page).getByRole('tab', { name: '一覧', exact: true })).toHaveAttribute('aria-selected', 'true')
 })
 
 // PC・モニター・電源タップ（PC の電源 → タップ、PC の HDMI 出力 → モニター）。3 台とも書斎に置く。部屋は書斎と居間。
@@ -503,7 +516,7 @@ async function coveredByDialog(page: Page, under: Locator): Promise<boolean> {
   )
 }
 
-test('幅 390：線を引くと、つないだ線が「選択」に出る（下の帯の「選択」が開く）。定義のフォームを開いて保存する（モーダルは画面いっぱいで、下の帯の上）。場所を切り替える', async ({ page, signIn }, testInfo) => {
+test('幅 390：線を引くと、つないだ線が「詳細」に出る（下の帯の「詳細」が開く）。定義のフォームを開いて保存する（モーダルは画面いっぱいで、下の帯の上）。場所を切り替える', async ({ page, signIn }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', '下の帯だけ')
   await signIn(page)
   const [pcDef, monitorDef] = await Promise.all([PC, MONITOR].map((d) => createDefinition(page, d)))
@@ -517,12 +530,12 @@ test('幅 390：線を引くと、つないだ線が「選択」に出る（下�
   await waitFitted(diagram(page))
   await expectSheetClosed(page)
 
-  // 端子を順にタップして線を引く → つないだ線が「選択」に出る。下の帯の「選択」が開いた印
+  // 端子を順にタップして線を引く → つないだ線が「詳細」に出る。下の帯の「詳細」が開いた印
   await freePort(box(page, '機器: PC'), 'HDMI 出力').tap()
   await freePort(box(page, '機器: モニター'), 'HDMI 入力').tap()
   await expect(chosen(page).getByRole('heading', { name: /^ケーブル / })).toBeVisible()
-  await expect(panelTab(page, '選択')).toHaveAttribute('aria-selected', 'true')
-  await expect(panelTab(page, '選択')).toHaveAttribute('aria-expanded', 'true')
+  await expect(panelTab(page, '詳細')).toHaveAttribute('aria-selected', 'true')
+  await expect(panelTab(page, '詳細')).toHaveAttribute('aria-expanded', 'true')
 
   // 「足す」→「新しく登録する」→ フォームのモーダル。画面いっぱいで、下の帯はモーダルの後ろ（押しても、モーダルに当たる）
   const section = await openDefinitions(page)

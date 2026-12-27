@@ -26,7 +26,7 @@ type Props = {
   headingRef?: Ref<HTMLHeadingElement>
 }
 
-// 選んだもの（箱、ケーブルの線、直接の線）の操作。左のパネルの「選択」のタブの中に出す。
+// 選んだもの（箱、ケーブルの線、直接の線）の操作。左のパネルの「詳細」の中に出す。
 // 箱は「この図から外す」（実物は残る）と「実物を消す」（すべての図から消える）を、別のボタンにする
 export default function SelectionPanel({ graph, boxes, lines, selection, actions, onClose, onDraft, panelRef, headingRef }: Props) {
   const id = useId()

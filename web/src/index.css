@@ -1670,7 +1670,7 @@ input[type='checkbox'] {
 }
 
 /* 線の相手がこの図に無い端子の印（OnOtherDiagram の StubMark）。端子の横、箱の外に、短い破線と相手の名前。
-   押すと、印を選ぶ（「選択」に相手の名前と「この図に載せる」）。名前は破線の枠で、ふつうの箱と見分ける */
+   押すと、印を選ぶ（「詳細」に相手の名前と「この図に載せる」）。名前は破線の枠で、ふつうの箱と見分ける */
 .item-stub {
   position: absolute;
   top: 50%;
@@ -2270,6 +2270,25 @@ input[type='checkbox'] {
   flex: none;
 }
 
+/* 上の段（「一覧」「足す」の中身）と、下の段（詳細）。広い幅では縦に並べ、高さは半々。それぞれの中で巻く。
+   狭い幅では、見せている 1 つだけが、パネルの高さいっぱい（もう 1 つは hidden） */
+.side-panel-upper,
+.side-panel-detail {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.side-panel-upper[hidden],
+.side-panel-detail[hidden] {
+  display: none;
+}
+
+.side-panel:not(.side-panel-sheet) > .side-panel-detail {
+  border-top: 1px solid var(--line);
+}
+
 .side-panel-content {
   flex: 1;
   min-height: 0;
@@ -2477,7 +2496,7 @@ input[type='checkbox'] {
   border-color: transparent;
 }
 
-/* 下の帯（幅 768 px 未満。BottomBar）。左に「結線図」「配置図」、区切り、パネルの 4 つのタブ。
+/* 下の帯（幅 768 px 未満。BottomBar）。左に「結線図」「配置図」、区切り、パネルの 3 つのタブ（「一覧」「足す」「詳細」）。
    どれも、アイコンと、その下の小さな文字。高さ 56 px に、端末の下の余白を足す */
 .bottom-bar {
   order: 1;
@@ -2568,7 +2587,7 @@ input[type='checkbox'] {
   border-top-color: var(--accent);
 }
 
-/* 結線図の「選択」の「この図から外す」「直接つなぐに変える」（何が消え、何が残るかを、ボタンのそばに書く） */
+/* 結線図の「詳細」の「この図から外す」「直接つなぐに変える」（何が消え、何が残るかを、ボタンのそばに書く） */
 .take-off,
 .bypass {
   margin-top: 0.75rem;

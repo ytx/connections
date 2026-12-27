@@ -37,7 +37,7 @@ export type DiagramActions = {
   // at は、ケーブルが入ったときに、その実物を開いている図に載せる位置。失敗の文は、ページの知らせの場所（message）に出す
   connect: (ends: { a: End; b: End }, at: { x: number; y: number }) => Promise<Outcome>
   // つないだばかりの結線の id（ケーブルが入れば 2 つ）。図が、取り直した後に、その線を選び終えたら clearJoined() で消す。
-  // 選ばなかった（「選択」に書きかけがある）ときは clearJoined(true)：そのことを知らせに足す
+  // 選ばなかった（「詳細」に書きかけがある）ときは clearJoined(true)：そのことを知らせに足す
   joined: number[] | null
   clearJoined: (kept?: boolean) => void
   updateItem: (itemId: number, input: ItemUpdate) => Promise<Outcome>
@@ -59,8 +59,8 @@ const MAX_DEFINITIONS = 500
 // 画面からは、どちらの上限かが確実には分からない（取り違えると、要らない定義を消しに行かせてしまう）ので、両方に当てはまる文にする
 export const TOO_MANY_JOIN_TEXT = `実物（1 つの場所に ${MAX_ITEMS} 個まで）か、定義（${MAX_DEFINITIONS} 個まで）が上限です。どちらかを減らしてから、もう一度つないでください`
 
-// 「選択」に書きかけがあるので、つないだ線を選ばなかった
-export const JOINED_KEPT_TEXT = 'つなぎました。「選択」の書きかけを残すため、つないだ線は選んでいません'
+// 「詳細」に書きかけがあるので、つないだ線を選ばなかった
+export const JOINED_KEPT_TEXT = 'つなぎました。「詳細」の書きかけを残すため、つないだ線は選んでいません'
 
 // 種類で絞っている間に、その仲間でない端子どうしをつないだ（つないだ線が、いまの図に出ない）
 export const hiddenByFilterText = (only: Family) => `つなぎました。いまの絞り込み（${familyLabel(only)}）では表示されません`

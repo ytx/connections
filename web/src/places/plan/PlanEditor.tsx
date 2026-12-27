@@ -28,10 +28,11 @@ type Props = {
   notice?: ReactNode
 }
 
-// 1 つの部屋の配置図を編集する。図の画面の骨組み（Workspace）に載せる。図は画面いっぱい、操作は左のパネルのタブ：
-// 「選択」（選んだ家具・実物の操作。何も選んでいなければ部屋の名前と大きさ）、「一覧」（文字の一覧）、
-// 「足す」（家具を足す、置けるもの）、「管理」（部屋を変える・消す・足す）。
-// 選んでいるものは、ここで持つ（タブを替えても残る）。選ぶと「選択」に切り替わり、選んだ箱を図の枠の中に見せる
+// 1 つの部屋の配置図を編集する。図の画面の骨組み（Workspace）に載せる。図は画面いっぱい、操作は左のパネル：
+// 「一覧」（文字の一覧）、「足す」（家具を足す、置けるもの）、
+// 「詳細」（選んだ家具・実物の操作。何も選んでいなければ空。広い幅では下の段、狭い幅ではタブ）。
+// 部屋を変える・消す・足すは、管理のモーダル。
+// 選んでいるものは、ここで持つ（タブを替えても残る）。選ぶと「詳細」に出し、選んだ箱を図の枠の中に見せる
 // （結線図と同じ部品。workspace/useSelection、useShowNodes）。
 // 部屋が別の画面で消されていたときは、どの操作でも、usePlanActions の recheck が、理由の文を持って入口へ移る
 export default function PlanEditor({ graph, plan, panel, notice }: Props) {
@@ -47,14 +48,14 @@ export default function PlanEditor({ graph, plan, panel, notice }: Props) {
 
   const { reveal } = panel
   const [show, showNodes] = useShowRequest<PlanSelection>()
-  // 選んだものを、「選択」のタブに出し（たたんであれば開く）、図の中で見えるようにする
+  // 選んだものを、「詳細」に出し（たたんであれば開く）、図の中で見えるようにする
   const showSelection = (s: PlanSelection) => {
     reveal('selection')
     showNodes([s])
   }
   const selected = useSelection<PlanSelection>({ exists: (s) => exists(s, plan), keyOf, show: showSelection })
 
-  // 足した家具・置いた実物が図に現れたら、それを選ぶ（「選択」に切り替わり、見出しへフォーカス。図の枠の中に見せる）
+  // 足した家具・置いた実物が図に現れたら、それを選ぶ（「詳細」に出し、見出しへフォーカス。図の枠の中に見せる）
   const choose = useRef(selected.choose)
   useEffect(() => {
     choose.current = selected.choose
@@ -67,9 +68,11 @@ export default function PlanEditor({ graph, plan, panel, notice }: Props) {
   }, [placed, plan, clearPlaced])
 
   const tabs: PanelTab[] = [
+    { id: 'list', label: '一覧', content: <PlanListTab plan={plan} onSelect={selected.choose} /> },
+    { id: 'add', label: '足す', content: <PlanAddTab placeId={placeId} plan={plan} candidates={plan.unplaced} actions={actions} /> },
     {
       id: 'selection',
-      label: '選択',
+      label: '詳細',
       content: (
         <PlanSelectionTab
           graph={graph}
@@ -84,8 +87,6 @@ export default function PlanEditor({ graph, plan, panel, notice }: Props) {
         />
       ),
     },
-    { id: 'list', label: '一覧', content: <PlanListTab plan={plan} onSelect={selected.choose} /> },
-    { id: 'add', label: '足す', content: <PlanAddTab placeId={placeId} plan={plan} candidates={plan.unplaced} actions={actions} /> },
   ]
 
   return (
@@ -99,6 +100,8 @@ export default function PlanEditor({ graph, plan, panel, notice }: Props) {
       noticeLabel="配置図の知らせ"
       tab={panel.tab}
       onTab={panel.setTab}
+      upper={panel.upper}
+      onUpper={panel.setUpper}
       open={panel.open}
       onOpenChange={panel.setOpen}
       notice={

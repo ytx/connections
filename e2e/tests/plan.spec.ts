@@ -24,6 +24,7 @@ import {
   centerIn,
   closeSheet,
   defRow,
+  detailPane,
   diagram,
   dragIn,
   expectBoxAt,
@@ -116,7 +117,7 @@ async function openPlan(page: Page, placeId: number, roomId: number, count: numb
   await waitFitted(plan(page))
 }
 
-// 実物の箱を押して選ぶ（左のパネルの「選択」のタブに、選んだものが出る）。
+// 実物の箱を押して選ぶ（左のパネルの「詳細」に、選んだものが出る）。
 // 幅 768 未満では、引き出したパネルで図の枠が縮んでいることがあるので、先に閉じる
 async function selectItem(page: Page, title: string) {
   await closeSheet(page)
@@ -196,12 +197,19 @@ test('部屋を作り、家具を足し、機器を置く。読み込み直し�
   await expect(creating).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan/\\d+$`))
   const roomId = Number(/\/plan\/(\d+)$/.exec(page.url())?.[1])
-  // 部屋の名前と大きさは「選択」（狭い画面では、パネルが閉じた形で始まるので、開いて見る）
-  await openTab(page, '選択')
-  await expect(page.getByRole('heading', { name: '書斎\u3000400 × 300 cm' })).toBeVisible()
+  // 何も選んでいないとき、詳細は空（部屋の名前と大きさを出さない。狭い画面では、パネルが閉じた形で始まるので、開いて見る）。
+  // 部屋の名前は帯のメニュー、大きさは管理のモーダルの行
+  await openTab(page, '詳細')
+  await expect(detailPane(page)).toHaveText('図の中の家具か実物を選んでください')
+  await expect(detailPane(page).getByRole('heading')).toHaveCount(0)
+  await expect(roomButton(page)).toHaveText(/書斎/)
+  const sized = await openManage(page, 'plan')
+  await expect(manageRow(sized, '書斎')).toContainText('400 × 300 cm')
+  await sized.getByRole('button', { name: '閉じる' }).click()
+  await expect(sized).toHaveCount(0)
   await expect(plan(page)).toBeVisible()
 
-  // 家具を足す（「足す」のタブ。部屋の真ん中に置かれ、選ばれて「選択」のタブに切り替わる）
+  // 家具を足す（「足す」のタブ。部屋の真ん中に置かれ、選ばれて「詳細」に出る）
   await openTab(page, '足す')
   const form = page.getByRole('region', { name: '家具を足す' })
   await form.getByLabel('家具の名前').fill('机')
@@ -223,7 +231,7 @@ test('部屋を作り、家具を足し、機器を置く。読み込み直し�
     await unplacedRow(page, title).getByRole('button', { name: `${title}を置く`, exact: true }).click()
     expect((await placed).status()).toBe(200)
     await expect(planBox(page, `実物: ${title}`)).toBeVisible()
-    // 置いた実物が選ばれて、「選択」のタブに出る
+    // 置いた実物が選ばれて、「詳細」に出る
     await expect(panel(page).getByRole('heading', { name: `機器 ${title}` })).toBeVisible()
   }
   await openTab(page, '足す')
@@ -269,7 +277,7 @@ test('配置図の「足す」で、定義から実物を作って部屋の真�
   await expect(defRow(page, 'HDMI ケーブル')).toContainText('ケーブルは、部屋には置けません')
   await expect(defRow(page, 'HDMI ケーブル').getByRole('button', { name: /を置く$/ })).toHaveCount(0)
 
-  // PC を置く → 部屋の真ん中。置いた実物が選ばれて、「選択」のタブに出る
+  // PC を置く → 部屋の真ん中。置いた実物が選ばれて、「詳細」に出る
   const created = responseOf(page, 'POST', `/api/places/${placeId}/items`)
   await defRow(page, 'PC').getByRole('button', { name: 'PCを置く', exact: true }).click()
   expect((await created).status()).toBe(201)
@@ -285,7 +293,7 @@ test('配置図の「足す」で、定義から実物を作って部屋の真�
   ])
   expect(graph.diagram_items).toEqual([])
 
-  // 同じ定義から、もう 1 台置く → 名前は同じ（定義の題名）。「選択」の名前の欄で変えると、札の名前が変わる
+  // 同じ定義から、もう 1 台置く → 名前は同じ（定義の題名）。「詳細」の名前の欄で変えると、札の名前が変わる
   await openDefinitions(page)
   await defRow(page, 'PC').getByRole('button', { name: 'PCを置く', exact: true }).click()
   await expect(plan(page).getByRole('group', { name: '実物: PC', exact: true })).toHaveCount(2)
@@ -372,7 +380,7 @@ test('結線図でつないだケーブルの長さと直線距離。遠いと�
   await placeItem(page, pc.item.id, { room_id: roomId, x_cm: 100, y_cm: 150, height_cm: 72 })
   await placeItem(page, monitor.item.id, { room_id: roomId, x_cm: 200, y_cm: 150 })
 
-  // 結線図で引いてつなぐ（汎用の HDMI ケーブルが入る）。つないだ線は、左のパネルの「選択」のタブに出る。長さを 2 m にする
+  // 結線図で引いてつなぐ（汎用の HDMI ケーブルが入る）。つないだ線は、左のパネルの「詳細」に出る。長さを 2 m にする
   await page.goto(`/places/${placeId}`)
   await expect(diagram(page).getByRole('group', { name: /^機器: / })).toHaveCount(2)
   await dragIn(page, diagram(page), freePort(box(page, '機器: PC'), 'HDMI 出力'), freePort(box(page, '機器: モニター'), 'HDMI 入力'))
@@ -538,8 +546,11 @@ test('部屋を消すと、実物と結線は結線図に残り、新しい部�
   await living.getByRole('textbox', { name: '奥行き（cm）' }).fill('300')
   await living.getByRole('button', { name: '部屋を作る' }).click()
   await expect(living).toHaveCount(0)
-  await openTab(page, '選択')
-  await expect(page.getByRole('heading', { name: '居間\u3000300 × 300 cm' })).toBeVisible()
+  await expect(roomButton(page)).toHaveText(/居間/)
+  const livingSize = await openManage(page, 'plan')
+  await expect(manageRow(livingSize, '居間')).toContainText('300 × 300 cm')
+  await livingSize.getByRole('button', { name: '閉じる' }).click()
+  await expect(livingSize).toHaveCount(0)
   await openTab(page, '足す')
   await expect(unplaced(page).getByRole('listitem')).toHaveCount(2)
   for (const title of ['PC', 'モニター']) {
@@ -766,7 +777,7 @@ test('幅 390：家具を選んで「90 度回す」をタップできる。回�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
 
-test('家具や実物を引いて動かすだけでは、パネルを開かない。同じ箱を押すと、「選択」に切り替わって開く', async ({ page, signIn }) => {
+test('家具や実物を引いて動かすだけでは、パネルを開かない。同じ箱を押すと、詳細に出る（幅 390 では「詳細」に切り替わって開く）', async ({ page, signIn }) => {
   await signIn(page)
   const pcDef = await createDefinition(page, PC)
   const placeId = await createPlace(page, '自宅')

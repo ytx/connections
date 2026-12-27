@@ -4,7 +4,6 @@ import PaneFocus from '../workspace/PaneFocus'
 import type { PlanSelection } from './Plan'
 import type { Plan } from './planModel'
 import PlanPanel from './PlanPanel'
-import { roomTitle } from './paths'
 import type { PlanActions } from './usePlanActions'
 
 type Props = {
@@ -21,17 +20,15 @@ type Props = {
   paneFocusedRef: RefObject<boolean>
 }
 
-// 配置図の、左のパネルの「選択」のタブ。選んだ家具・実物の内容と操作。
-// 何も選んでいないときは、部屋の名前と大きさと、選び方の案内
+// 配置図の、左のパネルの「詳細」（広い幅では下の段、狭い幅ではタブ）。選んだ家具・実物の内容と操作。
+// 何も選んでいないときは、空（設計書 5.14。部屋の名前と大きさは、管理のモーダルで見る・変える）。
+// 選び方の案内は、読み上げだけに残す（「選ぶのをやめる」の後に、フォーカスを置く先）
 export default function PlanSelectionTab({ graph, plan, selection, actions, onClose, headingRef, paneRef, emptyRef, paneFocusedRef }: Props) {
   if (selection === null) {
     return (
-      <section className="panel-section" aria-label="部屋">
-        <h2>{roomTitle(plan.room)}</h2>
-        <p ref={emptyRef} tabIndex={-1} className="panel-empty">
-          図の中の家具か実物を選んでください
-        </p>
-      </section>
+      <p ref={emptyRef} tabIndex={-1} className="panel-empty visually-hidden">
+        図の中の家具か実物を選んでください
+      </p>
     )
   }
   return (
