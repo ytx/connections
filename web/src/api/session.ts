@@ -90,7 +90,7 @@ const MESSAGES: Record<string, string> = {
   REVIEW_AI_OFF: 'Claude による確認は、使えません',
   REVIEW_AI_LIMIT: '今日の上限に達しました',
   NOT_PENDING: '確認待ちではなくなっています',
-  NOT_REQUESTED: '持ち主が、公開をやめました',
+  NOT_REQUESTED: 'いまは、公開を申し込まれていません',
 }
 
 // 誤りのコードから、画面に出す文。サーバの message は使わない

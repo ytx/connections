@@ -64,12 +64,13 @@ export async function listReview(state: ReviewState, page: number): Promise<Revi
   return parse(ListBody, await apiFetch<unknown>(`/review/definitions?state=${state}&page=${page}`))
 }
 
-// 確認待ちの全部の id を、古い順に（ページを順に読む）。「まとめて確認する」の始めに、1 度だけ読む
-export async function listAllPending(): Promise<number[]> {
+// 確認待ちの id を、古い順に、limit 件まで（ページを順に読み、limit に届いたら止める）。「まとめて確認する」の始めに、1 度だけ読む
+export async function listAllPending(limit = 200): Promise<number[]> {
   const ids: number[] = []
   for (let page = 1; ; page++) {
     const body = await listReview('pending', page)
     ids.push(...body.definitions.map((d) => d.id))
+    if (ids.length >= limit) return ids.slice(0, limit)
     if (body.definitions.length === 0 || body.counts.pending <= page * body.page_size) return ids
   }
 }

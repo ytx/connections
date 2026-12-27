@@ -90,7 +90,9 @@ function Row({ row, busy, onDecide }: { row: ReviewRow; busy: boolean; onDecide:
 
   return (
     <article className="review-row" aria-labelledby={`${id}-title`}>
-      <h3 id={`${id}-title`}>{title}</h3>
+      <h3 id={`${id}-title`}>
+        <bdi>{title}</bdi>
+      </h3>
       <dl className="def-fields review-fields">
         <Field label="種類">{kindLabel(row.kind)}</Field>
         <Field label="メーカー">{text(row.maker)}</Field>
@@ -113,9 +115,17 @@ function Row({ row, busy, onDecide }: { row: ReviewRow; busy: boolean; onDecide:
         <ul className="review-ports" aria-label="ポート">
           {row.ports.map((p, i) => (
             <li key={i}>
-              {`${names[i]}（${[shapeLabel(p.shape), genderLabel(p.gender), p.direction === 'none' ? '' : directionWord(p.shape, p.direction), p.standard]
+              {/* 利用者の文（名前、規格）は bdi で包む（右から左の制御文字で、後ろのアプリの文が逆さに見えないように） */}
+              <bdi>{names[i]}</bdi>
+              {`（${[shapeLabel(p.shape), genderLabel(p.gender), p.direction === 'none' ? '' : directionWord(p.shape, p.direction)]
                 .filter((t) => t !== '')
-                .join('・')}）`}
+                .join('・')}`}
+              {p.standard !== '' && (
+                <>
+                  ・<bdi>{p.standard}</bdi>
+                </>
+              )}
+              ）
             </li>
           ))}
         </ul>
@@ -133,7 +143,11 @@ function Row({ row, busy, onDecide }: { row: ReviewRow; busy: boolean; onDecide:
             ref={opener}
             aria-expanded={open}
             aria-controls={open ? `${id}-reject` : undefined}
-            onClick={() => (open ? close() : setOpen(true))}
+            aria-disabled={busy && !open ? true : undefined}
+            onClick={() => {
+              if (open) close()
+              else if (!busy) setOpen(true)
+            }}
           >
             公開しない
           </button>
@@ -190,8 +204,8 @@ export default function ReviewModal() {
   const reviewAi = useMe().data?.user?.review_ai === true
   const [state, setState] = useState<ReviewState>('pending')
   const [page, setPage] = useState(1)
-  // 操作の知らせ（モーダルの中に出す）と、決めるときの誤り
-  const [notice, setNotice] = useState('')
+  // 操作の知らせ（モーダルの中に出す。題名は利用者の文なので、文と分けて持つ）と、決めるときの誤り
+  const [notice, setNotice] = useState<{ title: string; published: boolean } | null>(null)
   const [error, setError] = useState<string | null>(null)
   // 切り替えて読み込む間も、前の応答の件数を出す（行は出さない）
   const list = useQuery({ queryKey: reviewKeys.list(state, page), queryFn: () => listReview(state, page), placeholderData: (prev) => prev })
@@ -200,7 +214,20 @@ export default function ReviewModal() {
   const refresh = () =>
     Promise.all([client.invalidateQueries({ queryKey: reviewKeys.all }), client.invalidateQueries({ queryKey: definitionKeys.all })])
 
+  // 知らせの所（決めた後・まとめての確認が終わった後に、焦点を置く。次の行の操作の上に置かない）
+  const messages = useRef<HTMLDivElement>(null)
+  const stopButton = useRef<HTMLButtonElement>(null)
+  // 決めてから、一覧の取り直しが終わるまで（行が消えて下の行が詰まる間に、次の定義を押しまちがえないよう、操作を止める）
+  const [settling, setSettling] = useState(false)
+
   const askAll = useAskAll({ onFinish: () => void refresh() })
+  // 始めたら「止める」へ、終わったら知らせの所へ焦点（押したボタンが消えるので、焦点を落とさない）
+  const wasRunning = useRef(false)
+  useEffect(() => {
+    if (askAll.running) stopButton.current?.focus()
+    else if (wasRunning.current) messages.current?.focus()
+    wasRunning.current = askAll.running
+  }, [askAll.running])
   // 「まとめて確認する」を始めた（終わった後に、確認した数を知らせる）。1 件ずつ決めたら、その知らせに替える
   const [asked, setAsked] = useState(false)
 
@@ -210,22 +237,27 @@ export default function ReviewModal() {
       decideReview(row.id, decision, reason),
   })
   const busy = useIsMutating({ mutationKey: [...reviewKeys.all, 'decide'] }) > 0
+  // 行の操作と「まとめて確認する」を止める間（送っている間と、その後の取り直しの間）
+  const locked = busy || settling
   const onDecide: Decide = async (row, decision, reason) => {
-    if (busy) return false
+    if (locked) return false
+    setSettling(true)
     setAsked(false)
-    setNotice('')
+    setNotice(null)
     setError(null)
+    let ok = false
     try {
       await decide.mutateAsync({ row, decision, reason })
-      setNotice(`「${titleOf(row)}」を${decision === 'publish' ? '公開しました' : '公開しないと決めました'}`)
-      return true
+      setNotice({ title: titleOf(row), published: decision === 'publish' })
+      ok = true
     } catch (e) {
       const code = codeOf(e)
       if (code !== 'UNAUTHENTICATED') setError(messageFor(code))
-      return false
-    } finally {
-      void refresh()
     }
+    await refresh().catch(() => undefined)
+    setSettling(false)
+    messages.current?.focus()
+    return ok
   }
 
   const choose = (s: ReviewState) => {
@@ -234,13 +266,27 @@ export default function ReviewModal() {
   }
 
   const shownCount = c ? c[state] : 0
-  const status = askAll.running
-    ? askAll.stopping
-      ? 'いまの 1 件の答えを待って、止めます'
-      : ''
-    : asked
-      ? `${askAll.total} 件中 ${askAll.done} 件を確認しました`
-      : notice
+  const status = askAll.running ? (
+    askAll.stopping ? (
+      'いまの 1 件の答えを待って、止めます'
+    ) : (
+      ''
+    )
+  ) : asked ? (
+    `${askAll.total} 件中 ${askAll.done} 件を確認しました`
+  ) : notice ? (
+    <>
+      「<bdi>{notice.title}</bdi>」を{notice.published ? '公開しました' : '公開しないと決めました'}
+    </>
+  ) : (
+    ''
+  )
+  // 進みの文（読み上げの領域の中。文が変わったときだけ読まれる）
+  const progress = askAll.waitingPrevious
+    ? '前の確認の答えを待っています…'
+    : askAll.collecting || (askAll.running && askAll.total === 0)
+      ? '確認待ちを数えています…'
+      : `${askAll.total} 件中 ${askAll.done} 件`
 
   return (
     <Modal title="管理" size="wide" busy={busy} onClose={close}>
@@ -253,21 +299,26 @@ export default function ReviewModal() {
           ))}
         </div>
 
-        {reviewAi && c !== null && c.pending > 0 && (
+        {/* 動いている間は、確認待ちが 0 件になっても出したまま（「止める」と進みを消さない） */}
+        {reviewAi && (askAll.running || (c !== null && c.pending > 0)) && (
           <div className="review-ask">
             {askAll.running ? (
               <>
-                <p className="review-progress">{`${askAll.total} 件中 ${askAll.done} 件`}</p>
-                <button type="button" aria-disabled={askAll.stopping ? true : undefined} onClick={askAll.stop}>
+                <p className="review-progress" aria-live="polite">
+                  {progress}
+                </p>
+                <button type="button" ref={stopButton} aria-disabled={askAll.stopping ? true : undefined} onClick={askAll.stop}>
                   止める
                 </button>
               </>
             ) : (
               <button
                 type="button"
+                aria-disabled={locked ? true : undefined}
                 onClick={() => {
+                  if (locked) return
                   setAsked(true)
-                  setNotice('')
+                  setNotice(null)
                   void askAll.start()
                 }}
               >
@@ -276,19 +327,21 @@ export default function ReviewModal() {
             )}
           </div>
         )}
-        {askAll.lastError && !askAll.running && (
-          <p role="alert" className="error">
-            {askErrorText(askAll.lastError)}
+        <div ref={messages} tabIndex={-1} className="review-messages">
+          {askAll.lastError && !askAll.running && (
+            <p role="alert" className="error">
+              {askErrorText(askAll.lastError)}
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+          <p role="status" className="small review-status">
+            {status}
           </p>
-        )}
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
-        <p role="status" className="small review-status">
-          {status}
-        </p>
+        </div>
 
         {(list.isPending || list.isPlaceholderData) && <p>読み込み中…</p>}
         {list.isError && codeOf(list.error) !== 'UNAUTHENTICATED' && (
@@ -303,7 +356,7 @@ export default function ReviewModal() {
         {rows && rows.length > 0 && (
           <div className="review-rows">
             {rows.map((row) => (
-              <Row key={`${row.id}-${row.publish.state}`} row={row} busy={busy} onDecide={onDecide} />
+              <Row key={`${row.id}-${row.publish.state}`} row={row} busy={locked} onDecide={onDecide} />
             ))}
           </div>
         )}

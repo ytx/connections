@@ -138,4 +138,30 @@ describe('定義の公開の節', () => {
     await open(withState('published', null, { generic: true, mine: true }))
     expect(screen.queryByRole('region', { name: '公開' })).not.toBeInTheDocument()
   })
+
+  test.each([
+    ['published', 'pending', '確認を待っています', '公開をやめる'],
+    ['rejected', 'private', '公開していません', 'みんなに公開する'],
+  ] as const)('画面で中身を直して保存すると、公開の節が応答の状態になる（%s → %s）', async (from, to, text, button) => {
+    stubApi({
+      'GET /api/definitions/1': () => json({ definition: withState(from, from === 'rejected' ? '宣伝の文があります' : null) }),
+      'PUT /api/definitions/1': () => json({ definition: withState(to, null, { version: 4, name: '直したハブ' }) }),
+    })
+    const r = renderDefModal('?m=def-edit:1')
+    const name = await screen.findByLabelText('製品名')
+    await r.user.clear(name)
+    await r.user.type(name, '直したハブ')
+    await r.user.click(screen.getByRole('button', { name: '保存する' }))
+    await screen.findByRole('dialog', { name: 'メーカー X-1 直したハブ' })
+    expect(within(section()).getByText(text)).toBeInTheDocument()
+    expect(within(section()).getByRole('button', { name: button })).toBeInTheDocument()
+    expect(within(section()).queryByText(/公開されませんでした/)).not.toBeInTheDocument()
+  })
+
+  test('節の見出しの id は、部品ごとに作る（決め打ちの id を使わない）', async () => {
+    await open(withState('private'))
+    const heading = within(section()).getByRole('heading', { name: '公開' })
+    expect(heading.id).not.toBe('def-publish-heading')
+    expect(section()).toHaveAttribute('aria-labelledby', heading.id)
+  })
 })

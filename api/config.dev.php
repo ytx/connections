@@ -11,7 +11,7 @@ return [
     // この設定ファイルは、本番のビルド（scripts/build-dist.sh の dist/）には入らない
     'admin' => ['users' => implode(',', array_filter(
         array_map('basename', glob('/e2e-admins/*') ?: []),
-        static fn (string $id): bool => preg_match('/^[A-Za-z0-9_-]{1,64}$/', $id) === 1,
+        static fn (string $id): bool => preg_match('/^[0-9a-z]{12}$/', $id) === 1,
     ))],
     // 新しく始められるか（false なら「復元する」だけ）と、利用者の数の上限（汎用の定義の持ち主を除く）
     // create_per_hour・create_per_day は「はじめる」の回数の上限（無ければ 5・20）。手元の e2e は、

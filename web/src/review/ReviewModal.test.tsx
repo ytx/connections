@@ -221,7 +221,7 @@ describe('管理のモーダル', () => {
     })
     const row = (await within(dialog()).findAllByRole('article'))[0]
     await r.user.click(within(row).getByRole('button', { name: '公開する' }))
-    expect(await within(dialog()).findByRole('alert')).toHaveTextContent('持ち主が、公開をやめました')
+    expect(await within(dialog()).findByRole('alert')).toHaveTextContent('いまは、公開を申し込まれていません')
     await waitFor(() => expect(listed).toBe(2))
   })
 
@@ -278,5 +278,87 @@ describe('管理のモーダル', () => {
     expect(await within(dialog()).findByRole('heading', { name: 'Anker A8381 2 ページ目' })).toBeInTheDocument()
     expect(within(dialog()).getByRole('button', { name: '前の 20 件' })).toBeInTheDocument()
     expect(within(dialog()).queryByRole('button', { name: '次の 20 件' })).not.toBeInTheDocument()
+  })
+
+  test('決めてから、一覧の取り直しが終わるまで、どの行の操作も「まとめて確認する」も押せない。終わったら、焦点は知らせの所へ', async () => {
+    let listed = 0
+    let release: () => void = () => {}
+    const two = [rowOf(), rowOf({ id: 13, name: '次のハブ' })]
+    const r = renderModal(admin(true), {
+      'GET /api/review/definitions?state=pending&page=1': () => {
+        listed += 1
+        if (listed === 1) return json(listBody(two, counts({ pending: 2 })))
+        // 取り直しは、テストが放すまで返さない
+        return new Promise<Response>((res) => (release = () => res(json(listBody([two[1]], counts({ pending: 1 }))))))
+      },
+      'POST /api/review/definitions/12/decide': () => json({ definition: rowOf({}, { state: 'published', decided_by: 'admin' }) }),
+      'POST /api/review/definitions/13/decide': () => json({ definition: rowOf({ id: 13 }, { state: 'published', decided_by: 'admin' }) }),
+    })
+    const [first, second] = await within(dialog()).findAllByRole('article')
+    await r.user.click(within(first).getByRole('button', { name: '公開する' }))
+    await waitFor(() => expect(listed).toBe(2))
+    // 取り直しの間：ほかの行の操作と、まとめて確認は押せない
+    const next = within(second).getByRole('button', { name: '公開する' })
+    expect(next).toHaveAttribute('aria-disabled', 'true')
+    expect(within(second).getByRole('button', { name: '公開しない' })).toHaveAttribute('aria-disabled', 'true')
+    expect(within(dialog()).getByRole('button', { name: 'まとめて確認する' })).toHaveAttribute('aria-disabled', 'true')
+    await r.user.click(next)
+    expect(r.calls.some((c) => c.key === 'POST /api/review/definitions/13/decide')).toBe(false)
+    release()
+    await waitFor(() => expect(within(dialog()).getAllByRole('article')).toHaveLength(1))
+    // 焦点は、知らせの所（次の行の「公開する」の上には置かない）
+    const messages = dialog().querySelector('.review-messages') as HTMLElement
+    await waitFor(() => expect(messages).toHaveFocus())
+    expect(messages).toHaveAttribute('tabindex', '-1')
+    expect(within(messages).getByRole('status')).toHaveTextContent('「Anker A8381 USB ハブ」を公開しました')
+    expect(within(rows()[0]).getByRole('button', { name: '公開する' })).not.toHaveAttribute('aria-disabled')
+  })
+
+  test('利用者の文は <bdi> で包む（題名、知らせの文、ポートの名前と規格）', async () => {
+    let listed = 0
+    const r = renderModal(admin(false), {
+      'GET /api/review/definitions?state=pending&page=1': () => {
+        listed += 1
+        return json(listBody(listed === 1 ? [rowOf()] : []))
+      },
+      'POST /api/review/definitions/12/decide': () => json({ definition: rowOf({}, { state: 'published', decided_by: 'admin' }) }),
+    })
+    const row = (await within(dialog()).findAllByRole('article'))[0]
+    expect(within(row).getByRole('heading').querySelector('bdi')).toHaveTextContent('Anker A8381 USB ハブ')
+    const port = within(within(row).getByRole('list', { name: 'ポート' })).getAllByRole('listitem')[0]
+    expect([...port.querySelectorAll('bdi')].map((b) => b.textContent)).toEqual(['入力', 'USB 3.2'])
+    await r.user.click(within(row).getByRole('button', { name: '公開する' }))
+    const status = await within(dialog()).findByRole('status')
+    await waitFor(() => expect(status.querySelector('bdi')).toHaveTextContent('Anker A8381 USB ハブ'))
+  })
+
+  test('「まとめて確認する」：集めている間は「確認待ちを数えています…」。始めたら焦点は「止める」、進みは読み上げの領域。動いている間は、確認待ちが 0 件になっても枠を出したまま。終わったら焦点は知らせの所', async () => {
+    let listed = 0
+    let giveList: () => void = () => {}
+    let answer: (r: Response) => void = () => {}
+    const r = renderModal(admin(true), {
+      'GET /api/review/definitions?state=pending&page=1': () => {
+        listed += 1
+        if (listed === 1) return json(listBody([rowOf()]))
+        // 集める読み（2 回目）は、テストが放すまで返さない
+        if (listed === 2) return new Promise<Response>((res) => (giveList = () => res(json(listBody([rowOf()])))))
+        return json(listBody([], counts({ pending: 0 })))
+      },
+      'POST /api/review/definitions/12/ask': () => new Promise<Response>((res) => (answer = res)),
+    })
+    await r.user.click(await within(dialog()).findByRole('button', { name: 'まとめて確認する' }))
+    expect(await within(dialog()).findByText('確認待ちを数えています…')).toBeInTheDocument()
+    expect(within(dialog()).queryByText('0 件中 0 件')).not.toBeInTheDocument()
+    expect(within(dialog()).getByRole('button', { name: '止める' })).toHaveFocus()
+    giveList()
+    const progress = await within(dialog()).findByText('1 件中 0 件')
+    expect(progress.closest('[aria-live="polite"]')).not.toBeNull()
+    // 動いている間に、一覧が取り直されて確認待ちが 0 件になっても、枠と「止める」は残る
+    await r.client.invalidateQueries({ queryKey: ['review'] })
+    await waitFor(() => expect(within(dialog()).getByRole('button', { name: '確認待ち 0 件' })).toBeInTheDocument())
+    expect(within(dialog()).getByRole('button', { name: '止める' })).toHaveFocus()
+    answer(json({ result: 'published', reason: null }))
+    await waitFor(() => expect(within(dialog()).queryByRole('button', { name: '止める' })).not.toBeInTheDocument())
+    await waitFor(() => expect(dialog().querySelector('.review-messages')).toHaveFocus())
   })
 })

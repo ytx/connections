@@ -3366,3 +3366,15 @@ input[type='checkbox'] {
   width: 100%;
   box-sizing: border-box;
 }
+
+/* 行の中身（利用者の長い文など）が、枠の外へはみ出して、ほかの行や操作に重ならないよう切る。
+   中のボタンの焦点の輪は、枠の内側の余白（0.75rem）に収まる */
+.review-row {
+  overflow: hidden;
+}
+
+/* 知らせの所（決めた後・まとめての確認の後に、焦点を置く） */
+.review-messages {
+  margin: 0.25rem 0;
+  border-radius: 0.375rem;
+}

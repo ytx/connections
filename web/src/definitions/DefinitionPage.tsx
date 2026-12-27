@@ -227,6 +227,7 @@ const STATE_TEXT: Record<Exclude<PublishState, 'rejected'>, string> = {
 function PublishBox({ d, publish, refetch }: { d: Detail; publish: Publish; refetch: () => void }) {
   const client = useQueryClient()
   const noteId = useId()
+  const headingId = useId()
   const [sameAsSource, setSameAsSource] = useState(false)
   const [done, setDone] = useState('')
   const action = useMutation({
@@ -250,8 +251,8 @@ function PublishBox({ d, publish, refetch }: { d: Detail; publish: Publish; refe
   const { state, reason } = publish
   const same = sameAsSource || (d.source !== null && d.version === 1)
   return (
-    <section className="def-section def-publish" aria-labelledby="def-publish-heading">
-      <h3 id="def-publish-heading">公開</h3>
+    <section className="def-section def-publish" aria-labelledby={headingId}>
+      <h3 id={headingId}>公開</h3>
       {state === 'rejected' ? (
         <>
           <p>{reason ? `公開されませんでした：${reason}` : '公開されませんでした'}</p>

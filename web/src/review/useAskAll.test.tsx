@@ -1,8 +1,20 @@
-import { act, renderHook, waitFor } from '@testing-library/react'
-import { describe, expect, test, vi } from 'vitest'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { ApiFailure } from '../api/client'
 import type { AskResult } from './api'
-import { useAskAll } from './useAskAll'
+import { MAX_ASK, useAskAll } from './useAskAll'
+
+// どのテストでも、答えずに残った要求は、終わりに答える（前の回の答えを待つ印を、次のテストに持ち越さない）
+const leftovers: { resolve: (r: AskResult) => void }[] = []
+afterEach(async () => {
+  // 先に外して（ループが次を送らないように）から、残りに答える
+  cleanup()
+  for (let i = 0; i < 5 && leftovers.length > 0; i++) {
+    await act(async () => {
+      for (const w of leftovers.splice(0)) w.resolve({ result: 'failed', reason: null })
+    })
+  }
+})
 
 // 答えを、テストが決めた時に返す ask のにせもの。呼ばれた id を順に記録する
 function controlledAsk() {
@@ -12,7 +24,9 @@ function controlledAsk() {
     (id: number) =>
       new Promise<AskResult>((resolve, reject) => {
         asked.push(id)
-        waiting.push({ resolve, reject })
+        const w = { resolve, reject }
+        waiting.push(w)
+        leftovers.push(w)
       }),
   )
   // いま待っている 1 件に答える
@@ -159,13 +173,55 @@ describe('useAskAll（まとめて確認する）', () => {
     expect(s.asked).toEqual([1])
   })
 
-  test('外す（モーダルを閉じる）と止まる。いまの 1 件の答えの後、次を送らない', async () => {
+  test('外す（モーダルを閉じる）と止まる。いまの 1 件の答えの後、次を送らない。答えが返ったら、取り直しを知らせる', async () => {
     const s = setup([1, 2, 3])
     await begin(s.state().start)
     s.hook.unmount()
+    expect(s.onFinish).not.toHaveBeenCalled()
     await s.answer(ok())
     expect(s.asked).toEqual([1])
     expect(s.pendingCount()).toBe(0)
+    expect(s.onFinish).toHaveBeenCalledTimes(1)
+  })
+
+  test('閉じてすぐに開き直して始めても、前の回の 1 件が答えを待つ間は、新しい回を送らない（待っていることを出す）', async () => {
+    const a = setup([1, 2])
+    await begin(a.state().start)
+    a.hook.unmount()
+    const b = setup([7, 8])
+    await begin(b.state().start)
+    expect(b.state()).toMatchObject({ running: true, waitingPrevious: true })
+    expect(b.asked).toEqual([])
+    await a.answer(ok())
+    await waitFor(() => expect(b.asked).toEqual([7]))
+    expect(b.state().waitingPrevious).toBe(false)
+    await b.answer(ok())
+    await b.answer(ok())
+    await waitFor(() => expect(b.state().running).toBe(false))
+    expect(a.asked).toEqual([1])
+  })
+
+  test(`1 回で送るのは、古い順に ${200} 件まで`, async () => {
+    expect(MAX_ASK).toBe(200)
+    const ids = Array.from({ length: 250 }, (_, i) => i + 1)
+    const s = setup(ids)
+    await begin(s.state().start)
+    expect(s.state().total).toBe(200)
+    act(() => s.state().stop())
+    await s.answer(ok())
+    await waitFor(() => expect(s.state().running).toBe(false))
+  })
+
+  test('集めている間は collecting（「0 件中 0 件」と出さないため）', async () => {
+    const c = controlledAsk()
+    let give: (ids: number[]) => void = () => {}
+    const load = vi.fn(() => new Promise<number[]>((res) => (give = res)))
+    const hook = renderHook(() => useAskAll({ ask: c.ask, load }))
+    await begin(hook.result.current.start)
+    expect(hook.result.current).toMatchObject({ running: true, collecting: true })
+    await act(async () => give([]))
+    await waitFor(() => expect(hook.result.current.running).toBe(false))
+    expect(hook.result.current.collecting).toBe(false)
   })
 
   test('止めた後に、もう 1 度 start すると、初めから数える（前の回の送った印は持ち越さない）', async () => {

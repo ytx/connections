@@ -126,7 +126,7 @@ describe('messageFor', () => {
     expect(messageFor('REVIEW_AI_OFF')).toBe('Claude による確認は、使えません')
     expect(messageFor('REVIEW_AI_LIMIT')).toBe('今日の上限に達しました')
     expect(messageFor('NOT_PENDING')).toBe('確認待ちではなくなっています')
-    expect(messageFor('NOT_REQUESTED')).toBe('持ち主が、公開をやめました')
+    expect(messageFor('NOT_REQUESTED')).toBe('いまは、公開を申し込まれていません')
   })
 
   test('知らないコード（やめた Google ログインのコードも）は「エラーが起きました」', () => {

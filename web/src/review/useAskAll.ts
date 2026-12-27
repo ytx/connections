@@ -5,6 +5,13 @@ import { askReview, listAllPending, type AskResult } from './api'
 // 失敗（failed）が、この回数だけ続いたら止める
 const FAILS_TO_STOP = 3
 
+// 1 回の「まとめて確認する」で送る数の上限（古い順に。集めるのも、そこで止める）
+export const MAX_ASK = 200
+
+// 送っている 1 件の答え（モーダルを閉じても、答えは返る）。開き直して始めた次の回は、これが返るまで送らない
+// （モジュールに持つ。部品を作り直しても残る）
+let inFlight: Promise<unknown> | null = null
+
 // lastError の値。サーバの誤りのコード（REVIEW_AI_LIMIT、NETWORK など）か、失敗が続いたことの印
 export const FAILED_IN_A_ROW = 'FAILED_IN_A_ROW'
 
@@ -26,10 +33,16 @@ const SKIP = new Set(['NOT_PENDING', 'NOT_FOUND'])
 // - 失敗（failed）が 3 回続いたら止める（lastError は FAILED_IN_A_ROW）。回数の上限（429 REVIEW_AI_LIMIT）も止める
 // - 確認待ちでなくなった（409 NOT_PENDING）・消えた（404）は、飛ばして次へ。ほかの誤りは止める（lastError はそのコード）
 // - 同じ回の中で、同じ定義を 2 度送らない（failed の定義は確認待ちに残るため。送った id を覚える）
-// - 外したら（モーダルを閉じたら）止まる（いまの 1 件の答えの後、次を送らない）
-export function useAskAll({ ask = askReview, load = listAllPending, onFinish }: Options = {}) {
+// - 外したら（モーダルを閉じたら）止まる（いまの 1 件の答えの後、次を送らない。答えが返ったら onFinish を呼ぶ）
+// - 開き直して始めても、前の回の 1 件が答えを待っている間は送らない（waitingPrevious）
+// - 1 回で送るのは、古い順に MAX_ASK 件まで
+export function useAskAll({ ask = askReview, load = () => listAllPending(MAX_ASK), onFinish }: Options = {}) {
   const [running, setRunning] = useState(false)
   const [stopping, setStopping] = useState(false)
+  // 確認待ちを集めている間（total がまだ決まっていない）
+  const [collecting, setCollecting] = useState(false)
+  // 前の回（閉じたモーダル）の 1 件の答えを待っている間
+  const [waitingPrevious, setWaitingPrevious] = useState(false)
   const [done, setDone] = useState(0)
   const [total, setTotal] = useState(0)
   const [lastError, setLastError] = useState<string | null>(null)
@@ -61,8 +74,18 @@ export function useAskAll({ ask = askReview, load = listAllPending, onFinish }: 
     setLastError(null)
     let error: string | null = null
     try {
-      const ids = [...new Set(await latest.current.load())]
-      if (!mounted.current) return
+      if (inFlight) {
+        setWaitingPrevious(true)
+        await inFlight.catch(() => undefined)
+        if (mounted.current) setWaitingPrevious(false)
+        if (stopRef.current) return
+      }
+      setCollecting(true)
+      const loaded = await latest.current.load().finally(() => {
+        if (mounted.current) setCollecting(false)
+      })
+      const ids = [...new Set(loaded)].slice(0, MAX_ASK)
+      if (!mounted.current || stopRef.current) return
       setTotal(ids.length)
       const sent = new Set<number>()
       let fails = 0
@@ -71,8 +94,10 @@ export function useAskAll({ ask = askReview, load = listAllPending, onFinish }: 
         if (stopRef.current) break
         if (sent.has(id)) continue
         sent.add(id)
+        const asking = latest.current.ask(id)
+        inFlight = asking
         try {
-          const r = await latest.current.ask(id)
+          const r = await asking
           fails = r.result === 'failed' ? fails + 1 : 0
         } catch (e) {
           const code = codeOf(e)
@@ -80,6 +105,8 @@ export function useAskAll({ ask = askReview, load = listAllPending, onFinish }: 
             error = code
             break
           }
+        } finally {
+          if (inFlight === asking) inFlight = null
         }
         count += 1
         if (mounted.current) setDone(count)
@@ -96,8 +123,10 @@ export function useAskAll({ ask = askReview, load = listAllPending, onFinish }: 
         setLastError(error)
         setRunning(false)
         setStopping(false)
-        latest.current.onFinish?.()
+        setWaitingPrevious(false)
       }
+      // 閉じた後でも呼ぶ（送っていた 1 件の答えで、サーバの状態が変わっているため。一覧と探すの覚えを古い扱いにする）
+      latest.current.onFinish?.()
     }
   }, [])
 
@@ -107,5 +136,5 @@ export function useAskAll({ ask = askReview, load = listAllPending, onFinish }: 
     setStopping(true)
   }, [])
 
-  return { running, stopping, done, total, lastError, start, stop }
+  return { running, stopping, collecting, waitingPrevious, done, total, lastError, start, stop }
 }

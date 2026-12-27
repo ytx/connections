@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { test, expect, createDefinition, createPlace, getDefinition, updateDefinition } from './fixtures'
+import { test, expect, createDefinition, createPlace } from './fixtures'
 import { catalogSection, dialog, openCatalog, openDefinition, openDefinitions, openMainMenu } from './flow'
 
 // 定義の公開（区切り 11。設計書 5.16「定義の公開」「管理の画面」）。
@@ -33,7 +33,7 @@ test('公開を申し込み、管理者が公開すると、ほかの人が探�
   const ownerId = await signIn(page)
   await other.signIn()
   await admin.signIn()
-  const { id } = await createDefinition(page, { name: title, memo: 'みんなに見せるメモ' })
+  await createDefinition(page, { name: title, memo: 'みんなに見せるメモ' })
 
   // A：内容のモーダルの「公開」の節から、申し込む
   await openPlace(page)
@@ -101,12 +101,16 @@ test('公開を申し込み、管理者が公開すると、ほかの人が探�
   await expect(mine.getByRole('region', { name: '公開' }).getByText('公開中です')).toBeVisible()
   await mine.getByRole('button', { name: '閉じる' }).click()
 
-  // A が中身を直すと、確認待ちに戻る。B の探すから消える
-  const before = await getDefinition(page, id)
-  await updateDefinition(page, id, before.version, { name: title, memo: '直したメモ' })
-  await page.reload()
-  const edited = await openDefinition(page, title)
+  // A が画面で中身を直すと、確認待ちに戻る。B の探すから消える
+  const editing = await openDefinition(page, title)
+  await editing.getByRole('link', { name: '変更する' }).click()
+  const form = dialog(page, '定義を変更')
+  await form.getByLabel('メモ', { exact: true }).fill('直したメモ')
+  await form.getByRole('button', { name: '保存する' }).click()
+  const edited = dialog(page, title)
+  await expect(edited.getByText('直したメモ')).toBeVisible()
   await expect(edited.getByRole('region', { name: '公開' }).getByText('確認を待っています')).toBeVisible()
+  await expect(edited.getByRole('region', { name: '公開' }).getByRole('button', { name: '公開をやめる' })).toBeVisible()
   await other.page.reload()
   await search(other.page, tag)
   await expect(catalogSection(other.page).getByText('見つかりません。自分で登録できます')).toBeVisible()
