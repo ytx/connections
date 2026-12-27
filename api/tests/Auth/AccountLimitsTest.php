@@ -97,6 +97,21 @@ final class AccountLimitsTest extends TestCase
         $this->assertFalse($none->allowCreate('192.0.2.99'));
     }
 
+    public function testRestoreFailureLimitCanBeGiven(): void
+    {
+        $limits = new AccountLimits($this->pdo, $this->clock->closure(), self::SECRET, 5, 20, 2);
+        $this->assertTrue($limits->allowRestore('192.0.2.20'));
+        $limits->recordRestoreFailure('192.0.2.20');
+        $this->assertTrue($limits->allowRestore('192.0.2.20'));
+        $limits->recordRestoreFailure('192.0.2.20');
+        $this->assertFalse($limits->allowRestore('192.0.2.20'));
+        $this->clock->advance(3600);
+        $this->assertTrue($limits->allowRestore('192.0.2.20'));
+        // 0 は「復元できない」
+        $none = new AccountLimits($this->pdo, $this->clock->closure(), self::SECRET, 5, 20, 0);
+        $this->assertFalse($none->allowRestore('192.0.2.98'));
+    }
+
     public function testRestoreAllowsTenFailuresPerHour(): void
     {
         for ($i = 0; $i < 10; $i++) {

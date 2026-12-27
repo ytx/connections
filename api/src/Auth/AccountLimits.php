@@ -13,7 +13,7 @@ final class AccountLimits
     /** 「はじめる」は、既定で 1 時間に 5 回、1 日に 20 回まで（設定 accounts.create_per_hour・create_per_day で替えられる） */
     public const CREATE_PER_HOUR = 5;
     public const CREATE_PER_DAY = 20;
-    /** 「復元する」の失敗は、1 時間に 10 回まで */
+    /** 「復元する」の失敗は、既定で 1 時間に 10 回まで（設定 accounts.restore_fails_per_hour で替えられる） */
     public const RESTORE_FAILURES_PER_HOUR = 10;
     /** これより古い行は、purgeOld で消す */
     private const KEEP_SECONDS = 2 * 86400;
@@ -23,6 +23,7 @@ final class AccountLimits
      * @param string $secret IP アドレスのハッシュの鍵（設定の deploy_token）
      * @param int $createPerHour 「はじめる」の 1 時間の上限（0 なら作れない）
      * @param int $createPerDay 「はじめる」の 1 日の上限（0 なら作れない）
+     * @param int $restoreFailuresPerHour 「復元する」の失敗の 1 時間の上限（0 なら復元できない）
      */
     public function __construct(
         private readonly \PDO $pdo,
@@ -30,6 +31,7 @@ final class AccountLimits
         private readonly string $secret,
         private readonly int $createPerHour = self::CREATE_PER_HOUR,
         private readonly int $createPerDay = self::CREATE_PER_DAY,
+        private readonly int $restoreFailuresPerHour = self::RESTORE_FAILURES_PER_HOUR,
     ) {
     }
 
@@ -41,7 +43,7 @@ final class AccountLimits
 
     public function allowRestore(string $ip): bool
     {
-        return $this->countSince('restore_fail', $ip, 3600) < self::RESTORE_FAILURES_PER_HOUR;
+        return $this->countSince('restore_fail', $ip, 3600) < $this->restoreFailuresPerHour;
     }
 
     public function recordCreate(string $ip): void

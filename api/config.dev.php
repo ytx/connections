@@ -9,8 +9,15 @@ return [
     'admin' => ['users' => ''],
     // 新しく始められるか（false なら「復元する」だけ）と、利用者の数の上限（汎用の定義の持ち主を除く）
     // create_per_hour・create_per_day は「はじめる」の回数の上限（無ければ 5・20）。手元の e2e は、
-    // 同じ 127.0.0.1 から、1 回におよそ 200 人を作るので、大きくする。確認用の環境と本番の設定には、書かない
-    'accounts' => ['open' => true, 'max' => 1000, 'create_per_hour' => 100000, 'create_per_day' => 100000],
+    // 同じ 127.0.0.1 から、1 回におよそ 200 人を作るので、大きくする。restore_fails_per_hour は「復元する」の
+    // 失敗の上限（無ければ 10）。e2e が古いキーを試すので、大きくする。確認用の環境と本番の設定には、書かない
+    'accounts' => [
+        'open' => true,
+        'max' => 1000,
+        'create_per_hour' => 100000,
+        'create_per_day' => 100000,
+        'restore_fails_per_hour' => 100000,
+    ],
     'db' => [
         'host' => 'db',
         'port' => 3306,

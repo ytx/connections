@@ -278,6 +278,36 @@ final class RecoveryEndpointTest extends AccountCase
         $this->assertSame(20, $this->rows('users'));
     }
 
+    public function testRestoreFailureLimitCanBeChangedBySetting(): void
+    {
+        $k = $this->kernel(['accounts' => ['restore_fails_per_hour' => '2']]);
+        $ip = '198.51.100.20';
+        $this->assertError($this->restore($k, self::strangerKey(), [], $ip), 401, 'INVALID_KEY');
+        $this->assertError($this->restore($k, self::strangerKey(), [], $ip), 401, 'INVALID_KEY');
+        $this->assertError($this->restore($k, self::strangerKey(), [], $ip), 429, 'TOO_MANY_ATTEMPTS');
+        $this->clock->advance(3600);
+        $this->assertError($this->restore($k, self::strangerKey(), [], $ip), 401, 'INVALID_KEY');
+    }
+
+    public function testZeroRestoreFailureLimitMeansNobodyCanRestore(): void
+    {
+        $k = $this->kernel(['accounts' => ['restore_fails_per_hour' => 0]]);
+        $this->assertError($this->restore($k, self::strangerKey()), 429, 'TOO_MANY_ATTEMPTS');
+        $this->assertSame(0, $this->attempts('restore_fail'));
+    }
+
+    /** 読めない値は、既定の値（1 時間に 10 回）。緩む側に倒さない */
+    #[\PHPUnit\Framework\Attributes\DataProvider('unreadableLimits')]
+    public function testUnreadableRestoreFailureLimitFallsBackToTen(mixed $value): void
+    {
+        $k = $this->kernel(['accounts' => ['restore_fails_per_hour' => $value]]);
+        $ip = '198.51.100.21';
+        for ($i = 0; $i < 10; $i++) {
+            $this->assertError($this->restore($k, self::strangerKey(), [], $ip), 401, 'INVALID_KEY');
+        }
+        $this->assertError($this->restore($k, self::strangerKey(), [], $ip), 429, 'TOO_MANY_ATTEMPTS');
+    }
+
     public function testEmptyIpIsCountedAsOneAddress(): void
     {
         $k = $this->kernel();

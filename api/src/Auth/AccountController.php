@@ -303,12 +303,14 @@ final class AccountController
             $secret,
             $this->createLimit('accounts.create_per_hour', AccountLimits::CREATE_PER_HOUR),
             $this->createLimit('accounts.create_per_day', AccountLimits::CREATE_PER_DAY),
+            $this->createLimit('accounts.restore_fails_per_hour', AccountLimits::RESTORE_FAILURES_PER_HOUR),
         );
     }
 
     /**
-     * 「はじめる」の回数の上限の設定（手元の通しの確認が、同じ IP アドレスから多くの利用者を作るため。本番では書かない）。
-     * 無ければ既定の値。読めない値（数でない、負）も既定の値（緩む側に倒さない）。0 は「作れない」
+     * 「はじめる」の回数と、「復元する」の失敗の上限の設定（手元の通しの確認が、同じ IP アドレスから多くの利用者を作り、
+     * 古いキーを試すため。本番では書かない）。
+     * 無ければ既定の値。読めない値（数でない、負）も既定の値（緩む側に倒さない）。0 は「作れない」「復元できない」
      */
     private function createLimit(string $key, int $default): int
     {
