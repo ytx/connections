@@ -583,7 +583,7 @@ final class Definitions
 
     /**
      * それを取り込み元とする、隠されていない、公開中の定義。新しい順に MAX_COPIES 件まで
-     * （取り込み元の持ち主に見せる。ほかの人の、公開していない写しは、あることも見せない）
+     * （取り込み元の持ち主に見せる。ほかの人の、公開していない写しは、一覧に出さない（数は import_count に入る））
      *
      * @return list<array{id:int, version:int, port_count:int, updated_at:string}>
      */

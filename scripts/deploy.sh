@@ -89,6 +89,8 @@ del="$(printf '%s' "$plan" | sed -n 's/^送る \([0-9]*\) 件、消す \([0-9]*\
 
 # 8. production は、人が端末で yes と入力したときだけ進む
 if [ "$target" = production ]; then
+  # 本番は、利用規約ができるまで ACCOUNTS_OPEN=false にする（docs/setup-lolipop.md）。止めずに知らせるだけ（値は出さない）
+  [ "$(get ACCOUNTS_OPEN)" = false ] || echo "警告: ACCOUNTS_OPEN が false ではありません。だれでも、新しく始められます" >&2
   read -r -p "本番に、送る $send 件、消す $del 件。続けますか（yes と入力）: " answer < /dev/tty
   [ "$answer" = yes ] || die "中止しました"
 fi
