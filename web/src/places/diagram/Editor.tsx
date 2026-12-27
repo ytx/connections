@@ -136,6 +136,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, only, onMo
           stubs={stubs}
           actions={actions}
           onSelect={selected.choose}
+          selected={current}
           only={only}
         />
       ),

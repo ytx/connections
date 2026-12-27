@@ -372,7 +372,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     const r = renderAt('/places/1/diagrams/1')
     await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
     const items = within(panel()).getByRole('region', { name: '実物' })
-    await r.user.click(within(within(items).getAllByRole('listitem')[1]).getByRole('button', { name: /を選ぶ$/ }))
+    await r.user.click(within(within(items).getAllByRole('listitem')[1]).getByRole('button', { name: /^機器 / }))
     const selected = within(panel()).getByRole('region', { name: '選んだもの' })
     expect(within(selected).getByText('図から外しても、実物と結線は消えません（ほかの図と配置図に残ります）')).toBeInTheDocument()
     expect(within(selected).getByRole('button', { name: '実物を消す' })).toBeInTheDocument()
@@ -434,7 +434,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     expect(rows[0]).toHaveTextContent('相手: （この図に無い）メーカー MON-27 モニター')
     // 実物の一覧は、この図に載っているものだけ
     expect(within(within(panel()).getByRole('region', { name: '実物' })).getAllByRole('listitem')).toHaveLength(1)
-    await r.user.click(within(rows[0]).getByRole('button', { name: /の結線を選ぶ$/ }))
+    await r.user.click(within(rows[0]).getByRole('button', { name: /の結線$/ }))
     expect(within(panel()).getByRole('heading', { name: 'この図に無い相手: メーカー MON-27 モニター' })).toHaveFocus()
   })
 

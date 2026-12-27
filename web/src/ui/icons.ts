@@ -29,6 +29,10 @@ export {
   ArrowUp as IconUp,
   ArrowDown as IconDown,
   Armchair as IconFurniture,
+  // 実物を図から外す（ごみ箱の「消す」とは別の形）
+  SquareMinus as IconDetach,
+  // 結線を外す
+  Unlink as IconUnlink,
 } from 'lucide-react'
 
 export type { LucideIcon as IconType } from 'lucide-react'

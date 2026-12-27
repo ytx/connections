@@ -78,23 +78,42 @@ describe('PlanList', () => {
     expect(screen.queryByRole('list')).not.toBeInTheDocument()
   })
 
-  test('onSelect を渡すと、置いてあるものの行に「選ぶ」（説明は行の文）。押すと、その実物を伝える', async () => {
+  test('見出しの順は、置いてあるもの（実物）→ ケーブル → 別の部屋へ', () => {
+    const graph = graphOf({ rooms: [roomOf()], items: [itemOf({ id: 1, name: 'PC', room_id: 1, plan_x_cm: 0, plan_y_cm: 0 })], definitions: [graphDefinitionOf()] })
+    render(<PlanList plan={toPlan(graph, 1)} onSelect={() => {}} />)
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['置いてあるもの', 'ケーブル', '別の部屋へ'])
+  })
+
+  test('onSelect を渡すと、置いてあるものの行の名前がボタン（説明は位置の文。「選ぶ」の矢印は無い）。押すと、その実物を伝える', async () => {
     const graph = graphOf({
       rooms: [roomOf({ id: 1 })],
       items: [itemOf({ id: 1, name: 'PC', room_id: 1, plan_x_cm: 120, plan_y_cm: 80 })],
     })
     const onSelect = vi.fn()
     render(<PlanList plan={toPlan(graph, 1)} onSelect={onSelect} />)
-    const button = within(screen.getByRole('list', { name: '置いてあるもの' })).getByRole('button', { name: 'PCを選ぶ' })
-    expect(button).toHaveAccessibleDescription('PC：左から 120 cm、奥から 80 cm、0 度、高さの指定なし、床')
-    // アイコンだけ（title は短く「選ぶ」）
-    expect(button).toHaveAttribute('title', '選ぶ')
-    expect(button).not.toHaveTextContent('選ぶ')
+    const list = screen.getByRole('list', { name: '置いてあるもの' })
+    expect(within(list).queryByRole('button', { name: /を選ぶ$/ })).not.toBeInTheDocument()
+    const button = within(list).getByRole('button', { name: 'PC' })
+    expect(button).toHaveAccessibleDescription('左から 120 cm、奥から 80 cm、0 度、高さの指定なし、床')
+    // 長い名前は「…」で切るので、title に全文
+    expect(button).toHaveAttribute('title', 'PC')
+    expect(button).not.toHaveAttribute('aria-current')
     await userEvent.click(button)
     expect(onSelect).toHaveBeenCalledWith({ type: 'item', id: 1 })
   })
 
-  test('置いてあるものの一覧に、同じ名前のボタンが 2 つ無い（「（題名）を選ぶ」）', () => {
+  test('選んでいる実物の行に aria-current="true"', () => {
+    const graph = graphOf({
+      rooms: [roomOf({ id: 1 })],
+      items: [itemOf({ id: 1, name: 'PC', room_id: 1, plan_x_cm: 120, plan_y_cm: 80 }), itemOf({ id: 2, name: '予備', room_id: 1, plan_x_cm: 0, plan_y_cm: 0 })],
+    })
+    render(<PlanList plan={toPlan(graph, 1)} onSelect={() => {}} selected={{ type: 'item', id: 2 }} />)
+    expect(screen.getByRole('button', { name: '予備' })).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByRole('button', { name: '予備' }).closest('li')).toHaveClass('is-current')
+    expect(screen.getByRole('button', { name: 'PC' })).not.toHaveAttribute('aria-current')
+  })
+
+  test('置いてあるものの一覧に、同じ名前のボタンが 2 つ無い', () => {
     const graph = graphOf({
       rooms: [roomOf({ id: 1 })],
       items: [

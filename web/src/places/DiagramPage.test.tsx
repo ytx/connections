@@ -313,7 +313,7 @@ describe('DiagramPage', () => {
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
     const item = within(await screen.findByRole('region', { name: '実物' })).getAllByRole('listitem')[0]
-    await r.user.click(within(item).getByRole('button', { name: 'メーカー PC-1 パソコンを選ぶ' }))
+    await r.user.click(within(item).getByRole('button', { name: '機器 メーカー PC-1 パソコン' }))
     expect(screen.getByRole('heading', { name: '機器 メーカー PC-1 パソコン' })).toHaveFocus()
     await r.user.click(screen.getByRole('button', { name: '実物を消す' }))
     await r.user.click(screen.getByRole('button', { name: '削除を確定する' }))

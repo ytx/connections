@@ -225,16 +225,44 @@ describe('Editor（結線図の、左のパネル）', () => {
     expect(screen.getByText('選択 なし')).toBeInTheDocument()
   })
 
-  test('「一覧」に文字の一覧。行の「選ぶ」で、詳細に出て、選んだものの見出しへフォーカス（上の段は「一覧」のまま）', async () => {
+  test('「一覧」に文字の一覧。行の名前を押すと、詳細に出て、選んだものの見出しへフォーカス（上の段は「一覧」のまま）', async () => {
     const r = renderEditor()
     await r.user.click(tab('一覧'))
     expect(within(panel()).getByRole('heading', { name: '実物と結線' })).toBeVisible()
     const rows = within(within(panel()).getByRole('region', { name: '実物' })).getAllByRole('listitem')
     expect(rows).toHaveLength(2)
-    await r.user.click(within(rows[1]).getByRole('button', { name: 'メーカー MON-27 モニターを選ぶ' }))
+    await r.user.click(within(rows[1]).getByRole('button', { name: '機器 メーカー MON-27 モニター' }))
     expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('heading', { name: '機器 メーカー MON-27 モニター' })).toHaveFocus()
     expect(screen.getByText('選択 {"type":"item","itemId":2}')).toBeInTheDocument()
+  })
+
+  test('一覧で、選んでいる行に aria-current="true"。もう一度押しても、選んだまま', async () => {
+    const r = renderEditor()
+    await r.user.click(tab('一覧'))
+    const rows = () => within(within(panel()).getByRole('region', { name: '実物' })).getAllByRole('listitem')
+    const monitor = () => within(rows()[1]).getByRole('button', { name: '機器 メーカー MON-27 モニター' })
+    expect(monitor()).not.toHaveAttribute('aria-current')
+    await r.user.click(monitor())
+    expect(monitor()).toHaveAttribute('aria-current', 'true')
+    await r.user.click(monitor())
+    expect(monitor()).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByText('選択 {"type":"item","itemId":2}')).toBeInTheDocument()
+    // 図で選ぶと、一覧の印も移る
+    await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
+    expect(monitor()).not.toHaveAttribute('aria-current')
+    expect(within(rows()[0]).getByRole('button', { name: '機器 メーカー PC-1 パソコン' })).toHaveAttribute('aria-current', 'true')
+  })
+
+  test('狭い画面：一覧で名前を押すと、「詳細」のタブに切り替わる', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+    const r = renderEditor()
+    await r.user.click(tab('一覧'))
+    expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
+    const rows = within(within(panel()).getByRole('region', { name: '実物' })).getAllByRole('listitem')
+    await r.user.click(within(rows[1]).getByRole('button', { name: '機器 メーカー MON-27 モニター' }))
+    expect(tab('詳細')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('heading', { name: '機器 メーカー MON-27 モニター' })).toHaveFocus()
   })
 
   test('詳細に書きかけがあるまま、一覧で別の行を選ぶと、詳細は新しい行の内容に替わる', async () => {
@@ -242,7 +270,7 @@ describe('Editor（結線図の、左のパネル）', () => {
     await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
     await r.user.type(within(detail()).getByRole('textbox', { name: '名前' }), '書きかけ')
     const rows = within(within(panel()).getByRole('region', { name: '実物' })).getAllByRole('listitem')
-    await r.user.click(within(rows[1]).getByRole('button', { name: 'メーカー MON-27 モニターを選ぶ' }))
+    await r.user.click(within(rows[1]).getByRole('button', { name: '機器 メーカー MON-27 モニター' }))
     expect(within(detail()).getByRole('heading', { name: '機器 メーカー MON-27 モニター' })).toHaveFocus()
     expect(within(detail()).getByRole('textbox', { name: '名前' })).not.toHaveValue('書きかけ')
   })

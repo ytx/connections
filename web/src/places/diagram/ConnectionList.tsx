@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import KindIcon from '../../definitions/KindIcon'
 import IconButton from '../../ui/IconButton'
-import { IconSelect } from '../../ui/icons'
+import { IconUnlink } from '../../ui/icons'
 import { FILTERED_EMPTY_TEXT } from '../families'
 import type { End, Graph } from '../types'
 import { cableLabel, itemTitle, warningTexts } from './labels'
@@ -16,15 +16,17 @@ type Props = {
   stubs: Stub[]
   actions: DiagramActions
   onSelect: (selection: Selection) => void
+  // 選んでいるもの（その行に aria-current="true" と印）
+  selected?: Selection | null
   // 種類で絞っている（線が無いときの文を「この絞り込みの結線はありません」にする）
   filtered?: boolean
 }
 
 // 図と同じ内容（開いている図に出ている実物と線、相手がこの図に無い線）を、文で読める形にしたもの。
 // 図を使わなくても（キーボードだけでも）読めて、外せて、選べる。左のパネルの「一覧」のタブの中に出す。
-// 「選ぶ」はアイコン（矢印）。行のボタンの名前には相手を入れる（同じ一覧に、同じ名前のボタンが並ばないように）。
-// 「外す」は結線の操作なので、文字のまま（名前に相手を入れる）
-export default function ConnectionList({ graph, boxes, lines, stubs, actions, onSelect, filtered = false }: Props) {
+// 並びは、実物 → 結線（設計書 5.14）。行の名前がボタンで、押すと選ぶ（もう一度押しても、選んだまま）。
+// 結線の行の名前には相手を入れる（同じ一覧に、同じ名前のボタンが並ばないように）。「外す」はアイコンだけ（名前に相手を入れる）
+export default function ConnectionList({ graph, boxes, lines, stubs, actions, onSelect, selected = null, filtered = false }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
   // 外した行は消えるので、フォーカスを「結線」の見出しへ移す
@@ -45,6 +47,9 @@ export default function ConnectionList({ graph, boxes, lines, stubs, actions, on
     } else setError(unplacedText(outcome))
   }
 
+  const selectedKey = selected === null ? null : selectionKey(selected)
+  const isCurrent = (s: Selection) => selectedKey === selectionKey(s)
+
   return (
     <div className="diagram-list">
       <h2 id={`${id}-title`}>実物と結線</h2>
@@ -53,71 +58,6 @@ export default function ConnectionList({ graph, boxes, lines, stubs, actions, on
           {error}
         </p>
       )}
-      <section aria-labelledby={`${id}-lines`}>
-        <h3 id={`${id}-lines`} ref={linesHeading} tabIndex={-1}>
-          結線
-        </h3>
-        {lines.length === 0 && stubs.length === 0 ? (
-          <p className="small">{filtered ? FILTERED_EMPTY_TEXT : '結線はありません'}</p>
-        ) : (
-          <ul className="list-rows">
-            {lines.map((line) => {
-              const warnings = warningTexts(line)
-              const target = `${end(line.from)} と ${end(line.to)} の結線`
-              return (
-                <li key={line.key}>
-                  <span className="list-text" id={`${id}-${line.key}`}>
-                    <span>{end(line.from)}</span>
-                    <span>{`相手: ${end(line.to)}`}</span>
-                    {line.cableItemId !== null && <span className="small">{`ケーブル: ${line.label}`}</span>}
-                    {warnings.map((w) => (
-                      <span key={w} className="line-warning">
-                        <span aria-hidden="true">⚠ </span>
-                        {w}
-                      </span>
-                    ))}
-                  </span>
-                  <span className="list-actions">
-                    <IconButton
-                      icon={IconSelect}
-                      label={`${target}を選ぶ`}
-                      title="選ぶ"
-                      describedBy={`${id}-${line.key}`}
-                      onClick={() => onSelect({ type: 'line', key: line.key })}
-                    />
-                    <button
-                      type="button"
-                      aria-label={`${target}を外す`}
-                      aria-describedby={`${id}-${line.key}`}
-                      aria-disabled={actions.busy}
-                      onClick={() => void unplug(line)}
-                    >
-                      外す
-                    </button>
-                  </span>
-                </li>
-              )
-            })}
-            {stubs.map((stub) => (
-              <li key={stub.key}>
-                <span className="list-text" id={`${id}-${stub.key}`}>
-                  <span>{end({ item_id: stub.itemId, port_id: stub.portId })}</span>
-                  <span>{`相手: （この図に無い）${stub.other.title}`}</span>
-                </span>
-                <span className="list-actions">
-                  <IconButton
-                    icon={IconSelect}
-                    label={`${end({ item_id: stub.itemId, port_id: stub.portId })} と ${stub.other.title}（この図に無い）の結線を選ぶ`}
-                    title="選ぶ"
-                    describedBy={`${id}-${stub.key}`}
-                    onClick={() => onSelect({ type: 'stub', key: stub.key })}
-                  />
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
       <section aria-labelledby={`${id}-items`}>
         <h3 id={`${id}-items`}>実物</h3>
         <ul className="list-rows">
@@ -131,19 +71,104 @@ export default function ConnectionList({ graph, boxes, lines, stubs, actions, on
             const selection: Selection = boxes.some((b) => b.itemId === item.id)
               ? { type: 'item', itemId: item.id }
               : { type: 'line', key: `k${item.id}` }
+            const current = isCurrent(selection)
             return (
-              <li key={item.id}>
-                <span className="list-text list-text-kind" id={`${id}-item-${item.id}`}>
-                  <KindIcon kind={d.kind} /> {title}
-                </span>
-                <span className="list-actions">
-                  <IconButton icon={IconSelect} label={`${title}を選ぶ`} title="選ぶ" describedBy={`${id}-item-${item.id}`} onClick={() => onSelect(selection)} />
-                </span>
+              <li key={item.id} className={current ? 'is-current' : undefined}>
+                {/* 読み上げの名前は、種類の印と名前（「機器 PC」） */}
+                <button type="button" className="list-select" title={title} aria-current={current ? 'true' : undefined} onClick={() => onSelect(selection)}>
+                  <KindIcon kind={d.kind} /> <span className="list-text list-name">{title}</span>
+                </button>
               </li>
             )
           })}
         </ul>
       </section>
+      <section aria-labelledby={`${id}-lines`}>
+        <h3 id={`${id}-lines`} ref={linesHeading} tabIndex={-1}>
+          結線
+        </h3>
+        {lines.length === 0 && stubs.length === 0 ? (
+          <p className="small">{filtered ? FILTERED_EMPTY_TEXT : '結線はありません'}</p>
+        ) : (
+          <ul className="list-rows">
+            {lines.map((line) => {
+              const warnings = warningTexts(line)
+              const target = `${end(line.from)} と ${end(line.to)} の結線`
+              const cable = line.cableItemId !== null ? `ケーブル: ${line.label}` : null
+              const other = `相手: ${end(line.to)}`
+              const selection: Selection = { type: 'line', key: line.key }
+              const current = isCurrent(selection)
+              // ケーブルと警告は、名前のボタンの説明（外すのボタンにも同じ説明）
+              const more = cable !== null || warnings.length > 0 ? `${id}-${line.key}` : undefined
+              return (
+                <li key={line.key} className={current ? 'is-current' : undefined}>
+                  <button
+                    type="button"
+                    className="list-select"
+                    aria-label={target}
+                    aria-describedby={more}
+                    aria-current={current ? 'true' : undefined}
+                    title={[end(line.from), other, cable, ...warnings].filter((x) => x !== null).join('\n')}
+                    onClick={() => onSelect(selection)}
+                  >
+                    <span className="list-text">
+                      <span className="list-name">{end(line.from)}</span>
+                      <span className="list-name">{other}</span>
+                      {more && (
+                        <span className="list-more" id={more}>
+                          {cable !== null && <span className="small">{cable}</span>}
+                          {warnings.map((w) => (
+                            <span key={w} className="line-warning">
+                              <span aria-hidden="true">⚠ </span>
+                              {w}
+                            </span>
+                          ))}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                  <IconButton
+                    icon={IconUnlink}
+                    label={`${target}を外す`}
+                    title="外す"
+                    describedBy={more}
+                    busy={actions.busy}
+                    onClick={() => void unplug(line)}
+                  />
+                </li>
+              )
+            })}
+            {stubs.map((stub) => {
+              const from = end({ item_id: stub.itemId, port_id: stub.portId })
+              const other = `相手: （この図に無い）${stub.other.title}`
+              const selection: Selection = { type: 'stub', key: stub.key }
+              const current = isCurrent(selection)
+              return (
+                <li key={stub.key} className={current ? 'is-current' : undefined}>
+                  <button
+                    type="button"
+                    className="list-select"
+                    aria-label={`${from} と ${stub.other.title}（この図に無い）の結線`}
+                    aria-current={current ? 'true' : undefined}
+                    title={`${from}\n${other}`}
+                    onClick={() => onSelect(selection)}
+                  >
+                    <span className="list-text">
+                      <span className="list-name">{from}</span>
+                      <span className="list-name">{other}</span>
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </section>
     </div>
   )
+}
+
+// 選んでいるものを見分ける文字（Editor の keyOf と同じ形）
+function selectionKey(s: Selection): string {
+  return s.type === 'item' ? `i${s.itemId}` : s.key
 }

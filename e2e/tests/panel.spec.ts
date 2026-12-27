@@ -262,21 +262,32 @@ test('広い画面：キーボードだけで、タブを移り、「一覧」�
   await expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
   await expect(panel.getByRole('heading', { name: '実物と結線' })).toBeVisible()
 
-  // 「実物」の PC の「選ぶ」へ Tab で進み、Enter → 下の段（詳細）に出て、見出しにフォーカス。上の段は「一覧」のまま
-  // 行の「選ぶ」はアイコンだけ。名前は「（題名）を選ぶ」。種類は印（読み上げの名前「機器」）
+  // 一覧の並びは、実物 → 結線
+  await expect(panel.getByRole('heading', { level: 3 })).toHaveText(['実物', '結線'])
+  // 「実物」の PC の名前へ Tab で進み、Enter → 下の段（詳細）に出て、見出しにフォーカス。上の段は「一覧」のまま
+  // 行の名前がボタン（「選ぶ」の矢印は無い）。種類は印（読み上げの名前「機器」）
   const pcRow = listRegion('実物').getByRole('listitem').filter({ has: page.getByRole('img', { name: '機器', exact: true }) }).filter({ hasText: /^\s*PC\s*$/ })
-  await tabUntil(page, pcRow.getByRole('button', { name: 'PCを選ぶ', exact: true }))
+  const pcName = pcRow.getByRole('button', { name: '機器 PC', exact: true })
+  await expect(listRegion('実物').getByRole('button', { name: /を選ぶ$/ })).toHaveCount(0)
+  await tabUntil(page, pcName)
   await page.keyboard.press('Enter')
   await expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
   await expect(panel.getByRole('region', { name: '詳細', exact: true }).getByRole('heading', { name: '機器 PC' })).toBeFocused()
   await expect(box(page, '機器: PC')).toHaveClass(/selected/)
+  // 選んでいる行の名前に aria-current="true"。もう一度押しても、選んだまま
+  await expect(pcName).toHaveAttribute('aria-current', 'true')
+  await pcName.click()
+  await expect(pcName).toHaveAttribute('aria-current', 'true')
+  await expect(box(page, '機器: PC')).toHaveClass(/selected/)
 
-  // Shift+Tab で上の段の一覧へ戻り、線の行の「選ぶ」で、線を選ぶ（見出しにフォーカス）
+  // Shift+Tab で上の段の一覧へ戻り、線の行の名前で、線を選ぶ（見出しにフォーカス）
   const lineRow = listRegion('結線').getByRole('listitem').first()
-  await tabUntil(page, lineRow.getByRole('button', { name: /の結線を選ぶ$/ }), { back: true })
+  await tabUntil(page, lineRow.getByRole('button', { name: /の結線$/ }), { back: true })
   await page.keyboard.press('Enter')
   await expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
   await expect(chosen(page).getByRole('heading', { name: 'ケーブル HDMI ケーブル（2 m）' })).toBeFocused()
+  await expect(lineRow.getByRole('button', { name: /の結線$/ })).toHaveAttribute('aria-current', 'true')
+  await expect(pcName).not.toHaveAttribute('aria-current')
 
   // 詳細の「外す（ケーブルは残す）」へ Tab で進み、Enter → 線が消える
   await tabUntil(page, chosen(page).getByRole('button', { name: '外す（ケーブルは残す）' }))
@@ -362,6 +373,15 @@ test('狭い画面：パネルは、下の帯の上に、下から出る。閉�
   await expect(panelTab(page, '詳細')).toHaveAttribute('aria-selected', 'true')
   await expect.poll(async () => (await rect(diagram(page))).height).toBeGreaterThan(shrunk.height + 100)
   near((await rect(diagram(page))).y + (await rect(diagram(page))).height, bb.y, '広がった枠の下の端は、下の帯の上の端')
+
+  // 「一覧」を開き、モニターの名前を押す →「詳細」に切り替わり、モニターが出る。名前のボタンは 44 px 以上
+  await panelTab(page, '一覧').tap()
+  const monitorName = sidePanel(page).getByRole('region', { name: '実物', exact: true }).getByRole('button', { name: '機器 モニター', exact: true })
+  expect((await rect(monitorName)).height).toBeGreaterThanOrEqual(44)
+  await monitorName.tap()
+  await expect(panelTab(page, '詳細')).toHaveAttribute('aria-selected', 'true')
+  await expect(chosen(page).getByRole('heading', { name: '機器 モニター' })).toBeVisible()
+  await expect(box(page, '機器: モニター')).toHaveClass(/selected/)
 })
 
 test('幅 360：下の帯の 5 つ（結線図、配置図、一覧、足す、詳細）が 1 行に収まり、どれも 44 px 以上。文字は切れない', async ({ page, signIn }, testInfo) => {

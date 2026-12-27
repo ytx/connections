@@ -1472,9 +1472,10 @@ input[type='checkbox'] {
   justify-content: space-between;
 }
 
-.plan-list-row > span {
-  flex: 1 1 12rem;
-  min-width: 0;
+/* 選べる行（名前のボタン）の並びは、点を付けない */
+.plan-list-section ul:has(> .plan-list-row) {
+  padding-left: 0;
+  list-style: none;
 }
 
 .plan-list-section h3 {
@@ -1997,6 +1998,13 @@ input[type='checkbox'] {
   border-bottom: 1px solid var(--line);
 }
 
+/* 一覧のタブの行（名前のボタンと、外すのアイコン）。幅 240 px でも、外すのアイコンは折り返さずに右に残る */
+.diagram-list .list-rows li {
+  flex-wrap: nowrap;
+  gap: 0.25rem;
+  padding: 0.25rem 0;
+}
+
 .list-text {
   display: grid;
   gap: 0.1rem;
@@ -2005,13 +2013,54 @@ input[type='checkbox'] {
   overflow-wrap: anywhere;
 }
 
+/* 一覧の行の名前のボタン（押すと選ぶ。設計書 5.14）。行の幅いっぱいに押せる。左寄せの文、下線なし、重ねると薄い地 */
+.list-select {
+  display: flex;
+  flex: 1 1 0;
+  gap: 0.35rem;
+  align-items: center;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+  text-decoration: none;
+  border: 0;
+  border-radius: 0.375rem;
+}
+
+.list-select:hover {
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+
+/* 焦点の輪は、ボタンの内側に（パネルの端で切れないように） */
+.list-select:focus-visible {
+  outline-offset: -3px;
+}
+
+.list-select .list-text {
+  flex: 1 1 auto;
+}
+
+.list-select .kind-icon {
+  flex: none;
+}
+
+/* 名前は 1 行。長い名前は「…」で切る（title に全文） */
+.list-name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .list-actions {
   display: flex;
   gap: 0.5rem;
   align-items: center;
 }
 
-/* 行のアイコンのボタンは、隣の文字のボタン（「外す」）と同じ 44 px */
+/* 行のアイコンのボタンは 44 px（「足す」のタブの「載せる」） */
 .list-actions .icon-button {
   width: 44px;
   height: 44px;
@@ -2020,6 +2069,29 @@ input[type='checkbox'] {
 /* 種類の印と名前（印は文の頭に、文と同じ行で） */
 .list-text.list-text-kind {
   display: block;
+}
+
+.list-more {
+  display: grid;
+  gap: 0.1rem;
+}
+
+/* 選んでいる行：薄い地と、左の端の印（幅 3 px の線。色だけにしないため、aria-current と合わせる） */
+.list-rows li.is-current,
+.plan-list-section li.is-current {
+  background: color-mix(in srgb, var(--brand) 18%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.list-rows li.is-current .list-select:hover,
+.plan-list-section li.is-current .list-select:hover {
+  background: color-mix(in srgb, var(--brand) 14%, transparent);
+}
+
+@media (max-width: 767.98px) {
+  .list-select {
+    min-height: 44px;
+  }
 }
 
 /* ---- 図の画面の骨組み（設計書 5.12）。上の帯、左のパネル、残りの全部が図の枠。ページはスクロールしない ---- */

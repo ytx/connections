@@ -206,7 +206,7 @@ describe('PlanEditor', () => {
     expect(detail().textContent).toBe('図の中の家具か実物を選んでください')
   })
 
-  test('「一覧」：置いてあるもの、ケーブル、別の部屋へ。行の「選ぶ」で、詳細に出て、見出しへフォーカス（上の段は「一覧」のまま）。図でも選ばれる', async () => {
+  test('「一覧」：置いてあるもの、ケーブル、別の部屋へ。行の名前を押すと、詳細に出て、見出しへフォーカス（上の段は「一覧」のまま）。図でも選ばれる。もう一度押しても選んだまま', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(full()) })
     const r = renderAt('/places/1/plan/4')
     await screen.findByRole('region', { name: '配置図' })
@@ -215,11 +215,15 @@ describe('PlanEditor', () => {
     expect(within(list).getByRole('heading', { name: '置いてあるもの' })).toBeInTheDocument()
     expect(within(list).getByRole('heading', { name: 'ケーブル' })).toBeInTheDocument()
     expect(within(list).getByRole('heading', { name: '別の部屋へ' })).toBeInTheDocument()
-    await r.user.click(within(list).getByRole('button', { name: /を選ぶ$/ }))
+    await r.user.click(within(list).getByRole('button', { name: 'PC' }))
     expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
     const heading = await within(within(detail()).getByRole('region', { name: '選んだもの' })).findByRole('heading', { name: '機器 PC' })
     await waitFor(() => expect(heading).toHaveFocus())
     await waitFor(() => expect(nodeOf(r.container, 'item-1')).toHaveClass('selected'))
+    expect(within(list).getByRole('button', { name: 'PC' })).toHaveAttribute('aria-current', 'true')
+    await r.user.click(within(list).getByRole('button', { name: 'PC' }))
+    expect(within(list).getByRole('button', { name: 'PC' })).toHaveAttribute('aria-current', 'true')
+    expect(within(within(detail()).getByRole('region', { name: '選んだもの' })).getByRole('heading', { name: '機器 PC' })).toBeInTheDocument()
   })
 
   test('「足す」のタブを開いたまま、図で家具を選ぶと、詳細に出る（上の段は「足す」のまま）。選ぶのをやめると、詳細は空', async () => {

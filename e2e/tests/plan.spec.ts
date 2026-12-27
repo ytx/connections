@@ -257,10 +257,13 @@ test('部屋を作り、家具を足し、機器を置く。読み込み直し�
     await expectBoxAt(planBox(page, '実物: モニター'), monitorAt.x, monitorAt.y)
     await openTab(page, '一覧')
     await expect(placedRows(page)).toHaveCount(2)
-    await expect(placedRows(page)).toContainText([
-      'PC：左から 200 cm、奥から 150 cm、0 度、高さの指定なし、机の上',
-      'モニター：左から 200 cm、奥から 150 cm、0 度、高さの指定なし、机の上',
-    ])
+    // 行の名前がボタン（押すと選ぶ）。位置の文は、名前の下（ボタンの説明）
+    const names = placedRows(page).getByRole('button')
+    await expect(names).toHaveText([/^PC/, /^モニター/])
+    await expect(names.nth(0)).toHaveAccessibleName('PC')
+    await expect(names.nth(0)).toHaveAccessibleDescription('左から 200 cm、奥から 150 cm、0 度、高さの指定なし、机の上')
+    await expect(names.nth(1)).toHaveAccessibleName('モニター')
+    await expect(names.nth(1)).toHaveAccessibleDescription('左から 200 cm、奥から 150 cm、0 度、高さの指定なし、机の上')
   }
 })
 

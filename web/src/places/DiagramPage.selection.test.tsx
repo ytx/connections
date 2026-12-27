@@ -45,11 +45,11 @@ const via = (cable: number, ids: [number, number] = [1, 2]) => [
 const graphWith = (connections: Graph['connections']) =>
   graphOf({ definitions: [graphDefinitionOf(), monitorDefinition(), cableDefinition()], items, connections })
 
-// 左のパネルの「一覧」のタブを開き、「結線」の 1 行目の「選ぶ」（詳細に出る）
+// 左のパネルの「一覧」のタブを開き、「結線」の 1 行目の名前を押す（詳細に出る）
 async function selectFirstLine(user: ReturnType<typeof renderAt>['user']) {
   await user.click(await screen.findByRole('tab', { name: '一覧' }))
   const row = within(await screen.findByRole('region', { name: '結線' })).getAllByRole('listitem')[0]
-  await user.click(within(row).getByRole('button', { name: /の結線を選ぶ$/ }))
+  await user.click(within(row).getByRole('button', { name: /の結線$/ }))
   return screen.getByRole('region', { name: '選んだもの' })
 }
 
@@ -137,7 +137,7 @@ describe('結線図の選択と、途中までの失敗', () => {
     const rows = within(await screen.findByRole('region', { name: '実物' })).getAllByRole('listitem')
     const monitorRow = rows.find((li) => li.textContent?.includes('モニター'))
     if (!monitorRow) throw new Error('モニターの行がありません')
-    await r.user.click(within(monitorRow).getByRole('button', { name: 'メーカー MON-27 モニターを選ぶ' }))
+    await r.user.click(within(monitorRow).getByRole('button', { name: '機器 メーカー MON-27 モニター' }))
     const panel = screen.getByRole('region', { name: '選んだもの' })
     expect(within(panel).getByRole('heading', { name: '機器 メーカー MON-27 モニター' })).toBeInTheDocument()
     expect(screen.getByText('選択 {"type":"item","itemId":2}')).toBeInTheDocument()

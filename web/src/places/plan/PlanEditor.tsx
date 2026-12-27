@@ -68,7 +68,7 @@ export default function PlanEditor({ graph, plan, panel, notice }: Props) {
   }, [placed, plan, clearPlaced])
 
   const tabs: PanelTab[] = [
-    { id: 'list', label: '一覧', content: <PlanListTab plan={plan} onSelect={selected.choose} /> },
+    { id: 'list', label: '一覧', content: <PlanListTab plan={plan} onSelect={selected.choose} selected={selected.current} /> },
     { id: 'add', label: '足す', content: <PlanAddTab placeId={placeId} plan={plan} candidates={plan.unplaced} actions={actions} /> },
     {
       id: 'selection',

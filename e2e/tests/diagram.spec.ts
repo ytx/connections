@@ -28,6 +28,7 @@ import {
   expectDragKeepsPanel,
   expectEmptyFocusVisible,
   freePort,
+  tabUntil,
   line,
   lines,
   openDefinition,
@@ -251,17 +252,18 @@ test('直接つなぐと、警告', async ({ page, signIn }) => {
   // 知らせは、ケーブルが入ったことだけ（向きの知らせは出ない）
   await expect(status.getByRole('listitem')).toHaveText(['HDMI ケーブル をはさんでつなぎました'])
 
-  // 結線の一覧の「外す」は、キーボードだけで使える（「足す」のタブ → ← で「一覧」→ Tab → Tab → Enter）
+  // 結線の一覧の「外す」（アイコン）は、キーボードだけで使える（「足す」のタブ → ← で「一覧」→ Tab で行の名前 → Tab → Enter）
   await openTab(page, '足す')
   await panelTab(page, '足す').focus()
   await page.keyboard.press('ArrowLeft')
   await expect(panelTab(page, '一覧')).toBeFocused()
   await expect(page.getByRole('heading', { name: '実物と結線' })).toBeVisible()
   const row = listRows(page).filter({ hasText: SHAPE_WARNING })
-  await page.keyboard.press('Tab')
-  await expect(row.getByRole('button', { name: /の結線を選ぶ$/ })).toBeFocused()
+  // 一覧は、実物が先。結線の行の名前まで Tab で進む
+  await tabUntil(page, row.getByRole('button', { name: /の結線$/ }))
   await page.keyboard.press('Tab')
   await expect(row.getByRole('button', { name: /の結線を外す$/ })).toBeFocused()
+  await expect(row.getByRole('button', { name: /の結線を外す$/ })).toHaveAttribute('title', '外す')
   await page.keyboard.press('Enter')
   await expect(listRows(page)).toHaveCount(2)
   await expect(line(page, shapeLine)).toHaveCount(0)
