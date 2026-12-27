@@ -212,6 +212,8 @@ test('管理のモーダル（帯のメニューの「結線図を管理…」�
   await expect(menuButton(page)).toHaveText(/全体/)
   await expect(manage).toBeVisible()
   await expect(manage.getByRole('listitem')).toHaveCount(1)
+  // 図は、最初の図（全体）に替わっている（モーダルの後ろ）
+  await expect(boxes(page)).toHaveCount(1)
 
   // 最後の 1 枚を消す → 入口へ移り、開いたまま（「まだありません」）。閉じると、図の無い状態の画面。実物は残る
   await manageRow(manage, '全体').getByRole('button', { name: '全体を消す' }).click()

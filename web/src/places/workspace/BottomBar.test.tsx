@@ -39,7 +39,7 @@ function Field({ label }: { label: string }) {
 }
 
 // 本物と同じく、usePanel の値を Workspace に渡す。reveal を外から呼べるように、ボタンを置く
-function Harness({ current = 'diagram' }: { current?: 'diagram' | 'plan' }) {
+function Harness({ current = 'diagram', empty = false }: { current?: 'diagram' | 'plan'; empty?: boolean }) {
   const panel = usePanel()
   return (
     <>
@@ -52,11 +52,15 @@ function Harness({ current = 'diagram' }: { current?: 'diagram' | 'plan' }) {
         rooms={[{ id: 4, name: '書斎' }]}
         roomId={4}
         noticeLabel="図の知らせ"
-        tabs={[
-          { id: 'selection', label: '選択', content: <p>選択の中身</p> },
-          { id: 'list', label: '一覧', content: <p>一覧の中身</p> },
-          { id: 'add', label: '足す', content: <Field label="足すの欄" /> },
-        ]}
+        tabs={
+          empty
+            ? []
+            : [
+                { id: 'selection', label: '選択', content: <p>選択の中身</p> },
+                { id: 'list', label: '一覧', content: <p>一覧の中身</p> },
+                { id: 'add', label: '足す', content: <Field label="足すの欄" /> },
+              ]
+        }
         tab={panel.tab}
         onTab={panel.setTab}
         open={panel.open}
@@ -71,8 +75,8 @@ function Harness({ current = 'diagram' }: { current?: 'diagram' | 'plan' }) {
   )
 }
 
-const draw = (o: { current?: 'diagram' | 'plan'; route?: string } = {}) =>
-  renderWithProviders(<Harness current={o.current} />, { route: o.route ?? '/places/3/diagrams/7', me: signedIn })
+const draw = (o: { current?: 'diagram' | 'plan'; route?: string; empty?: boolean } = {}) =>
+  renderWithProviders(<Harness current={o.current} empty={o.empty} />, { route: o.route ?? '/places/3/diagrams/7', me: signedIn })
 
 const tablist = () => screen.getByRole('tablist', { name: 'パネルのタブ' })
 const tab = (name: string) => within(tablist()).getByRole('tab', { name })
@@ -108,6 +112,14 @@ describe('下の帯（幅 768 px 未満）', () => {
     for (const item of [...within(views()).getAllByRole('link'), ...within(tablist()).getAllByRole('tab')]) {
       expect(item.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
     }
+  })
+
+  test('パネルが無い（図や部屋が 0 個の）画面では、区切りもタブの置き場も出さない（切り替えだけ）', () => {
+    draw({ empty: true })
+    const bar = views().closest('.bottom-bar') as HTMLElement
+    expect(screen.queryByRole('complementary', { name: 'パネル' })).not.toBeInTheDocument()
+    expect(bar.querySelector('.bottom-bar-separator')).toBeNull()
+    expect(bar.querySelector('.bottom-bar-tabs')).toBeNull()
   })
 
   test('「結線図」「配置図」：いま見ているほうに aria-current="page"。行き先は、それぞれの入口（?only= を引き継ぐ）', () => {

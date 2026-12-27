@@ -62,7 +62,7 @@ export default function Workspace(props: Props) {
       <TopBar placeId={placeId} placeName={placeName} current={current} rooms={rooms} roomId={roomId} diagrams={diagrams} diagramId={diagramId} />
       {/* 下の帯は、見た目はいちばん下（CSS の order）。DOM（＝Tab の順）は、パネルと図より前に置く
           （タブから Tab で、そのタブの中身へ進めるように） */}
-      {sheet && <BottomBar placeId={placeId} current={current} tabsRef={setTabSlot} />}
+      {sheet && <BottomBar placeId={placeId} current={current} tabsRef={hasPanel ? setTabSlot : undefined} />}
       <div className={open && hasPanel ? 'workspace-body' : 'workspace-body workspace-panel-closed'}>
         {hasPanel && <SidePanel tabs={tabs} tab={tab} onTab={onTab} open={open} onOpenChange={onOpenChange} tabSlot={tabSlot} />}
         <div className="workspace-frame">

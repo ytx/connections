@@ -7,8 +7,9 @@ type Props = {
   placeId: number
   // いま見ている図（結線図か配置図）
   current: 'diagram' | 'plan'
-  // パネルのタブ（tablist）の置き場。タブは SidePanel が持ち、狭い幅のときだけ、ここへ描く（portal。タブを 2 組、作らない）
-  tabsRef: Ref<HTMLDivElement>
+  // パネルのタブ（tablist）の置き場。タブは SidePanel が持ち、狭い幅のときだけ、ここへ描く（portal。タブを 2 組、作らない）。
+  // 無い（パネルを出さない画面）ときは、区切りも置き場も描かない
+  tabsRef?: Ref<HTMLDivElement>
 }
 
 // 幅 768 px 未満の、下の帯（設計書 5.14）。左から、「結線図」「配置図」の切り替え（リンク。いま見ているほうに aria-current="page"）、
@@ -28,8 +29,12 @@ export default function BottomBar({ placeId, current, tabsRef }: Props) {
           <span>配置図</span>
         </Link>
       </nav>
-      <span className="bottom-bar-separator" aria-hidden="true" />
-      <div ref={tabsRef} className="bottom-bar-tabs" />
+      {tabsRef && (
+        <>
+          <span className="bottom-bar-separator" aria-hidden="true" />
+          <div ref={tabsRef} className="bottom-bar-tabs" />
+        </>
+      )}
     </div>
   )
 }
