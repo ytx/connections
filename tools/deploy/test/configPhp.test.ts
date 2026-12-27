@@ -110,7 +110,7 @@ test('settingsFromEnv：古いキー（GOOGLE_CLIENT_ID、ALLOWED_EMAILS）が�
 test.each([
   ['ACCOUNTS_OPEN', 'yes'], ['ACCOUNTS_OPEN', 'TRUE'], ['ACCOUNTS_MAX', '-1'], ['ACCOUNTS_MAX', '1.5'], ['ACCOUNTS_MAX', 'abc'],
   ['ADMIN_USERS', 'short'], ['ADMIN_USERS', 'ABCDEFGHIJ12'], ['ADMIN_USERS', 'abcdefghij12;abcdefghij13'], ['ADMIN_USERS', 'abcdefghij12,bad!'],
-  ['REVIEW_MODEL', "x'; phpinfo(); //"], ['REVIEW_DAILY_MAX', '2e3'], ['REVIEW_API_KEY', 'has space'],
+  ['REVIEW_MODEL', "x'; phpinfo(); //"], ['REVIEW_DAILY_MAX', '2e3'], ['REVIEW_API_KEY', 'has space'], ['REVIEW_API_KEY', 'a\x01b'], ['REVIEW_API_KEY', 'a\x1fb'], ['REVIEW_API_KEY', 'a\x7fb'], ['REVIEW_API_KEY', 'a\0b'],
 ])('settingsFromEnv：%s=%j は誤り。メッセージにキーの名前を入れ、値を入れない', (key, bad) => {
   let msg = '';
   try { settingsFromEnv({ [key]: bad }); } catch (e) { msg = (e as Error).message; }

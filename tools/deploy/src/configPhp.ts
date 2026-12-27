@@ -37,7 +37,7 @@ function checkAdminUsers(list: string): void {
 }
 
 function checkReview(r: ReviewSettings): void {
-  if (/[\s\0]/.test(r.apiKey)) throw new Error('REVIEW_API_KEY に空白や制御文字は使えない');
+  if (/[\s\x00-\x1f\x7f]/.test(r.apiKey)) throw new Error('REVIEW_API_KEY に空白や制御文字は使えない');
   if (!MODEL_PATTERN.test(r.model)) throw new Error('REVIEW_MODEL の形が正しくない');
   checkNat('REVIEW_DAILY_MAX', r.dailyMax);
 }

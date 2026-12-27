@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { renderConfigPhp, settingsFromEnv } from './configPhp.js';
 import { deploy, planDeploy } from './deploy.js';
 import { validateDeployDir } from './deployDir.js';
-import { deployDirSecrets, maskSecrets } from './mask.js';
+import { SECRET_ENV, deployDirSecrets, maskSecrets } from './mask.js';
 import { connectFtps } from './remote.js';
 import { resolveSecure } from './secureMode.js';
 
@@ -21,7 +21,6 @@ function need(names: string[]): Record<string, string> {
 }
 
 // 出力は、必ず伏せ字を通す。環境変数の秘密の値と、DEPLOY_DIR から作った候補が対象
-const SECRET_ENV = ['FTP_HOST', 'FTP_USER', 'FTP_PASSWORD', 'DB_HOST', 'DB_USER', 'DB_NAME', 'DB_PASSWORD', 'DEPLOY_TOKEN', 'APP_URL', 'REVIEW_API_KEY'];
 const secrets: string[] = [
   ...SECRET_ENV.map((n) => process.env[n] ?? ''),
   ...deployDirSecrets(process.env.DEPLOY_DIR ?? ''),

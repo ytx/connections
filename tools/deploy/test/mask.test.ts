@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { deployDirSecrets, maskSecrets } from '../src/mask.js';
+import { SECRET_ENV, deployDirSecrets, maskSecrets } from '../src/mask.js';
 
 const secrets = ['ftp.host-name.example', 'acct-user', 'S3cret!pw', ...deployDirSecrets('web/x.example.com/')];
 const leaks = (out: string) => secrets.filter((s) => s.length > 3 && out.includes(s));
@@ -45,4 +45,10 @@ test('deployDirSecrets は、検査後の値、ドメイン、web/ を除いた�
 test('Claude の API キーなど、渡した秘密の値は伏せる', () => {
   const out = maskSecrets('error: key sk-test-abcdef was rejected', ['sk-test-abcdef']);
   expect(out).toBe('error: key *** was rejected');
+});
+
+test('隠す環境変数の一覧に、秘密のキーが全部入っている（REVIEW_API_KEY を含む）', () => {
+  for (const k of ['FTP_HOST', 'FTP_USER', 'FTP_PASSWORD', 'DB_HOST', 'DB_USER', 'DB_NAME', 'DB_PASSWORD', 'DEPLOY_TOKEN', 'APP_URL', 'REVIEW_API_KEY']) {
+    expect(SECRET_ENV, k).toContain(k);
+  }
 });

@@ -16,26 +16,21 @@ base="${base%/}"
 failed=0
 tmp="$(mktemp)"
 hdr="$(mktemp)"   # 合言葉のヘッダを入れる一時ファイル（権限 600）
-jar="$(mktemp)"   # Cookie の入れ物（権限 600。中身は出力しない）
-trap 'rm -f "$tmp" "$hdr" "$jar"' EXIT
+trap 'rm -f "$tmp" "$hdr"' EXIT
 [ -z "$token" ] || printf 'X-Deploy-Token: %s\n' "$token" > "$hdr"
 
 # req <メソッド> <パス> [本文] [合言葉] [独自のヘッダ 1 か空]: 本文を $tmp に、状態コードを $code に入れる
-# 独自のヘッダ（X-Connections-Request: 1）は書き込みに付ける。jreq は、Cookie の入れ物（$jar）を読み書きして req を呼ぶ
+# 独自のヘッダ（X-Connections-Request: 1）は書き込みに付ける
 code=000
-use_jar=0
 req() {
   local method="$1" path="$2" body="${3:-}" tk="${4:-}" xh="${5:-}"
   local args=(-s -o "$tmp" -w '%{http_code}' --connect-timeout 5 --max-time 20 -X "$method")
   [ -n "$tk" ] && args+=(-H "@$hdr")
   [ -n "$xh" ] && args+=(-H 'X-Connections-Request: 1')
-  [ "$use_jar" -eq 1 ] && args+=(-b "$jar" -c "$jar")
   [ -n "$body" ] && args+=(-H 'Content-Type: application/json' --data-binary "$body")
   # -q は最初の引数（~/.curlrc を読ませない）
   code="$(curl -q "${args[@]}" "$base$path" 2>/dev/null)" || code=000
 }
-
-jreq() { use_jar=1; req "$@"; use_jar=0; }
 
 report() { # report <成否 0/1> <名前>
   if [ "$1" -eq 0 ]; then echo "OK $2"; else echo "NG $2"; failed=1; fi

@@ -19,3 +19,6 @@ export function deployDirSecrets(dir: string): string[] {
   const last = trimmed.split('/').pop() ?? '';
   return [dir, trimmed, noWeb, last];
 }
+
+// 出力から隠す値を持つ環境変数の名前（cli.ts が使う）
+export const SECRET_ENV = ['FTP_HOST', 'FTP_USER', 'FTP_PASSWORD', 'DB_HOST', 'DB_USER', 'DB_NAME', 'DB_PASSWORD', 'DEPLOY_TOKEN', 'APP_URL', 'REVIEW_API_KEY'];
