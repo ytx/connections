@@ -18,7 +18,7 @@ type Options<S> = {
 // - 足した・置いたものを選んだとき（choose）は、選んだものの見出し（headingRef）へフォーカスを移す。
 // - 一覧の名前から選んだとき（chooseFromList）は、狭い画面では choose と同じ（「詳細」に切り替わり、見出しへ）。
 //   広い画面では、フォーカスを行のボタンに残す（一覧が見えたままなので、キーボードで行を順に見ていけるように）。
-// - 選んだものの欄が消えたとき（close：「選ぶのをやめる」など。または、選んでいたものが図から無くなった）で、
+// - 選んだものの欄が消えたとき（close：外した、消した。clear：Esc。または、選んでいたものが図から無くなった）で、
 //   フォーカスが欄（paneRef。PaneFocus で覚える）の中にあったときは、何も選んでいないときの文（emptyRef）へ移す
 export function useSelection<S>({ exists, keyOf, show, initial }: Options<S>) {
   const [selection, setSelection] = useState<S | null>(() => initial?.() ?? null)
@@ -61,7 +61,7 @@ export function useSelection<S>({ exists, keyOf, show, initial }: Options<S>) {
     setSelection(null)
     setDropped((n) => n + 1)
   }
-  // 欄の中にあったフォーカスは、何も選んでいないときの文へ（「選ぶのをやめる」と同じ先）
+  // 欄の中にあったフォーカスは、何も選んでいないときの文へ（Esc で選ぶのをやめたときと同じ先）
   useEffect(() => {
     if (dropped === 0) return
     const lost = document.activeElement === null || document.activeElement === document.body
@@ -88,10 +88,16 @@ export function useSelection<S>({ exists, keyOf, show, initial }: Options<S>) {
       setSelection(s)
       show(s)
     },
-    // 選んだものの欄を閉じる（「選ぶのをやめる」、外した、消した）
+    // 選んだものの欄を閉じる（外した、消した）。フォーカスが欄の中にあれば、何も選んでいないときの文へ
     close: () => {
       if (paneRef.current?.contains(document.activeElement)) focusEmpty.current = true
       setSelection(null)
+    },
+    // 選ぶのをやめる（Esc。useEscapeDeselect）。フォーカスは、requestFocusEmpty を呼んだときだけ動かす
+    clear: () => setSelection(null),
+    // 次に何も選んでいない状態になったら、何も選んでいないときの文へフォーカスを移す
+    requestFocusEmpty: () => {
+      focusEmpty.current = true
     },
     headingRef,
     paneRef,

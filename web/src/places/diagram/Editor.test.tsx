@@ -296,10 +296,12 @@ describe('Editor（結線図の、左のパネル）', () => {
     expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
   })
 
-  test('「選ぶのをやめる」→ 詳細は空になり、フォーカスは詳細の読み上げの文へ', async () => {
+  test('詳細のボタンに焦点があるとき Esc → 詳細は空になり、フォーカスは詳細の読み上げの文へ', async () => {
     const r = renderEditor()
     await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
-    await r.user.click(within(panel()).getByRole('button', { name: '選ぶのをやめる' }))
+    within(detail()).getByRole('button', { name: 'この図から外す' }).focus()
+    await r.user.keyboard('{Escape}')
+    expect(screen.getByText('選択 なし')).toBeInTheDocument()
     expect(within(detail()).getByText('図の中の箱か線を選んでください').closest('p')).toHaveFocus()
     // 焦点の置き場は、目に見えない 1 px の文ではなく、詳細の高さいっぱいの段落（焦点の輪が見えるように）
     const target = document.activeElement as HTMLElement
@@ -308,6 +310,63 @@ describe('Editor（結線図の、左のパネル）', () => {
     expect(within(target).getByText('図の中の箱か線を選んでください')).toHaveClass('visually-hidden')
     expect(within(detail()).queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
     expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
+  })
+
+  test('図に焦点があるとき Esc → 選ぶのをやめる。焦点は図のまま', async () => {
+    const r = renderEditor()
+    const pick = screen.getByRole('button', { name: 'PC を選ぶ' })
+    await r.user.click(pick)
+    expect(pick).toHaveFocus()
+    await r.user.keyboard('{Escape}')
+    expect(screen.getByText('選択 なし')).toBeInTheDocument()
+    expect(within(detail()).queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
+    expect(pick).toHaveFocus()
+  })
+
+  test('一覧の行に焦点があるとき Esc → 選ぶのをやめる。焦点は行のまま', async () => {
+    const r = renderEditor()
+    const monitor = within(within(panel()).getByRole('region', { name: '実物' })).getByRole('button', { name: '機器 メーカー MON-27 モニター' })
+    await r.user.click(monitor)
+    expect(screen.getByText('選択 {"type":"item","itemId":2}')).toBeInTheDocument()
+    await r.user.keyboard('{Escape}')
+    expect(screen.getByText('選択 なし')).toBeInTheDocument()
+    expect(monitor).toHaveFocus()
+    expect(monitor).not.toHaveAttribute('aria-current')
+  })
+
+  test('名前の欄で Esc を押しても、選ぶのをやめない（書きかけも残る）', async () => {
+    const r = renderEditor()
+    await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
+    const name = within(detail()).getByRole('textbox', { name: '名前' })
+    await r.user.type(name, '書きかけ')
+    await r.user.keyboard('{Escape}')
+    expect(screen.getByText('選択 {"type":"item","itemId":1}')).toBeInTheDocument()
+    expect(name).toHaveValue('書きかけ')
+    expect(name).toHaveFocus()
+  })
+
+  test('消す前の確かめが開いているとき、Esc は確かめだけを閉じ、選ぶのをやめない', async () => {
+    const r = renderEditor()
+    await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
+    await r.user.click(within(detail()).getByRole('button', { name: '実物を消す' }))
+    await r.user.keyboard('{Escape}')
+    expect(within(detail()).queryByRole('button', { name: '削除を確定する' })).not.toBeInTheDocument()
+    expect(screen.getByText('選択 {"type":"item","itemId":1}')).toBeInTheDocument()
+    expect(within(detail()).getByRole('button', { name: '実物を消す' })).toHaveFocus()
+  })
+
+  test('狭い画面：「詳細」のタブで Esc → 詳細は空になり、タブは「詳細」のまま', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+    const r = renderEditor()
+    await r.user.click(screen.getByRole('button', { name: 'PC を押す' }))
+    await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
+    expect(tab('詳細')).toHaveAttribute('aria-selected', 'true')
+    within(panel()).getByRole('button', { name: 'この図から外す' }).focus()
+    await r.user.keyboard('{Escape}')
+    expect(screen.getByText('選択 なし')).toBeInTheDocument()
+    expect(tab('詳細')).toHaveAttribute('aria-selected', 'true')
+    expect(tab('詳細')).toHaveAttribute('aria-expanded', 'true')
+    expect(within(panel()).getByText('図の中の箱か線を選んでください').closest('p')).toHaveFocus()
   })
 
   test('「足す」に、「定義から置く」（開いている）、「探して取り込む」（閉じている）、「部屋の実物をまとめて載せる」が、この順', async () => {
@@ -373,7 +432,10 @@ describe('Editor（結線図の、左のパネル）', () => {
     const r = renderEditor({ 'POST /api/places/1/connections': connected }, joinedGraph)
     await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
     await r.user.type(within(panel()).getByRole('textbox', { name: '名前' }), '書きかけ')
-    await r.user.click(within(panel()).getByRole('button', { name: '選ぶのをやめる' }))
+    // 欄の外（詳細のボタン）で Esc を押して、選ぶのをやめる（書きかけは消える）
+    within(panel()).getByRole('button', { name: 'この図から外す' }).focus()
+    await r.user.keyboard('{Escape}')
+    expect(screen.getByText('選択 なし')).toBeInTheDocument()
     await r.user.click(screen.getByRole('button', { name: 'PC の HDMI 出力からモニターの HDMI 入力へ引く' }))
     expect(await screen.findByText('選択 {"type":"line","key":"c9"}')).toBeInTheDocument()
   })
@@ -432,12 +494,13 @@ describe('Editor（結線図の、左のパネル）', () => {
     expect(screen.getByText('選択 {"type":"item","itemId":1}')).toBeInTheDocument()
   })
 
-  test('つないだ後、取り直しが届く前に「選ぶのをやめる」と、取り直しの後も、線を選ばない', async () => {
+  test('つないだ後、取り直しが届く前に Esc で選ぶのをやめると、取り直しの後も、線を選ばない', async () => {
     const r = renderEditor({ 'POST /api/places/1/connections': connected }, joinedGraph, { deferred: true })
     await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
     await r.user.click(screen.getByRole('button', { name: 'PC の HDMI 出力からモニターの HDMI 入力へ引く' }))
     await waitFor(() => expect(screen.getByRole('button', { name: '取り直しを届ける' })).toBeEnabled())
-    await r.user.click(within(panel()).getByRole('button', { name: '選ぶのをやめる' }))
+    await r.user.keyboard('{Escape}')
+    expect(screen.getByText('選択 なし')).toBeInTheDocument()
     await r.user.click(screen.getByRole('button', { name: '取り直しを届ける' }))
     expect(await screen.findByText('線 c9')).toBeInTheDocument()
     expect(screen.getByText('選択 なし')).toBeInTheDocument()

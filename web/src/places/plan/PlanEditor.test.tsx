@@ -242,7 +242,7 @@ describe('PlanEditor', () => {
     await waitFor(() => expect(heading).toHaveFocus())
   })
 
-  test('「足す」のタブを開いたまま、図で家具を選ぶと、詳細に出る（上の段は「足す」のまま）。選ぶのをやめると、詳細は空', async () => {
+  test('「足す」のタブを開いたまま、図で家具を選ぶと、詳細に出る（上の段は「足す」のまま）。詳細の中で Esc を押すと、詳細は空', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(full()) })
     const r = renderAt('/places/1/plan/4')
     await screen.findByRole('region', { name: '配置図' })
@@ -251,7 +251,9 @@ describe('PlanEditor', () => {
     expect(detail()).toContainElement(panel)
     expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
     expect(within(panel).getByRole('heading', { name: '家具 机' })).toBeInTheDocument()
-    await r.user.click(within(panel).getByRole('button', { name: '選ぶのをやめる' }))
+    expect(within(panel).queryByRole('button', { name: '選ぶのをやめる' })).not.toBeInTheDocument()
+    within(panel).getByRole('button', { name: '90 度回す' }).focus()
+    await r.user.keyboard('{Escape}')
     expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
     expect(within(detail()).queryByRole('heading')).not.toBeInTheDocument()
     expect(screen.getByText('図の中の家具か実物を選んでください').closest('p')).toHaveFocus()
@@ -782,6 +784,39 @@ describe('PlanEditor', () => {
       await waitFor(() => expect(within(rowOf('古いモニター')).getByRole('button', { name: /^機器 古いモニター/ })).toHaveFocus())
     })
 
+    test('ほかの部屋の実物を選んだまま、部屋の床を押すと、選ぶのをやめる。一覧の行で Esc を押しても、やめる（焦点は行のまま）', async () => {
+      listServer()
+      const r = renderAt('/places/1/plan/4')
+      await screen.findByRole('region', { name: '配置図' })
+      await openTab(r, '一覧')
+      const spare = () => listTab().getByRole('button', { name: /^機器 予備の PC/ })
+      await r.user.click(spare())
+      await selectedPanel().findByRole('heading', { name: '機器 予備の PC' })
+      fireEvent.click(r.container.querySelector<HTMLElement>('.react-flow__node[data-id="room"]')!)
+      await waitFor(() => expect(within(detail()).queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument())
+      expect(rowOf('予備の PC')).not.toHaveClass('is-current')
+      await r.user.click(spare())
+      await selectedPanel().findByRole('heading', { name: '機器 予備の PC' })
+      await r.user.keyboard('{Escape}')
+      expect(within(detail()).queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
+      expect(spare()).toHaveFocus()
+    })
+
+    test('ケーブルの長さの欄で Esc を押しても、選ぶのをやめない', async () => {
+      listServer()
+      const r = renderAt('/places/1/plan/4')
+      await screen.findByRole('region', { name: '配置図' })
+      await openTab(r, '一覧')
+      await r.user.click(listTab().getByRole('button', { name: /^ケーブル HDMI ケーブル/ }))
+      await selectedPanel().findByRole('heading', { name: 'ケーブル HDMI ケーブル（150 cm）' })
+      const length = selectedPanel().getByLabelText(/長さ/)
+      await r.user.clear(length)
+      await r.user.type(length, '300')
+      await r.user.keyboard('{Escape}')
+      expect(selectedPanel().getByRole('heading', { name: 'ケーブル HDMI ケーブル（150 cm）' })).toBeInTheDocument()
+      expect(length).toHaveValue('300')
+    })
+
     test('ほかの部屋の実物の行には、ボタンが無い。選ぶと、詳細に居場所と「この部屋へ移す」。押すと移り、選ばれたまま（図の箱も選ばれる）', async () => {
       const calls = listServer()
       const r = renderAt('/places/1/plan/4')
@@ -871,9 +906,11 @@ describe('PlanEditor', () => {
       }
       await waitFor(() => expect(markedEdges(r.container)).toEqual(['k4']))
       expect(rowOf('HDMI ケーブル')).toHaveClass('is-current')
-      // 選ぶのをやめると、印も消える
-      await r.user.click(selectedPanel().getByRole('button', { name: '選ぶのをやめる' }))
+      // 図の空いた所を押して選ぶのをやめると、印も消え、詳細は空（ケーブルの箱は図に無いので、図には何も選ばれていない）
+      fireEvent.click(r.container.querySelector<HTMLElement>('.react-flow__pane')!)
       await waitFor(() => expect(markedEdges(r.container)).toEqual([]))
+      expect(within(detail()).queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
+      expect(rowOf('HDMI ケーブル')).not.toHaveClass('is-current')
     })
 
     test('この部屋に線が無いケーブルを選ぶと、詳細だけ（図に印は無い）', async () => {

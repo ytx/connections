@@ -27,7 +27,7 @@ type Props = {
 // 配置図の、左のパネルの「詳細」（広い幅では下の段、狭い幅ではタブ）。選んだ家具・実物・ケーブルの内容と操作。
 // 何も選んでいないときは、空（設計書 5.14。部屋の名前と大きさは、管理のモーダルで見る・変える）。
 // 選び方の案内は、読み上げだけに残す。入れ物の段落は、詳細の高さいっぱいの、目に見えない焦点の置き場
-// （「選ぶのをやめる」などの後に、ここへ焦点を移す。焦点の輪は、詳細の内側の縁に出る。index.css の .panel-empty-target）
+// （Esc で選ぶのをやめた後などに、ここへ焦点を移す。焦点の輪は、詳細の内側の縁に出る。index.css の .panel-empty-target）
 export default function PlanSelectionTab({ graph, plan, whole, selection, actions, onClose, onSelect, headingRef, paneRef, emptyRef, paneFocusedRef }: Props) {
   if (selection === null) {
     return (

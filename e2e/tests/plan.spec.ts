@@ -817,8 +817,9 @@ test('家具や実物を引いて動かすだけでは、パネルを開かな�
       empty: '図の中の家具か実物を選んでください',
       heading,
     })
-    // 次の回のために、選ぶのをやめる
-    await panel(page).getByRole('button', { name: '選ぶのをやめる' }).click()
+    // 次の回のために、図の空いた所（左上の隅。部屋の外の地か、部屋の床）を押して、選ぶのをやめる
+    await expect(panel(page).getByRole('button', { name: '選ぶのをやめる' })).toHaveCount(0)
+    await plan(page).locator('.react-flow__pane').click({ position: { x: 4, y: 4 } })
     await expect(panel(page)).toHaveCount(0)
   }
 })

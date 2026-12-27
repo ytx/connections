@@ -48,11 +48,11 @@ function renderPanel(
 }
 
 describe('SelectionPanel：箱', () => {
-  test('「選ぶのをやめる」は × と文字（狭い幅の「パネルをたたむ」の × と取り違えないように）。「実物を消す」は、赤いごみ箱と文字', () => {
+  test('見出しの行は見出しだけ（「選ぶのをやめる」のボタンは無い。Esc と、図の空いた所でやめる）。「実物を消す」は、赤いごみ箱と文字', () => {
     renderPanel({ type: 'item', itemId: 1 })
-    const close = screen.getByRole('button', { name: '選ぶのをやめる' })
-    expect(close).toHaveTextContent('選ぶのをやめる')
-    expect(close.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    expect(screen.queryByRole('button', { name: '選ぶのをやめる' })).not.toBeInTheDocument()
+    // 見出しの行は、見出しそのもの（右に並ぶボタンが無い）
+    expect(screen.getByRole('heading', { level: 2 })).toHaveClass('selection-panel-head')
     const remove = screen.getByRole('button', { name: '実物を消す' })
     expect(remove).toHaveTextContent('実物を消す')
     expect(remove).toHaveClass('icon-button-danger')
@@ -339,10 +339,15 @@ describe('SelectionPanel：直接の線', () => {
     await waitFor(() => expect(r.sent('DELETE /api/connections/3')).toHaveLength(1))
   })
 
-  test('選ぶのをやめる → onClose', async () => {
-    const r = renderPanel({ type: 'line', key: 'c3' })
-    await r.user.click(screen.getByRole('button', { name: '選ぶのをやめる' }))
-    expect(r.onClose).toHaveBeenCalled()
+  // 実物（箱）、ケーブルの線、直接の線（この図に無い実物は、下の「箱が無い実物」で確かめる）
+  test.each<[string, Selection]>([
+    ['実物', { type: 'item', itemId: 1 }],
+    ['ケーブルの線', { type: 'line', key: 'k4' }],
+    ['直接の線', { type: 'line', key: 'c3' }],
+  ])('%sの詳細に、「選ぶのをやめる」のボタンが無い', (_name, selection) => {
+    renderPanel(selection)
+    expect(screen.getByRole('heading', { level: 2 })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '選ぶのをやめる' })).not.toBeInTheDocument()
   })
 })
 
@@ -431,6 +436,7 @@ describe('SelectionPanel：箱が無い実物（この図に無い、線とし�
     renderOff({ type: 'item', itemId: 3 })
     const panel = screen.getByRole('region', { name: '選んだもの' })
     expect(within(panel).getByRole('heading', { name: '機器 予備の PC' })).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: '選ぶのをやめる' })).not.toBeInTheDocument()
     expect(within(panel).getByRole('textbox', { name: '名前' })).toHaveValue('予備の PC')
     expect(within(panel).getByRole('link', { name: '定義を見る' })).toBeInTheDocument()
     const links = within(panel).getByRole('region', { name: 'つながり' })

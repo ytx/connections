@@ -682,8 +682,9 @@ test('つないだ線の内容が出ても、図を押し下げない（広い�
     await center(pc)
     expect(await pressable(diagram(page), pc)).toBe(true)
   }
-  // 選ぶのをやめると、詳細は空に戻る（案内は読み上げだけ。図は押し下げない）
-  await panel(page).getByRole('button', { name: '選ぶのをやめる' }).click()
+  // Esc で選ぶのをやめると、詳細は空に戻る（案内は読み上げだけ。図は押し下げない）。詳細に「選ぶのをやめる」のボタンは無い
+  await expect(panel(page).getByRole('button', { name: '選ぶのをやめる' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await expect(panel(page)).toHaveCount(0)
   await expect(detailPane(page)).toHaveText('図の中の箱か線を選んでください')
   await expect(detailPane(page).getByText('図の中の箱か線を選んでください')).toHaveClass(/visually-hidden/)

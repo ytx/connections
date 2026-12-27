@@ -1871,15 +1871,8 @@ input[type='checkbox'] {
   outline-offset: 2px;
 }
 
+/* 詳細の見出し（見出しだけの行。選ぶのをやめるのは、Esc と、図の空いた所） */
 .selection-panel-head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.selection-panel-head h2 {
   margin: 0;
   overflow-wrap: anywhere;
 }

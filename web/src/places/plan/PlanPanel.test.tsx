@@ -62,6 +62,9 @@ describe('PlanPanel（実物）', () => {
     renderPanel({ type: 'item', id: 1 })
     const panel = await screen.findByRole('region', { name: '選んだもの' })
     expect(within(panel).getByRole('heading', { name: '機器 PC' })).toBeInTheDocument()
+    // 見出しの行は見出しだけ（「選ぶのをやめる」のボタンは無い。Esc と、図の空いた所でやめる）
+    expect(within(panel).queryByRole('button', { name: '選ぶのをやめる' })).not.toBeInTheDocument()
+    expect(within(panel).getByRole('heading', { level: 2 })).toHaveClass('selection-panel-head')
     expect(within(panel).getByText('大きさ：60 × 30 × 10 cm')).toBeInTheDocument()
     expect(within(panel).queryByText('大きさの登録がありません')).not.toBeInTheDocument()
     expect(within(panel).getByText('向き：0 度')).toBeInTheDocument()
@@ -233,6 +236,7 @@ describe('PlanPanel（家具）', () => {
     const r = renderPanel({ type: 'furniture', id: 8 })
     const panel = await screen.findByRole('region', { name: '選んだもの' })
     expect(within(panel).getByRole('heading', { name: '家具 机' })).toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: '選ぶのをやめる' })).not.toBeInTheDocument()
     // 見出しは、家具の印（読み上げ「家具」）と名前。「90 度回す」は ↻ と文字（↻ だけでは「読み込み直す」とも読めるため）
     expect(within(within(panel).getByRole('heading')).getByRole('img', { name: '家具' })).toBeInTheDocument()
     expect(within(panel).getByRole('button', { name: '90 度回す' })).toHaveTextContent('90 度回す')
@@ -334,6 +338,7 @@ describe('PlanPanel：つながり', () => {
     linkServer()
     renderPicking({ type: 'item', id: 3 })
     expect(await screen.findByRole('heading', { name: '機器 予備の PC' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '選ぶのをやめる' })).not.toBeInTheDocument()
     const rows = (await linksOf()).getAllByRole('listitem')
     expect(rows[0]).toHaveTextContent('LAN → PC — LAN')
     expect(rows[0]).toHaveTextContent('書斎に置いてあります')
@@ -347,6 +352,7 @@ describe('PlanPanel：つながり', () => {
     linkServer(300)
     renderPicking({ type: 'item', id: 4 }, '/places/1/plan/4?only=usb')
     expect(await screen.findByRole('heading', { name: 'ケーブル HDMI ケーブル（3 m）' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '選ぶのをやめる' })).not.toBeInTheDocument()
     expect(screen.getByText('PC — モニター')).toBeInTheDocument()
     expect(screen.getByText('直線 233.2 cm')).toBeInTheDocument()
     expect(screen.queryByText('足りないかもしれません')).not.toBeInTheDocument()

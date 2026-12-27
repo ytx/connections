@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import ModalLink from '../../app/ModalLink'
 import KindIcon from '../../definitions/KindIcon'
 import IconButton from '../../ui/IconButton'
-import { IconClose, IconFurniture, IconRotate } from '../../ui/icons'
+import { IconFurniture, IconRotate } from '../../ui/icons'
 import DeleteButton from '../diagram/DeleteButton'
 import { cableLabel, distanceText, itemTitle } from '../diagram/labels'
 import { allLines } from '../diagram/model'
@@ -378,12 +378,9 @@ export default function PlanPanel({ graph, plan, whole = plan, selection, action
 
   return (
     <section ref={panelRef} className="selection-panel plan-panel" aria-label="選んだもの">
-      <div className="selection-panel-head">
-        <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
-          {heading}
-        </h2>
-        <IconButton icon={IconClose} label="選ぶのをやめる" showLabel onClick={onClose} />
-      </div>
+      <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1} className="selection-panel-head">
+        {heading}
+      </h2>
       {error && (
         <p role="alert" className="error">
           {error}

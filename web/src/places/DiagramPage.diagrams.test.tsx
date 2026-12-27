@@ -195,6 +195,18 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     expect(within(panel()).queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
   })
 
+  test('相手の印の詳細に「選ぶのをやめる」のボタンは無い。Esc で、選ぶのをやめる', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(twoDiagrams()) })
+    const r = renderAt('/places/1/diagrams/2')
+    await r.user.click(await screen.findByRole('button', { name: '印 メーカー MON-27 モニター' }))
+    const selected = within(panel()).getByRole('region', { name: '選んだもの' })
+    expect(within(selected).getByRole('heading', { level: 2 })).toBeInTheDocument()
+    expect(within(selected).queryByRole('button', { name: '選ぶのをやめる' })).not.toBeInTheDocument()
+    await r.user.keyboard('{Escape}')
+    expect(screen.getByText('選択 なし')).toBeInTheDocument()
+    expect(within(panel()).queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
+  })
+
   test('位置の保存は、開いている図の経路へ送る', async () => {
     const calls = stubApi({
       'GET /api/places/1/graph': () => json(twoDiagrams()),

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { planRows, sortRows } from '../listRows'
 import type { Graph } from '../types'
+import { useEscapeDeselect } from '../workspace/useEscapeDeselect'
 import { useListSort } from '../workspace/useListSort'
 import type { Panel, PanelTab } from '../workspace/usePanel'
 import { useSelection } from '../workspace/useSelection'
@@ -38,7 +39,7 @@ type Props = {
 
 // 1 つの部屋の配置図を編集する。図の画面の骨組み（Workspace）に載せる。図は画面いっぱい、操作は左のパネル：
 // 「一覧」（場所の実物の全部。結線図と同じ部品・同じ並び。この部屋に無いものは薄く、行から置く）、「足す」（家具を足す、定義から置く）、
-// 「詳細」（選んだ家具・実物・ケーブルの操作。何も選んでいなければ空。広い幅では下の段、狭い幅ではタブ）。
+// 「詳細」（選んだ家具・実物・ケーブルの操作。何も選んでいなければ空。広い幅では下の段、狭い幅ではタブ）。選ぶのをやめるのは、Esc と、図の空いた所。
 // ケーブルを選ぶと、その線（この部屋に描かれていて、種類で絞って消えていなければ）に印を付ける。
 // 部屋を変える・消す・足すは、管理のモーダル。
 // 選んでいるものは、ここで持つ（タブを替えても残る）。選ぶと「詳細」に出し、選んだ箱を図の枠の中に見せる
@@ -74,6 +75,8 @@ export default function PlanEditor({ graph, plan, panel, notice }: Props) {
   }
   const selected = useSelection<PlanSelection>({ exists: (s) => exists(s, graph, plan), keyOf, show: showSelection })
   const { current } = selected
+  // Esc で、選ぶのをやめる（詳細の中にあった焦点は、空の詳細の焦点の置き場へ）
+  useEscapeDeselect(current !== null, selected.clear, selected.paneRef, selected.requestFocusEmpty)
   // 図に渡す選択（この部屋に箱の無い実物・ケーブルを選んでいるときは、図の上では何も選ばない）
   const boardSelection = current !== null && onPlan(current, plan) ? current : null
   // 印を付ける線：選んでいるケーブルの、この部屋の線（種類で絞って見えない線は、無い）

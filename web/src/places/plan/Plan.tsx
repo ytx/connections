@@ -217,6 +217,11 @@ export default function Plan({ plan, onMove, onSelectionChange, selection, onPic
   useEffect(() => {
     onSelectRef.current = onSelectionChange
   }, [onSelectionChange])
+  // 空いた所（部屋の外の地、部屋の床）を押した：選ぶのをやめる（設計書 5.15）
+  const deselect = useCallback(() => {
+    selected.current = null
+    onSelectRef.current?.(null)
+  }, [])
   // 外から選択を渡されたら、箱の選ばれた状態を、それに合わせる（React Flow の中の選択の変化は、onSelectionChange で伝える）
   const controlledId = selection === undefined ? undefined : selection === null ? null : nodeIdOf(selection)
   useEffect(() => {
@@ -357,7 +362,11 @@ export default function Plan({ plan, onMove, onSelectionChange, selection, onPic
         onNodeClick={(_e, n) => {
           const s = selectionOf(n.id)
           if (s) onPick?.(s)
+          // 部屋の床（枠）を押したら、空いた所と同じ
+          else deselect()
         }}
+        // 何も無い所を押したら、何を選んでいても、選ぶのをやめる（部屋に無い実物・ケーブルを選んでいて、図には何も選ばれていないときも）
+        onPaneClick={deselect}
         // 箱を引いて動かすだけでは、選ばない（選ぶと、狭い画面で、引いている途中に下のパネルが開くため）
         selectNodesOnDrag={false}
         // つかむ前に、まだ渡していない動き（矢印キー）を渡す。指やマウスを離したら、待たずに渡す

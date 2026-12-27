@@ -49,6 +49,8 @@ export type DiagramProps = {
   onPick?: (selection: Selection) => void
   // 見せたい箱（実物の id。先頭を優先）。seq が変わるたびに、見えていなければ、倍率を変えずに見える位置へ動かす
   show?: ShowRequest | null
+  // 線を引いている途中か（ここが書く。ページの Esc が、引いている途中に、選ぶのをやめないように）
+  connectingRef?: RefObject<boolean>
 }
 
 // 最初に箱だけで収めるときの余白。線とラベルも含めた収め直しは useDiagramView が行う
@@ -85,7 +87,7 @@ const selectedNodeId = (s: Selection | null) => (s?.type === 'item' ? nodeId(s.i
 const selectedEdgeId = (s: Selection | null) => (s?.type === 'line' ? s.key : null)
 
 export default function Diagram(props: DiagramProps) {
-  const { boxes, lines, stubs, onMove, selection, onSelectionChange, onConnect, connectable, viewRef, reveal, onRevealed, onPick, show } = props
+  const { boxes, lines, stubs, onMove, selection, onSelectionChange, onConnect, connectable, viewRef, reveal, onRevealed, onPick, show, connectingRef } = props
   const [nodes, setNodes] = useState<ItemNodeType[]>(() => syncNodes([], boxes, stubs))
   // 箱の内容（サーバの位置）や印が変わったら、node を合わせる（描く中で合わせる。effect を待つと、古い位置が一度描かれる）
   const [shown, setShown] = useState({ boxes, stubs })
@@ -170,6 +172,9 @@ export default function Diagram(props: DiagramProps) {
   )
 
   const connect = useConnecting(boxes, onConnect)
+  useEffect(() => {
+    if (connectingRef) connectingRef.current = connect.connecting
+  }, [connectingRef, connect.connecting])
   const view = useDiagramView<ItemNodeType, LineEdgeType>(viewRef, nodes.length > 0 && nodes.every((n) => n.measured), show ?? null)
   // 押した箱・線を伝える（端子を押したときは、つなぐ操作なので伝えない）
   const pick = useCallback(
@@ -217,8 +222,9 @@ export default function Diagram(props: DiagramProps) {
           pick(e, itemId === null ? null : { type: 'item', itemId })
         }}
         onEdgeClick={(e, edge) => pick(e, { type: 'line', key: edge.id })}
-        // 何も無い所を押したら、印の選択も外す（箱と線の選択は、React Flow が外す）
-        onPaneClick={() => onSelectionChange((current) => (current?.type === 'stub' ? null : current))}
+        // 何も無い所を押したら、何を選んでいても、選ぶのをやめる（設計書 5.15。箱・線・相手の印のほか、
+        // 箱の無い実物を選んでいて、図には何も選ばれていないときも。React Flow は、図の中で選ばれたものしか外さない）
+        onPaneClick={() => onSelectionChange(null)}
         // 箱を引いて動かすだけでは、選ばない（選ぶと、狭い画面で、引いている途中に下のパネルが開くため）
         selectNodesOnDrag={false}
         onConnect={connect.onConnect}

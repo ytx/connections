@@ -37,7 +37,7 @@ type Props = {
 // 選んだものが相手の印なら、相手の名前と「この図に載せる」（OnOtherDiagram の StubPanel）。
 // 箱や線なら、その操作（SelectionPanel）。何も選んでいなければ、空（設計書 5.14）。
 // 選び方の案内は、読み上げだけに残す。入れ物の段落は、詳細の高さいっぱいの、目に見えない焦点の置き場
-// （「選ぶのをやめる」などの後に、ここへ焦点を移す。焦点の輪は、詳細の内側の縁に出る。index.css の .panel-empty-target）
+// （Esc で選ぶのをやめた後などに、ここへ焦点を移す。焦点の輪は、詳細の内側の縁に出る。index.css の .panel-empty-target）
 export default function DiagramSelectionTab(props: Props) {
   const { graph, boxes, lines, stubs, selection, actions, headingRef, paneRef, emptyRef, paneFocusedRef } = props
   const stub = selection?.type === 'stub' ? stubs.find((s) => s.key === selection.key) : undefined
@@ -59,7 +59,6 @@ export default function DiagramSelectionTab(props: Props) {
           placeId={graph.place.id}
           actions={actions}
           position={props.position}
-          onClose={props.onClose}
           panelRef={paneRef}
           headingRef={headingRef}
         />

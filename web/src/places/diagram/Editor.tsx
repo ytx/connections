@@ -5,6 +5,7 @@ import type { Family } from '../families'
 import { diagramRows, sortRows, type ListRow } from '../listRows'
 import type { Graph, GraphDiagram } from '../types'
 import type { Panel, PanelTab } from '../workspace/usePanel'
+import { useEscapeDeselect } from '../workspace/useEscapeDeselect'
 import { useListSort } from '../workspace/useListSort'
 import { useSelection } from '../workspace/useSelection'
 import { useShowRequest } from '../workspace/useShowNodes'
@@ -62,7 +63,7 @@ function noticeClass(notices: Notice[]): string {
 
 // 1 枚の結線図を編集する。図の画面の骨組み（Workspace）に載せる。図は画面いっぱい、操作は左のパネル：
 // 「一覧」（場所の実物の全部。この図に無いものは薄く、行から載せる）、「足す」（定義から実物を作る、部屋の実物をまとめて載せる）、
-// 「詳細」（選んだものの操作、相手の印。広い幅では下の段、狭い幅ではタブ）。図を作る・名前を変える・消すは、管理のモーダル。
+// 「詳細」（選んだものの操作、相手の印。広い幅では下の段、狭い幅ではタブ）。選ぶのをやめるのは、Esc と、図の空いた所。図を作る・名前を変える・消すは、管理のモーダル。
 // 選んでいるものは、ここで持つ（タブを替えても残る）。図を切り替えると、ページが作り直す。
 // フォームの書きかけは、タブの中身を隠したまま残す形で持つ（SidePanel の Activity）。
 // 端子から端子へ引くと、すぐ自動でつなぎ（合う汎用のケーブルがあれば、サーバがはさむ）、取り直した後に、つないだ線を選ぶ。
@@ -105,6 +106,10 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
     },
   })
   const { current, setSelection } = selected
+  // 線を引いている途中か（Diagram が書く。その間の Esc は、引くのをやめるだけで、選ぶのをやめない）
+  const connectingRef = useRef(false)
+  // Esc で、選ぶのをやめる（詳細の中にあった焦点は、空の詳細の焦点の置き場へ）
+  useEscapeDeselect(current !== null, selected.clear, selected.paneRef, selected.requestFocusEmpty, () => connectingRef.current)
   const currentKey = current === null ? null : selectionKey(current)
   const carriedId = current?.type === 'item' ? current.itemId : null
   useEffect(() => {
@@ -293,6 +298,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
             viewRef={viewRef}
             reveal={actions.placed}
             onRevealed={actions.clearPlaced}
+            connectingRef={connectingRef}
           />
         </div>
       )}

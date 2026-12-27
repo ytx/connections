@@ -245,6 +245,26 @@ describe('Plan', () => {
     expect(onPick).toHaveBeenCalledTimes(2)
   })
 
+  // 図の空いた所を押したら、何を選んでいても、選ぶのをやめる（設計書 5.15。詳細の「選ぶのをやめる」のボタンの代わり）。
+  // 部屋に無い実物・ケーブルを選んでいるとき、図には null が渡る（それでも伝える）
+  test.each<[string, PlanSelection | null]>([
+    ['家具', { type: 'furniture', id: 2 }],
+    ['実物', { type: 'item', id: 3 }],
+    ['部屋に無い実物・ケーブル（図には null）', null],
+  ])('空いた所（部屋の外の地、部屋の床）を押すと、onSelectionChange(null)（%s）', (_name, selection) => {
+    const onSelectionChange = vi.fn()
+    const { container } = render(
+      <div style={{ width: 800, height: 600 }}>
+        <Plan plan={toPlan(graph(), 1)} onMove={() => true} selection={selection} onSelectionChange={onSelectionChange} />
+      </div>,
+    )
+    fireEvent.click(container.querySelector<HTMLElement>('.react-flow__pane')!)
+    expect(onSelectionChange).toHaveBeenLastCalledWith(null)
+    onSelectionChange.mockClear()
+    fireEvent.click(nodeOf(container, 'room'))
+    expect(onSelectionChange).toHaveBeenLastCalledWith(null)
+  })
+
   test('実物を選んでも、その線は実物の箱より上に上がらない（箱の上を線が横切らない）', async () => {
     const { container } = renderPlan()
     const pc = nodeOf(container, 'item-1')

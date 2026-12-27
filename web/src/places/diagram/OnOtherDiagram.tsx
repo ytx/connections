@@ -1,7 +1,5 @@
 import { useContext, useId, useState, type MouseEvent, type Ref } from 'react'
 import { Link } from 'react-router'
-import IconButton from '../../ui/IconButton'
-import { IconClose } from '../../ui/icons'
 import type { GraphDiagram } from '../types'
 import type { Box, Stub } from './model'
 import { usePlacePaths } from '../placePaths'
@@ -41,14 +39,13 @@ type Props = {
   actions: DiagramActions
   // 相手を、この図に載せる位置（見えている範囲の空いている所）
   position: () => { x: number; y: number }
-  onClose: () => void
   panelRef?: Ref<HTMLElement>
   headingRef?: Ref<HTMLHeadingElement>
 }
 
 // 印を選んだときの「詳細」の中身。相手の名前、「この図に載せる」、相手が載っている図へのリンク。
 // 載せると、印は線に変わる（印の選択は消える。載せた箱は、見えていなければ図が見せる）
-export function StubPanel({ stub, boxes, diagrams, placeId, actions, position, onClose, panelRef, headingRef }: Props) {
+export function StubPanel({ stub, boxes, diagrams, placeId, actions, position, panelRef, headingRef }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
   const box = boxes.find((b) => b.itemId === stub.itemId)
@@ -63,12 +60,9 @@ export function StubPanel({ stub, boxes, diagrams, placeId, actions, position, o
 
   return (
     <section ref={panelRef} className="selection-panel" aria-label="選んだもの">
-      <div className="selection-panel-head">
-        <h2 ref={headingRef} tabIndex={-1}>
-          {stubName(stub)}
-        </h2>
-        <IconButton icon={IconClose} label="選ぶのをやめる" showLabel onClick={onClose} />
-      </div>
+      <h2 ref={headingRef} tabIndex={-1} className="selection-panel-head">
+        {stubName(stub)}
+      </h2>
       {error && (
         <p role="alert" className="error">
           {error}

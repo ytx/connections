@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import KindIcon from '../../definitions/KindIcon'
 import IconButton from '../../ui/IconButton'
-import { IconClose, IconDelete } from '../../ui/icons'
+import { IconDelete } from '../../ui/icons'
 import { itemLinks, type ItemLink } from '../links'
 import type { Graph, SwapWith } from '../types'
 import ItemDetail from '../workspace/ItemDetail'
@@ -252,13 +252,9 @@ export default function SelectionPanel(props: Props) {
 
   return (
     <section ref={panelRef} className="selection-panel" aria-label="選んだもの">
-      <div className="selection-panel-head">
-        <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
-          {heading}
-        </h2>
-        {/* × と文字（幅 768 px 未満では、すぐ上のパネルの端に「パネルをたたむ」の × があり、× だけでは取り違えるため） */}
-        <IconButton icon={IconClose} label="選ぶのをやめる" showLabel onClick={onClose} />
-      </div>
+      <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1} className="selection-panel-head">
+        {heading}
+      </h2>
       {error && (
         <p role="alert" className="error">
           {error}
