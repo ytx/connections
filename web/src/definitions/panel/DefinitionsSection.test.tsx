@@ -51,6 +51,22 @@ const rows = () => within(within(section()).getByRole('list', { name: '自分の
 afterEach(() => tellBehind(null))
 
 describe('「定義から置く」（自分の定義の一覧）', () => {
+  test('公開中の行にだけ、小さな印（アイコン。読み上げの名前「公開中」）。ほかの状態は、行に出さない', async () => {
+    const states = ['published', 'private', 'pending', 'rejected', 'held'] as const
+    const defs = states.map((state, i) => summaryOf({ id: i + 1, maker: '', model: '', name: `定義 ${state}`, publish: { state, reason: null } }))
+    renderPanels({ 'GET /api/definitions': () => json({ definitions: defs }) })
+    const items = await within(section()).findAllByRole('listitem')
+    expect(items).toHaveLength(5)
+    const mark = within(items[0]).getByRole('img', { name: '公開中' })
+    expect(mark).toHaveAttribute('title', '公開中')
+    // 印は、行のアイコンと同じ扱い（svg は飾り）
+    expect(mark.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    for (const item of items.slice(1)) {
+      expect(within(item).queryByRole('img', { name: '公開中' })).not.toBeInTheDocument()
+      expect(item).not.toHaveTextContent(/公開|確認/)
+    }
+  })
+
   test('1 個ずつ 1 行。種類のアイコン、題名（押すと内容のモーダル）、ポートの数、直した日、置くボタン。開いても、焦点は動かさない', async () => {
     renderPanels({ 'GET /api/definitions': () => json({ definitions: mine }) })
     const items = await within(section()).findAllByRole('listitem')

@@ -5,8 +5,14 @@ return [
     'app_url' => 'http://localhost:23408',
     'release' => 'dev',
     'deploy_token' => 'dev-token',
-    // 管理者の利用者の番号（public_id）。カンマ区切り。空なら、管理者なし
-    'admin' => ['users' => ''],
+    // 管理者の利用者の番号（public_id）。カンマ区切り。空なら、管理者なし。
+    // 手元の e2e だけ：/e2e-admins の中のファイルの名前（e2e が作った利用者の public_id）を、管理者にする。
+    // このフォルダは、compose の dist のコンテナにだけ見せる（e2e/.admins。開発サーバ（api）には無いので、管理者なし）。
+    // この設定ファイルは、本番のビルド（scripts/build-dist.sh の dist/）には入らない
+    'admin' => ['users' => implode(',', array_filter(
+        array_map('basename', glob('/e2e-admins/*') ?: []),
+        static fn (string $id): bool => preg_match('/^[A-Za-z0-9_-]{1,64}$/', $id) === 1,
+    ))],
     // 新しく始められるか（false なら「復元する」だけ）と、利用者の数の上限（汎用の定義の持ち主を除く）
     // create_per_hour・create_per_day は「はじめる」の回数の上限（無ければ 5・20）。手元の e2e は、
     // 同じ 127.0.0.1 から、1 回におよそ 200 人を作るので、大きくする。restore_fails_per_hour は「復元する」の

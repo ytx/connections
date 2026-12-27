@@ -1,7 +1,8 @@
 import { ApiFailure, apiFetch } from './client'
 
-// いまの利用者（設計書 5.16）。名前、メールアドレス、写真は、持たない。public_id は、秘密でない短い番号
-export type User = { public_id: string; has_key: boolean; is_admin: boolean }
+// いまの利用者（設計書 5.16）。名前、メールアドレス、写真は、持たない。public_id は、秘密でない短い番号。
+// review_ai は、管理者にだけ来る（Claude による確認が使えるか。API キーがあるか）
+export type User = { public_id: string; has_key: boolean; is_admin: boolean; review_ai?: boolean }
 // accounts_open は、新しく始められるか（false なら、案内の画面に「はじめる」を出さない）
 export type Me = { user: User | null; accounts_open: boolean }
 
@@ -12,7 +13,12 @@ function isUser(v: unknown): v is User {
 }
 
 // 決まった欄だけを取り出す（応答に余計な欄があっても、画面に持ち込まない）
-const pick = (u: User): User => ({ public_id: u.public_id, has_key: u.has_key, is_admin: u.is_admin })
+const pick = (u: User): User => ({
+  public_id: u.public_id,
+  has_key: u.has_key,
+  is_admin: u.is_admin,
+  ...(typeof u.review_ai === 'boolean' ? { review_ai: u.review_ai } : {}),
+})
 
 function unknownShape(): ApiFailure {
   return new ApiFailure({ status: 200, code: 'UNKNOWN', message: '', fields: {} })
@@ -78,6 +84,13 @@ const MESSAGES: Record<string, string> = {
   KIND_IN_USE: 'この定義の実物があるので、ケーブルと、ほかの種類の間では変えられません',
   PORT_TAKEN: 'そのポートは、すでにつながっています',
   LAST_PLACE: '場所は、1 つ以上が要ります。最後の場所は消せません',
+  // 定義の公開と、管理（区切り 11）
+  REJECTED_UNCHANGED: '内容を直してから、もう一度、公開を申し込めます',
+  SAME_AS_SOURCE: '取り込み元と同じ内容です。変えてから、公開できます',
+  REVIEW_AI_OFF: 'Claude による確認は、使えません',
+  REVIEW_AI_LIMIT: '今日の上限に達しました',
+  NOT_PENDING: '確認待ちではなくなっています',
+  NOT_REQUESTED: '持ち主が、公開をやめました',
 }
 
 // 誤りのコードから、画面に出す文。サーバの message は使わない

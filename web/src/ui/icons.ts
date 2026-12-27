@@ -37,6 +37,8 @@ export {
   Armchair as IconFurniture,
   // 結線を外す
   Unlink as IconUnlink,
+  // 公開中の定義の印（「足す」の自分の定義の行）
+  Globe as IconPublished,
 } from 'lucide-react'
 
 export type { LucideIcon as IconType } from 'lucide-react'

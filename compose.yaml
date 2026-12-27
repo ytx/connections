@@ -69,6 +69,14 @@ services:
       - ./docker/php/dist-start.sh:/dist-start.sh:ro
       - ./api/config.dev.php:/var/www/html/_private/config.php:ro
       - dist-var:/var/www/html/_private/var
+      # e2e が作った管理者の番号（ファイルの名前が public_id）。config.dev.php が読む。
+      # フォルダ（と .gitkeep）は Git にあるので、Docker に root のフォルダを作らせない
+      - type: bind
+        source: ./e2e/.admins
+        target: /e2e-admins
+        read_only: true
+        bind:
+          create_host_path: false
 
   # テスト用の FTP サーバ（profile ftp-test）。ホストにポートは公開しない。
   # 結合テストは、同じネットワークの ftp-test-runner の中から ftp:21 につなぐ

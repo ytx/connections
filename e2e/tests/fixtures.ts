@@ -1,4 +1,5 @@
-import { test as base, expect, type Page } from '@playwright/test'
+import { rmSync, writeFileSync } from 'node:fs'
+import { test as base, expect, type Browser, type Page, type TestInfo } from '@playwright/test'
 
 // API に送る要求に付けるヘッダ（CSRF の印）
 export const HEADERS = { 'X-Connections-Request': '1' }
@@ -8,7 +9,12 @@ export type Other = { page: Page; signIn: () => Promise<string> }
 type Fixtures = {
   signIn: (page: Page) => Promise<string>
   other: Other
+  admin: Other
 }
+
+// 管理者の印を置くフォルダ（e2e/.admins。ファイルの名前が public_id）。compose の dist のコンテナに /e2e-admins として見え、
+// 手元の設定（api/config.dev.php）が、ここにある利用者を管理者にする。本番のビルドには入らない
+const ADMINS = new URL('../.admins/', import.meta.url)
 
 // 「はじめる」と同じ API で、新しい利用者を作る（鍵は、その page の文脈の Cookie に入る）。public_id を返す
 async function start(page: Page): Promise<string> {
@@ -41,25 +47,45 @@ export const test = base.extend<Fixtures>({
   },
   // 2 人目の利用者。別のブラウザの文脈（Cookie が別）で、1 人目と同じ幅で動く
   other: async ({ browser }, use, testInfo) => {
-    const { baseURL, viewport, isMobile, hasTouch, userAgent } = testInfo.project.use
-    const context = await browser.newContext({ baseURL, viewport, isMobile, hasTouch, userAgent })
-    const page = await context.newPage()
-    let signedIn = false
+    await secondUser(browser, testInfo, use, false)
+  },
+  // 管理者。別のブラウザの文脈で、1 人目と同じ幅で動く。signIn で作った利用者を、管理者の印のフォルダに入れる
+  // （終わったら、印と利用者を消す）
+  admin: async ({ browser }, use, testInfo) => {
+    await secondUser(browser, testInfo, use, true)
+  },
+})
+
+// 別のブラウザの文脈の利用者（other と admin）
+async function secondUser(browser: Browser, testInfo: TestInfo, use: (o: Other) => Promise<void>, asAdmin: boolean) {
+  const { baseURL, viewport, isMobile, hasTouch, userAgent } = testInfo.project.use
+  const context = await browser.newContext({ baseURL, viewport, isMobile, hasTouch, userAgent })
+  const page = await context.newPage()
+  let id: string | null = null
+  try {
     await use({
       page,
       signIn: async () => {
-        const id = await start(page)
-        signedIn = true
+        id = await start(page)
+        if (asAdmin) {
+          writeFileSync(new URL(id, ADMINS), '')
+          const me = await (await page.request.get('/api/me')).json()
+          expect(me.user.is_admin, '管理者の印が、サーバに見えている').toBe(true)
+        }
         return id
       },
     })
+  } finally {
     try {
-      if (signedIn) await cleanup(page, (description) => testInfo.annotations.push({ type: 'cleanup', description }))
+      if (id !== null) {
+        if (asAdmin) rmSync(new URL(id, ADMINS), { force: true })
+        await cleanup(page, (description) => testInfo.annotations.push({ type: 'cleanup', description }))
+      }
     } finally {
       await context.close()
     }
-  },
-})
+  }
+}
 
 export { expect }
 
@@ -115,6 +141,15 @@ export async function updateDefinition(page: Page, id: number, version: number, 
   const res = await page.request.put(`/api/definitions/${id}`, { headers: HEADERS, data: { ...bodyOf(over), version } })
   expect(res.status()).toBe(200)
   return (await res.json()).definition as { id: number; version: number; ports: { port_key: string; label: string }[] }
+}
+
+// 持ち主（owner）が公開を申し込み、管理者（admin）が公開する（API で。ほかの人の定義を、探す・取り込むの相手にする準備）
+export async function publishByAdmin(owner: Page, admin: Page, id: number) {
+  const asked = await owner.request.post(`/api/definitions/${id}/publish`, { headers: HEADERS })
+  expect(asked.status()).toBe(200)
+  const decided = await admin.request.post(`/api/review/definitions/${id}/decide`, { headers: HEADERS, data: { decision: 'publish' } })
+  expect(decided.status()).toBe(200)
+  expect((await decided.json()).definition.publish.state).toBe('published')
 }
 
 // API で定義を消す

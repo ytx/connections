@@ -7,7 +7,7 @@ import { codeOf } from '../../app/queryClient'
 import { useModal } from '../../app/useModal'
 import { unplacedText, type Outcome } from '../../places/outcome'
 import IconButton from '../../ui/IconButton'
-import { IconAdapter, IconAdd, IconCable, IconDevice, IconList, type IconType } from '../../ui/icons'
+import { IconAdapter, IconAdd, IconCable, IconDevice, IconList, IconPublished, type IconType } from '../../ui/icons'
 import { definitionKeys, listMine } from '../api'
 import { registerBehindPresenter, showBehind, tellBehind, useBehindNotice, useShownBehind } from '../behindNotice'
 import { formatDate, genericMark, kindLabel, matchesQuery, titleOf } from '../format'
@@ -136,6 +136,12 @@ export default function DefinitionsSection({ onPlace, busy, cannotPlace, onFindO
                         <span className="def-row-title-text">{title}</span>
                       </ModalLink>
                       <span className="def-row-meta small">
+                        {/* 公開中の印（ほかの状態は、行に出さない。内容のモーダルに出す） */}
+                        {d.publish?.state === 'published' && (
+                          <span role="img" aria-label="公開中" title="公開中" className="def-row-published">
+                            <IconPublished aria-hidden="true" focusable="false" />
+                          </span>
+                        )}
                         <span id={metaId}>
                           ポート {d.port_count}・{formatDate(d.updated_at)}
                         </span>

@@ -37,6 +37,13 @@ export const Source = z.object({
 })
 export type Source = z.infer<typeof Source>
 
+// 公開の状態（設計書 5.16「定義の公開」）。持ち主にだけ来る（探すの結果と、ほかの人の定義には無い）
+export const PUBLISH_STATES = ['private', 'pending', 'published', 'rejected', 'held'] as const
+export const PublishState = z.enum(PUBLISH_STATES)
+export type PublishState = z.infer<typeof PublishState>
+export const Publish = z.object({ state: PublishState, reason: z.nullable(z.string()) })
+export type Publish = z.infer<typeof Publish>
+
 export const Summary = z.object({
   id: z.int(),
   kind: Kind,
@@ -53,6 +60,7 @@ export const Summary = z.object({
   hidden: z.boolean(),
   source: z.nullable(Source),
   my_copy_ids: z.array(z.int()),
+  publish: z.optional(Publish),
 })
 export type Summary = z.infer<typeof Summary>
 

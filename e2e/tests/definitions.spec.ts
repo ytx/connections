@@ -1,4 +1,4 @@
-import { test, expect, HEADERS, createDefinition, createPlace, firstDiagram, getDefinition, updateDefinition } from './fixtures'
+import { test, expect, HEADERS, createDefinition, createPlace, firstDiagram, getDefinition, publishByAdmin, updateDefinition } from './fixtures'
 import { catalogSection, defRow, defSection, dialog, expectTouchHeight, hitsAt, openCatalog, openDefinition, openDefinitions, panelTab, panelTabs, startButton, viewLink } from './flow'
 
 // 定義は、結線図と配置図の左のパネルの「足す」から見る。内容・登録・変更は、図の上のモーダル（?m=def…）
@@ -215,18 +215,21 @@ test('古い URL（/definitions/{id}）を直接開くと、最後の図の上�
   }
 })
 
-test('幅 390：「足す」の行は、題名を 2 行で切り（3 行目は見えない）、題名・「更新があります」・置くボタンの押せる範囲は 44 px 以上で、重ならない', async ({ page, other, signIn }, testInfo) => {
+test('幅 390：「足す」の行は、題名を 2 行で切り（3 行目は見えない）、題名・「更新があります」・置くボタンの押せる範囲は 44 px 以上で、重ならない', async ({ page, other, admin, signIn }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', '幅 390 だけ')
   await signIn(page)
   const long = `とても長い名前の多機能ドッキングステーション 前面 USB 付き 縦置きスタンド対応 壁掛け金具付き 予備の電源アダプタ同梱 ${testInfo.line}`
   await createDefinition(page, { name: long })
-  // 更新のある写し（ほかの人の定義を取り込み、相手が直す）
+  // 更新のある写し（ほかの人の公開中の定義を取り込み、相手が直す。直すと確認待ちに戻るので、もう一度、公開する）
   await other.signIn()
+  await admin.signIn()
   const hub = `更新のあるハブ ${testInfo.line}`
   const src = await createDefinition(other.page, { name: hub })
+  await publishByAdmin(other.page, admin.page, src.id)
   expect((await page.request.post(`/api/definitions/${src.id}/copy`, { headers: HEADERS })).status()).toBe(201)
   const before = await getDefinition(other.page, src.id)
   await updateDefinition(other.page, src.id, before.version, { name: `${hub} 新` })
+  await publishByAdmin(other.page, admin.page, src.id)
   const placeId = await createPlace(page, '居間')
   await page.goto(`/places/${placeId}`)
   await openDefinitions(page)

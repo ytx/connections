@@ -26,6 +26,15 @@ describe('fetchMe', () => {
     expect(await fetchMe(recorder(a).fetchImpl)).toEqual(a)
   })
 
+  test('管理者の review_ai（Claude による確認が使えるか）を持ち込む。真偽でなければ捨てる', async () => {
+    const on = { user: { ...user, is_admin: true, review_ai: true }, accounts_open: true }
+    expect(await fetchMe(recorder(on).fetchImpl)).toEqual(on)
+    const off = { user: { ...user, is_admin: true, review_ai: false }, accounts_open: true }
+    expect(await fetchMe(recorder(off).fetchImpl)).toEqual(off)
+    const bad = { user: { ...user, is_admin: true, review_ai: 'yes' }, accounts_open: true }
+    expect(await fetchMe(recorder(bad).fetchImpl)).toEqual({ user: { ...user, is_admin: true }, accounts_open: true })
+  })
+
   test('余計な欄は捨てる', async () => {
     const body = { user: { ...user, email: 'x' }, accounts_open: true, extra: 1 }
     expect(await fetchMe(recorder(body).fetchImpl)).toEqual({ user, accounts_open: true })
@@ -111,6 +120,13 @@ describe('messageFor', () => {
     expect(messageFor('DEFINITION_IN_USE')).toBe('この定義の実物があるので、消せません')
     expect(messageFor('PORT_TAKEN')).toBe('そのポートは、すでにつながっています')
     expect(messageFor('LAST_PLACE')).toBe('場所は、1 つ以上が要ります。最後の場所は消せません')
+    // 定義の公開と、管理（区切り 11）
+    expect(messageFor('REJECTED_UNCHANGED')).toBe('内容を直してから、もう一度、公開を申し込めます')
+    expect(messageFor('SAME_AS_SOURCE')).toBe('取り込み元と同じ内容です。変えてから、公開できます')
+    expect(messageFor('REVIEW_AI_OFF')).toBe('Claude による確認は、使えません')
+    expect(messageFor('REVIEW_AI_LIMIT')).toBe('今日の上限に達しました')
+    expect(messageFor('NOT_PENDING')).toBe('確認待ちではなくなっています')
+    expect(messageFor('NOT_REQUESTED')).toBe('持ち主が、公開をやめました')
   })
 
   test('知らないコード（やめた Google ログインのコードも）は「エラーが起きました」', () => {
