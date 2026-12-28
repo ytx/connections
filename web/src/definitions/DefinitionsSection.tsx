@@ -3,8 +3,8 @@ import { useEffect, useId } from 'react'
 import { useLocation } from 'react-router'
 import { messageFor } from '../api/session'
 import ModalLink from '../app/ModalLink'
+import { useModalStack } from '../app/modalStack'
 import { codeOf } from '../app/queryClient'
-import { useModal } from '../app/useModal'
 import IconButton from '../ui/IconButton'
 import { IconAdapter, IconAdd, IconCable, IconDevice, IconList, IconPublished, type IconType } from '../ui/icons'
 import { definitionKeys, listMine } from './api'
@@ -30,7 +30,7 @@ const KIND_ICONS: Record<Kind, IconType> = { device: IconDevice, cable: IconCabl
 // 置くのは、一覧の上の入力から（設計書 5.17）。ここでは置かない
 export default function DefinitionsSection({ filter, onFilter, onFindOthers }: Props) {
   const id = useId()
-  const { stack } = useModal()
+  const stack = useModalStack()
   const { pathname } = useLocation()
   const mine = useQuery({ queryKey: definitionKeys.mine(), queryFn: listMine })
   const { query, kind } = filter

@@ -1,6 +1,7 @@
 import type { MouseEvent, ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useRequestClose } from '../ui/modalClose'
+import { useModalStack } from './modalStack'
 import { useModal, type ModalExtra, type ModalState } from './useModal'
 
 type Props = {
@@ -20,7 +21,8 @@ type Props = {
 // モーダルの中からなら swap（?m= を置き換える。履歴を積まない）。そのときは、閉じるボタンと同じ道
 // （送信中は動かない。書きかけがあれば確かめる）を通る。stack なら、置き換えずに積む（「定義」のモーダルの行）
 export default function ModalLink({ to, extra, stack: stacked = false, children, ...rest }: Props) {
-  const { current, open, swap, stack, hrefFor } = useModal()
+  const { current, open, swap, hrefFor } = useModal()
+  const stack = useModalStack()
   const request = useRequestClose()
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     // 新しいタブ・窓で開く操作は、ブラウザに任せる

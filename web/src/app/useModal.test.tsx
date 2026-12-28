@@ -1,7 +1,8 @@
 import { act, render } from '@testing-library/react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { describe, expect, test } from 'vitest'
-import { carryModal, formatModal, isStacked, lastStackedFrom, parseModal, useModal, withoutModal, type ModalState } from './useModal'
+import { isStacked, lastStackedFrom, useModalStack } from './modalStack'
+import { carryModal, formatModal, parseModal, useModal, withoutModal, type ModalState } from './useModal'
 
 describe('parseModal', () => {
   test.each<[string, ModalState]>([
@@ -44,12 +45,13 @@ describe('parseModal', () => {
   })
 })
 
-type Probe = { modal: ReturnType<typeof useModal>; path: string; state: unknown; key: string; navigate: ReturnType<typeof useNavigate> }
+type Probe = { modal: ReturnType<typeof useModal>; stack: ReturnType<typeof useModalStack>; path: string; state: unknown; key: string; navigate: ReturnType<typeof useNavigate> }
 
 function setup(entries: string[]) {
   const probe = {} as Probe
   function Harness() {
     probe.modal = useModal()
+    probe.stack = useModalStack()
     const loc = useLocation()
     probe.path = loc.pathname + loc.search
     probe.state = loc.state
@@ -321,7 +323,7 @@ describe('useModal の stack（モーダルの上にモーダルを積む）', (
     act(() => p.modal.open({ kind: 'defs' }))
     const defsState = p.state
     expect(isStacked(p.state)).toBe(false)
-    act(() => p.modal.stack({ kind: 'def', id: 3 }))
+    act(() => p.stack({ kind: 'def', id: 3 }))
     expect(p.path).toBe('/places/1?only=usb&m=def:3')
     expect(isStacked(p.state)).toBe(true)
     act(() => p.modal.swap({ kind: 'def-edit', id: 3 }))
@@ -339,7 +341,7 @@ describe('useModal の stack（モーダルの上にモーダルを積む）', (
   test('「戻る」でも、下のモーダル（defs）に戻る', () => {
     const p = setup(['/places/1'])
     act(() => p.modal.open({ kind: 'defs' }))
-    act(() => p.modal.stack({ kind: 'def-new' }))
+    act(() => p.stack({ kind: 'def-new' }))
     expect(p.path).toBe('/places/1?m=def-new')
     act(() => void p.navigate(-1))
     expect(p.path).toBe('/places/1?m=defs')
@@ -348,13 +350,13 @@ describe('useModal の stack（モーダルの上にモーダルを積む）', (
 
   test('lastStackedFrom は、積んだときの下の履歴の key。モーダルが無いところからの stack は、open と同じ（印は付けず、key も残さない）', () => {
     const p = setup(['/places/1'])
-    act(() => p.modal.stack({ kind: 'def', id: 3 }))
+    act(() => p.stack({ kind: 'def', id: 3 }))
     expect(isStacked(p.state)).toBe(false)
     expect(lastStackedFrom()).toBeNull()
     act(() => p.modal.close())
     act(() => p.modal.open({ kind: 'defs' }))
     const defsKey = p.key
-    act(() => p.modal.stack({ kind: 'def', id: 3 }))
+    act(() => p.stack({ kind: 'def', id: 3 }))
     expect(lastStackedFrom()).toBe(defsKey)
   })
 
@@ -363,7 +365,7 @@ describe('useModal の stack（モーダルの上にモーダルを積む）', (
     act(() => p.modal.open({ kind: 'defs' }))
     act(() => {
       p.modal.close()
-      p.modal.stack({ kind: 'def', id: 3 })
+      p.stack({ kind: 'def', id: 3 })
     })
     expect(p.path).toBe('/places/1')
   })

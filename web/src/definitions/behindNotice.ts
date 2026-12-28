@@ -5,7 +5,7 @@ import { useSyncExternalStore } from 'react'
 // 戻った「定義」のモーダル（DefinitionsSection）が作られたときに showBehind を呼び、そのときに初めて「出す」状態にする（useShownBehind が文を返す）。
 // 書いたときの道（図の URL の pathname）と違う所では出さずに捨てる（場所や図を替えた後に、古い知らせを出さない）。
 // 出す側が無くなる（閉じる）と消す（dropShownBehind。1 度だけ出す）。
-// 書くのは、「定義」のモーダルの上に積んで開いた定義のモーダル（閉じると「定義」のモーダルへ戻る）だけ（DefinitionPage が isStacked で決める。
+// 書くのは、「定義」のモーダルの上に積んで開いた定義のモーダル（閉じると「定義」のモーダルへ戻る）だけ（DefinitionPage が、app/modalStack の isStacked で決める。
 // 例：「詳細」のリンクから開いた定義を消したときは、書かない。後から「定義」を開いたときに、古い知らせを出さない）
 type Notice = { text: string; path: string | null; shown: boolean }
 let notice: Notice | null = null

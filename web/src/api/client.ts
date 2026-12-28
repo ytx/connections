@@ -1,4 +1,4 @@
-import { z } from 'zod/mini'
+import type { ZodMiniType } from 'zod/mini'
 
 // fields は入力の誤り（422 VALIDATION）のときの、欄の名前 → 文。ほかのときは {}
 export type ApiError = { status: number; code: string; message: string; fields: Record<string, string> }
@@ -15,20 +15,25 @@ export class ApiFailure extends Error {
 type Init = { method?: string; body?: unknown }
 
 // 応答の形を確かめる。違えば UNKNOWN（定義の API も場所の API も使う）
-export function parse<T>(schema: z.ZodMiniType<T>, body: unknown): T {
+export function parse<T>(schema: ZodMiniType<T>, body: unknown): T {
   const r = schema.safeParse(body)
   if (!r.success) throw new ApiFailure({ status: 200, code: 'UNKNOWN', message: '', fields: {} })
   return r.data
 }
 
-// このアプリの誤りの形 {"error":{"code","message","fields"?}}
-const ErrorBody = z.object({
-  error: z.object({
-    code: z.string(),
-    message: z.string(),
-    fields: z.optional(z.record(z.string(), z.string())),
-  }),
-})
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+// このアプリの誤りの形 {"error":{"code","message","fields"?}} から、中身を取り出す。形が違えば null。
+// zod を使わずに確かめる（この部分は、最初に読み込む JavaScript に入るため。zod は、後から読み込む塊にだけ入れる）。
+// 決まりは、前の zod の形（z.object、z.optional(z.record(z.string(), z.string()))）と同じ：fields は、無いか、値がどれも文字の object
+function errorOf(body: unknown): { code: string; message: string; fields: Record<string, string> } | null {
+  if (!isRecord(body) || !isRecord(body.error)) return null
+  const { code, message, fields } = body.error
+  if (typeof code !== 'string' || typeof message !== 'string') return null
+  if (fields === undefined) return { code, message, fields: {} }
+  if (!isRecord(fields) || !Object.values(fields).every((v) => typeof v === 'string')) return null
+  return { code, message, fields: { ...(fields as Record<string, string>) } }
+}
 
 // /api + path を呼ぶ。GET 以外には CSRF 対策のヘッダを付ける
 export async function apiFetch<T>(path: string, init: Init = {}, fetchImpl: typeof fetch = fetch): Promise<T> {
@@ -57,11 +62,8 @@ export async function apiFetch<T>(path: string, init: Init = {}, fetchImpl: type
   }
 
   if (!res.ok) {
-    const r = ErrorBody.safeParse(parsed)
-    if (r.success) {
-      const { code, message, fields = {} } = r.data.error
-      throw new ApiFailure({ status: res.status, code, message, fields })
-    }
+    const error = errorOf(parsed)
+    if (error) throw new ApiFailure({ status: res.status, ...error })
     // 403 で本文がこのアプリの形でなければ、サーバの手前の防御（WAF）が止めた
     const code = res.status === 403 ? 'BLOCKED' : 'UNKNOWN'
     throw new ApiFailure({ status: res.status, code, message: '', fields: {} })

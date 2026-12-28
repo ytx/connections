@@ -2,9 +2,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type FormEvent, type Ref } from 'react'
 import { messageFor } from '../api/session'
 import ModalLink from '../app/ModalLink'
+import { useModalStack } from '../app/modalStack'
 import { codeOf } from '../app/queryClient'
 import { useBusy } from '../app/useBusy'
-import { useModal } from '../app/useModal'
 import IconButton from '../ui/IconButton'
 import { IconAdd, IconImport, IconSearch } from '../ui/icons'
 import { afterSave, copyDefinition, definitionKeys, searchCatalog, type CatalogParams } from './api'
@@ -68,7 +68,7 @@ type Props = {
 export default function CatalogSection({ params, onParams, inputRef }: Props) {
   const id = useId()
   const client = useQueryClient()
-  const { stack } = useModal()
+  const stack = useModalStack()
   const result = useQuery({ queryKey: definitionKeys.catalog(params), queryFn: () => searchCatalog(params) })
   const found = result.data?.definitions
   const [status, setStatus] = useState<string | null>(null)
