@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { messageFor } from '../../api/session'
+import { codeOf } from '../../app/queryClient'
 import { definitionKeys, listMine, searchCatalog } from '../../definitions/api'
 import { titleOf } from '../../definitions/format'
 import KindIcon from '../../definitions/KindIcon'
@@ -23,6 +25,8 @@ export const SEARCH_DELAY_MS = 250
 const MAX_QUERY_LENGTH = 100
 // 選んだみんなの定義が、選ぶまでの間に使えなくなっていた（公開をやめた・隠された・消された。サーバは definition_id の欄の 422）
 export const GONE_TEXT = 'この定義は、いまは使えません。候補を読み直しました'
+// 自分の定義か「探す」の問い合わせに失敗した（読めた群は、出したまま）
+export const LOAD_FAILED_TEXT = '候補を読み込めませんでした'
 
 type GroupKey = 'mine' | 'generic' | 'others'
 const GROUPS: { key: GroupKey; label: string }[] = [
@@ -48,6 +52,7 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
   const [open, setOpen] = useState(false)
   // いま選びかけている行（キー）。null なら無し
   const [activeKey, setActiveKey] = useState<string | null>(null)
+  // 足した定義の題名（「○○ を足しました」）
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   // 選んで、終わるのを待っている（busy が届く前に重ねて選ばないよう、ref でも持つ）
@@ -89,6 +94,11 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
   const groups = GROUPS.map((g) => ({ ...g, group: candidates[g.key], rows: rowsOf(g.key, candidates[g.key]) })).filter((g) => g.rows.length > 0)
   const rows = groups.flatMap((g) => g.rows)
   const shown = open && rows.length > 0
+  const more = groups.reduce((n, g) => n + g.group.more, 0)
+  // 読み込みの失敗（ログインの切れは、ページの側で扱う）
+  const failedQuery = (e: unknown) => e !== null && codeOf(e) !== 'UNAUTHENTICATED'
+  const loadFailed = open && (failedQuery(mine.error) || failedQuery(catalog.error))
+  const locked = picking || busy
   const active = shown ? (rows.find((r) => r.key === activeKey) ?? null) : null
   const optionId = (key: string) => `${id}-option-${key}`
   const listId = `${id}-list`
@@ -109,6 +119,9 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
     let outcome: Outcome
     try {
       outcome = await onPick(row.pick)
+    } catch (e) {
+      // 投げられた誤りも、文にして出す（処理されない reject を漏らさない）
+      outcome = { ok: false, fields: {}, top: messageFor(codeOf(e)), closed: false }
     } finally {
       pickingRef.current = false
       setPicking(false)
@@ -123,7 +136,7 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
       setText('')
       setOpen(false)
       setActiveKey(null)
-      setNotice(`${titleOf(row.d)} を足しました`)
+      setNotice(titleOf(row.d))
       return
     }
     if (outcome.closed) return
@@ -138,7 +151,8 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.nativeEvent.isComposing) return
+    // 変換の途中のキー（Safari の、変換を決める Enter は、isComposing が偽で keyCode 229）
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       const step = e.key === 'ArrowDown' ? 1 : -1
@@ -164,7 +178,8 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
     }
   }
 
-  const status = notice ?? (shown ? `候補は ${rows.length} 件です` : '')
+  const count = shown ? `候補は ${rows.length} 件です${more > 0 ? `。ほかに ${more} 件あります` : ''}` : ''
+  const status = [loadFailed ? LOAD_FAILED_TEXT : '', count].filter((t) => t !== '').join('。')
 
   return (
     <div className="add-box">
@@ -200,7 +215,18 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
         }}
         onKeyDown={onKeyDown}
       />
-      <div id={listId} role="listbox" aria-label="候補" aria-busy={picking || busy} className="add-box-list" hidden={!shown}>
+      <div
+        id={listId}
+        role="listbox"
+        aria-label="候補"
+        aria-busy={locked}
+        className="add-box-list"
+        hidden={!shown}
+        // Tab では止まらない（スクロールの入れ物が焦点を取らないように）
+        tabIndex={-1}
+        // 候補のどこを押しても（行、見出し、「ほかに」の文、スクロールバー）、焦点は入力に残す（候補が閉じないように）
+        onMouseDown={(e) => e.preventDefault()}
+      >
         {groups.map((g) => (
           <div key={g.key} role="group" aria-labelledby={`${id}-head-${g.key}`} className="add-box-group">
             <div role="presentation" id={`${id}-head-${g.key}`} className="add-box-head">
@@ -214,10 +240,8 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
                   id={optionId(row.key)}
                   role="option"
                   aria-selected={active?.key === row.key}
-                  aria-disabled={row.reason !== null || undefined}
+                  aria-disabled={row.reason !== null || locked || undefined}
                   className="add-box-option"
-                  // 押しても焦点は入力に残す（候補が閉じないように）
-                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => void pick(row)}
                 >
                   <KindIcon kind={row.d.kind} />
@@ -241,12 +265,23 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
           </div>
         ))}
       </div>
+      {loadFailed && (
+        <p className="small add-box-failed" aria-hidden="true">
+          {LOAD_FAILED_TEXT}
+        </p>
+      )}
       <p role="status" className="visually-hidden">
-        {status}
+        {notice !== null ? (
+          <>
+            <bdi>{notice}</bdi> を足しました
+          </>
+        ) : (
+          status
+        )}
       </p>
-      {notice && (
+      {notice !== null && (
         <p className="small add-box-notice" aria-hidden="true">
-          {notice}
+          <bdi>{notice}</bdi> を足しました
         </p>
       )}
       {error && (

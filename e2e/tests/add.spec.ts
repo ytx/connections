@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { test, expect, createDefinition, createPlace, firstDiagram, getGraph, HEADERS, publishByAdmin } from './fixtures'
+import { test, expect, createDefinition, createPlace, createRoom, firstDiagram, getGraph, HEADERS, publishByAdmin } from './fixtures'
 import { diagram, openTab, sidePanel, tabUntil, waitFitted } from './flow'
 
 // 一覧の上の入力から、候補を選んで足す（設計書 5.17）。結線図の「一覧」のタブの、いちばん上の欄
@@ -88,4 +88,57 @@ test('キーボードだけで足す：Tab で入力へ、打って、下で候�
   await expect(itemNames(page)).toHaveCount(1)
   await expect(itemNames(page).first()).toHaveText(`自分 ${tag} キーボードの機器`)
   await expect(addInput(page)).toBeFocused()
+})
+
+test('候補を車輪で送っても、開いたまま。下の方の行を選べる', async ({ page, signIn }, testInfo) => {
+  const tag = tagOf(testInfo)
+  await signIn(page)
+  // 自分の定義を多めに作って、何も打っていないときの候補が、入れ物の中で送れるようにする
+  for (let i = 1; i <= 12; i++) await createDefinition(page, { maker: '自分', model: tag, name: `機器 ${String(i).padStart(2, '0')}` })
+  await openList(page)
+  await addInput(page).click()
+  const last = candidateGroup(page, '自分の定義').getByRole('option').last()
+  await expect(last).toBeVisible()
+  const list = candidates(page)
+  // 候補の入れ物は、送れる（中身が、見えている高さより高い）
+  expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+  const box = (await list.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.wheel(0, 2000)
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+  await expect(addInput(page)).toHaveAttribute('aria-expanded', 'true')
+  await expect(addInput(page)).toBeFocused()
+  // 送った先の行（汎用の群の最後）を選ぶ
+  const lowest = candidateGroup(page, '汎用').getByRole('option').last()
+  await lowest.scrollIntoViewIfNeeded()
+  const title = (await lowest.locator('.add-box-title').textContent())!
+  await lowest.click()
+  await expect(itemNames(page)).toHaveCount(1)
+  await expect(itemNames(page).first()).toContainText(title)
+})
+
+test('配置図：ケーブルの行は選べず、理由が出る。機器を選ぶと、いまの部屋に置かれる', async ({ page, signIn }, testInfo) => {
+  const tag = tagOf(testInfo)
+  await signIn(page)
+  await createDefinition(page, { maker: '自分', model: tag, name: '置く機器' })
+  const placeId = await createPlace(page, '居間')
+  const roomId = await createRoom(page, placeId, '書斎', 400, 300)
+  await page.goto(`/places/${placeId}/plan/${roomId}`)
+  await openTab(page, '一覧')
+  await addInput(page).fill('HDMI ケーブル')
+  const cable = candidateGroup(page, '汎用').getByRole('option', { name: /^ケーブル HDMI ケーブル ポート 2/ })
+  await expect(cable).toHaveAttribute('aria-disabled', 'true')
+  await expect(cable).toContainText('ケーブルは、部屋には置けません')
+  // aria-disabled の行は、Playwright が押せる状態を待ち続けるので、確かめを外して押す
+  await cable.click({ force: true })
+  await expect(addInput(page)).toHaveValue('HDMI ケーブル')
+  expect((await getGraph(page, placeId)).items).toHaveLength(0)
+
+  await addInput(page).fill(tag)
+  await candidateGroup(page, '自分の定義').getByRole('option', { name: new RegExp(`自分 ${tag} 置く機器`) }).click()
+  await expect(itemNames(page)).toHaveCount(1)
+  await expect(addInput(page)).toHaveValue('')
+  const items = (await getGraph(page, placeId)).items
+  expect(items).toHaveLength(1)
+  expect(items[0].room_id).toBe(roomId)
 })

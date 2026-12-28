@@ -103,24 +103,25 @@ describe('AddBox（一覧の上の入力と候補）', () => {
   })
 
   test('先に出した問い合わせの答えが、後から届いても、いまの言葉の候補を上書きしない', async () => {
-    let releaseOld: (r: Response) => void = () => {}
-    const old = new Promise<Response>((resolve) => (releaseOld = resolve))
-    const { user } = renderBox({
+    // 「ハ」の答えは、releaseOld を呼ぶまで返さない（問い合わせのたびに、新しい応答を作る）
+    let releaseOld: () => void = () => {}
+    const gate = new Promise<void>((resolve) => (releaseOld = resolve))
+    const late = summaryOf({ id: 300, maker: '古い', model: '', name: '答え', mine: false })
+    const { user, calls } = renderBox({
       handlers: {
-        [catalogKey('ハ')]: () => old,
+        [catalogKey('ハ')]: () => gate.then(() => catalogBody([late])),
         [catalogKey('ハブ')]: () => catalogBody(others),
       },
     })
     await user.click(input())
     await within(listbox()).findByRole('group', { name: '汎用' })
     await user.type(input(), 'ハ')
-    // 「ハ」の問い合わせが出るまで待つ（答えは、まだ返さない）
-    await new Promise((r) => setTimeout(r, 300))
+    // 「ハ」の問い合わせが出たことを確かめる（答えは、まだ返さない）
+    await waitFor(() => expect(calls.some((c) => c.key === catalogKey('ハ'))).toBe(true))
     await user.type(input(), 'ブ')
     await within(listbox()).findByRole('option', { name: /ほか H-1 ハブ/ })
-    const late = summaryOf({ id: 300, maker: '古い', model: '', name: '答え', mine: false })
     await act(async () => {
-      releaseOld(catalogBody([late]))
+      releaseOld()
       await new Promise((r) => setTimeout(r, 50))
     })
     expect(within(listbox()).queryByRole('option', { name: /古い 答え/ })).toBeNull()
@@ -135,6 +136,8 @@ describe('AddBox（一覧の上の入力と候補）', () => {
     await within(listbox()).findByRole('group', { name: 'みんなの定義' })
     expect(within(group('みんなの定義')).getAllByRole('option')).toHaveLength(5)
     expect(group('みんなの定義')).toHaveTextContent('ほかに 3 件。言葉を足して、絞ってください')
+    // 読み上げにも、ほかにあることを足す（自分の定義 1 件 + みんなの定義 5 件。ほかに 3 件）
+    expect(screen.getByRole('status')).toHaveTextContent('候補は 6 件です。ほかに 3 件あります')
   })
 
   test('自分の定義を選ぶと {definition_id}、汎用・みんなの定義を選ぶと {catalog_definition_id} で、onPick を 1 回呼ぶ', async () => {
@@ -160,10 +163,14 @@ describe('AddBox（一覧の上の入力と候補）', () => {
     await user.keyboard('{ArrowDown}{Enter}')
     expect(onPick).toHaveBeenCalledTimes(1)
     expect(onPick).toHaveBeenCalledWith({ catalog_definition_id: 200 })
+    // 終わるまでは、行を押せない形にする
+    for (const o of within(listbox()).getAllByRole('option')) expect(o).toHaveAttribute('aria-disabled', 'true')
     await act(async () => finish({ ok: true }))
     expect(input()).toHaveValue('')
     expect(input()).toHaveAttribute('aria-expanded', 'false')
     expect(screen.getByRole('status')).toHaveTextContent('ほか H-1 ハブ を足しました')
+    // 題名は、向きの違う文字が混ざっても崩れないよう、bdi で包む
+    expect(screen.getByRole('status').querySelector('bdi')).toHaveTextContent('ほか H-1 ハブ')
     expect(input()).toHaveFocus()
   })
 
@@ -269,6 +276,9 @@ describe('AddBox（一覧の上の入力と候補）', () => {
     await user.keyboard('{ArrowDown}')
     fireEvent.keyDown(input(), { key: 'Enter', isComposing: true })
     expect(onPick).not.toHaveBeenCalled()
+    // Safari の、変換を決める Enter（keyCode 229。isComposing は偽のことがある）
+    fireEvent.keyDown(input(), { key: 'Enter', keyCode: 229 })
+    expect(onPick).not.toHaveBeenCalled()
     fireEvent.keyDown(input(), { key: 'Enter' })
     expect(onPick).toHaveBeenCalledTimes(1)
   })
@@ -296,5 +306,63 @@ describe('AddBox（一覧の上の入力と候補）', () => {
     await user.click(input())
     await within(listbox()).findByRole('group', { name: '汎用' })
     expect(within(listbox()).queryByRole('group', { name: '自分の定義' })).toBeNull()
+    expect(await screen.findByText('候補を読み込めませんでした', { selector: '.add-box-failed' })).toBeVisible()
+    expect(screen.getByRole('status')).toHaveTextContent('候補を読み込めませんでした')
+  })
+
+  test('「探す」の問い合わせに失敗したら、「候補を読み込めませんでした」を出す。自分の定義は出したまま', async () => {
+    const { user } = renderBox({ handlers: { [catalogKey('')]: () => failure(500, 'SERVER') } })
+    await user.click(input())
+    await within(listbox()).findByRole('group', { name: '自分の定義' })
+    expect(await screen.findByText('候補を読み込めませんでした', { selector: '.add-box-failed' })).toBeVisible()
+    expect(within(listbox()).queryByRole('group', { name: '汎用' })).toBeNull()
+  })
+
+  test('候補の、行でない所（群の見出し、「ほかに」の文）を押しても、焦点は入力に残り、候補は開いたまま', async () => {
+    const many = Array.from({ length: 8 }, (_, i) => summaryOf({ id: 200 + i, maker: 'ほか', model: '', name: `ハブ ${i}`, mine: false }))
+    const { user } = renderBox({ handlers: { [catalogKey('ハブ')]: () => catalogBody(many) } })
+    await user.click(input())
+    await user.type(input(), 'ハブ')
+    await within(listbox()).findByRole('group', { name: 'みんなの定義' })
+    await user.click(within(listbox()).getByText('みんなの定義'))
+    expect(input()).toHaveFocus()
+    expect(input()).toHaveAttribute('aria-expanded', 'true')
+    await user.click(within(listbox()).getByText(/ほかに 3 件/))
+    expect(input()).toHaveFocus()
+    expect(input()).toHaveAttribute('aria-expanded', 'true')
+    // 候補の入れ物は、Tab で止まらない
+    expect(listbox()).toHaveAttribute('tabindex', '-1')
+  })
+
+  test('何も打っていない → 打つ → 消す：空に戻したら、待たずに、自分の定義の全部と汎用に戻り、「みんなの定義」は残らない', async () => {
+    const { user } = renderBox()
+    await user.click(input())
+    await within(listbox()).findByRole('group', { name: '汎用' })
+    await user.type(input(), 'ハブ')
+    await within(listbox()).findByRole('group', { name: 'みんなの定義' })
+    fireEvent.change(input(), { target: { value: '' } })
+    // 待たずに（find を使わずに）確かめる
+    expect(within(listbox()).queryByRole('group', { name: 'みんなの定義' })).toBeNull()
+    expect(within(group('自分の定義')).getAllByRole('option')).toHaveLength(2)
+    expect(within(group('汎用')).getByRole('option')).toHaveTextContent('変換アダプタ')
+  })
+
+  test('onPick が例外を投げても、誤りの文を出し、もう一度選べる', async () => {
+    let first = true
+    const { user, onPick } = renderBox({
+      onPick: () => {
+        if (first) {
+          first = false
+          return Promise.reject(new Error('落ちた'))
+        }
+        return Promise.resolve<Outcome>({ ok: true })
+      },
+    })
+    await user.click(input())
+    await user.click(await within(listbox()).findByRole('option', { name: /Anker/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('エラーが起きました')
+    await user.click(within(listbox()).getByRole('option', { name: /Anker/ }))
+    expect(onPick).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('status')).toHaveTextContent('を足しました')
   })
 })
