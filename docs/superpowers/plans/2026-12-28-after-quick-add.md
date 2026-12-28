@@ -76,7 +76,7 @@
   - `export function mainVertical(points: Point[]): Vertical | null` — いちばん長い縦の線分（同じ長さなら先のもの）。両端の点に触れる線分（端子から直に縦へ出るもの）と、長さ 0 のものは数えない。無ければ `null`。
   - `export function shiftRoute(route: Route, dx: number): Route` — `mainVertical` の線分の x を `dx` だけ動かし（前後の横の線分が伸び縮みする）、`path` を `roundedPath` で作り直し、`labelX` も `dx` だけ動かす。`dx` が 0、または縦の線分が無ければ、同じ `route` を返す。
   - `export const LANE_STEP = 8`
-  - `export function lanes(entries: { key: string; x: number; y0: number; y1: number }[]): Map<string, number>` — x の差が `LANE_STEP` より小さく、y の範囲が重なるものを、同じ組にする（つながりは、たどって広げる）。組の中は `key` の順に並べ、`(i - (n - 1) / 2) * LANE_STEP` を返す。1 本だけの組は 0。
+  - `export function lanes(entries: { key: string; x: number; y0: number; y1: number }[]): Map<string, number>` — x の差が `LANE_STEP` より小さく、y の範囲が重なるものを、同じ組にする（つながりは、たどって広げる）。組の中は、`top * y0` の小さい順（同じなら `key` の順）に並べ（`top` は、縦の線分の上の端で、横の線分が出る向き。−1 は左、1 は右。`Vertical` と入り口の行に足す。線が交わらない順）、`(i - (n - 1) / 2) * LANE_STEP` を返す。1 本だけの組は 0。
 - Produces（`laneStore.ts`）: `createLaneStore(): LaneStore`。`report(key: string, v: Vertical | null): void`（同じ値なら何もしない）、`subscribe(fn): () => void`、`laneOf(key: string): number`。`LaneContext`（`createContext<LaneStore | null>(null)`）。`useLane(key: string, v: Vertical | null): number`（描いた後に届け出て、自分の車線だけを `useSyncExternalStore` で読む。片付けで `report(key, null)`）。
 - `Diagram.tsx` が、図ごとに 1 つ `createLaneStore()` を作り、`LaneContext` で配る。`CableEdge` は、求めた通り道（3 通りとも）に、`shiftRoute(route, lane)` を掛けて描く。
 
