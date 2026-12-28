@@ -743,6 +743,12 @@ describe('handleSpot（線のハンドルを置く所）', () => {
     expect(beside.y <= 76 - 22 || beside.y >= 124 + 22).toBe(true)
   })
 
+  test('当たりの大きさ（size）を渡せる（図を縮小しているとき、画面の 44 px は図の座標で大きい）', () => {
+    // 中ほど 100、避ける所 150：44 なら重ならず、88 なら重なる
+    expect(handleSpot({ x: 100, y0: 0, y1: 200 }, [around(100, 150)])).toEqual({ x: 100, y: 100 })
+    expect(handleSpot({ x: 100, y0: 0, y1: 200 }, [around(100, 150)], 88)!.y).toBeLessThan(100)
+  })
+
   test('どこに置いても重なるなら、null（出さない）', () => {
     expect(handleSpot({ x: 100, y0: 0, y1: 40 }, [around(100, 0), around(100, 40)])).toBeNull()
   })

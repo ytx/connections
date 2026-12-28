@@ -5,6 +5,7 @@ import {
   useNodesStore,
   useReactFlow,
   useShallow,
+  useViewportStore,
   type Edge,
   type EdgeProps,
   type NodesStore,
@@ -18,6 +19,7 @@ import {
   clampLane,
   corridor,
   handleSpot,
+  HANDLE_SIZE,
   labelRect,
   mainVertical,
   oppositeSideRoute,
@@ -33,7 +35,9 @@ import {
 } from './route'
 
 // grab：選んでいる線で、両端を掴んで挿し直せる（両端に、掴む所の印を描く）
-export type LineEdgeData = { line: Line; grab?: boolean }
+// handle：その線を選んでいる（縦の線分に、引っ張るハンドルを出す。指だけの端末でも）。
+// locked：送っている最中（ハンドルは消さずに、動かせないだけにする。消すと焦点を失うため）
+export type LineEdgeData = { line: Line; grab?: boolean; handle?: boolean; locked?: boolean }
 
 // 線の端を掴む所の半径（React Flow の reconnectRadius。当たりは直径 44 px）。React Flow は、当たりの丸を、
 // 端子から外側へ半径の分だけずらして置く（左の端子なら左へ）。見える印も、同じ中心に描く
@@ -130,8 +134,9 @@ type HeldShift = ReturnType<typeof useHeldShift>
 
 // 線のハンドル（選んでいる線の、縦の線分の上）。左右に引っ張るか、←・→（Shift を押しながらで 1 ずつ）、Home で 0。
 // 引っ張っている最中の Esc で、動かす前へ戻す。図の座標で動かす（画面の px を、倍率で割る：screenToFlowPosition）。
-// 当たりは 44 px の四角（見た目は小さな縦長のつまみ）。React Flow の箱の移動・図の移動は起こさない（nodrag nopan）
-function LineHandle({ x, y, value, shift }: { x: number; y: number; value: number; shift: HeldShift }) {
+// 当たりは、画面の上で 44 px の四角（見た目は小さな縦長のつまみ）。React Flow の箱の移動・図の移動は起こさない（nodrag nopan）
+// scale は、ハンドルの大きさの倍率（図の倍率を打ち消して、画面の上で 44 px の当たりにする。1 / 図の倍率）
+function LineHandle({ x, y, scale, value, shift, locked }: { x: number; y: number; scale: number; value: number; shift: HeldShift; locked: boolean }) {
   const { screenToFlowPosition } = useReactFlow()
   const drag = useRef<{ startX: number; base: number; pointerId: number } | null>(null)
   const flowX = (e: PointerEvent) => screenToFlowPosition({ x: e.clientX, y: e.clientY }).x
@@ -153,7 +158,7 @@ function LineHandle({ x, y, value, shift }: { x: number; y: number; value: numbe
       e.stopPropagation()
       return
     }
-    if (next === null || drag.current) return
+    if (next === null || drag.current || locked) return
     e.preventDefault()
     e.stopPropagation()
     shift.nudge(clampShift(next))
@@ -166,13 +171,19 @@ function LineHandle({ x, y, value, shift }: { x: number; y: number; value: numbe
       aria-valuemin={-MAX_SHIFT}
       aria-valuemax={MAX_SHIFT}
       aria-orientation="horizontal"
+      aria-disabled={locked || undefined}
       tabIndex={0}
       className="line-handle nodrag nopan"
-      style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
+      style={{ transform: `translate(${x}px, ${y}px) scale(${scale}) translate(-50%, -50%)` }}
       onPointerDown={(e) => {
-        if (e.button !== 0) return
+        if (e.button !== 0 || locked) return
         // 焦点は、ブラウザが移す（押した所に。キーボードの焦点の輪は出ない）
-        e.currentTarget.setPointerCapture?.(e.pointerId)
+        // 捕まえられない（その指が、もう離れている）ときも、引っ張りは始める
+        try {
+          e.currentTarget.setPointerCapture?.(e.pointerId)
+        } catch {
+          // 何もしない
+        }
         // キーボードで動かして保存を待っている値は、ここから引き継ぐ（保存は、離したときに 1 回）
         shift.stopTimer()
         drag.current = { startX: flowX(e), base: value, pointerId: e.pointerId }
@@ -308,15 +319,26 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
   const warnings = line ? warningTexts(line) : []
   const label = line?.label ?? ''
   const labeled = label !== '' || warnings.length > 0
-  // ハンドル：選んでいる線で、縦の線分があり（箱の大きさが分かっている）、保存できるとき。
+  // ハンドル：選んでいる線で（指だけの端末でも）、縦の線分があり（箱の大きさが分かっている）、保存できるとき。
   // 掴む所の印の当たりと重ならない所。ラベルとも重ならない所を探し、無ければ、ラベルの上に重ねる（ハンドルが上に描かれる）
   const sourceGrab = grabCenter(sourceX, sourceY, sourcePosition)
   const targetGrab = grabCenter(targetX, targetY, targetPosition)
-  let spot = null
-  if (data?.grab && vertical && save && line) {
+  // 図の倍率（ハンドルを出す線だけが読む。ほかの線は、拡大・縮小で描き直さない）
+  const zoom = useViewportStore((s) => (data?.handle ? s.transform[2] : 1))
+  let spot: { x: number; y: number; scale: number } | null = null
+  if (data?.handle && vertical && save && line) {
     const v = { x: vertical.x + offset, y0: vertical.y0, y1: vertical.y1 }
-    const grabs = [sourceGrab, targetGrab].map((p) => ({ x: p.x - GRAB_RADIUS, y: p.y - GRAB_RADIUS, width: 2 * GRAB_RADIUS, height: 2 * GRAB_RADIUS }))
-    spot = (labeled ? handleSpot(v, [...grabs, labelRect(route)]) : null) ?? handleSpot(v, grabs)
+    // 掴む所の印は、マウスなどがあるときだけ（grab）。無ければ、避けない
+    const grabs = (data.grab ? [sourceGrab, targetGrab] : []).map((p) => ({ x: p.x - GRAB_RADIUS, y: p.y - GRAB_RADIUS, width: 2 * GRAB_RADIUS, height: 2 * GRAB_RADIUS }))
+    // 当たりの大きさは、画面の 44 px を図の座標に直したもの。大きく縮小していて置けなければ、図の座標の 44（画面では小さく）で探す
+    const screen = HANDLE_SIZE / zoom
+    for (const size of zoom < 1 ? [screen, HANDLE_SIZE] : [screen]) {
+      const at = (labeled ? handleSpot(v, [...grabs, labelRect(route)], size) : null) ?? handleSpot(v, grabs, size)
+      if (at) {
+        spot = { ...at, scale: size / HANDLE_SIZE }
+        break
+      }
+    }
   }
 
   const path = route.path
@@ -357,7 +379,7 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
       )}
       {spot && (
         <EdgeLabelRenderer>
-          <LineHandle x={spot.x} y={spot.y} value={shift} shift={held} />
+          <LineHandle x={spot.x} y={spot.y} scale={spot.scale} value={shift} shift={held} locked={data?.locked === true} />
         </EdgeLabelRenderer>
       )}
     </>

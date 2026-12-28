@@ -3509,6 +3509,8 @@ input[type='checkbox'] {
    見た目は、掴む所の印と同じ色の、小さな縦長のつまみ。左右に引っ張れることを、手の形でも示す */
 .diagram .line-handle {
   position: absolute;
+  /* 図の倍率を打ち消す縮め方（CableEdge の LineHandle の style）の基準は、左上 */
+  transform-origin: 0 0;
   display: grid;
   place-items: center;
   width: 44px;
@@ -3532,4 +3534,9 @@ input[type='checkbox'] {
 .diagram .line-handle:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+
+/* 送っている最中のハンドル（消さずに、動かせないだけ） */
+.diagram .line-handle[aria-disabled='true'] {
+  cursor: not-allowed;
 }

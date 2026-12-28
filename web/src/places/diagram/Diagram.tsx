@@ -30,7 +30,7 @@ export type DiagramView = {
 // 結線図（React Flow）。ページと一緒に、後から読み込む（routes.tsx の React.lazy）。
 // 箱を動かす、箱や線を選ぶ、端子から端子へ引いてつなぐ（マウスで引く、または端子を順にタップ）、
 // 選んでいる線の端を掴んで、別の端子へ挿し直す（マウスなどがあるときだけ、両端に掴む所が出る）、
-// 選んでいる線の縦の線分を、ハンドルで左右へ引っ張る（同じく、マウスなどがあるときだけ）
+// 選んでいる線の縦の線分を、ハンドルで左右へ引っ張る（指だけの端末でも。指で引ける）
 export type DiagramProps = {
   boxes: Box[]
   lines: Line[]
@@ -125,14 +125,15 @@ export default function Diagram(props: DiagramProps) {
           sourceHandle: handleId(line.from.port_id),
           target: nodeId(line.to.item_id),
           targetHandle: handleId(line.to.port_id),
-          data: { line, grab },
+          // ハンドル（線を引っ張る）は、選んでいれば、指だけの端末でも出す。送っている最中は、動かせないだけ
+          data: { line, grab, handle: line.key === selectedEdgeId(selection), locked: !connectable },
           className: line.warning !== null || line.directionWarning !== null ? 'line-edge line-edge-warning' : 'line-edge',
           ariaLabel: lineText(line, boxes),
           selected: line.key === selectedEdgeId(selection),
           reconnectable: grab,
         }
       }),
-    [lines, boxes, selection, grabbing],
+    [lines, boxes, selection, grabbing, connectable],
   )
   // 掴む所がある端子（選んでいる線の両端）
   const grabbed = useMemo<ReadonlySet<string>>(() => {

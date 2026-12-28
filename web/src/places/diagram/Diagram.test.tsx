@@ -377,6 +377,36 @@ describe('Diagram：線のハンドルで、引っ張る', () => {
     expect(await slider()).toHaveAttribute('aria-valuenow', '0')
   })
 
+  test('指だけの端末（any-pointer: fine が偽）でも、選んだ線にハンドルが出る（端を掴む印は出さない）。指で引っ張れる', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+    const onShiftLine = vi.fn(() => Promise.resolve({ ok: true }))
+    const { container } = renderDiagram({ type: 'line', key: 'c9' }, bent(0), { onShiftLine })
+    const h = await slider()
+    expect(container.querySelectorAll('.line-grab, .react-flow__edgeupdater')).toHaveLength(0)
+    const zoom = zoomOf(container)
+    // 図の倍率を打ち消して、画面の上で 44 px の当たり
+    const scale = Number(/scale\(([0-9.e-]+)\)/.exec(h.style.transform)?.[1])
+    expect(scale).toBeCloseTo(1 / zoom, 5)
+    fireEvent.pointerDown(h, { clientX: 100, clientY: 100, pointerId: 3, button: 0, pointerType: 'touch' })
+    fireEvent.pointerMove(h, { clientX: 140, clientY: 100, pointerId: 3, pointerType: 'touch' })
+    fireEvent.pointerUp(h, { clientX: 140, clientY: 100, pointerId: 3, pointerType: 'touch' })
+    expect(onShiftLine).toHaveBeenCalledWith(expect.objectContaining({ key: 'c9' }), Math.round(40 / zoom))
+  })
+
+  test('送っている最中（connectable が偽）は、ハンドルを消さずに、動かせないだけ（aria-disabled）', async () => {
+    const onShiftLine = vi.fn(() => Promise.resolve({ ok: true }))
+    renderDiagram({ type: 'line', key: 'c9' }, bent(0), { onShiftLine, connectable: false })
+    const h = await slider()
+    expect(h).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.keyDown(h, { key: 'ArrowRight' })
+    fireEvent.pointerDown(h, { clientX: 100, clientY: 100, pointerId: 1, button: 0 })
+    fireEvent.pointerMove(h, { clientX: 160, clientY: 100, pointerId: 1 })
+    fireEvent.pointerUp(h, { clientX: 160, clientY: 100, pointerId: 1 })
+    expect(h).toHaveAttribute('aria-valuenow', '0')
+    await act(() => new Promise((r) => setTimeout(r, 500)))
+    expect(onShiftLine).not.toHaveBeenCalled()
+  })
+
   test('ハンドルを押しても、線の選択はやめない（図の空いた所の扱いにしない）', async () => {
     const { onSelectionChange } = renderDiagram({ type: 'line', key: 'c9' }, bent(0), { onShiftLine: vi.fn() })
     const h = await slider()

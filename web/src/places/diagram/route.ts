@@ -594,12 +594,12 @@ export function clampLane(points: Point[], lane: number): number {
 // 線のハンドルの当たりの大きさ（四角の 1 辺）
 export const HANDLE_SIZE = 44
 
-// 線のハンドルを置く所。縦の線分（x、y0〜y1）の上で、中ほどにいちばん近く、当たり（HANDLE_SIZE の四角）が
+// 線のハンドルを置く所。縦の線分（x、y0〜y1）の上で、中ほどにいちばん近く、当たり（1 辺 size の四角。図の座標）が
 // avoid の箱（線の端を掴む所の当たり、ラベル）と重ならない所。どこでも重なるなら null
-export function handleSpot(v: { x: number; y0: number; y1: number }, avoid: Rect[]): Point | null {
+export function handleSpot(v: { x: number; y0: number; y1: number }, avoid: Rect[], size = HANDLE_SIZE): Point | null {
   const mid = (v.y0 + v.y1) / 2
-  const h = HANDLE_SIZE / 2
-  const clear = (y: number) => avoid.every((r) => !overlaps({ x: v.x - h, y: y - h, width: HANDLE_SIZE, height: HANDLE_SIZE }, r))
+  const h = size / 2
+  const clear = (y: number) => avoid.every((r) => !overlaps({ x: v.x - h, y: y - h, width: size, height: size }, r))
   if (clear(mid)) return { x: v.x, y: mid }
   // 中ほどから上下へ 2 px ずつ探す
   for (let d = 2; d <= (v.y1 - v.y0) / 2; d += 2) {
