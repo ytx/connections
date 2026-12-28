@@ -14,6 +14,8 @@ type Props = {
   guard?: () => boolean
   // 送信中など、閉じられない間は真。Esc と閉じるボタンを無視し、閉じるボタンは aria-disabled
   busy?: boolean
+  // 中身の、ダイアログの説明にする要素の id（焦点は最初の欄に入るので、上の知らせを、読み上げで聞けるように）
+  describedBy?: string
   children: ReactNode
 }
 
@@ -42,7 +44,7 @@ function focusFallback() {
 // - 送信中は busy を真にする（閉じると、送った結果を見る所が無くなるため）
 // - 中身から閉じるときに、書きかけの確かめと busy を通したいなら、useRequestClose（modalClose.ts）を使う。
 //   閉じる代わりの動き（モーダルからモーダルへ移る、など）を渡すと、同じ道で、その動きを行う
-export default function Modal({ title, onClose, size = 'narrow', guard, busy = false, children }: Props) {
+export default function Modal({ title, onClose, size = 'narrow', guard, busy = false, describedBy, children }: Props) {
   const titleId = useId()
   const box = useRef<HTMLDivElement>(null)
   const closeButton = useRef<HTMLDivElement>(null)
@@ -138,7 +140,7 @@ export default function Modal({ title, onClose, size = 'narrow', guard, busy = f
 
   return createPortal(
     <div className="modal-backdrop">
-      <div ref={box} className={`modal modal-${size}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div ref={box} className={`modal modal-${size}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy}>
         <div className="modal-header">
           <h2 id={titleId}>{title}</h2>
           <div ref={closeButton}>

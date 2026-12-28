@@ -19,8 +19,9 @@ type Props = {
   busy: boolean
   // 置けない定義の理由（配置図のケーブル）。null なら置ける。理由のある行は、押せなくして、その文を出す
   cannotPlace?: (d: Summary) => string | null
-  // 「作る」の行を選んだ（text は、前後の空白を除いた入力の文）。Claude に作ってもらう（ai）は、答えを待つ間、終わらない
-  onCreate: (text: string, how: 'ai' | 'self') => Promise<void>
+  // 「作る」の行を選んだ（text は、前後の空白を除いた入力の文）。Claude に作ってもらう（ai）は、答えを待つ間、終わらない。
+  // signal は、待つ間に入力を打ち直したら止める（止められた答えは、捨てる）
+  onCreate: (text: string, how: 'ai' | 'self', signal?: AbortSignal) => Promise<void>
   // Claude に作ってもらえるか（/api/me の draft_ai）。偽なら「自分で作る」の行だけ
   draftAi: boolean
 }
@@ -76,6 +77,8 @@ export default function AddBox({ onPick, busy, cannotPlace, onCreate, draftAi }:
   // Claude の答えを待っている（ref は、描き直しの前の 2 回目を止める）
   const [asking, setAsking] = useState(false)
   const askingRef = useRef(false)
+  // 待っている問い合わせ。入力を打ち直したら止める（答えを捨てる。前の答えが来るまでは、Claude の行は押せないまま）
+  const askRef = useRef<AbortController | null>(null)
 
   // 登録のモーダルの「保存して置く」で置けた：入力を空にし、知らせを出す（候補から選んで足したときと同じ）
   useEffect(
@@ -152,11 +155,14 @@ export default function AddBox({ onPick, busy, cannotPlace, onCreate, draftAi }:
     if (row.how === 'self') return onCreate(q, 'self')
     askingRef.current = true
     setAsking(true)
+    const controller = new AbortController()
+    askRef.current = controller
     try {
-      await onCreate(q, 'ai')
+      await onCreate(q, 'ai', controller.signal)
     } catch {
       // 失敗の扱いは onCreate の側（ここでは、待つのをやめるだけ）
     } finally {
+      askRef.current = null
       askingRef.current = false
       setAsking(false)
     }
@@ -257,6 +263,7 @@ export default function AddBox({ onPick, busy, cannotPlace, onCreate, draftAi }:
         placeholder="名前や型番"
         value={text}
         onChange={(e) => {
+          askRef.current?.abort()
           setText(e.target.value)
           setOpen(true)
           setActiveKey(null)

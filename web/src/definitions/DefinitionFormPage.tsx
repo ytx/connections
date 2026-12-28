@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { messageFor } from '../api/session'
 import { announcePlaced, current as placeTarget } from '../app/placeTarget'
 import { codeOf } from '../app/queryClient'
@@ -41,7 +41,7 @@ function Cancel({ onCancel }: { onCancel: () => void }) {
 // 一覧の上の入力の「作る」の行から開いたときは、履歴の state（DEF_DRAFT）に、欄の中身と、上に出す 1 文と、置くか（place）が入っている
 // （最初に描いたときに読み、state からは消す。読み込み直すと、空の登録になる）。
 // place が真で、いま開いている図が置く先を届け出ていれば（placeTarget）、ボタンは「保存して置く」：保存の後、置いて、モーダルを閉じ、
-// 置いた知らせを出す。保存は通り、置くのに失敗したら、定義は残し、定義の画面へ移って、理由を出す。置く先が無いときは、いまの「登録する」
+// 置いた知らせを出す（モーダルを閉じ終えてから。開いている間は #root が inert で、その中の知らせは読み上げられないため）。保存は通り、置くのに失敗したら、定義は残し、定義の画面へ移って、理由を出す。置く先が無いときは、いまの「登録する」
 export function NewDefinitionModal() {
   const onSaved = useSaved()
   const client = useQueryClient()
@@ -50,6 +50,17 @@ export function NewDefinitionModal() {
   const draft = readDraftState({ [DEF_DRAFT]: useTakenState(DEF_DRAFT) })
   const [initial] = useState(() => draft?.form ?? emptyForm())
   const placing = draft?.place === true && placeTarget() !== null
+  const noticeId = useId()
+  // 置けた定義の題名。モーダルが無くなったとき（閉じ終えて、Modal が #root の inert を外した後）に、知らせる。
+  // 描画の後の effect の片付けは、Modal の inert を外す片付け（layout）より後に走る
+  const placedTitle = useRef<string | null>(null)
+  useEffect(
+    () => () => {
+      if (placedTitle.current !== null) announcePlaced(placedTitle.current)
+      placedTitle.current = null
+    },
+    [],
+  )
   const saved = async (d: Detail) => {
     const place = draft?.place === true ? placeTarget() : null
     if (place === null) return onSaved(d)
@@ -62,7 +73,7 @@ export function NewDefinitionModal() {
       outcome = { ok: false, fields: {}, top: messageFor(codeOf(e)), closed: false }
     }
     if (outcome.ok) {
-      announcePlaced(titleOf(d))
+      placedTitle.current = titleOf(d)
       close()
       return
     }
@@ -70,8 +81,12 @@ export function NewDefinitionModal() {
   }
   const create = useMutation({ mutationKey: definitionKeys.writing, mutationFn: createDefinition, onSuccess: saved })
   return (
-    <Modal title="定義を登録" size="wide" guard={() => dirty} busy={create.isPending} onClose={close}>
-      {draft?.notice && <p className="notice">{draft.notice}</p>}
+    <Modal title="定義を登録" size="wide" guard={() => dirty} busy={create.isPending} onClose={close} describedBy={draft?.notice ? noticeId : undefined}>
+      {draft?.notice && (
+        <p id={noticeId} className="notice">
+          {draft.notice}
+        </p>
+      )}
       <DefinitionForm
         initial={initial}
         submitLabel={placing ? '保存して置く' : '登録する'}

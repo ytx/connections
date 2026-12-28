@@ -54,16 +54,22 @@ describe('requestDraft（入力の文から、Claude に下書きを作っても
     expect((await requestDraft('27 インチのモニター')).draft).toMatchObject({ model: 'X-1', name: '' })
   })
 
-  test('知らない種類・向きは既定に、文字でない項目は空に、ポートは 40 個まで、形の違うポートは捨てる', async () => {
+  test('知らない種類は既定に、文字でない項目は空に、ポートは 40 個まで。形の違うポート、知らない形・オスメス・向きのポートは捨てる', async () => {
     const ports = [...Array.from({ length: 45 }, (_, i) => ({ ...draftBody.ports[0], label: `p${i}` })), 'x']
+    const bad = [
+      { ...draftBody.ports[0], label: 'bad-direction', direction: 'up' },
+      { ...draftBody.ports[0], label: 'bad-gender', gender: 'both' },
+      { ...draftBody.ports[0], label: 'empty-gender', gender: '' },
+      { ...draftBody.ports[0], label: 'bad-shape', shape: 'usb-z' },
+    ]
     stubApi({
-      [DRAFT_KEY]: () => json({ draft: { kind: 'robot', maker: 3, model: 'M', name: null, ports: [{ ...draftBody.ports[0], direction: 'up' }, 'x', ...ports] } }),
+      [DRAFT_KEY]: () => json({ draft: { kind: 'robot', maker: 3, model: 'M', name: null, ports: [...bad, 'x', ...ports] } }),
     })
     const { draft } = await requestDraft('何か')
     expect(draft).toMatchObject({ kind: 'device', maker: '', model: 'M', name: '' })
     expect(draft!.ports).toHaveLength(40)
-    expect(draft!.ports[0].direction).toBe('none')
-    expect(draft!.ports[1].label).toBe('p0')
+    expect(draft!.ports[0].label).toBe('p0')
+    expect(draft!.ports.some((p) => p.label.startsWith('bad') || p.label === 'empty-gender')).toBe(false)
   })
 
   test.each(['unknown', 'refused', 'failed'] as const)('{draft: null, reason: %s} は、そのまま reason で返す', async (reason) => {
@@ -220,14 +226,55 @@ describe('useCreateDefinition（「作る」の行から、登録のモーダル
     expect(shownState()).toBeNull()
   })
 
-  test('待っている間に、部品が無くなった：答えが来ても、開かない', async () => {
+  test('待っている間に、部品が無くなった：答えが来ても、開かない（ルーターは残したまま、部品だけを外す）', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const calls = stubApi({ [DRAFT_KEY]: () => gate.then(() => json({ draft: draftBody })) })
+    function Toggle() {
+      const [shown, setShown] = useState(true)
+      return (
+        <>
+          <button type="button" onClick={() => setShown(false)}>
+            HIDE
+          </button>
+          {shown && <Harness />}
+        </>
+      )
+    }
+    const r = renderWithProviders(<Toggle />, { route: '/places/1/diagrams/1', me: signedIn })
+    await r.user.click(screen.getByRole('button', { name: 'AI' }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    await r.user.click(screen.getByRole('button', { name: 'HIDE' }))
+    await act(async () => {
+      release()
+      await gate
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(r.path()).toBe('/places/1/diagrams/1')
+  })
+
+  test('待っている間に、入力を打ち直した（signal が止められた）：答えが来ても、開かない', async () => {
     let release: () => void = () => {}
     const gate = new Promise<void>((resolve) => (release = resolve))
     stubApi({ [DRAFT_KEY]: () => gate.then(() => json({ draft: draftBody })) })
-    const r = renderHarness()
+    const controller = new AbortController()
+    function Aborting() {
+      const create = useCreateDefinition()
+      const [done, setDone] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => void create('Anker A8381', 'ai', controller.signal).then(() => setDone(true))}>
+            AI
+          </button>
+          <p data-testid="done">{String(done)}</p>
+        </>
+      )
+    }
+    const r = renderWithProviders(<Aborting />, { route: '/places/1/diagrams/1', me: signedIn })
     await r.user.click(screen.getByRole('button', { name: 'AI' }))
-    r.unmount()
+    controller.abort()
     await act(async () => release())
+    await waitFor(() => expect(screen.getByTestId('done')).toHaveTextContent('true'))
     expect(r.path()).toBe('/places/1/diagrams/1')
   })
 

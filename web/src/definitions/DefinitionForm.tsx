@@ -164,7 +164,7 @@ export default function DefinitionForm({ initial, submitLabel, error, onSubmit, 
       </div>
 
       <p className="form-note">
-        登録した定義は、メモとリンクも含めて、ほかの利用者が検索して見られます。あなたの名前やメールアドレスは出ません
+        登録した定義は、あなただけが使えます。『みんなに公開する』を押して、確認を通ると、メモとリンクも含めて、ほかの人が探して見られます
       </p>
 
       <fieldset className="kinds">

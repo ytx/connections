@@ -23,7 +23,7 @@ type Options = {
   onPick?: (pick: DefinitionPick) => Promise<Outcome>
   busy?: boolean
   cannotPlace?: (d: Summary) => string | null
-  onCreate?: (text: string, how: 'ai' | 'self') => Promise<void>
+  onCreate?: (text: string, how: 'ai' | 'self', signal?: AbortSignal) => Promise<void>
   draftAi?: boolean
   handlers?: Parameters<typeof stubApi>[0]
 }
@@ -424,7 +424,7 @@ describe('AddBox（一覧の上の入力と候補）', () => {
       await user.type(input(), 'ハブ')
       await within(listbox()).findByRole('group', { name: 'みんなの定義' })
       await user.click(within(listbox()).getByRole('option', { name: aiRow('ハブ') }))
-      expect(onCreate).toHaveBeenCalledWith('ハブ', 'ai')
+      expect(onCreate).toHaveBeenCalledWith('ハブ', 'ai', expect.any(AbortSignal))
       expect(screen.getByText(ASKING_TEXT, { selector: '.add-box-asking' })).toBeVisible()
       expect(screen.getByRole('status')).toHaveTextContent(ASKING_TEXT)
       // 言葉は残す
@@ -440,6 +440,36 @@ describe('AddBox（一覧の上の入力と候補）', () => {
       expect(onPick).toHaveBeenCalledTimes(1)
       await act(async () => finish())
       expect(screen.queryByText(ASKING_TEXT, { selector: '.add-box-asking' })).toBeNull()
+    })
+
+    test('待つ間に入力を打ち直したら、前の答えを捨てる（signal を止める）。前の答えが来た後は、新しい言葉で、また押せる', async () => {
+      const finishers: (() => void)[] = []
+      const signals: (AbortSignal | undefined)[] = []
+      const { user, onCreate } = renderBox({
+        draftAi: true,
+        handlers: { [catalogKey('ZZZ')]: () => catalogBody([]), [catalogKey('ZZZY')]: () => catalogBody([]) },
+        onCreate: (_, how, signal) => {
+          signals.push(signal)
+          return how === 'ai' ? new Promise<void>((resolve) => finishers.push(resolve)) : Promise.resolve()
+        },
+      })
+      await user.click(input())
+      await user.type(input(), 'ZZZ')
+      await user.click(within(listbox()).getByRole('option', { name: aiRow('ZZZ') }))
+      expect(signals[0]?.aborted).toBe(false)
+      await user.click(input())
+      await user.type(input(), 'Y')
+      expect(signals[0]?.aborted).toBe(true)
+      // 前の答えを待っている間は、押せないまま（「Claude に尋ねています…」のまま）
+      expect(within(listbox()).getByRole('option', { name: aiRow('ZZZY') })).toHaveAttribute('aria-disabled', 'true')
+      expect(screen.getByText(ASKING_TEXT, { selector: '.add-box-asking' })).toBeVisible()
+      await act(async () => finishers[0]())
+      const again = within(listbox()).getByRole('option', { name: aiRow('ZZZY') })
+      expect(again).not.toHaveAttribute('aria-disabled')
+      await user.click(again)
+      expect(onCreate).toHaveBeenCalledTimes(2)
+      expect(onCreate).toHaveBeenLastCalledWith('ZZZY', 'ai', expect.any(AbortSignal))
+      expect(signals[1]?.aborted).toBe(false)
     })
 
     test('onCreate が例外を投げても、待つのをやめる', async () => {

@@ -143,6 +143,23 @@ test('配置図：ケーブルの行は選べず、理由が出る。機器を�
   expect(items[0].room_id).toBe(roomId)
 })
 
+// 「○○ を足しました」が読み上げの領域に入った時点で、モーダル（とその inert）が残っていたかを記録する。
+// 開いている間の #root は inert で、その中の書き替えは読み上げられないため、閉じ終えてから入ることを確かめる
+async function watchPlacedNotice(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { placedSeen?: { dialog: boolean; inert: boolean } }
+    const observer = new MutationObserver(() => {
+      if (w.placedSeen) return
+      const filled = [...document.querySelectorAll('[role="status"]')].some((el) => el.textContent?.includes('を足しました'))
+      if (!filled) return
+      w.placedSeen = { dialog: document.querySelector('[role="dialog"]') !== null, inert: document.getElementById('root')?.hasAttribute('inert') ?? false }
+      observer.disconnect()
+    })
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true })
+  })
+}
+const placedSeen = (page: Page) => page.evaluate(() => (window as unknown as { placedSeen?: unknown }).placedSeen)
+
 test('候補に無いものは「自分で作る」：登録のモーダルが製品名を入れて開き、「保存して置く」で、定義と実物ができる。Claude の行は出ない（手元に API キーが無い）', async ({ page, signIn }, testInfo) => {
   const tag = tagOf(testInfo)
   await signIn(page)
@@ -155,11 +172,14 @@ test('候補に無いものは「自分で作る」：登録のモーダルが�
   await self.click()
   const dialog = page.getByRole('dialog', { name: '定義を登録' })
   await expect(dialog.getByLabel('製品名')).toHaveValue(tag)
+  await watchPlacedNotice(page)
   await dialog.getByRole('button', { name: '保存して置く' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(itemNames(page)).toHaveCount(1)
   await expect(itemNames(page).first()).toHaveText(tag)
   await expect(sidePanel(page).getByRole('status').filter({ hasText: 'を足しました' })).toHaveText(`${tag} を足しました`)
+  // 知らせが入った時点で、モーダルは無く、#root は inert でない
+  expect(await placedSeen(page)).toEqual({ dialog: false, inert: false })
   await expect(addInput(page)).toHaveValue('')
   const mine = (await (await page.request.get('/api/definitions', { headers: HEADERS })).json()).definitions as { id: number; name: string }[]
   const made = mine.filter((d) => d.name === tag)
@@ -210,11 +230,19 @@ test('「Claude に作ってもらう」（答えは差し替え）：下書き�
   await expect(dialog.getByLabel('製品名')).toHaveValue('USB-C ハブ')
   await expect(dialog.getByLabel('ポート 1 の向き')).toHaveValue('in')
   await expect(dialog.getByLabel('ポート 2 の向き')).toHaveValue('out')
+  await expect(dialog).toHaveAccessibleDescription('Claude が作った下書きです。ポートの数と規格を、確かめてください')
+  await watchPlacedNotice(page)
   await dialog.getByRole('button', { name: '保存して置く' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(itemNames(page)).toHaveCount(1)
+  await expect(sidePanel(page).getByRole('status').filter({ hasText: 'を足しました' })).toHaveText(`見本 ${tag} USB-C ハブ を足しました`)
+  expect(await placedSeen(page)).toEqual({ dialog: false, inert: false })
+  // 実物は、作った定義のもの
+  const mine = (await (await page.request.get('/api/definitions', { headers: HEADERS })).json()).definitions as { id: number; model: string }[]
+  const made = mine.filter((d) => d.model === tag)
+  expect(made).toHaveLength(1)
   const graph = await getGraph(page, placeId)
-  expect(graph.items).toHaveLength(1)
+  expect(graph.items.map((i) => i.definition_id)).toEqual([made[0].id])
 })
 
 test('配置図で、ケーブルの定義を作った：保存だけして、定義の画面で、置けない理由を出す', async ({ page, signIn }, testInfo) => {

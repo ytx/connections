@@ -8,7 +8,7 @@ import { BASE } from '../test/defModals'
 import { detailOf, json, signedIn, stubApi } from '../test/definitions'
 import { renderWithProviders } from '../test/render'
 import DefinitionModals from './DefinitionModals'
-import { DEF_DRAFT, DRAFT_NOTICE, type DraftState } from './draft'
+import { DEF_DRAFT, DRAFT_NOTICE, REASON_TEXT, type DraftState } from './draft'
 import { emptyForm, newPort } from './form'
 import type { Summary } from './types'
 
@@ -66,6 +66,8 @@ describe('登録のモーダルに、下書きを入れて開く（履歴の sta
     expect(within(r.dialog).getByRole('radio', { name: 'アダプタ' })).toBeChecked()
     expect(within(r.dialog).getByLabelText('ポート 1 の向き')).toHaveValue('in')
     expect(within(r.dialog).getByText(DRAFT_NOTICE)).toBeInTheDocument()
+    // 焦点は最初の欄に入るので、上の文は、ダイアログの説明にもつなぐ
+    expect(r.dialog).toHaveAccessibleDescription(DRAFT_NOTICE)
     await waitFor(() => expect(screen.getByTestId('has-draft')).toHaveTextContent('false'))
     // 欄の中身は、そのまま
     expect(within(r.dialog).getByLabelText('製品名')).toHaveValue('USB-C ハブ')
@@ -76,12 +78,19 @@ describe('登録のモーダルに、下書きを入れて開く（履歴の sta
     const calls = stubApi({ 'POST /api/definitions': () => json({ definition: created }, 201) })
     const place = vi.fn<(d: Summary) => Promise<Outcome>>(() => Promise.resolve({ ok: true }))
     register(place)
-    const placed = vi.fn()
+    // 知らせを受けた時点で、モーダルが閉じ終わっている（#root の inert が外れている。inert の中の書き替えは、読み上げられない）
+    const seen: { inert: boolean; dialog: boolean }[] = []
+    const placed = vi.fn(() => {
+      seen.push({ inert: document.getElementById('root')!.hasAttribute('inert'), dialog: document.querySelector('[role="dialog"]') !== null })
+    })
     const stop = onPlaced(placed)
     const r = await renderOpened()
+    expect(document.getElementById('root')).toHaveAttribute('inert')
     await r.user.click(within(r.dialog).getByRole('button', { name: '保存して置く' }))
     await waitFor(() => expect(r.path()).toBe(BASE))
     expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(placed).toHaveBeenCalledTimes(1))
+    expect(seen).toEqual([{ inert: false, dialog: false }])
     expect(calls[0].body).toMatchObject({ kind: 'adapter', maker: 'Anker', model: 'A8381', name: 'USB-C ハブ' })
     expect(place).toHaveBeenCalledTimes(1)
     expect(place.mock.calls[0][0]).toMatchObject({ id: 5, kind: 'adapter', port_count: 0 })
@@ -153,10 +162,17 @@ describe('登録のモーダルに、下書きを入れて開く（履歴の sta
     expect(place).not.toHaveBeenCalled()
   })
 
+  test('Claude が失敗したときの理由の 1 文も、上に出し、ダイアログの説明につなぐ', async () => {
+    const r = await renderOpened({ form: { ...emptyForm(), name: 'Anker A8381' }, notice: REASON_TEXT.failed, place: true })
+    expect(within(r.dialog).getByText(REASON_TEXT.failed)).toBeVisible()
+    expect(r.dialog).toHaveAccessibleDescription(REASON_TEXT.failed)
+  })
+
   test('知らせが無い（自分で作る）ときは、上に何も出さない。製品名だけ入っている', async () => {
     const r = await renderOpened({ form: { ...emptyForm(), name: 'Anker A8381' }, notice: null, place: true })
     expect(within(r.dialog).getByLabelText('製品名')).toHaveValue('Anker A8381')
     expect(within(r.dialog).queryByText(DRAFT_NOTICE)).toBeNull()
     expect(within(r.dialog).queryByRole('alert')).toBeNull()
+    expect(r.dialog).not.toHaveAttribute('aria-describedby')
   })
 })
