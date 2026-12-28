@@ -2246,8 +2246,21 @@ input[type='checkbox'] {
   padding: 0.25rem 0.5rem 0.5rem;
 }
 
-.add-box-notice {
+.add-box-notice,
+.add-box-privacy,
+.add-box-asking {
   margin: 0;
+}
+
+/* 「作る」の行。定義の群との境目に線 */
+.add-box-group + .add-box-create {
+  border-top: 1px solid var(--line);
+}
+
+/* 作るの行は、動詞が文の終わりにあるので、切らずに折り返す */
+.add-box-create .add-box-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 767.98px) {

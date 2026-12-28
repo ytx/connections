@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { usePlaceTarget } from '../../app/placeTarget'
 import { planRows, sortRows } from '../listRows'
 import type { Graph } from '../types'
 import { useEscapeDeselect } from '../workspace/useEscapeDeselect'
@@ -8,7 +9,7 @@ import { useSelection, type SelectionCarry } from '../workspace/useSelection'
 import { useShowRequest } from '../workspace/useShowNodes'
 import Workspace from '../workspace/Workspace'
 import Plan, { type PlanSelection } from './Plan'
-import PlanAddTab from './PlanAddTab'
+import PlanAddTab, { CABLE_NOT_PLACEABLE_TEXT } from './PlanAddTab'
 import PlanListTab from './PlanListTab'
 import { toPlan, type Plan as PlanData } from './planModel'
 import PlanSelectionTab from './PlanSelectionTab'
@@ -115,6 +116,13 @@ export default function PlanEditor({ graph, plan, panel, notice, carry }: Props)
   const [sort, setSort] = useListSort()
   const rows = useMemo(() => planRows(graph, whole, whole.room.id), [graph, whole])
   const sortedRows = useMemo(() => sortRows(rows, sort), [rows, sort])
+  // 定義の登録のモーダルの「保存して置く」：作った定義で実物を作り、この部屋の真ん中に置く（選ばない）。
+  // ケーブルは、部屋に置けないので、送らずに理由を返す（モーダルは、保存だけして、定義の画面で理由を出す）
+  usePlaceTarget((d) =>
+    d.kind === 'cable'
+      ? Promise.resolve({ ok: false, fields: {}, top: CABLE_NOT_PLACEABLE_TEXT, closed: false })
+      : actions.createFromDefinition({ definition_id: d.id }, false),
+  )
 
   const tabs: PanelTab[] = [
     {

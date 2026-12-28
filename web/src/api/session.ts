@@ -1,8 +1,9 @@
 import { ApiFailure, apiFetch } from './client'
 
 // いまの利用者（設計書 5.16）。名前、メールアドレス、写真は、持たない。public_id は、秘密でない短い番号。
-// review_ai は、管理者にだけ来る（Claude による確認が使えるか。API キーがあるか）
-export type User = { public_id: string; has_key: boolean; is_admin: boolean; review_ai?: boolean }
+// review_ai は、管理者にだけ来る（Claude による確認が使えるか。API キーがあるか）。
+// draft_ai は、全員に来る（Claude に定義の下書きを作ってもらえるか。設計書 5.17）
+export type User = { public_id: string; has_key: boolean; is_admin: boolean; review_ai?: boolean; draft_ai?: boolean }
 // accounts_open は、新しく始められるか（false なら、案内の画面に「はじめる」を出さない）
 export type Me = { user: User | null; accounts_open: boolean }
 
@@ -18,6 +19,7 @@ const pick = (u: User): User => ({
   has_key: u.has_key,
   is_admin: u.is_admin,
   ...(typeof u.review_ai === 'boolean' ? { review_ai: u.review_ai } : {}),
+  ...(typeof u.draft_ai === 'boolean' ? { draft_ai: u.draft_ai } : {}),
 })
 
 function unknownShape(): ApiFailure {

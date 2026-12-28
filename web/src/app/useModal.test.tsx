@@ -41,7 +41,7 @@ describe('parseModal', () => {
   })
 })
 
-type Probe = { modal: ReturnType<typeof useModal>; path: string; navigate: ReturnType<typeof useNavigate> }
+type Probe = { modal: ReturnType<typeof useModal>; path: string; state: unknown; navigate: ReturnType<typeof useNavigate> }
 
 function setup(entries: string[]) {
   const probe = {} as Probe
@@ -49,6 +49,7 @@ function setup(entries: string[]) {
     probe.modal = useModal()
     const loc = useLocation()
     probe.path = loc.pathname + loc.search
+    probe.state = loc.state
     probe.navigate = useNavigate()
     return null
   }
@@ -231,6 +232,22 @@ describe('useModal', () => {
     expect(p.path).toBe('/places/2')
     act(() => void p.navigate(-1))
     expect(p.path).toBe('/places/1/diagrams/3')
+  })
+})
+
+describe('useModal：モーダルへ渡す値（履歴の state。URL には入れない）', () => {
+  test('open の 3 つ目の引数を、履歴の state に足す。開いているときの open と swap は、いまの state に足す（開いた印は残す）。close 1 度で開く前に戻る', () => {
+    const p = setup(['/before', '/places/1'])
+    act(() => p.modal.open({ kind: 'def-new' }, undefined, { DRAFT: 1 }))
+    expect(p.path).toBe('/places/1?m=def-new')
+    expect(p.state).toEqual({ cxModal: true, DRAFT: 1 })
+    act(() => p.modal.swap({ kind: 'def', id: 5 }, undefined, { NOTE: 'x' }))
+    expect(p.path).toBe('/places/1?m=def:5')
+    expect(p.state).toEqual({ cxModal: true, DRAFT: 1, NOTE: 'x' })
+    act(() => p.modal.open({ kind: 'def-new' }, undefined, { DRAFT: 2 }))
+    expect(p.state).toEqual({ cxModal: true, DRAFT: 2, NOTE: 'x' })
+    act(() => p.modal.close())
+    expect(p.path).toBe('/places/1')
   })
 })
 

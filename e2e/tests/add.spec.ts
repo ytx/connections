@@ -142,3 +142,96 @@ test('配置図：ケーブルの行は選べず、理由が出る。機器を�
   expect(items).toHaveLength(1)
   expect(items[0].room_id).toBe(roomId)
 })
+
+test('候補に無いものは「自分で作る」：登録のモーダルが製品名を入れて開き、「保存して置く」で、定義と実物ができる。Claude の行は出ない（手元に API キーが無い）', async ({ page, signIn }, testInfo) => {
+  const tag = tagOf(testInfo)
+  await signIn(page)
+  const placeId = await openList(page)
+  await addInput(page).fill(tag)
+  const self = candidates(page).getByRole('option', { name: `『${tag}』の定義を、自分で作る`, exact: true })
+  await expect(self).toBeVisible()
+  await expect(candidates(page).getByRole('option', { name: /Claude に作ってもらう/ })).toHaveCount(0)
+  await expect(sidePanel(page).getByText('Anthropic の Claude に送ります', { exact: false })).toHaveCount(0)
+  await self.click()
+  const dialog = page.getByRole('dialog', { name: '定義を登録' })
+  await expect(dialog.getByLabel('製品名')).toHaveValue(tag)
+  await dialog.getByRole('button', { name: '保存して置く' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(itemNames(page)).toHaveCount(1)
+  await expect(itemNames(page).first()).toHaveText(tag)
+  await expect(sidePanel(page).getByRole('status').filter({ hasText: 'を足しました' })).toHaveText(`${tag} を足しました`)
+  await expect(addInput(page)).toHaveValue('')
+  const mine = (await (await page.request.get('/api/definitions', { headers: HEADERS })).json()).definitions as { id: number; name: string }[]
+  const made = mine.filter((d) => d.name === tag)
+  expect(made).toHaveLength(1)
+  const graph = await getGraph(page, placeId)
+  expect(graph.items.map((i) => i.definition_id)).toEqual([made[0].id])
+  await waitFitted(diagram(page))
+  await expect(diagram(page).locator('.react-flow__node')).toHaveCount(1)
+})
+
+// Claude の答えは、応答を書き換えて作る（本物の Claude の API は呼ばない）。/api/me に draft_ai を足し、下書きの API の答えを差し替える
+async function fakeDraft(page: Page, draft: unknown) {
+  await page.route('**/api/me', async (route) => {
+    const res = await route.fetch()
+    const body = await res.json()
+    if (body.user) body.user.draft_ai = true
+    await route.fulfill({ response: res, json: body })
+  })
+  const sent: unknown[] = []
+  await page.route('**/api/definitions/draft', async (route) => {
+    sent.push(route.request().postDataJSON())
+    await route.fulfill({ json: { draft } })
+  })
+  return sent
+}
+
+test('「Claude に作ってもらう」（答えは差し替え）：下書きの入った登録のモーダルが、知らせつきで開き、「保存して置く」で実物ができる', async ({ page, signIn }, testInfo) => {
+  const tag = tagOf(testInfo)
+  await signIn(page)
+  const sent = await fakeDraft(page, {
+    kind: 'device',
+    maker: '見本',
+    model: tag,
+    name: 'USB-C ハブ',
+    ports: [
+      { label: '入力', shape: 'usb-c', gender: 'female', direction: 'in', standard: 'USB 3.2 Gen 1' },
+      { label: '', shape: 'hdmi', gender: 'female', direction: 'out', standard: '' },
+    ],
+  })
+  const placeId = await openList(page)
+  await addInput(page).fill(tag)
+  await expect(sidePanel(page).getByText('Claude に作ってもらうときは、入力した文を、Anthropic の Claude に送ります')).toBeVisible()
+  await candidates(page).getByRole('option', { name: `『${tag}』の定義を、Claude に作ってもらう`, exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '定義を登録' })
+  await expect(dialog.getByText('Claude が作った下書きです。ポートの数と規格を、確かめてください')).toBeVisible()
+  expect(sent).toEqual([{ text: tag }])
+  await expect(dialog.getByLabel('型番')).toHaveValue(tag)
+  await expect(dialog.getByLabel('製品名')).toHaveValue('USB-C ハブ')
+  await expect(dialog.getByLabel('ポート 1 の向き')).toHaveValue('in')
+  await expect(dialog.getByLabel('ポート 2 の向き')).toHaveValue('out')
+  await dialog.getByRole('button', { name: '保存して置く' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(itemNames(page)).toHaveCount(1)
+  const graph = await getGraph(page, placeId)
+  expect(graph.items).toHaveLength(1)
+})
+
+test('配置図で、ケーブルの定義を作った：保存だけして、定義の画面で、置けない理由を出す', async ({ page, signIn }, testInfo) => {
+  const tag = tagOf(testInfo)
+  await signIn(page)
+  const placeId = await createPlace(page, '居間')
+  const roomId = await createRoom(page, placeId, '書斎', 400, 300)
+  await page.goto(`/places/${placeId}/plan/${roomId}`)
+  await openTab(page, '一覧')
+  await addInput(page).fill(tag)
+  await candidates(page).getByRole('option', { name: `『${tag}』の定義を、自分で作る`, exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '定義を登録' })
+  await dialog.getByRole('radio', { name: 'ケーブル' }).check()
+  await dialog.getByRole('button', { name: '保存して置く' }).click()
+  const view = page.getByRole('dialog', { name: tag })
+  await expect(view.getByRole('alert')).toHaveText('定義を保存しました。ケーブルは、部屋には置けません')
+  expect((await getGraph(page, placeId)).items).toHaveLength(0)
+  const mine = (await (await page.request.get('/api/definitions', { headers: HEADERS })).json()).definitions as { name: string; kind: string }[]
+  expect(mine.filter((d) => d.name === tag && d.kind === 'cable')).toHaveLength(1)
+})

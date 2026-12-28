@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useMe } from '../../app/useMe'
+import { useCreateDefinition } from '../../definitions/draft'
 import type { ListRow, ListSort } from '../listRows'
 import { unplacedText, type Outcome } from '../outcome'
 import type { DefinitionPick } from '../types'
@@ -27,8 +29,11 @@ type Props = {
 // 配置図の、左のパネルの「一覧」のタブ。結線図と同じ部品・同じ並びで、この場所の実物の全部（設計書 5.15）。
 // この部屋に無い実物、この部屋に線の無いケーブルは、薄くして理由の文を添える。どの部屋にも無い実物は、行の右のボタンで、この部屋に置く。
 // 種類で絞っていても、一覧は絞らない。いちばん上に、入力から候補を選んで足す欄（設計書 5.17。ケーブルは、部屋に置けないので選べない）
+// 候補に無いものは、「作る」の行から、定義の登録のモーダルを開く（保存して置く先は、PlanEditor が placeTarget に届け出る）
 export default function PlanListTab({ rows, sort, onSort, selectedId, onSelect, place, add, busy, onAdd }: Props) {
   const [error, setError] = useState<string | null>(null)
+  const onCreate = useCreateDefinition()
+  const draftAi = useMe().data?.user?.draft_ai === true
   const act = async (row: ListRow) => {
     const outcome = await place(row.itemId)
     setError(outcome.ok || outcome.closed ? null : unplacedText(outcome))
@@ -36,7 +41,13 @@ export default function PlanListTab({ rows, sort, onSort, selectedId, onSelect, 
   }
   return (
     <>
-      <AddBox busy={busy} onPick={add} cannotPlace={(d) => (d.kind === 'cable' ? CABLE_NOT_PLACEABLE_TEXT : null)} />
+      <AddBox
+        busy={busy}
+        onPick={add}
+        cannotPlace={(d) => (d.kind === 'cable' ? CABLE_NOT_PLACEABLE_TEXT : null)}
+        onCreate={onCreate}
+        draftAi={draftAi}
+      />
       {error && (
         <p role="alert" className="error">
           {error}

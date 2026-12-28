@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { usePlaceTarget } from '../../app/placeTarget'
 import IconButton from '../../ui/IconButton'
 import { IconClose } from '../../ui/icons'
 import type { Family } from '../families'
@@ -166,6 +167,8 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
     return actions.putOn(itemIds.map((id, i) => ({ id, ...at[i] })))
   }
   const offIds = useMemo(() => new Set(off.map((i) => i.id)), [off])
+  // 定義の登録のモーダルの「保存して置く」：作った定義で実物を作り、上の入力から足すときと同じく、いまの図の見えている所に載せる（選ばない）
+  usePlaceTarget((d) => actions.addItem({ definition_id: d.id, name: null, ...position() }))
 
   // 一覧の行（場所の実物の全部）。graph と中身が変わったときだけ作り、並べ替えが変わったときだけ並べ直す
   const [sort, setSort] = useListSort()

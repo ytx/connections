@@ -21,6 +21,7 @@ import {
   unpublishDefinition,
 } from './api'
 import { tellBehind } from './behindNotice'
+import { DEF_NOTICE, useTakenState } from './draft'
 import { directionWord } from './directionWords'
 import { definitionName, formatCm, formatDate, genderLabel, kindLabel, titleOf } from './format'
 import { portNames } from './portNames'
@@ -307,6 +308,9 @@ function DefinitionView({ id }: { id: number }) {
   // 知らせを出す図の道（モーダルを閉じると、この道に戻る）
   const { pathname } = useLocation()
   const [confirming, setConfirming] = useState(false)
+  // 登録のモーダルの「保存して置く」で、保存は通り、置けなかった理由（履歴の state で受け取る。読んだ後は消す）
+  const taken = useTakenState(DEF_NOTICE)
+  const placeFailed = typeof taken === 'string' ? taken : null
   // 消し終えた（モーダルを閉じている途中）。取り直して「見つかりません」を出さないよう、問い合わせを止める
   const [deleted, setDeleted] = useState(false)
   const detail = useQuery({
@@ -365,6 +369,11 @@ function DefinitionView({ id }: { id: number }) {
   const itemCount = d.item_count ?? 0
   return (
     <Modal title={titleOf(d)} size="wide" busy={busy} onClose={close}>
+      {placeFailed && (
+        <p role="alert" className="error">
+          {placeFailed}
+        </p>
+      )}
       <article className="def-detail">
         {d.generic && (
           <p className="def-badges">

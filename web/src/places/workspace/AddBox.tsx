@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { messageFor } from '../../api/session'
+import { onPlaced } from '../../app/placeTarget'
 import { codeOf } from '../../app/queryClient'
 import { definitionKeys, listMine, searchCatalog } from '../../definitions/api'
 import { titleOf } from '../../definitions/format'
 import KindIcon from '../../definitions/KindIcon'
 import type { Summary } from '../../definitions/types'
+import { IconAdd } from '../../ui/icons'
 import { unplacedText, type Outcome } from '../outcome'
 import type { DefinitionPick } from '../types'
 import { addCandidates, matchesWords, type Group } from './addCandidates'
@@ -17,6 +19,10 @@ type Props = {
   busy: boolean
   // 置けない定義の理由（配置図のケーブル）。null なら置ける。理由のある行は、押せなくして、その文を出す
   cannotPlace?: (d: Summary) => string | null
+  // 「作る」の行を選んだ（text は、前後の空白を除いた入力の文）。Claude に作ってもらう（ai）は、答えを待つ間、終わらない
+  onCreate: (text: string, how: 'ai' | 'self') => Promise<void>
+  // Claude に作ってもらえるか（/api/me の draft_ai）。偽なら「自分で作る」の行だけ
+  draftAi: boolean
 }
 
 // 打つのが止まってから、サーバに尋ねるまでの時間
@@ -27,6 +33,10 @@ const MAX_QUERY_LENGTH = 100
 export const GONE_TEXT = 'この定義は、いまは使えません。候補を読み直しました'
 // 自分の定義か「探す」の問い合わせに失敗した（読めた群は、出したまま）
 export const LOAD_FAILED_TEXT = '候補を読み込めませんでした'
+// Claude の答えを待っている間
+export const ASKING_TEXT = 'Claude に尋ねています…'
+// 入力のそばに書く（draft_ai のときだけ。設計書 5.17）
+export const PRIVACY_TEXT = 'Claude に作ってもらうときは、入力した文を、Anthropic の Claude に送ります'
 
 type GroupKey = 'mine' | 'generic' | 'others'
 const GROUPS: { key: GroupKey; label: string }[] = [
@@ -35,7 +45,10 @@ const GROUPS: { key: GroupKey; label: string }[] = [
   { key: 'others', label: 'みんなの定義' },
 ]
 
-type Row = { key: string; d: Summary; pick: DefinitionPick; reason: string | null }
+type DefRow = { key: string; d: Summary; pick: DefinitionPick; reason: string | null }
+// 「作る」の行（言葉を打っているとき、候補の最後に）
+type CreateRow = { key: string; how: 'ai' | 'self' }
+type Row = DefRow | CreateRow
 
 // 一覧の上の入力（設計書 5.17「入力と候補」）。ラベルは「足す」。欄に入ると、下に候補が開く（コンボボックス）。
 // 候補は「自分の定義」「汎用」「みんなの定義」の 3 つの群。何も打っていないときは、自分の定義の全部と、汎用。
@@ -44,8 +57,10 @@ type Row = { key: string; d: Summary; pick: DefinitionPick; reason: string | nul
 // 上書きしない。答えを待つ間は、前の答えを、いまの言葉で絞って出す。
 // 選ぶと onPick（1 回だけ。終わるまで、もう 1 度選べない）。うまくいったら、入力を空にして閉じ、知らせを読み上げの領域に出す
 // （焦点は入力に残る。候補の行は焦点を取らない）。失敗したら、入力を残して、誤りの文を出す。
-// 操作：下で開いて最初の行、上下で移る（端で回る）、Enter で選ぶ（変換の途中は選ばない）、Esc で閉じる（図の選択はやめない）、Tab で閉じて次へ
-export default function AddBox({ onPick, busy, cannotPlace }: Props) {
+// 操作：下で開いて最初の行、上下で移る（端で回る）、Enter で選ぶ（変換の途中は選ばない）、Esc で閉じる（図の選択はやめない）、Tab で閉じて次へ。
+// 言葉を打っているときは、候補の最後に「作る」の行（Claude に作ってもらう・自分で作る）を、同じ listbox の option として出す（候補が 0 件でも）。
+// Claude の答えを待つ間は、入力の下に「Claude に尋ねています…」。その行は、もう 1 度は押せない（ほかの操作は止めない）
+export default function AddBox({ onPick, busy, cannotPlace, onCreate, draftAi }: Props) {
   const id = useId()
   const client = useQueryClient()
   const [text, setText] = useState('')
@@ -58,6 +73,22 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
   // 選んで、終わるのを待っている（busy が届く前に重ねて選ばないよう、ref でも持つ）
   const [picking, setPicking] = useState(false)
   const pickingRef = useRef(false)
+  // Claude の答えを待っている（ref は、描き直しの前の 2 回目を止める）
+  const [asking, setAsking] = useState(false)
+  const askingRef = useRef(false)
+
+  // 登録のモーダルの「保存して置く」で置けた：入力を空にし、知らせを出す（候補から選んで足したときと同じ）
+  useEffect(
+    () =>
+      onPlaced((title) => {
+        setText('')
+        setOpen(false)
+        setActiveKey(null)
+        setError(null)
+        setNotice(title)
+      }),
+    [],
+  )
 
   const q = text.trim().slice(0, MAX_QUERY_LENGTH)
   // サーバに尋ねる言葉（打つのが止まってから。空に戻したときは、すぐ）
@@ -84,7 +115,7 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
   const shownCatalog = fresh ? catalogRows : q === '' ? [] : catalogRows.filter((d) => matchesWords(d, q))
   const candidates = addCandidates(mine.data ?? [], shownCatalog, q)
 
-  const rowsOf = (key: GroupKey, group: Group): Row[] =>
+  const rowsOf = (key: GroupKey, group: Group): DefRow[] =>
     group.rows.map((d) => ({
       key: `${key}-${d.id}`,
       d,
@@ -92,7 +123,9 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
       reason: cannotPlace?.(d) ?? null,
     }))
   const groups = GROUPS.map((g) => ({ ...g, group: candidates[g.key], rows: rowsOf(g.key, candidates[g.key]) })).filter((g) => g.rows.length > 0)
-  const rows = groups.flatMap((g) => g.rows)
+  const defRows = groups.flatMap((g) => g.rows)
+  const createRows: CreateRow[] = q === '' ? [] : [...(draftAi ? [{ key: 'create-ai', how: 'ai' as const }] : []), { key: 'create-self', how: 'self' }]
+  const rows: Row[] = [...defRows, ...createRows]
   const shown = open && rows.length > 0
   const more = groups.reduce((n, g) => n + g.group.more, 0)
   // 読み込みの失敗（ログインの切れは、ページの側で扱う）
@@ -110,7 +143,28 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
     document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest' })
   }, [activeId])
 
-  const pick = async (row: Row) => {
+  const create = async (row: CreateRow) => {
+    if (locked || (row.how === 'ai' && askingRef.current)) return
+    setError(null)
+    setNotice(null)
+    setOpen(false)
+    setActiveKey(null)
+    if (row.how === 'self') return onCreate(q, 'self')
+    askingRef.current = true
+    setAsking(true)
+    try {
+      await onCreate(q, 'ai')
+    } catch {
+      // 失敗の扱いは onCreate の側（ここでは、待つのをやめるだけ）
+    } finally {
+      askingRef.current = false
+      setAsking(false)
+    }
+  }
+
+  const choose = (row: Row) => void ('how' in row ? create(row) : pick(row))
+
+  const pick = async (row: DefRow) => {
     if (row.reason !== null || busy || pickingRef.current) return
     pickingRef.current = true
     setPicking(true)
@@ -165,7 +219,7 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
     } else if (e.key === 'Enter') {
       if (active === null) return
       e.preventDefault()
-      void pick(active)
+      choose(active)
     } else if (e.key === 'Escape') {
       if (!shown) return
       // 候補を閉じるだけ（図の画面の、選ぶのをやめる Esc は、preventDefault された Esc を見ない）
@@ -178,8 +232,10 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
     }
   }
 
-  const count = shown ? `候補は ${rows.length} 件です${more > 0 ? `。ほかに ${more} 件あります` : ''}` : ''
-  const status = [loadFailed ? LOAD_FAILED_TEXT : '', count].filter((t) => t !== '').join('。')
+  // 候補の数には、作るの行を数えない
+  const count = shown ? `候補は ${defRows.length} 件です${more > 0 ? `。ほかに ${more} 件あります` : ''}` : ''
+  const status = [asking ? ASKING_TEXT : '', loadFailed ? LOAD_FAILED_TEXT : '', count].filter((t) => t !== '').join('。')
+  const describedBy = [error ? `${id}-error` : '', draftAi ? `${id}-privacy` : ''].filter((t) => t !== '').join(' ') || undefined
 
   return (
     <div className="add-box">
@@ -196,7 +252,7 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
         aria-expanded={shown}
         aria-controls={listId}
         aria-activedescendant={activeId}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-describedby={describedBy}
         maxLength={MAX_QUERY_LENGTH}
         placeholder="名前や型番"
         value={text}
@@ -242,7 +298,7 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
                   aria-selected={active?.key === row.key}
                   aria-disabled={row.reason !== null || locked || undefined}
                   className="add-box-option"
-                  onClick={() => void pick(row)}
+                  onClick={() => choose(row)}
                 >
                   <KindIcon kind={row.d.kind} />
                   <span className="add-box-text">
@@ -264,7 +320,37 @@ export default function AddBox({ onPick, busy, cannotPlace }: Props) {
             )}
           </div>
         ))}
+        {createRows.map((row) => (
+          <div
+            key={row.key}
+            id={optionId(row.key)}
+            role="option"
+            aria-selected={active?.key === row.key}
+            aria-disabled={locked || (row.how === 'ai' && asking) || undefined}
+            className="add-box-option add-box-create"
+            onClick={() => choose(row)}
+          >
+            <span className="kind-icon" aria-hidden="true">
+              <IconAdd focusable="false" />
+            </span>
+            <span className="add-box-text">
+              <span className="add-box-title">
+                『<bdi>{q}</bdi>』の定義を、{row.how === 'ai' ? 'Claude に作ってもらう' : '自分で作る'}
+              </span>
+            </span>
+          </div>
+        ))}
       </div>
+      {draftAi && (
+        <p id={`${id}-privacy`} className="small add-box-privacy">
+          {PRIVACY_TEXT}
+        </p>
+      )}
+      {asking && (
+        <p className="small add-box-asking" aria-hidden="true">
+          {ASKING_TEXT}
+        </p>
+      )}
       {loadFailed && (
         <p className="small add-box-failed" aria-hidden="true">
           {LOAD_FAILED_TEXT}

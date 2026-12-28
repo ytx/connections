@@ -6,7 +6,8 @@ import { failure, json, signedIn, stubApi, summaryOf } from '../../test/definiti
 import { renderWithProviders } from '../../test/render'
 import type { Outcome } from '../outcome'
 import type { DefinitionPick } from '../types'
-import AddBox from './AddBox'
+import AddBox, { ASKING_TEXT, PRIVACY_TEXT } from './AddBox'
+import { announcePlaced } from '../../app/placeTarget'
 
 const mine = [
   summaryOf({ id: 1, kind: 'device', maker: 'Anker', model: 'A8381', name: 'USB ハブ', port_count: 4 }),
@@ -22,6 +23,8 @@ type Options = {
   onPick?: (pick: DefinitionPick) => Promise<Outcome>
   busy?: boolean
   cannotPlace?: (d: Summary) => string | null
+  onCreate?: (text: string, how: 'ai' | 'self') => Promise<void>
+  draftAi?: boolean
   handlers?: Parameters<typeof stubApi>[0]
 }
 
@@ -33,8 +36,12 @@ function renderBox(o: Options = {}) {
     ...o.handlers,
   })
   const onPick = vi.fn(o.onPick ?? (() => Promise.resolve<Outcome>({ ok: true })))
-  const r = renderWithProviders(<AddBox onPick={onPick} busy={o.busy ?? false} cannotPlace={o.cannotPlace} />, { me: signedIn })
-  return { ...r, calls, onPick }
+  const onCreate = vi.fn(o.onCreate ?? (() => Promise.resolve()))
+  const r = renderWithProviders(
+    <AddBox onPick={onPick} busy={o.busy ?? false} cannotPlace={o.cannotPlace} onCreate={onCreate} draftAi={o.draftAi ?? false} />,
+    { me: signedIn },
+  )
+  return { ...r, calls, onPick, onCreate }
 }
 
 const input = () => screen.getByRole('combobox', { name: '足す' })
@@ -261,7 +268,7 @@ describe('AddBox（一覧の上の入力と候補）', () => {
       stubApi({ 'GET /api/definitions': () => json({ definitions: mine }), [catalogKey('')]: () => catalogBody(generic) })
       return renderWithProviders(
         <>
-          <AddBox onPick={() => Promise.resolve({ ok: true })} busy={false} />
+          <AddBox onPick={() => Promise.resolve({ ok: true })} busy={false} onCreate={() => Promise.resolve()} draftAi={false} />
           <button type="button">次</button>
         </>,
         { me: signedIn },
@@ -364,5 +371,113 @@ describe('AddBox（一覧の上の入力と候補）', () => {
     await user.click(within(listbox()).getByRole('option', { name: /Anker/ }))
     expect(onPick).toHaveBeenCalledTimes(2)
     expect(screen.getByRole('status')).toHaveTextContent('を足しました')
+  })
+
+  describe('「作る」の行（候補に無いものを、その場で作る）', () => {
+    const aiRow = (q: string) => `『${q}』の定義を、Claude に作ってもらう`
+    const selfRow = (q: string) => `『${q}』の定義を、自分で作る`
+
+    test('言葉を打っているとき、候補の最後に 2 つの行（Claude、自分で）。何も打っていないときは出ない', async () => {
+      const { user } = renderBox({ draftAi: true })
+      await user.click(input())
+      await within(listbox()).findByRole('group', { name: '汎用' })
+      expect(within(listbox()).queryByRole('option', { name: /の定義を、/ })).toBeNull()
+      await user.type(input(), 'ハブ')
+      await within(listbox()).findByRole('group', { name: 'みんなの定義' })
+      const opts = within(listbox()).getAllByRole('option')
+      expect(opts.at(-2)).toHaveAccessibleName(aiRow('ハブ'))
+      expect(opts.at(-1)).toHaveAccessibleName(selfRow('ハブ'))
+      // 候補の数には、作るの行を数えない
+      expect(screen.getByRole('status')).toHaveTextContent('候補は 2 件です')
+    })
+
+    test('候補が 0 件でも、作るの行で開く。draft_ai が偽なら「自分で作る」だけ', async () => {
+      const { user } = renderBox({ handlers: { [catalogKey('ZZZ')]: () => catalogBody([]) } })
+      await user.click(input())
+      await user.type(input(), 'ZZZ')
+      expect(input()).toHaveAttribute('aria-expanded', 'true')
+      const opts = within(listbox()).getAllByRole('option')
+      expect(opts).toHaveLength(1)
+      expect(opts[0]).toHaveAccessibleName(selfRow('ZZZ'))
+    })
+
+    test('「自分で作る」を押すと、onCreate(前後の空白を除いた文, self)。キーボード（上で最後の行、Enter）でも', async () => {
+      const { user, onCreate } = renderBox({ handlers: { [catalogKey('ZZZ')]: () => catalogBody([]) } })
+      await user.click(input())
+      await user.type(input(), '  ZZZ ')
+      await user.click(within(listbox()).getByRole('option', { name: selfRow('ZZZ') }))
+      expect(onCreate).toHaveBeenCalledWith('ZZZ', 'self')
+      await user.click(input())
+      await user.keyboard('{ArrowUp}')
+      expect(input()).toHaveAttribute('aria-activedescendant', within(listbox()).getByRole('option', { name: selfRow('ZZZ') }).id)
+      await user.keyboard('{Enter}')
+      expect(onCreate).toHaveBeenCalledTimes(2)
+    })
+
+    test('「Claude に作ってもらう」：待つ間、入力の下に「Claude に尋ねています…」（読み上げにも）。もう 1 度は押せない。ほかの行は選べる', async () => {
+      let finish: () => void = () => {}
+      const { user, onCreate, onPick } = renderBox({
+        draftAi: true,
+        onCreate: (_, how) => (how === 'ai' ? new Promise<void>((resolve) => (finish = resolve)) : Promise.resolve()),
+      })
+      await user.click(input())
+      await user.type(input(), 'ハブ')
+      await within(listbox()).findByRole('group', { name: 'みんなの定義' })
+      await user.click(within(listbox()).getByRole('option', { name: aiRow('ハブ') }))
+      expect(onCreate).toHaveBeenCalledWith('ハブ', 'ai')
+      expect(screen.getByText(ASKING_TEXT, { selector: '.add-box-asking' })).toBeVisible()
+      expect(screen.getByRole('status')).toHaveTextContent(ASKING_TEXT)
+      // 言葉は残す
+      expect(input()).toHaveValue('ハブ')
+      await user.click(input())
+      const ai = within(listbox()).getByRole('option', { name: aiRow('ハブ') })
+      expect(ai).toHaveAttribute('aria-disabled', 'true')
+      await user.click(ai)
+      expect(onCreate).toHaveBeenCalledTimes(1)
+      // ほかの操作は止めない（自分の定義を選べる）
+      expect(within(listbox()).getByRole('option', { name: /ほか H-1 ハブ/ })).not.toHaveAttribute('aria-disabled')
+      await user.click(within(listbox()).getByRole('option', { name: /ほか H-1 ハブ/ }))
+      expect(onPick).toHaveBeenCalledTimes(1)
+      await act(async () => finish())
+      expect(screen.queryByText(ASKING_TEXT, { selector: '.add-box-asking' })).toBeNull()
+    })
+
+    test('onCreate が例外を投げても、待つのをやめる', async () => {
+      const { user } = renderBox({ draftAi: true, onCreate: () => Promise.reject(new Error('x')) })
+      await user.click(input())
+      await user.type(input(), 'ハブ')
+      await user.click(await within(listbox()).findByRole('option', { name: aiRow('ハブ') }))
+      await waitFor(() => expect(screen.queryByText(ASKING_TEXT, { selector: '.add-box-asking' })).toBeNull())
+    })
+
+    test('選んで足している間（locked）は、作るの行も押せない', async () => {
+      const { user, onCreate } = renderBox({ busy: true })
+      await user.click(input())
+      await user.type(input(), 'ハブ')
+      const row = await within(listbox()).findByRole('option', { name: selfRow('ハブ') })
+      expect(row).toHaveAttribute('aria-disabled', 'true')
+      await user.click(row)
+      expect(onCreate).not.toHaveBeenCalled()
+    })
+
+    test('入力のそばに、Claude に送ることを書く（draft_ai のときだけ）。入力の説明にもつなぐ', async () => {
+      const first = renderBox({ draftAi: true })
+      expect(screen.getByText(PRIVACY_TEXT)).toBeVisible()
+      expect(PRIVACY_TEXT).toBe('Claude に作ってもらうときは、入力した文を、Anthropic の Claude に送ります')
+      expect(input()).toHaveAccessibleDescription(PRIVACY_TEXT)
+      first.unmount()
+      renderBox({ draftAi: false })
+      expect(screen.queryByText(PRIVACY_TEXT)).toBeNull()
+    })
+
+    test('登録のモーダルで「保存して置く」と、置いた知らせ（announcePlaced）を受けて、入力を空にし、「○○ を足しました」', async () => {
+      const { user } = renderBox()
+      await user.click(input())
+      await user.type(input(), 'ZZZ')
+      act(() => announcePlaced('新しい ハブ'))
+      expect(input()).toHaveValue('')
+      expect(screen.getByRole('status')).toHaveTextContent('新しい ハブ を足しました')
+      expect(screen.getByText('を足しました', { exact: false, selector: '.add-box-notice' })).toBeVisible()
+    })
   })
 })

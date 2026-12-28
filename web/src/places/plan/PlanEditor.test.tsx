@@ -6,6 +6,7 @@ import { cableDefinition, connectionOf, furnitureOf, graphDefinitionOf, graphOf,
 import { renderWithProviders } from '../../test/render'
 import type { Graph, Item } from '../types'
 import PlanPage from './PlanPage'
+import { current as placeTarget } from '../../app/placeTarget'
 
 beforeAll(() => {
   // jsdom には ResizeObserver が無い（配置図の React Flow が、箱の大きさを測るのに使う）
@@ -1006,5 +1007,28 @@ describe('PlanEditor', () => {
       await waitFor(() => expect(within(detail()).queryByRole('heading')).not.toBeInTheDocument())
       expect(listTab().queryByRole('button', { name: /^機器 予備の PC/ })).not.toBeInTheDocument()
     })
+  })
+
+  test('開いている間、「保存して置く」の置く先（placeTarget）を届け出る。部屋の真ん中に置く（選ばない）。ケーブルは、送らずに理由を返す', async () => {
+    const made = itemOf({ id: 7, definition_id: 2, room_id: 4, plan_x_cm: 200, plan_y_cm: 150 })
+    const calls = stubApi({
+      'GET /api/places/1/graph': () => json(full()),
+      'GET /api/definitions': () => json({ definitions: [] }),
+      'GET /api/places': () => json({ places: [] }),
+      'POST /api/places/1/items': () => json({ item: made, definition: monitorDefinition() }, 201),
+    })
+    const r = renderAt('/places/1/plan/4')
+    await screen.findByRole('region', { name: '配置図' })
+    await waitFor(() => expect(placeTarget()).not.toBeNull())
+    expect(await placeTarget()!(summaryOf({ id: 3, kind: 'cable' }))).toEqual({ ok: false, fields: {}, top: 'ケーブルは、部屋には置けません', closed: false })
+    expect(calls.some((c) => c.key === 'POST /api/places/1/items')).toBe(false)
+    expect(await placeTarget()!(summaryOf({ id: 2 }))).toEqual({ ok: true })
+    expect(calls.find((c) => c.key === 'POST /api/places/1/items')?.body).toEqual({
+      definition_id: 2,
+      name: null,
+      placement: { room_id: 4, x_cm: 200, y_cm: 150, rotation: 0, height_cm: null },
+    })
+    r.unmount()
+    expect(placeTarget()).toBeNull()
   })
 })

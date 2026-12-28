@@ -35,6 +35,15 @@ describe('fetchMe', () => {
     expect(await fetchMe(recorder(bad).fetchImpl)).toEqual({ user: { ...user, is_admin: true }, accounts_open: true })
   })
 
+  test('draft_ai（Claude に定義の下書きを作ってもらえるか。全員に来る）を持ち込む。真偽でなければ捨てる', async () => {
+    const on = { user: { ...user, draft_ai: true }, accounts_open: true }
+    expect(await fetchMe(recorder(on).fetchImpl)).toEqual(on)
+    const off = { user: { ...user, draft_ai: false }, accounts_open: true }
+    expect(await fetchMe(recorder(off).fetchImpl)).toEqual(off)
+    const bad = { user: { ...user, draft_ai: 1 }, accounts_open: true }
+    expect(await fetchMe(recorder(bad).fetchImpl)).toEqual({ user, accounts_open: true })
+  })
+
   test('余計な欄は捨てる', async () => {
     const body = { user: { ...user, email: 'x' }, accounts_open: true, extra: 1 }
     expect(await fetchMe(recorder(body).fetchImpl)).toEqual({ user, accounts_open: true })

@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useMe } from '../../app/useMe'
+import { useCreateDefinition } from '../../definitions/draft'
 import type { ListRow, ListSort } from '../listRows'
 import AddBox from '../workspace/AddBox'
 import ItemList from '../workspace/ItemList'
@@ -24,9 +26,12 @@ type Props = {
 
 // 結線図の、左のパネルの「一覧」のタブ。この場所の実物の全部（設計書 5.15）。この図に無い実物は、薄くして「この図に無い」と添え、
 // 行の右のボタンで、この図に載せる。種類で絞っていても、一覧は絞らない。
-// いちばん上に、入力から候補を選んで足す欄（設計書 5.17）。足した実物は、いまの図の、見えている所の真ん中に載る（選ばない）
+// いちばん上に、入力から候補を選んで足す欄（設計書 5.17）。足した実物は、いまの図の、見えている所の真ん中に載る（選ばない）。
+// 候補に無いものは、「作る」の行から、定義の登録のモーダルを開く（保存して置く先は、Editor が placeTarget に届け出る）
 export default function DiagramListTab({ rows, sort, onSort, selectedId, onSelect, putOn, actions, position, onAdd }: Props) {
   const [error, setError] = useState<string | null>(null)
+  const onCreate = useCreateDefinition()
+  const draftAi = useMe().data?.user?.draft_ai === true
   const put = async (row: ListRow) => {
     const outcome = await putOn(row.itemId)
     setError(outcome.ok || outcome.closed ? null : unplacedText(outcome))
@@ -34,7 +39,12 @@ export default function DiagramListTab({ rows, sort, onSort, selectedId, onSelec
   }
   return (
     <>
-      <AddBox busy={actions.busy} onPick={(pick) => actions.addItem({ ...pick, name: null, ...position() })} />
+      <AddBox
+        busy={actions.busy}
+        onPick={(pick) => actions.addItem({ ...pick, name: null, ...position() })}
+        onCreate={onCreate}
+        draftAi={draftAi}
+      />
       {error && (
         <p role="alert" className="error">
           {error}

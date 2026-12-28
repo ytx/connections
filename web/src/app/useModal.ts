@@ -21,6 +21,9 @@ const OTHER = 'other'
 export type ModalExtra = { other?: number }
 // open で開いた履歴の印（location.state）。この印があれば、close は 1 つ戻る
 const OPENED = 'cxModal'
+// モーダルへ渡す値（履歴の state に足す。URL には入れない。登録のモーダルへの下書きなど）
+type Carried = Record<string, unknown>
+const stateOf = (state: unknown): Carried => (typeof state === 'object' && state !== null ? (state as Carried) : {})
 
 // ?m= の値を読む。知らない値・読めない値は null（id は正の整数だけ。先頭の 0、指数、小数は読まない）
 export function parseModal(value: string | null): ModalState | null {
@@ -113,11 +116,12 @@ export function useModal() {
   const opened = (location.state as Record<string, unknown> | null)?.[OPENED] === true
 
   // 開く。閉じているときは履歴を 1 つ足す（ブラウザの「戻る」で閉じる）。
-  // 開いているときは置き換える（2 つ重ねない。閉じると、最初に開く前に戻る）
+  // 開いているときは置き換える（2 つ重ねない。閉じると、最初に開く前に戻る）。
+  // carried は、履歴の state に足して、開いたモーダルへ渡す値（受け取った側が、読んだ後に消す）
   const open = useCallback(
-    (m: ModalState, extra?: ModalExtra) => {
-      if (current) void navigate(urlWith(m, extra), { replace: true, state: location.state })
-      else void navigate(urlWith(m, extra), { state: { [OPENED]: true } })
+    (m: ModalState, extra?: ModalExtra, carried?: Carried) => {
+      if (current) void navigate(urlWith(m, extra), { replace: true, state: carried ? { ...stateOf(location.state), ...carried } : location.state })
+      else void navigate(urlWith(m, extra), { state: { [OPENED]: true, ...carried } })
     },
     [current, navigate, urlWith, location.state],
   )
@@ -127,9 +131,9 @@ export function useModal() {
   // close・leaveTo を送った後、移り終わる前の swap は無視する（閉じたモーダルを開き直さない）。
   // swap 自身は見張りに入らない（swap の直後の close は効く）
   const swap = useCallback(
-    (m: ModalState, extra?: ModalExtra) => {
+    (m: ModalState, extra?: ModalExtra, carried?: Carried) => {
       if (closingAt === location) return
-      void navigate(urlWith(m, extra), { replace: true, state: location.state })
+      void navigate(urlWith(m, extra), { replace: true, state: carried ? { ...stateOf(location.state), ...carried } : location.state })
     },
     [navigate, urlWith, location],
   )

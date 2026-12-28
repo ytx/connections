@@ -12,6 +12,7 @@ import { usePanel } from '../workspace/usePanel'
 import type { Graph } from '../types'
 import { JOINED_KEPT_TEXT } from './useDiagramActions'
 import { NOT_FOUND_TEXT } from '../outcome'
+import { current as placeTarget } from '../../app/placeTarget'
 
 // 図はにせもの。箱を選ぶ、線を引く、を押しボタンで起こす
 vi.mock('./Diagram', () => ({
@@ -840,5 +841,17 @@ describe('Editor：挿し直す', () => {
     await r.user.click(screen.getByRole('button', { name: 'ケーブルの線を選ぶ' }))
     expect(within(detail()).queryByRole('heading', { name: '替えるケーブルを選ぶ' })).not.toBeInTheDocument()
     expect(within(detail()).queryByRole('combobox', { name: '挿し直す先' })).not.toBeInTheDocument()
+  })
+
+  test('開いている間、「保存して置く」の置く先（placeTarget）を届け出る。定義で実物を作り、いまの図の見えている所に載せる。無くなれば外す', async () => {
+    const made = itemOf({ id: 7, definition_id: 9 })
+    const r = renderEditor({ 'POST /api/places/1/items': () => json({ item: made, definition: monitorDefinition() }, 201) })
+    const place = placeTarget()
+    expect(place).not.toBeNull()
+    const outcome = await place!(summaryOf({ id: 9 }))
+    expect(outcome).toEqual({ ok: true })
+    expect(r.sent('POST /api/places/1/items')[0].body).toMatchObject({ diagram_id: 1, definition_id: 9, name: null, x: expect.any(Number), y: expect.any(Number) })
+    r.unmount()
+    expect(placeTarget()).toBeNull()
   })
 })
