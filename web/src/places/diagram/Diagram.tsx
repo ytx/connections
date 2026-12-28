@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import { kindLabel } from '../../definitions/format'
 import CableEdge, { GRAB_RADIUS, type LineEdgeType } from './CableEdge'
 import { GrabContext, grabKey } from './grabContext'
+import { createLaneStore, LaneContext } from './laneStore'
 import ItemNode, { type ItemNodeType } from './ItemNode'
 import { lineText } from './labels'
 import type { End } from '../types'
@@ -105,6 +106,8 @@ export default function Diagram(props: DiagramProps) {
   // ほかの線は false にする。指だけの端末では、どの線も掴ませない（React Flow の掴む所は、マウスの操作しか受けない。
   // 設計書 9.1。そのときは、詳細の「挿し直す」を使う）
   const finePointer = useFinePointer()
+  // 重なる線を左右へずらす車線（図ごとに 1 つ。線が届け出て、自分のずらす量を読む）
+  const [laneStore] = useState(createLaneStore)
   const grabbing = connectable && finePointer ? selectedEdgeId(selection) : null
   const edges = useMemo<LineEdgeType[]>(
     () =>
@@ -239,6 +242,7 @@ export default function Diagram(props: DiagramProps) {
     >
       <StubContext value={stubContext}>
       <GrabContext value={grabbed}>
+      <LaneContext value={laneStore}>
       <ReactFlow<ItemNodeType, LineEdgeType>
         nodes={shownNodes}
         edges={edges}
@@ -289,6 +293,7 @@ export default function Diagram(props: DiagramProps) {
           <FitViewButton onClick={view.fit} />
         </Controls>
       </ReactFlow>
+      </LaneContext>
       </GrabContext>
       </StubContext>
     </div>

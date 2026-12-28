@@ -11,7 +11,21 @@ import {
 import { memo, useMemo } from 'react'
 import { warningTexts } from './labels'
 import type { Line } from './model'
-import { corridor, oppositeSideRoute, routeArea, sameSideRoute, stepRoute, type LabelSide, type Point, type Rect, type Route, type Side } from './route'
+import { useLane } from './laneStore'
+import {
+  corridor,
+  mainVertical,
+  oppositeSideRoute,
+  routeArea,
+  sameSideRoute,
+  shiftRoute,
+  stepRoute,
+  type LabelSide,
+  type Point,
+  type Rect,
+  type Route,
+  type Side,
+} from './route'
 
 // grab：選んでいる線で、両端を掴んで挿し直せる（両端に、掴む所の印を描く）
 export type LineEdgeData = { line: Line; grab?: boolean }
@@ -97,6 +111,7 @@ const LABEL_TRANSFORM: Record<LabelSide, string> = {
 // 通り道の横の線分は、両端以外の箱の内側の高さも通らない（その箱の端子につながって見えないように）。
 // 両端が反対側の線は、1 度だけ折れる線（stepRoute）で描く。それが箱を通るときは、箱の外を回る折れ線で描き、ラベルは箱と重ならない所に置く（route.ts）。
 // 線は全部、角を弧で丸めた、縦と横の線分。
+// 同じ所で重なる縦の線分は、線ごとに左右へ少しずつずらす（route.ts の lanes。laneStore で図の中の線をまとめる）。
 // 選んでいる線の両端には、掴んで挿し直す所の印（GrabMark）
 function CableEdge(props: EdgeProps<LineEdgeType>) {
   const { id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data } = props
@@ -109,43 +124,34 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
         : oppositeRects(store, { x: sourceX, y: sourceY }, { x: targetX, y: targetY }, source, target),
     ),
   )
-  // 通り道は、両端の位置と、関わる箱（rects。useShallow で、数が同じなら同じ並び）が変わらないかぎり、求め直さない
-  const routed = useMemo(() => {
-    const a = toRect(rects.slice(0, 4))
-    const b = toRect(rects.slice(4, 8))
-    if (!a || !b) return null
-    const obstacles: Rect[] = []
-    for (let i = 8; i + 4 <= rects.length; i += 4) obstacles.push(toRect(rects.slice(i, i + 4))!)
+  // 通り道は、両端の位置と、関わる箱（rects。useShallow で、数が同じなら同じ並び）が変わらないかぎり、求め直さない。
+  // measured は、両端の箱の大きさが分かっているか（分からない間は、仮に stepRoute で描き、車線には届け出ない）
+  const routed = useMemo((): { route: Route; same: boolean; measured: boolean } => {
     const s = { x: sourceX, y: sourceY }
     const t = { x: targetX, y: targetY }
+    const a = toRect(rects.slice(0, 4))
+    const b = toRect(rects.slice(4, 8))
+    if (!a || !b) return { route: stepRoute(s, t), same: false, measured: false }
+    const obstacles: Rect[] = []
+    for (let i = 8; i + 4 <= rects.length; i += 4) obstacles.push(toRect(rects.slice(i, i + 4))!)
     return sameSide
-      ? { same: sameSideRoute(s, t, side, a, b, obstacles), around: null }
-      : { same: null, around: oppositeSideRoute(s, t, a, b, obstacles) ?? stepRoute(s, t) }
+      ? { route: sameSideRoute(s, t, side, a, b, obstacles), same: true, measured: true }
+      : { route: oppositeSideRoute(s, t, a, b, obstacles) ?? stepRoute(s, t), same: false, measured: true }
   }, [rects, sameSide, side, sourceX, sourceY, targetX, targetY])
-  const around: Route | null = routed?.around ?? null
+  // 重なる線は、左右へずらす（laneStore）。届け出るのは、ずらす前の縦の線分
+  const vertical = useMemo(() => (routed.measured ? mainVertical(routed.route.points) : null), [routed])
+  const lane = useLane(id, vertical)
+  const route = useMemo(() => shiftRoute(routed.route, lane), [routed, lane])
 
-  let path: string
-  let labelX: number
-  let labelY: number
-  let labelTransform = 'translate(-50%, -50%)'
-  if (routed?.same) {
-    const route = routed.same
-    path = route.path
-    labelX = route.labelX + (side === 'right' ? 6 : -6)
-    labelY = route.labelY
+  const path = route.path
+  let labelX = route.labelX
+  const labelY = route.labelY
+  let labelTransform: string
+  if (routed.same) {
+    labelX += side === 'right' ? 6 : -6
     labelTransform = LABEL_TRANSFORM[side]
-  } else if (around) {
-    path = around.path
-    labelX = around.labelX
-    labelY = around.labelY
-    labelTransform = LABEL_TRANSFORM[around.labelSide]
   } else {
-    // 箱の大きさがまだ分からない間
-    const step = stepRoute({ x: sourceX, y: sourceY }, { x: targetX, y: targetY })
-    path = step.path
-    labelX = step.labelX
-    labelY = step.labelY
-    labelTransform = LABEL_TRANSFORM[step.labelSide]
+    labelTransform = LABEL_TRANSFORM[route.labelSide]
   }
 
   const line = data?.line

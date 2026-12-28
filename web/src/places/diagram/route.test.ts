@@ -1,5 +1,20 @@
 import { describe, expect, test } from 'vitest'
-import { corridor, labelRect, oppositeSideRoute, roundedPath, routeArea, sameSideRoute, stepRoute, type Point, type Rect, type RouteStats } from './route'
+import {
+  corridor,
+  labelRect,
+  lanes,
+  LANE_STEP,
+  mainVertical,
+  oppositeSideRoute,
+  roundedPath,
+  routeArea,
+  sameSideRoute,
+  shiftRoute,
+  stepRoute,
+  type Point,
+  type Rect,
+  type RouteStats,
+} from './route'
 
 // 線分（縦か横）が、箱の内側を通るか
 function crosses(p: Point, q: Point, r: Rect): boolean {
@@ -475,5 +490,117 @@ describe('3 つの通り道の path', () => {
       expect(path).toMatch(/^[MLQ0-9. -]+$/)
       expect(path).toContain('Q')
     }
+  })
+})
+
+describe('mainVertical', () => {
+  const s = { x: 0, y: 0 }
+  const t = { x: 200, y: 80 }
+
+  test('1 度折れる線：真ん中の縦の線分', () => {
+    expect(mainVertical([s, { x: 100, y: 0 }, { x: 100, y: 80 }, t])).toEqual({ index: 1, x: 100, y0: 0, y1: 80 })
+  })
+
+  test('下から上へ折れても、y0 <= y1', () => {
+    expect(mainVertical([t, { x: 100, y: 80 }, { x: 100, y: 0 }, s])).toEqual({ index: 1, x: 100, y0: 0, y1: 80 })
+  })
+
+  test('まっすぐ（縦の線分が無い）なら null', () => {
+    expect(mainVertical([s, { x: 200, y: 0 }])).toBeNull()
+    expect(mainVertical([])).toBeNull()
+    expect(mainVertical([s])).toBeNull()
+  })
+
+  test('縦の線分が 2 つなら、長いほう', () => {
+    const points = [s, { x: 20, y: 0 }, { x: 20, y: 30 }, { x: 100, y: 30 }, { x: 100, y: 200 }, { x: 180, y: 200 }, { x: 200, y: 200 }]
+    expect(mainVertical(points)).toEqual({ index: 3, x: 100, y0: 30, y1: 200 })
+  })
+
+  test('同じ長さなら、先のもの', () => {
+    const points = [s, { x: 20, y: 0 }, { x: 20, y: 50 }, { x: 100, y: 50 }, { x: 100, y: 100 }, { x: 200, y: 100 }]
+    expect(mainVertical(points)?.index).toBe(1)
+  })
+
+  test('両端の点に触れる線分（端子から直に縦へ出るもの）と、長さ 0 のものは数えない', () => {
+    // 先頭と最後の線分が縦。真ん中は横だけ
+    expect(mainVertical([s, { x: 0, y: 100 }, { x: 200, y: 100 }, { x: 200, y: 300 }])).toBeNull()
+    // 同じ点の続き（長さ 0）
+    expect(mainVertical([s, { x: 100, y: 0 }, { x: 100, y: 0 }, { x: 200, y: 0 }])).toBeNull()
+  })
+})
+
+describe('shiftRoute', () => {
+  const route = stepRoute({ x: 0, y: 0 }, { x: 200, y: 80 })
+
+  test('縦の線分の x を dx だけ動かす（前後の横の線分が伸び縮み）。ラベルも動き、path を作り直す', () => {
+    const r = shiftRoute(route, 16)
+    expect(r.points).toEqual([{ x: 0, y: 0 }, { x: 116, y: 0 }, { x: 116, y: 80 }, { x: 200, y: 80 }])
+    expect(r.labelX).toBe(route.labelX + 16)
+    expect(r.labelY).toBe(route.labelY)
+    expect(r.path).not.toBe(route.path)
+    expect(r.path).toBe(roundedPath(r.points))
+    // 元の通り道は変えない
+    expect(route.points[1]).toEqual({ x: 100, y: 0 })
+  })
+
+  test('dx が 0、または縦の線分が無ければ、同じ route を返す', () => {
+    expect(shiftRoute(route, 0)).toBe(route)
+    const straight = stepRoute({ x: 0, y: 0 }, { x: 200, y: 0 })
+    expect(shiftRoute(straight, 16)).toBe(straight)
+  })
+})
+
+describe('lanes', () => {
+  test('LANE_STEP は 8', () => {
+    expect(LANE_STEP).toBe(8)
+  })
+
+  test('同じ x・重なる y の 3 本：key の順に −8、0、8', () => {
+    const m = lanes([
+      { key: 'c3', x: 100, y0: 0, y1: 80 },
+      { key: 'c1', x: 100, y0: 20, y1: 120 },
+      { key: 'c2', x: 100, y0: 40, y1: 60 },
+    ])
+    expect(m.get('c1')).toBe(-8)
+    expect(m.get('c2')).toBe(0)
+    expect(m.get('c3')).toBe(8)
+  })
+
+  test('y が離れた 2 本は、どちらも 0', () => {
+    const m = lanes([
+      { key: 'a', x: 100, y0: 0, y1: 80 },
+      { key: 'b', x: 100, y0: 100, y1: 180 },
+    ])
+    expect([m.get('a'), m.get('b')]).toEqual([0, 0])
+  })
+
+  test('x が 8 離れた 2 本は、どちらも 0', () => {
+    const m = lanes([
+      { key: 'a', x: 100, y0: 0, y1: 80 },
+      { key: 'b', x: 108, y0: 0, y1: 80 },
+    ])
+    expect([m.get('a'), m.get('b')]).toEqual([0, 0])
+  })
+
+  test('つながりは、たどって広げる（a と c は離れていても、b を通して同じ組）', () => {
+    const m = lanes([
+      { key: 'a', x: 100, y0: 0, y1: 80 },
+      { key: 'b', x: 106, y0: 0, y1: 80 },
+      { key: 'c', x: 112, y0: 0, y1: 80 },
+    ])
+    expect([m.get('a'), m.get('b'), m.get('c')]).toEqual([-8, 0, 8])
+  })
+
+  test('入れる順を変えても、同じ結果', () => {
+    const entries = [
+      { key: 'a', x: 100, y0: 0, y1: 80 },
+      { key: 'b', x: 103, y0: 50, y1: 90 },
+      { key: 'c', x: 300, y0: 0, y1: 80 },
+      { key: 'd', x: 100, y0: 70, y1: 200 },
+    ]
+    const forward = lanes(entries)
+    const backward = lanes([...entries].reverse())
+    expect([...backward.entries()].sort()).toEqual([...forward.entries()].sort())
+    expect(forward.get('c')).toBe(0)
   })
 })

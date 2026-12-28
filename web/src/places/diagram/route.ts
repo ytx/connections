@@ -497,3 +497,69 @@ export function oppositeSideRoute(s: Point, t: Point, a: Rect, b: Rect, allObsta
     ...placeLabel(points, one ? [a, ...nearby] : [a, b, ...nearby], preferAbove),
   }
 }
+
+// ---- 重なる線を、自動でずらす（車線）
+// 同じ 2 つの箱の間の線は、同じ所で縦に折れて重なる。そこで、線ごとに、いちばん長い縦の線分（mainVertical）を取り出し、
+// x が近くて y の範囲が重なるものを組にして（lanes）、組の中で少しずつ左右へずらす（shiftRoute）
+
+// 縦の線分。points[index] と points[index + 1] が、その線分（y0 <= y1）
+export type Vertical = { index: number; x: number; y0: number; y1: number }
+
+// いちばん長い縦の線分（同じ長さなら先のもの）。両端の点に触れる線分（端子から直に縦へ出るもの。動かすと端子から離れる）と、
+// 長さ 0 のものは数えない。無ければ null
+export function mainVertical(points: Point[]): Vertical | null {
+  let best: Vertical | null = null
+  for (let i = 1; i + 2 < points.length; i++) {
+    const p = points[i]
+    const q = points[i + 1]
+    if (p.x !== q.x || p.y === q.y) continue
+    const y0 = Math.min(p.y, q.y)
+    const y1 = Math.max(p.y, q.y)
+    if (!best || y1 - y0 > best.y1 - best.y0) best = { index: i, x: p.x, y0, y1 }
+  }
+  return best
+}
+
+// mainVertical の線分の x を dx だけ動かす（前後の横の線分が伸び縮みする）。ラベルも dx だけ動かす。
+// dx が 0、または縦の線分が無ければ、同じ route を返す
+export function shiftRoute(route: Route, dx: number): Route {
+  if (dx === 0) return route
+  const v = mainVertical(route.points)
+  if (!v) return route
+  const points = route.points.map((p, i) => (i === v.index || i === v.index + 1 ? { x: p.x + dx, y: p.y } : p))
+  return { ...route, points, path: roundedPath(points), labelX: route.labelX + dx }
+}
+
+// 車線の幅（ずらす間隔）
+export const LANE_STEP = 8
+
+// 縦の線分を組にして、線ごとのずらす量を返す。x の差が LANE_STEP より小さく、y の範囲が重なるものを、同じ組にする
+// （つながりは、たどって広げる）。組の中は key の順に並べ、真ん中を 0 にして LANE_STEP ずつ離す。1 本だけの組は 0
+export function lanes(entries: { key: string; x: number; y0: number; y1: number }[]): Map<string, number> {
+  const sorted = [...entries].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  const parent = sorted.map((_, i) => i)
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]]
+      i = parent[i]
+    }
+    return i
+  }
+  for (let i = 0; i < sorted.length; i++) {
+    for (let j = i + 1; j < sorted.length; j++) {
+      const a = sorted[i]
+      const b = sorted[j]
+      if (Math.abs(a.x - b.x) < LANE_STEP && a.y0 < b.y1 && b.y0 < a.y1) parent[find(j)] = find(i)
+    }
+  }
+  const groups = new Map<number, string[]>()
+  sorted.forEach((e, i) => {
+    const root = find(i)
+    groups.set(root, [...(groups.get(root) ?? []), e.key])
+  })
+  const out = new Map<string, number>()
+  for (const keys of groups.values()) {
+    keys.forEach((key, i) => out.set(key, (i - (keys.length - 1) / 2) * LANE_STEP))
+  }
+  return out
+}
