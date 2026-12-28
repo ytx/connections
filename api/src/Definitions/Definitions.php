@@ -197,6 +197,60 @@ final class Definitions
     }
 
     /**
+     * 取り込んで置く（区切り 12）ときの、自分の写し。自分の定義のうち、取り込み元がその定義で、隠されていないものがあれば、
+     * いちばん古いもの（種類、ポート、版番号は見ない。元の定義の、いまの状態も見ない。持ち主が公開をやめた後でも使う）。
+     * 無ければ、写しを作る（createCopy と同じ検査。汎用か公開中で、隠されていないもの。取り込まれた回数も 1 増える）。
+     * 自分の定義は写さない（SourceUnavailable）。
+     * 場所のトランザクションの外で呼ぶ（ロックの順は copyOfGeneric と同じ、自分の users の行 → 元の定義。場所の行は押さえない）
+     *
+     * @return int 写しの id
+     * @throws TooManyDefinitions 写しを作るときに、持ち主の定義が、すでに上限の数ある
+     * @throws SourceUnavailable 元の定義が、無い、自分のもの、隠されている、または公開中でない（写しが無いとき）
+     */
+    public function copyForPlacing(int $ownerId, int $sourceId): int
+    {
+        // 持ち主は変わらないので、ロックなしで読む（insertCopy は持ち主を見ない）
+        $st = $this->pdo->prepare('SELECT owner_id FROM definitions WHERE id = ?');
+        $st->execute([$sourceId]);
+        $sourceOwner = $st->fetchColumn();
+        if ($sourceOwner === false || (int) $sourceOwner === $ownerId) {
+            throw new SourceUnavailable('元の定義がありません');
+        }
+        // ふつうは、ロックなしの読みで見つかる
+        $found = $this->placingCopyOf($ownerId, $sourceId);
+        if ($found !== null) {
+            return $found;
+        }
+        return $this->transaction(function () use ($ownerId, $sourceId): int {
+            // 利用者の行を押さえた後に、もう一度探す（同じ人の同時の要求で、写しが 2 つできないように）。
+            // 見つかれば、上限の数に達していても、それを使う
+            $this->pdo->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$ownerId]);
+            $found = $this->placingCopyOf($ownerId, $sourceId);
+            if ($found !== null) {
+                return $found;
+            }
+            if ($this->countByOwner($ownerId) >= self::MAX_PER_OWNER) {
+                throw new TooManyDefinitions('定義の数が上限です');
+            }
+            return $this->insertCopy($ownerId, $sourceId);
+        });
+    }
+
+    /**
+     * 自分の定義のうち、取り込み元がその定義で、隠されていないもののうち、いちばん古いもの（copyForPlacing が使う写し）。
+     * ロックなしで読む。実物を作る API が、写しを作る前の検査（種類を見る）にも使う
+     */
+    public function placingCopyOf(int $ownerId, int $sourceId): ?int
+    {
+        $st = $this->pdo->prepare(
+            'SELECT id FROM definitions WHERE owner_id = ? AND source_definition_id = ? AND hidden_at IS NULL ORDER BY id LIMIT 1'
+        );
+        $st->execute([$ownerId, $sourceId]);
+        $id = $st->fetchColumn();
+        return $id === false ? null : (int) $id;
+    }
+
+    /**
      * 自分の定義のうち、取り込み元がその定義で、種類がケーブル、ポートが 2 個で、2 つのポートの（形、オス・メス）の組が
      * 元の定義のいまの組と同じ（順は問わない）もののうち、いちばん古いもの。名前、長さ、向きなどは見ない。ロックなしで読む
      */
