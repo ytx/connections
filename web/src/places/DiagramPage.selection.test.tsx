@@ -128,7 +128,7 @@ describe('結線図の選択と、途中までの失敗', () => {
     await waitFor(() => expect(screen.getByText('選択 なし')).toBeInTheDocument())
     expect(screen.queryByText('線 k4')).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
-    expect(screen.getByRole('region', { name: '詳細' })).toHaveTextContent(/^図の中の箱か線を選んでください$/)
+    expect(screen.getByRole('region', { name: '詳細' })).toHaveTextContent(/^詳細図の中の箱か線を選んでください$/) // 見出し「詳細」と、読み上げだけの案内
     expect(screen.getByText('図の中の箱か線を選んでください')).toHaveClass('visually-hidden')
   })
 

@@ -25,6 +25,19 @@ async function fill(r: ReturnType<typeof renderCreate>, name: string, width: str
 }
 
 describe('FurnitureForm', () => {
+  test('欄の順は、名前 → 幅 → 奥行き。名前は 1 行（ひとりで）、幅と奥行きは、次の行に 2 つで並ぶ（同じ入れ物）', async () => {
+    stubApi({ 'GET /api/places/1/graph': () => json(graph()) })
+    renderCreate()
+    const name = await screen.findByLabelText('家具の名前')
+    const [width, depth] = ['幅（cm）', '奥行き（cm）'].map((l) => screen.getByLabelText(l))
+    expect(name.compareDocumentPosition(width) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(width.compareDocumentPosition(depth) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const row = width.closest('.room-form-sizes')
+    expect(row).not.toBeNull()
+    expect(row).toContainElement(depth)
+    expect(row).not.toContainElement(name)
+  })
+
   test('足す → 部屋の真ん中（左上の角は、真ん中 − 大きさの半分）に置いて送る', async () => {
     const calls = stubApi({
       'GET /api/places/1/graph': () => json(graph()),

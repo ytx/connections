@@ -108,9 +108,24 @@ test('広い画面：図の枠は、帯とパネルを除いた残りの全部�
   near(p.y + p.height, viewport.height, 'パネルの下の端')
   const open = await fills(diagram(page), p.x + p.width)
 
+  // 開け閉めのボタンは、開いていても、たたんでいても、画面の左下の同じ位置（左上の角が同じ）。
+  // 開いているときは、パネルの下の端の帯（詳細の中身に重ならない）。たたんだときは、図の左下（図の操作と著作の表示に重ならない）
+  const closerBox = await rect(closer(page))
+  expect(closerBox.x).toBeLessThan(p.x + 24)
+  near(closerBox.y + closerBox.height + 8, viewport.height, 'ボタンの下の端は、画面の下の端から 8 px')
+  const lowerBox = await rect(sidePanel(page).getByRole('region', { name: '詳細', exact: true }))
+  expect(lowerBox.y + lowerBox.height, '詳細の下の端は、ボタンより上').toBeLessThanOrEqual(closerBox.y)
+  const apart = (a: Rect, b: Rect) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
+
   // たたむ → 枠が画面の幅いっぱいに広がる。覚える（cx.panel）
   await closer(page).click()
   await expect(opener(page)).toBeVisible()
+  const openerBox = await rect(opener(page))
+  near(openerBox.x, closerBox.x, 'たたんだときのボタンの左の端')
+  near(openerBox.y, closerBox.y, 'たたんだときのボタンの上の端')
+  for (const other of [diagram(page).locator('.react-flow__controls'), diagram(page).locator('.react-flow__attribution')]) {
+    expect(apart(openerBox, await rect(other)), '図の操作・著作の表示に重ならない').toBe(true)
+  }
   await expect(page.locator('aside [role=tab]')).toHaveCount(0)
   await expect.poll(async () => (await rect(diagram(page))).width).toBeGreaterThan(open.width)
   await fills(diagram(page), 0)

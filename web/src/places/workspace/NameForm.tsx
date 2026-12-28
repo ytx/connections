@@ -139,7 +139,7 @@ export default function NameForm(props: Props) {
         </p>
       )}
       <div className="room-form-fields">
-        <div className="field room-form-name">
+        <div className="field">
           <label htmlFor={`${id}-name`}>{nameLabel}</label>
           <input
             ref={nameInput}
@@ -152,8 +152,8 @@ export default function NameForm(props: Props) {
           {fieldError('name')}
         </div>
         {withSize && (
-          <>
-            <div className="field room-form-size">
+          <div className="room-form-sizes">
+            <div className="field">
               <label htmlFor={`${id}-width`}>幅（cm）</label>
               <input
                 id={`${id}-width`}
@@ -164,7 +164,7 @@ export default function NameForm(props: Props) {
               />
               {fieldError('width_cm')}
             </div>
-            <div className="field room-form-size">
+            <div className="field">
               <label htmlFor={`${id}-depth`}>奥行き（cm）</label>
               <input
                 id={`${id}-depth`}
@@ -175,7 +175,7 @@ export default function NameForm(props: Props) {
               />
               {fieldError('depth_cm')}
             </div>
-          </>
+          </div>
         )}
       </div>
       {withSize && (

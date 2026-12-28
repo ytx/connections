@@ -219,10 +219,10 @@ describe('PlanEditor', () => {
     expect(within(sidePanel()).queryByRole('tablist')).not.toBeInTheDocument()
     expect(within(sidePanel()).getByRole('heading', { name: '一覧', level: 2 })).toBeInTheDocument()
     expect(shownTab()).toBeVisible()
-    expect(within(detail()).queryByRole('heading')).not.toBeInTheDocument()
+    expect(within(detail()).getAllByRole('heading').map((h) => h.textContent)).toEqual(['詳細'])
     expect(within(detail()).queryByText(/400 × 300/)).not.toBeInTheDocument()
     expect(within(detail()).getByText('図の中の家具か実物を選んでください')).toHaveClass('visually-hidden')
-    expect(detail().textContent).toBe('図の中の家具か実物を選んでください')
+    expect(detail().textContent).toBe('詳細図の中の家具か実物を選んでください') // 見出し「詳細」と、読み上げだけの案内
   })
 
   test('「一覧」：広い画面で行の名前を押すと、詳細に出て、焦点は行のボタンに残る（上の段は「一覧」のまま）。図でも選ばれる。もう一度押しても選んだまま', async () => {
@@ -289,7 +289,7 @@ describe('PlanEditor', () => {
     within(panel).getByRole('button', { name: '90 度回す' }).focus()
     await r.user.keyboard('{Escape}')
     expect(shownTab()).toBeVisible()
-    expect(within(detail()).queryByRole('heading')).not.toBeInTheDocument()
+    expect(within(detail()).getAllByRole('heading').map((h) => h.textContent)).toEqual(['詳細'])
     expect(screen.getByText('図の中の家具か実物を選んでください').closest('p')).toHaveFocus()
   })
 
@@ -1117,7 +1117,7 @@ describe('PlanEditor', () => {
       // 行から置く（選んでいるものは変えない）。その取り直しで、予備の PC は無くなっている
       await r.user.click(listTab().getByRole('button', { name: '古いモニターをこの部屋に置く' }))
       await waitFor(() => expect(nodeOf(r.container, 'item-6')).not.toBeNull())
-      await waitFor(() => expect(within(detail()).queryByRole('heading')).not.toBeInTheDocument())
+      await waitFor(() => expect(within(detail()).getAllByRole('heading').map((h) => h.textContent)).toEqual(['詳細']))
       expect(listTab().queryByRole('button', { name: /^機器 予備の PC/ })).not.toBeInTheDocument()
     })
   })

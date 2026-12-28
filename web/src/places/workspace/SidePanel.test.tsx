@@ -103,7 +103,7 @@ describe('SidePanel（広い画面）', () => {
     expect(screen.getByRole('complementary', { name: 'パネル' })).not.toHaveClass('side-panel-sheet')
   })
 
-  test('「パネルをたたむ」はアイコンだけ（title つき）、たたんだ後の「パネルを開く」は、アイコンと文字', async () => {
+  test('「パネルをたたむ」も、たたんだ後の「パネルを開く」も、アイコンだけ（見える文字は無く、名前と title はある）', async () => {
     const user = userEvent.setup()
     render(<Harness />)
     const closer = screen.getByRole('button', { name: 'パネルをたたむ' })
@@ -111,8 +111,22 @@ describe('SidePanel（広い画面）', () => {
     expect(closer.textContent).toBe('')
     await user.click(closer)
     const opener = screen.getByRole('button', { name: 'パネルを開く' })
-    expect(opener).toHaveTextContent('パネルを開く')
+    expect(opener).toHaveAttribute('title', 'パネルを開く')
+    expect(opener.textContent).toBe('')
     expect(opener.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  test('下の段のいちばん上に、見出し「詳細」（何も選んでいなくても）。下の段は、その見出しで名前が付く', () => {
+    render(<Harness />)
+    const panel = screen.getByRole('complementary', { name: 'パネル' })
+    const heading = within(panel).getByRole('heading', { name: '詳細', level: 2 })
+    expect(heading).toHaveClass('side-panel-heading')
+    expect(heading.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    const lower = panel.querySelector('.side-panel-detail') as HTMLElement
+    expect(lower.firstElementChild).toBe(heading)
+    expect(lower).toHaveAttribute('aria-labelledby', heading.id)
+    expect(lower).not.toHaveAttribute('aria-label')
+    expect(detail()).toBe(lower)
   })
 
   test('狭い幅で選んだ「詳細」のタブは、広い幅では見出しに影響しない（上の段は「一覧」の中身）', () => {
@@ -226,6 +240,14 @@ describe('SidePanel（狭い画面）', () => {
     await user.click(screen.getByRole('tab', { name: '詳細' }))
     expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '詳細' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  test('狭い幅では、見出し「詳細」の帯を出さない', async () => {
+    const user = userEvent.setup()
+    render(<Harness initialOpen={false} />)
+    await user.click(screen.getByRole('tab', { name: '詳細' }))
+    expect(screen.getByRole('tabpanel', { name: '詳細' })).toBeVisible()
+    expect(screen.queryByRole('heading', { name: '詳細' })).not.toBeInTheDocument()
   })
 
   test('矢印キーで、タブを移る（端で回る。Home と End）。選ばれていないタブは Tab で止まらない', async () => {

@@ -179,11 +179,12 @@ export const listPane = (page: Page) =>
     ? sidePanel(page).getByRole('tabpanel', { name: '一覧', exact: true })
     : sidePanel(page).getByRole('region', { name: '一覧', exact: true })
 
-// 詳細（選んだものの内容）。広い画面ではパネルの下の段（名前「詳細」のまとまり）、幅 768 px 未満では「詳細」のタブの中身
+// 詳細（選んだものの内容）。広い画面ではパネルの下の段（名前「詳細」のまとまり）の、見出し「詳細」の帯を除いた中身、
+// 幅 768 px 未満では「詳細」のタブの中身（どちらも、同じ要素）
 export const detailPane = (page: Page) =>
   isNarrow(page)
     ? sidePanel(page).getByRole('tabpanel', { name: '詳細', exact: true })
-    : sidePanel(page).getByRole('region', { name: '詳細', exact: true })
+    : sidePanel(page).getByRole('region', { name: '詳細', exact: true }).locator('.side-panel-content')
 
 // 選んだものが、詳細に出ている（広い画面：下の段が見えている。幅 768 px 未満：「詳細」のタブに切り替わって開いている）
 export async function expectDetailShown(page: Page) {

@@ -145,11 +145,11 @@ describe('Editor（結線図の、左のパネル）', () => {
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
     expect(within(panel()).getByRole('heading', { name: '一覧', level: 2 })).toBeInTheDocument()
     expect(within(upper()).getByRole('combobox', { name: '足す' })).toBeInTheDocument()
-    expect(within(detail()).queryByRole('heading')).not.toBeInTheDocument()
+    expect(within(detail()).getAllByRole('heading').map((h) => h.textContent)).toEqual(['詳細'])
     expect(within(detail()).queryByText('全体')).not.toBeInTheDocument()
     expect(within(detail()).getByText('図の中の箱か線を選んでください')).toHaveClass('visually-hidden')
     // 読み上げだけの文のほかに、文字は無い
-    expect(detail().textContent).toBe('図の中の箱か線を選んでください')
+    expect(detail().textContent).toBe('詳細図の中の箱か線を選んでください') // 見出し「詳細」と、読み上げだけの案内
   })
 
   test('図の箱を選ぶと、下の段（詳細）に実物のフォームが出る。上の段（一覧）は出たまま', async () => {
@@ -674,7 +674,7 @@ describe('Editor（結線図の、左のパネル）', () => {
       await r.user.click(within(list()).getByRole('button', { name: 'ルーターをこの図に載せる' }))
       await waitFor(() => expect(within(list()).queryByText('予備の PC')).not.toBeInTheDocument())
       expect(within(detail()).queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
-      expect(detail()).toHaveTextContent(/^図の中の箱か線を選んでください$/)
+      expect(detail()).toHaveTextContent(/^詳細図の中の箱か線を選んでください$/) // 見出し「詳細」と、読み上げだけの案内
       expect(within(list()).getAllByRole('button').filter((b) => b.getAttribute('aria-current') === 'true')).toHaveLength(0)
     })
 

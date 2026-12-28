@@ -1281,19 +1281,17 @@ input[type='checkbox'] {
   margin-top: 0;
 }
 
-/* 部屋のフォーム。名前は広く、幅と奥行きは狭く並べる。狭いときは、名前を 1 行に、幅と奥行きを次の行に並べる */
+/* 部屋と家具のフォーム。名前は 1 行いっぱい。次の行に、幅と奥行きを同じ幅で並べる（パネルがいちばん狭くても 1 行に収まる。
+   収まらないときだけ折り返す）。ほかの欄は、その下 */
 .room-form-fields {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 0.75rem;
 }
 
-.room-form-name {
-  flex: 2 1 16rem;
-}
-
-.room-form-size {
-  flex: 1 1 7rem;
+.room-form-sizes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(5.5rem, 100%), 1fr));
+  gap: 0.75rem;
 }
 
 .room-form .field-hint {
@@ -2480,8 +2478,8 @@ input[type='checkbox'] {
   border-bottom-color: var(--accent);
 }
 
-/* 広い幅の上の段の見出し「一覧」（タブの並びの代わり。上の段のタブは 1 つなので）。アイコンと文字を横に並べる。
-   高さは、右の端の「パネルをたたむ」（44 px）と揃える。右の端は、そのボタンの場所 */
+/* 広い幅の段の見出し「一覧」（タブの並びの代わり。上の段のタブは 1 つなので）と「詳細」（下の段のいちばん上）。
+   アイコンと文字を横に並べる */
 .side-panel-heading {
   display: flex;
   flex: none;
@@ -2489,7 +2487,7 @@ input[type='checkbox'] {
   align-items: center;
   min-height: 52px;
   margin: 0;
-  padding: 0 3.25rem 0 1rem;
+  padding: 0 1rem;
   font-size: 1rem;
   border-bottom: 1px solid var(--line);
 }
@@ -2525,7 +2523,7 @@ input[type='checkbox'] {
 }
 
 /* 境目（パネルの幅、上の段と下の段の分け方）。当たりは 7 px、見た目は 1 px の線（いままでの区切りの線と同じ所）。
-   重ねたとき・焦点・引いている間は、3 px の --accent の線 */
+   上の段と下の段の境目は、真ん中に、つまみ（短い横棒）も出す。重ねたとき・焦点・引いている間は、3 px の --accent の線 */
 .splitter {
   position: relative;
   z-index: 3;
@@ -2571,6 +2569,25 @@ input[type='checkbox'] {
   height: 3px;
 }
 
+/* つまみ。線の真ん中に、幅 32 px、高さ 5 px（当たりの 7 px の中） */
+.splitter-horizontal::after {
+  position: absolute;
+  top: 1px;
+  left: 50%;
+  width: 32px;
+  height: 5px;
+  background: var(--muted);
+  border-radius: 999px;
+  transform: translateX(-50%);
+  content: '';
+}
+
+.splitter-horizontal:hover::after,
+.splitter-horizontal:focus-visible::after,
+.splitter-horizontal[data-dragging='true']::after {
+  background: var(--accent);
+}
+
 /* パネルの幅の境目：パネルの右の線（border-right）に重ねる。図の枠へ 3 px はみ出す */
 .splitter-vertical {
   position: absolute;
@@ -2607,15 +2624,29 @@ input[type='checkbox'] {
   display: none;
 }
 
-/* 広い幅の「パネルをたたむ」：タブの並びの右の端（DOM は中身の後） */
-.side-panel-open:not(.side-panel-sheet) > .side-panel-toggle {
-  position: absolute;
-  top: 0.25rem;
-  right: 0.25rem;
+/* 広い幅の「たたむ」「開く」の置き場。ボタンは、開いていても、たたんでいても、画面の左下の同じ位置
+   （置き場の左と下から 0.5rem）。開いているときは、パネルの下の端の帯（詳細の中身に重ならない。DOM は中身の後）。
+   当たりは 44 px */
+.side-panel-foot {
+  display: flex;
+  flex: none;
+  padding: 0.5rem;
+}
+
+.side-panel-foot .side-panel-toggle {
+  width: 44px;
+  height: 44px;
+}
+
+.side-panel-open:not(.side-panel-sheet) > .side-panel-foot {
+  border-top: 1px solid var(--line);
+}
+
+.side-panel-open:not(.side-panel-sheet) .side-panel-toggle {
   border-color: transparent;
 }
 
-/* 横に置く形でたたんだとき：開くボタンだけを、図の左下に重ねる */
+/* 横に置く形でたたんだとき：開くボタンだけを、図の左下に重ねる（図の操作と著作の表示は右下） */
 .side-panel-closed:not(.side-panel-sheet) {
   position: absolute;
   bottom: 0;
@@ -2626,7 +2657,6 @@ input[type='checkbox'] {
 }
 
 .side-panel-closed:not(.side-panel-sheet) .side-panel-toggle {
-  margin: 0.5rem;
   background: var(--bg);
 }
 

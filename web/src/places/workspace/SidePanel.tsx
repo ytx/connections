@@ -34,7 +34,8 @@ const TAB_ICONS: Record<PanelTabId, IconType> = { selection: IconDetail, list: I
 
 // 左のパネル（設計書 5.12、5.14、5.17）。
 // 広い幅：上の段（side-panel-upper）は「一覧」。タブが 1 つなので、タブの並びは描かず、見出し「一覧」を、パネルの上の端に置く。
-// 下の段（side-panel-detail）は「詳細」（選んだものの内容。何も選んでいなければ空）で、出たまま。
+// 下の段（side-panel-detail）は「詳細」（選んだものの内容。何も選んでいなければ空）で、出たまま。いちばん上に、見出し「詳細」の帯
+// （上の段の見出し「一覧」と同じ見た目。一覧と詳細の区切りを見分けやすくする）。
 // 2 つの間の境目を上下に引くと、分け方が変わる（上の段は 2〜8 割。最初は 5 割。cx.panel.split に覚える）。たたむと、両方を隠す。
 // 狭い幅（下の帯の上に、下から出る形）：上下には分けず、タブ 2 つ（「一覧」「詳細」）の、選ばれたものだけを見せる。
 // タブの並びは、狭い幅だけ：下の帯（tabSlot）へ描く。
@@ -175,7 +176,19 @@ export default function SidePanel({ tabs, tab, onTab, open, onOpenChange, tabSlo
       {/* 詳細。広い幅では、名前の付いたまとまり（下の段）。狭い幅では、タブの中身（tabpanel）。
           要素の形は幅によらず同じ（属性だけを替える）なので、幅をまたいでも、中身は作り直さない */}
       {detailTab && (
-        <section ref={detailRef} className="side-panel-detail" aria-label={sheet ? undefined : detailTab.label} hidden={!shown('selection')}>
+        <section
+          ref={detailRef}
+          className="side-panel-detail"
+          aria-labelledby={sheet ? undefined : headingId('selection')}
+          hidden={!shown('selection')}
+        >
+          {/* 広い幅だけの見出し。狭い幅はタブが名前になるので、出さない（中身の要素は、出し入れで作り直さない） */}
+          {!sheet && (
+            <h2 id={headingId('selection')} className="side-panel-heading">
+              <IconDetail aria-hidden="true" focusable="false" />
+              <span>{detailTab.label}</span>
+            </h2>
+          )}
           {visited.has('selection') && (
             <div
               id={panelId('selection')}
@@ -196,18 +209,19 @@ export default function SidePanel({ tabs, tab, onTab, open, onOpenChange, tabSlo
           <IconButton icon={IconClose} label="パネルをたたむ" onClick={closeSheet} />
         </div>
       )}
-      {/* 広い幅の「たたむ」「開く」。見た目は、開いているときは見出しの右の端（アイコンだけ）、たたんだときは図の左下
-          （アイコンと文字。パネルが丸ごと消えるので、隅の小さなアイコンだけでは、戻し方に気付きにくいため）（CSS）。
-          DOM は中身の後（中身へ直に進めるように） */}
+      {/* 広い幅の「たたむ」「開く」（アイコンだけ。名前は読み上げとツールチップ）。見た目は、開いていても、たたんでいても、
+          画面の左下の同じ位置：開いているときは、パネルの下の端の帯（side-panel-foot）、たたんだときは、図の左下（CSS）。
+          帯は開け閉めで作り直さない（押したボタンの焦点が残るように）。DOM は中身の後（中身へ直に進めるように） */}
       {!sheet && (
-        <IconButton
-          icon={open ? IconCollapse : IconExpand}
-          label={open ? 'パネルをたたむ' : 'パネルを開く'}
-          showLabel={!open}
-          className="side-panel-toggle"
-          expanded={open}
-          onClick={() => onOpenChange(!open)}
-        />
+        <div className="side-panel-foot">
+          <IconButton
+            icon={open ? IconCollapse : IconExpand}
+            label={open ? 'パネルをたたむ' : 'パネルを開く'}
+            className="side-panel-toggle"
+            expanded={open}
+            onClick={() => onOpenChange(!open)}
+          />
+        </div>
       )}
       {!sheet && open && widthHandle}
     </aside>
