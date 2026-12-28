@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { applyTheme, readTheme, useTheme } from './theme'
+import { applyTheme, readTheme, toggleTheme, useTheme } from './theme'
 
 const root = () => document.documentElement
+
+// OS の配色を差し替える（jsdom には matchMedia が無い）
+function stubOsTheme(dark: boolean) {
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(prefers-color-scheme: dark)' ? dark : false, media: q }))
+}
 
 // localStorage を、読む・書くたびに例外を投げるものに差し替える（使えない設定のブラウザ）
 function stubBrokenStorage() {
@@ -72,5 +77,35 @@ describe('配色の切り替え', () => {
     expect(result.current[0]).toBe('dark')
     expect(root().getAttribute('data-theme')).toBe('dark')
     expect(localStorage.getItem('cx.theme')).toBe('dark')
+  })
+
+  test('toggleTheme：選んだ配色の反対を覚える（ライト → ダーク → ライト）', () => {
+    applyTheme('light')
+    toggleTheme()
+    expect(root().getAttribute('data-theme')).toBe('dark')
+    expect(localStorage.getItem('cx.theme')).toBe('dark')
+    toggleTheme()
+    expect(root().getAttribute('data-theme')).toBe('light')
+    expect(localStorage.getItem('cx.theme')).toBe('light')
+  })
+
+  test('toggleTheme：OS に合わせているときは、OS の配色の反対', () => {
+    stubOsTheme(true)
+    toggleTheme()
+    expect(localStorage.getItem('cx.theme')).toBe('light')
+    expect(root().getAttribute('data-theme')).toBe('light')
+    applyTheme('system')
+    stubOsTheme(false)
+    toggleTheme()
+    expect(localStorage.getItem('cx.theme')).toBe('dark')
+  })
+
+  test('toggleTheme：覚えられなくても、見えている配色の反対に替える', () => {
+    stubOsTheme(false)
+    stubBrokenStorage()
+    toggleTheme()
+    expect(root().getAttribute('data-theme')).toBe('dark')
+    toggleTheme()
+    expect(root().getAttribute('data-theme')).toBe('light')
   })
 })

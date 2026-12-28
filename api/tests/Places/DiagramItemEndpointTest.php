@@ -21,8 +21,8 @@ final class DiagramItemEndpointTest extends PlaceCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->a = $this->login('a@example.com');
-        $this->b = $this->login('b@example.com');
+        $this->a = $this->loginAs('a');
+        $this->b = $this->loginAs('b');
     }
 
     /** 図に載っている行（item_id の順） @return list<array{0:int,1:int,2:int}> 実物の id、x、y */

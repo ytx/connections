@@ -16,17 +16,16 @@ async function openDiagram(page: Page): Promise<string> {
 const settings = (page: Page) => page.getByRole('dialog', { name: '設定' })
 const noModal = (page: Page) => expect(page).not.toHaveURL(/[?&]m=/)
 
-test('?m=settings で設定が開く。名前とメールアドレス。Esc で閉じ、URL から m が消える', async ({ page, account, signIn }) => {
+test('?m=settings で設定が開く。Esc で閉じ、URL から m が消える', async ({ page, signIn }) => {
   await signIn(page)
   const url = await openDiagram(page)
   await page.goto(`${url}?m=settings`)
   const dialog = settings(page)
   await expect(dialog).toBeVisible()
   await expect(dialog).toHaveAttribute('aria-modal', 'true')
-  await expect(dialog.getByText(account.name)).toBeVisible()
-  await expect(dialog.getByText(account.email)).toBeVisible()
-  // 開いたら、焦点は中（欄が無いので、閉じるボタン）
-  await expect(dialog.getByRole('button', { name: '閉じる' })).toBeFocused()
+  await expect(dialog.getByRole('button', { name: '退会する' })).toBeVisible()
+  // 開いたら、焦点は中の最初の欄（配色の「OS に合わせる」）
+  await expect(dialog.getByRole('checkbox', { name: 'OS に合わせる' })).toBeFocused()
 
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
@@ -89,11 +88,11 @@ test('モーダルの中の退会の確かめ: 押せる。Esc は確かめだ�
   await page.goto(`${url}?m=settings`)
   const dialog = settings(page)
   await dialog.getByRole('button', { name: '退会する' }).click()
-  await expect(dialog.getByText('退会すると、登録した内容がすべて消えます。元に戻せません')).toBeVisible()
+  await expect(dialog.getByText('サーバのデータを、すべて消します。ほかの端末からも見えなくなり、復元用のキーを持っていても、元に戻せません')).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'やめる' })).toBeFocused()
 
   await page.keyboard.press('Escape')
-  await expect(dialog.getByText('退会すると、登録した内容がすべて消えます。元に戻せません')).toHaveCount(0)
+  await expect(dialog.getByText('サーバのデータを、すべて消します。ほかの端末からも見えなくなり、復元用のキーを持っていても、元に戻せません')).toHaveCount(0)
   await expect(dialog).toBeVisible()
   await expect(page).toHaveURL(/[?&]m=settings/)
   await expect(dialog.getByRole('button', { name: '退会する' })).toBeFocused()

@@ -38,7 +38,7 @@ final class PlaceTablesTest extends TestCase
     private function addUser(string $sub): int
     {
         return $this->insert('users', [
-            'google_sub' => $sub, 'email' => $sub . '@example.com', 'name' => $sub, 'created_at' => self::T, 'last_login_at' => self::T,
+            'public_id' => str_pad($sub, 12, '0'), 'created_at' => self::T, 'last_seen_at' => self::T,
         ]);
     }
 

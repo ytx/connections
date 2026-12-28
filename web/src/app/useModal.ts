@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 // 図のページの上に開くモーダル（設計書 5.14）。開閉は URL の ?m= に持つ。
-// manage は、いま見ているほう（結線図か配置図）の、図・部屋の管理（作る、名前を変える、消す）
+// manage は、いま見ているほう（結線図か配置図）の、図・部屋の管理（作る、名前を変える、消す）。
+// review は、管理者の「管理」（設計書 5.16。中身は、まだ無い）
 export type ModalState =
   | { kind: 'places' }
+  | { kind: 'review' }
   | { kind: 'settings' }
   | { kind: 'manage' }
   | { kind: 'def-new' }
@@ -22,7 +24,7 @@ const OPENED = 'cxModal'
 
 // ?m= の値を読む。知らない値・読めない値は null（id は正の整数だけ。先頭の 0、指数、小数は読まない）
 export function parseModal(value: string | null): ModalState | null {
-  if (value === 'places' || value === 'settings' || value === 'manage' || value === 'def-new') return { kind: value }
+  if (value === 'places' || value === 'settings' || value === 'manage' || value === 'review' || value === 'def-new') return { kind: value }
   const m = /^(def|def-edit|def-merge):([1-9][0-9]*)$/.exec(value ?? '')
   if (!m) return null
   const id = Number(m[2])

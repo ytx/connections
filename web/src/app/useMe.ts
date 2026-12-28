@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { fetchMe } from '../api/session'
 
-// いまの利用者（ログインしていなければ user は null）と、ログインの設定
+// いまの利用者（鍵が無ければ user は null）と、新しく始められるか
 export const meKey = ['me'] as const
 
 export function useMe() {

@@ -75,9 +75,9 @@ export const line = (page: Page, name: string) => diagram(page).getByRole('group
 export const freePort = (b: Locator, label: string) => b.getByTitle(`${label}（空き）`, { exact: true })
 export const takenPort = (b: Locator, label: string) => b.getByTitle(`${label}（つながっています）`, { exact: true })
 
-// ---- 枠（web/src/app/AppShell.tsx）。上の帯に、ロゴ、ページの道具（navigation「場所」）、アバターのメニュー ----
+// ---- 枠（web/src/app/AppShell.tsx）。上の帯に、ロゴ、ページの道具（navigation「場所」）、メニュー（☰） ----
 
-// 上の帯の全体（ロゴとアバターを含む）
+// 上の帯の全体（ロゴとメニューを含む）
 export const banner = (page: Page) => page.getByRole('banner')
 
 // 上の帯の、ページの道具（場所の名前、結線図・配置図の切り替え、図や部屋のメニュー、絞り込み）
@@ -103,28 +103,24 @@ export async function openPlacesModal(page: Page): Promise<Locator> {
   return placesDialog(page)
 }
 
-// アバターのメニューを開いて、メニュー（role="menu"）を返す
-export async function openAvatarMenu(page: Page): Promise<Locator> {
-  await banner(page).getByRole('button', { name: 'アカウントのメニュー' }).click()
-  const menu = page.getByRole('menu', { name: 'アカウントのメニュー' })
+// 帯の右の端のメニュー（☰）を開いて、メニュー（role="menu"）を返す
+export async function openMainMenu(page: Page): Promise<Locator> {
+  await banner(page).getByRole('button', { name: 'メニュー', exact: true }).click()
+  const menu = page.getByRole('menu', { name: 'メニュー' })
   await expect(menu).toBeVisible()
   return menu
 }
 
-// アバターのメニューから、設定のモーダルを開く
+// メニュー（☰）から、設定のモーダルを開く
 export async function openSettings(page: Page): Promise<Locator> {
-  const menu = await openAvatarMenu(page)
+  const menu = await openMainMenu(page)
   await menu.getByRole('menuitem', { name: '設定' }).click()
   await expect(settingsDialog(page)).toBeVisible()
   return settingsDialog(page)
 }
 
-// アバターのメニューから、ログアウトする（ログインの画面になるまで待つ）
-export async function signOutFromMenu(page: Page) {
-  const menu = await openAvatarMenu(page)
-  await menu.getByRole('menuitem', { name: 'ログアウト' }).click()
-  await expect(page.getByText('このサーバでは、Google ログインが設定されていません')).toBeVisible()
-}
+// 案内の画面（鍵が無いとき）の「はじめる」
+export const startButton = (page: Page) => page.getByRole('button', { name: 'はじめる' })
 
 // ---- 図の画面の骨組み（左のパネル。web/src/places/workspace/） ----
 

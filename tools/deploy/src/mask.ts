@@ -20,8 +20,5 @@ export function deployDirSecrets(dir: string): string[] {
   return [dir, trimmed, noWeb, last];
 }
 
-// ALLOWED_EMAILS から、伏せ字にする候補を作る：値の全体と、カンマで分けた前後の空白なしのそれぞれ（空は除く）
-export function allowedEmailsSecrets(list: string): string[] {
-  if (list.trim() === '') return [];
-  return [list, ...list.split(',').map((e) => e.trim()).filter((e) => e !== '')];
-}
+// 出力から隠す値を持つ環境変数の名前（cli.ts が使う）
+export const SECRET_ENV = ['FTP_HOST', 'FTP_USER', 'FTP_PASSWORD', 'DB_HOST', 'DB_USER', 'DB_NAME', 'DB_PASSWORD', 'DEPLOY_TOKEN', 'APP_URL', 'REVIEW_API_KEY'];

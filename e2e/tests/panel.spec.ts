@@ -493,11 +493,11 @@ test('結線図と配置図を行き来しても、帯と、絞り込み（?only
     await expect(barMenu(page, current === 'diagram' ? '結線図を選ぶ' : '部屋を選ぶ')).toHaveAccessibleName(`${current === 'diagram' ? '結線図を選ぶ' : '部屋を選ぶ'}：${name}`)
     await expect(barMenu(page, current === 'diagram' ? '部屋を選ぶ' : '結線図を選ぶ')).toHaveCount(0)
     await expect(barMenu(page, '種類で絞る')).toHaveAccessibleName('種類で絞る：電源（絞り込み中）')
-    // 右の端にアバターのメニュー。場所の名前（見出しの中のボタン）は、どの幅でも帯に見えている（狭い画面では短く切る）
-    await expect(banner(page).getByRole('button', { name: 'アカウントのメニュー' })).toBeVisible()
+    // 右の端にメニュー（☰）。場所の名前（見出しの中のボタン）は、どの幅でも帯に見えている（狭い画面では短く切る）
+    await expect(banner(page).getByRole('button', { name: 'メニュー', exact: true })).toBeVisible()
     const placeName = await bar(page).getByRole('heading', { level: 1, name: '自宅' }).boundingBox()
     expect(placeName?.width ?? 0).toBeGreaterThan(wide ? 1 : 30)
-    // 帯は横にはみ出さない（ページの道具も、ロゴとアバターを含む帯の全体も）。広い画面は 1 行。
+    // 帯は横にはみ出さない（ページの道具も、ロゴとメニューを含む帯の全体も）。広い画面は 1 行。
     // 狭い画面は、上の帯と、その下の 1 行（図や部屋のメニュー）の 2 行
     const most = wide ? 50 : 100
     expect(await bar(page).evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().height <= 50)).toBe(true)

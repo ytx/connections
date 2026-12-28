@@ -1,79 +1,58 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { messageFor, signInWithGoogle, type Me, type User } from './api/session'
-import { Release } from './app/Release'
+import { messageFor } from './api/session'
 import { codeOf, forgetUserData } from './app/queryClient'
 import { AppRoutes } from './app/routes'
-import { meKey, useMe } from './app/useMe'
+import { useMe } from './app/useMe'
 import { withoutModal } from './app/useModal'
-import SignIn from './auth/SignIn'
-
-// 本番のビルドからは、部品ごと落ちる
-const DevSignIn = import.meta.env.DEV ? lazy(() => import('./auth/DevSignIn')) : null
-
-// ログインしていないときの画面。URL は変えないので、ログインすると、そのパスの画面が出る
-function SignedOut({ me }: { me: Me }) {
-  const client = useQueryClient()
-  const [notice, setNotice] = useState<string | null>(null)
-  const signedIn = (user: User) => {
-    setNotice(null)
-    client.setQueryData<Me>(meKey, (m) => (m ? { ...m, user } : m))
-  }
-  const google = useMutation({
-    mutationFn: (credential: string) => signInWithGoogle(credential),
-    onMutate: () => setNotice(null),
-    onSuccess: signedIn,
-    onError: (e) => setNotice(messageFor(codeOf(e))),
-  })
-
-  return (
-    <main>
-      {/* 見出しは読み上げのために残し、目には、ログインの画面のロゴを見せる */}
-      <h1 className="visually-hidden">connections</h1>
-      {notice && (
-        <p role="alert" className="error">
-          {notice}
-        </p>
-      )}
-      <SignIn clientId={me.google_client_id} busy={google.isPending} onCredential={(c) => google.mutate(c)} />
-      {DevSignIn && me.dev_login && (
-        <Suspense fallback={null}>
-          <DevSignIn onSignedIn={signedIn} onError={(code) => setNotice(messageFor(code))} />
-        </Suspense>
-      )}
-      <Release />
-    </main>
-  )
-}
+import Welcome from './auth/Welcome'
 
 export default function App() {
   const client = useQueryClient()
   const me = useMe()
-  const userId = me.data?.user?.id ?? null
+  const userId = me.data?.user?.public_id ?? null
 
-  // 利用者が変わったら（ログアウト、退会、ログインの切れ）、前の利用者のデータを捨てる。
-  // ページが外れた後（この effect の時点）に捨てるので、捨てた問い合わせが取り直されることはない。
-  // 別のタブでログインし直して、ほかの利用者に直接替わったときは、ページが外れないので、
-  // いま使われている問い合わせも古い扱いにして、新しい利用者として取り直す
+  // 利用者が変わったら（退会、鍵の切れ、復元で別の利用者に）、前の利用者のデータを捨てる。
+  // ページが外れた後（この effect の時点）に捨てるので、捨てた問い合わせが取り直されることはない
   const prevUserId = useRef(userId)
-  // ログアウト・退会・ログインの切れの後、URL の ?m= を外す（ログインし直したとき、モーダルがいきなり開かない）
+  // 利用者が変わったら、URL の ?m= を外す（前の利用者のモーダルを、次の利用者で開かない）
   const location = useLocation()
   const navigate = useNavigate()
   const where = useRef(location)
   useEffect(() => {
     where.current = location
   })
+  // 別の利用者に直接替わった（設定からの復元、別のタブ）：/ へ移り終えるまで、ページ（AppRoutes）を外す。
+  // 前の利用者のページを、前のデータのまま、新しい利用者の鍵で描かない（描く中で、前の値と比べて決める）
+  const [shown, setShown] = useState(userId)
+  const [switching, setSwitching] = useState(false)
+  if (userId !== shown) {
+    setShown(userId)
+    setSwitching(shown !== null && userId !== null)
+  }
   useEffect(() => {
     const prev = prevUserId.current
     prevUserId.current = userId
-    if (prev === null || prev === userId) return
-    if (userId === null && new URLSearchParams(where.current.search).has('m')) {
-      void navigate(withoutModal(where.current), { replace: true })
+    // 案内の画面から入った・同じ利用者・別の利用者に直接替わった（下の effect）
+    if (prev === null || prev === userId || userId !== null) return
+    if (new URLSearchParams(where.current.search).has('m')) void navigate(withoutModal(where.current), { replace: true })
+    forgetUserData(client)
+  }, [client, userId, navigate])
+  // 替わっている間：/ へ移る（/ が、新しい利用者の最後の図へ送る）。移り終えたら、前の利用者の問い合わせ
+  // （ページが外れて、どれも使われていない）を捨てて、ページを戻す
+  useEffect(() => {
+    if (!switching) return
+    if (location.pathname !== '/' || location.search !== '') {
+      void navigate('/', { replace: true })
+      return
     }
     forgetUserData(client)
-    if (userId !== null) void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== meKey[0] })
-  }, [client, userId, navigate])
+    // 捨てるのは、ページを戻す前でなければならない（戻った / が、前の利用者の場所の一覧を読まないように）。
+    // 描く中では捨てられないので、ここで戻す
+    // oxlint-disable-next-line react/set-state-in-effect
+    setSwitching(false)
+  }, [client, switching, location, navigate])
 
   if (!me.data) {
     if (me.isFetching || me.isPending) {
@@ -95,6 +74,14 @@ export default function App() {
     )
   }
 
-  if (!me.data.user) return <SignedOut me={me.data} />
+  if (!me.data.user) return <Welcome accountsOpen={me.data.accounts_open} />
+  if (switching) {
+    return (
+      <main>
+        <h1>connections</h1>
+        <p>切り替えています…</p>
+      </main>
+    )
+  }
   return <AppRoutes />
 }

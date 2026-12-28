@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { allowedEmailsSecrets, deployDirSecrets, maskSecrets } from '../src/mask.js';
+import { SECRET_ENV, deployDirSecrets, maskSecrets } from '../src/mask.js';
 
 const secrets = ['ftp.host-name.example', 'acct-user', 'S3cret!pw', ...deployDirSecrets('web/x.example.com/')];
 const leaks = (out: string) => secrets.filter((s) => s.length > 3 && out.includes(s));
@@ -42,24 +42,13 @@ test('deployDirSecrets は、検査後の値、ドメイン、web/ を除いた�
   expect(s).toEqual(expect.arrayContaining(['web/x.example.com/', 'web/x.example.com', 'x.example.com']));
 });
 
-test('ALLOWED_EMAILS は、全体と、カンマで分けたそれぞれを伏せる', () => {
-  const list = ' user@example.com ,other@example.org,, ';
-  const s = ['000000000000-trial.apps.googleusercontent.com', ...allowedEmailsSecrets(list)];
-  const out = maskSecrets('a user@example.com b other@example.org c 000000000000-trial.apps.googleusercontent.com d', s);
-  expect(out).not.toMatch(/example|googleusercontent/);
-  expect(out).toBe('a *** b *** c *** d');
+test('Claude の API キーなど、渡した秘密の値は伏せる', () => {
+  const out = maskSecrets('error: key sk-test-abcdef was rejected', ['sk-test-abcdef']);
+  expect(out).toBe('error: key *** was rejected');
 });
 
-test('allowedEmailsSecrets は空の値と空の要素を返さない。全体も返す', () => {
-  expect(allowedEmailsSecrets('')).toEqual([]);
-  const r = allowedEmailsSecrets('a@example.com, ,b@example.com');
-  expect(r).toEqual(expect.arrayContaining(['a@example.com, ,b@example.com', 'a@example.com', 'b@example.com']));
-  expect(r).not.toContain('');
-  expect(r).not.toContain(' ');
-});
-
-test('短い要素は誤爆を避けて伏せない。長いものを含むアドレスは長い方から伏せる', () => {
-  expect(maskSecrets('a@b ok', ['a@b'])).toBe('a@b ok');
-  const out = maskSecrets('xx user@example.com yy', ['user@example.com', 'example.com']);
-  expect(out).toBe('xx *** yy');
+test('隠す環境変数の一覧に、秘密のキーが全部入っている（REVIEW_API_KEY を含む）', () => {
+  for (const k of ['FTP_HOST', 'FTP_USER', 'FTP_PASSWORD', 'DB_HOST', 'DB_USER', 'DB_NAME', 'DB_PASSWORD', 'DEPLOY_TOKEN', 'APP_URL', 'REVIEW_API_KEY']) {
+    expect(SECRET_ENV, k).toContain(k);
+  }
 });

@@ -15,8 +15,8 @@ final class ItemEndpointTest extends PlaceCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->a = $this->login('a@example.com');
-        $this->b = $this->login('b@example.com');
+        $this->a = $this->loginAs('a');
+        $this->b = $this->loginAs('b');
     }
 
     /** @return array<string,mixed> ケーブルの定義（Detail） */

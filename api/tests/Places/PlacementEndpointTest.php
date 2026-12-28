@@ -17,8 +17,8 @@ final class PlacementEndpointTest extends PlaceCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->a = $this->login('a@example.com');
-        $this->b = $this->login('b@example.com');
+        $this->a = $this->loginAs('a');
+        $this->b = $this->loginAs('b');
     }
 
     /** @return array{0:array<string,mixed>, 1:array<string,mixed>, 2:array<string,mixed>} a の場所、部屋（400 × 300）、実物（機器） */

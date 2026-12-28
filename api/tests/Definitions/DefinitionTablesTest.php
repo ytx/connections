@@ -23,8 +23,8 @@ final class DefinitionTablesTest extends TestCase
 
     private function addUser(string $sub): int
     {
-        $st = $this->pdo->prepare('INSERT INTO users (google_sub, email, name, picture_url, created_at, last_login_at) VALUES (?, ?, ?, NULL, ?, ?)');
-        $st->execute([$sub, $sub . '@example.com', $sub, '2026-01-01 00:00:00', '2026-01-01 00:00:00']);
+        $st = $this->pdo->prepare('INSERT INTO users (public_id, created_at, last_seen_at) VALUES (?, ?, ?)');
+        $st->execute([str_pad($sub, 12, '0'), '2026-01-01 00:00:00', '2026-01-01 00:00:00']);
         return (int) $this->pdo->lastInsertId();
     }
 
@@ -160,17 +160,13 @@ final class DefinitionTablesTest extends TestCase
 
     public function testGenericOwnerRowIsSeededOnce(): void
     {
-        $rows = $this->pdo->query("SELECT email, name, picture_url, suspended_at, created_at, last_login_at FROM users WHERE google_sub = 'app:generic'")
+        // 0019 が入れ、0020 からの SQL が system_key = 'generic' にした行。鍵も復元用のキーも持たない
+        $rows = $this->pdo->query("SELECT public_id, recovery_hash, recovery_created_at, suspended_at, created_at, last_seen_at FROM users WHERE system_key = 'generic'")
             ->fetchAll(\PDO::FETCH_ASSOC);
         $this->assertSame([[
-            'email' => '', 'name' => 'アプリ', 'picture_url' => null, 'suspended_at' => null,
-            'created_at' => '2026-12-26 00:00:00', 'last_login_at' => '2026-12-26 00:00:00',
+            'public_id' => 'genericowner', 'recovery_hash' => null, 'recovery_created_at' => null, 'suspended_at' => null,
+            'created_at' => '2026-12-26 00:00:00', 'last_seen_at' => '2026-12-26 00:00:00',
         ]], $rows);
-        // もう一度流しても、増えない
-        $sql = file_get_contents(__DIR__ . '/../../migrations/0019_seed_app_user.sql');
-        $this->assertIsString($sql);
-        $this->pdo->exec($sql);
-        $this->assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM users WHERE google_sub = 'app:generic'")->fetchColumn());
         $this->assertSame(1, $this->rows('users'));
     }
 }

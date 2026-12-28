@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace App\Definitions;
 
-use App\Auth\AuthController;
+use App\Auth\AccountController;
 use App\Http\HttpError;
 use App\Http\Ids;
 use App\Http\Request;
@@ -13,6 +13,8 @@ use App\Http\Response;
  * 定義の API（登録、表示、直す、消す、探す）。
  * ほかの人の定義についての応答には、持ち主を示すもの（owner_id など）と系統（source、copies）を入れない。
  * 汎用の定義（GenericCatalog）は、generic の印だけを出す。
+ * 公開の状態（publish）は、持ち主への応答（自分の定義の一覧、1 件、保存）にだけ入れる。探すの結果と、ほかの人の定義には入れない。
+ * ほかの人の定義は、公開中のものだけが見える（ほかは、あることも教えない 404）。
  *
  * @phpstan-import-type Row from Definitions
  * @phpstan-import-type ListRow from Definitions
@@ -26,14 +28,14 @@ final class DefinitionController
 
     public function __construct(
         private readonly Definitions $definitions,
-        private readonly AuthController $auth,
+        private readonly AccountController $auth,
     ) {
     }
 
     public function list(Request $request): Response
     {
         $viewerId = $this->viewer($request);
-        return Response::json(['definitions' => $this->summaries($this->definitions->listByOwner($viewerId), $viewerId)]);
+        return Response::json(['definitions' => $this->summaries($this->definitions->listByOwner($viewerId), $viewerId, true)]);
     }
 
     public function create(Request $request): Response
@@ -115,6 +117,39 @@ final class DefinitionController
         return Response::json(['ok' => true]);
     }
 
+    /** 「みんなに公開する」。200 で、定義を返す */
+    public function publish(Request $request, string $id): Response
+    {
+        $viewerId = $this->viewer($request);
+        // 持ち主の確かめは、トランザクションの前に済ませる（その中では、定義の行のロックを最初の文にする）
+        $row = $this->owned(Ids::path($id), $viewerId);
+        try {
+            $this->definitions->requestPublish($row['id']);
+        } catch (RejectedUnchanged) {
+            throw new HttpError(409, 'REJECTED_UNCHANGED', '内容を直してから、もう一度、公開を申し込めます');
+        } catch (SameAsSource) {
+            throw new HttpError(409, 'SAME_AS_SOURCE', '取り込み元と同じ内容です。変えてから、公開できます');
+        } catch (\OutOfBoundsException) {
+            throw self::notFound();
+        }
+        $updated = $this->definitions->find($row['id']) ?? throw self::notFound();
+        return Response::json(['definition' => $this->detail($updated, $viewerId)]);
+    }
+
+    /** 「公開をやめる」。200 で、定義を返す */
+    public function unpublish(Request $request, string $id): Response
+    {
+        $viewerId = $this->viewer($request);
+        $row = $this->owned(Ids::path($id), $viewerId);
+        try {
+            $this->definitions->withdrawPublish($row['id']);
+        } catch (\OutOfBoundsException) {
+            throw self::notFound();
+        }
+        $updated = $this->definitions->find($row['id']) ?? throw self::notFound();
+        return Response::json(['definition' => $this->detail($updated, $viewerId)]);
+    }
+
     public function catalog(Request $request): Response
     {
         $viewerId = $this->viewer($request);
@@ -152,7 +187,7 @@ final class DefinitionController
         }
         $found = $this->definitions->search($words, $kind, $page);
         return Response::json([
-            'definitions' => $this->summaries($found['rows'], $viewerId),
+            'definitions' => $this->summaries($found['rows'], $viewerId, false),
             'page' => $page,
             // 次のページ（MAX_PAGE + 1）は 422 になるので、最後のページでは続きを示さない
             'has_more' => $found['has_more'] && $page < self::MAX_PAGE,
@@ -172,7 +207,7 @@ final class DefinitionController
             ? $this->definitions->latestVersions([$row['source_definition_id']])
             : [];
         $copyIds = $mine ? [] : $this->definitions->copyIdsOf($viewerId, [$row['id']]);
-        return self::summary($row, $mine, $latest, $copyIds) + [
+        $detail = self::summary($row, $mine, $latest, $copyIds) + [
             'purchase_url' => $row['purchase_url'],
             'manual_url' => $row['manual_url'],
             'memo' => $row['memo'],
@@ -185,24 +220,27 @@ final class DefinitionController
             // 自分の定義の実物の数。ほかの人の定義では null（ほかの人が実物を持っているかは、だれにも見せない）
             'item_count' => $mine ? $this->definitions->itemCount($row['id']) : null,
         ];
+        return $mine ? $detail + ['publish' => self::publishOf($row)] : $detail;
     }
 
     /**
-     * 見てよい定義。無い、または、隠されていて持ち主でない → 404
+     * 見てよい定義。無い、または、持ち主でなく、隠されているか公開中でない → 404
+     * （公開中でない、ほかの人の定義は、あることも教えない。差分と更新の取り込みでは、取り込み元が無いのと同じ扱い）
      *
      * @return Row
      */
     public function visible(int $id, int $viewerId): array
     {
         $row = $this->definitions->find($id);
-        if ($row === null || ($row['hidden'] && $row['owner_id'] !== $viewerId)) {
+        if ($row === null
+            || ($row['owner_id'] !== $viewerId && ($row['hidden'] || $row['publish_state'] !== Definitions::PUBLISHED))) {
             throw self::notFound();
         }
         return $row;
     }
 
     /**
-     * 直してよい定義。visible に加えて、汎用の定義 → 404、持ち主でない → 403
+     * 直してよい定義。visible に加えて、汎用の定義 → 404、持ち主でない（公開中のもの）→ 403
      * （汎用の定義は、だれも直せない。直す相手として、無いものと同じに扱う）
      *
      * @return Row
@@ -221,9 +259,10 @@ final class DefinitionController
 
     /**
      * @param list<ListRow> $rows
+     * @param bool $withPublish 自分の定義に、公開の状態を入れるか（自分の定義の一覧だけ。探すの結果には入れない）
      * @return list<array<string,mixed>>
      */
-    private function summaries(array $rows, int $viewerId): array
+    private function summaries(array $rows, int $viewerId, bool $withPublish): array
     {
         $sourceIds = [];
         $othersIds = [];
@@ -238,11 +277,24 @@ final class DefinitionController
         }
         $latest = $this->definitions->latestVersions($sourceIds);
         $copyIds = $this->definitions->copyIdsOf($viewerId, $othersIds);
-        return array_map(function (array $r) use ($viewerId, $latest, $copyIds): array {
-            $s = self::summary($r, $r['owner_id'] === $viewerId, $latest, $copyIds);
+        return array_map(function (array $r) use ($viewerId, $latest, $copyIds, $withPublish): array {
+            $mine = $r['owner_id'] === $viewerId;
+            $s = self::summary($r, $mine, $latest, $copyIds);
             // port_count は、応答の型の並びのとおり、name と version の間に置く
-            return array_slice($s, 0, 5, true) + ['port_count' => $r['port_count']] + array_slice($s, 5, null, true);
+            $s = array_slice($s, 0, 5, true) + ['port_count' => $r['port_count']] + array_slice($s, 5, null, true);
+            return $withPublish && $mine ? $s + ['publish' => self::publishOf($r)] : $s;
         }, $rows);
+    }
+
+    /**
+     * 持ち主に見せる、公開の状態と、公開しない理由
+     *
+     * @param Row|ListRow $r
+     * @return array{state:string, reason:?string}
+     */
+    private static function publishOf(array $r): array
+    {
+        return ['state' => $r['publish_state'], 'reason' => $r['publish_reason']];
     }
 
     /**

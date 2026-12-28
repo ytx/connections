@@ -32,7 +32,7 @@ function placeIdOf(pathname: string): number | null {
   return m ? Number(m[1]) : null
 }
 
-// 欄の誤り（422 の fields.name）と、欄の外に出す文。ログインの切れは、ログインの画面に任せる
+// 欄の誤り（422 の fields.name）と、欄の外に出す文。鍵の切れは、案内の画面に任せる
 function errorsOf(error: Error | null): { field?: string; top?: string } {
   if (!error) return {}
   const field = error instanceof ApiFailure ? error.error.fields.name : undefined

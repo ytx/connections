@@ -33,14 +33,14 @@ body {
   line-height: 1.7;
 }
 
-/* 枠の外のページ（ログインの画面、読み込み中）。端末の上の切り欠きと下の余白（viewport-fit=cover）にかからないように */
+/* 枠の外のページ（案内の画面、読み込み中）。端末の上の切り欠きと下の余白（viewport-fit=cover）にかからないように */
 main {
   max-width: 28rem;
   margin: max(2rem, env(safe-area-inset-top, 0px)) auto max(2rem, env(safe-area-inset-bottom, 0px));
   padding: 0 1rem;
 }
 
-/* ログインしているときの、ただ 1 つの枠（設計書 5.14）。上の帯と、ページ。ページの中だけがスクロールする */
+/* 利用者がいるときの、ただ 1 つの枠（設計書 5.14）。上の帯と、ページ。ページの中だけがスクロールする */
 .app-shell {
   --bar-height: 3rem;
   /* 端末の上の切り欠き（viewport-fit=cover のとき）。上の帯は、この分だけ下げる */
@@ -56,7 +56,7 @@ main {
   padding-left: env(safe-area-inset-left, 0px);
 }
 
-/* 上の帯（1 行）。左にロゴ、真ん中にページの道具（ページが差し込む）、右の端にアバター */
+/* 上の帯（1 行）。左にロゴ、真ん中にページの道具（ページが差し込む）、右の端にメニュー（☰） */
 .app-bar {
   display: flex;
   flex: none;
@@ -198,13 +198,14 @@ main {
   overflow: hidden;
 }
 
-/* アバターのメニュー（帯の右の端） */
-.avatar-menu {
+/* 帯の右の端のメニュー（☰） */
+.main-menu {
   position: relative;
   flex: none;
 }
 
-.avatar-menu > button {
+.main-menu > button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -212,39 +213,26 @@ main {
   height: 44px;
   padding: 0;
   border-color: transparent;
+}
+
+.main-menu > button svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+/* 復元用のキーを、まだダウンロードしていない間の、☰ の右上の小さな丸（読み上げは、ボタンの説明の文） */
+.main-menu-dot {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.4rem;
+  width: 0.55rem;
+  height: 0.55rem;
+  background: var(--danger);
+  border: 2px solid var(--bg);
   border-radius: 50%;
 }
 
-.avatar-picture,
-.avatar-initial {
-  display: block;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 50%;
-}
-
-.avatar-picture {
-  object-fit: cover;
-}
-
-/* 設定のモーダルの写真（と、その代わりの頭の 1 文字） */
-.avatar-large {
-  flex: none;
-  width: 3rem;
-  height: 3rem;
-  font-size: 1.25rem;
-}
-
-.avatar-initial {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  color: var(--brand-ink);
-  background: var(--brand);
-}
-
-.avatar-menu-popup {
+.main-menu-popup {
   position: absolute;
   top: calc(100% + 0.25rem);
   right: 0;
@@ -262,21 +250,52 @@ main {
   box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 0.25);
 }
 
-/* アカウント名とバージョン（項目でない文） */
-.avatar-menu-head {
-  padding: 0.25rem 0.5rem 0.5rem;
+/* いちばん上の行：日・英（左）と、配色（右）のボタン */
+.main-menu-top {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
 }
 
-.avatar-menu-head p {
-  margin: 0;
+.main-menu-lang,
+.main-menu-theme {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 0.5rem;
+  border: none;
+  border-radius: 0.5rem;
 }
 
-.avatar-menu-name {
-  font-weight: 700;
-  overflow-wrap: anywhere;
+.main-menu-lang svg,
+.main-menu-theme svg {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
-.avatar-menu-item {
+/* 押せない（準備中）。薄い文字（--muted。地との比は 4.5 以上）で、button の共通の半透明にはしない */
+.main-menu-lang[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: default;
+  opacity: 1;
+}
+
+.main-menu-theme:hover {
+  background: color-mix(in srgb, var(--fg) 8%, var(--bg));
+}
+
+/* バージョン（項目でない文。メニューの説明） */
+.main-menu-version {
+  margin: 0.25rem 0;
+  padding: 0 0.5rem;
+}
+
+.main-menu-item {
   display: flex;
   gap: 0.6rem;
   align-items: center;
@@ -289,65 +308,52 @@ main {
   border-radius: 0.5rem;
 }
 
-.avatar-menu-item svg,
-.avatar-menu-icon {
+.main-menu-item svg,
+.main-menu-icon {
   flex: none;
   width: 1.25rem;
   height: 1.25rem;
 }
 
-.avatar-menu-item:hover:not([aria-disabled='true']) {
+.main-menu-item:hover:not([aria-disabled='true']) {
   background: color-mix(in srgb, var(--fg) 8%, var(--bg));
 }
 
 /* 押せない項目（準備中）。薄い文字（--muted。地との比は 4.5 以上）で、button の共通の半透明にはしない（読めるように） */
-.avatar-menu-item[aria-disabled='true'] {
+.main-menu-item[aria-disabled='true'] {
   color: var(--muted);
   cursor: default;
   opacity: 1;
 }
 
+/* 名前の下に、小さな文を添えた項目（設定の「復元用のキーを、まだダウンロードしていません」） */
+.main-menu-label {
+  display: flex;
+  flex-direction: column;
+  padding: 0.35rem 0;
+}
+
+.main-menu-note {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
 /* 押せない項目の右の端の「準備中」（小さな薄い文字） */
-.avatar-menu-soon {
+.main-menu-soon {
   flex: none;
   margin-left: auto;
   font-size: 0.75rem;
   color: var(--muted);
 }
 
-.avatar-menu-item[aria-checked='true'] {
-  font-weight: 600;
-}
-
-.avatar-menu-item[aria-checked='true'] svg {
-  color: var(--accent);
-}
-
-/* 配色の見出し（読み上げは、まとまりの名前「配色」で読む） */
-.avatar-menu-group-label {
-  display: flex;
-  gap: 0.6rem;
-  align-items: center;
-  margin: 0.25rem 0 0;
-  padding: 0 0.5rem;
-  font-size: 0.85rem;
-  color: var(--muted);
-}
-
-.avatar-menu-group-label svg {
-  flex: none;
-  width: 1.25rem;
-  height: 1.25rem;
-}
-
-.avatar-menu-popup [role='separator'] {
+.main-menu-popup [role='separator'] {
   height: 1px;
   margin: 0.25rem 0;
   background: var(--line);
 }
 
 /* 幅 768 px 未満（設計書 5.14）：帯を上と下に分ける。上の帯は、印（ロゴの印だけ）、場所の名前（残りの幅。長ければ「…」、▾ は見せる）、
-   絞り込み、アバター。図や部屋を選ぶメニューは、帯の下の 1 行（.app-bar-subrow。帯の高さを、その分だけ足す）。
+   絞り込み、メニュー（☰）。図や部屋を選ぶメニューは、帯の下の 1 行（.app-bar-subrow。帯の高さを、その分だけ足す）。
    「結線図」「配置図」とパネルのタブは、下の帯（.bottom-bar）。メニューは、帯のすぐ下に、画面の右の端から（はみ出さない） */
 @media (max-width: 767.98px) {
   .app-bar {
@@ -418,7 +424,7 @@ main {
     flex: none;
   }
 
-  .avatar-menu-popup {
+  .main-menu-popup {
     position: fixed;
     top: calc(var(--bar-top) + var(--bar-height) + 0.25rem);
     right: max(0.5rem, env(safe-area-inset-right, 0px));
@@ -467,7 +473,7 @@ p {
   border-radius: 0.375rem;
 }
 
-.sign-in .logo-full {
+.welcome .logo-full {
   width: min(100%, 20rem);
   height: auto;
   margin: 0 0 1rem;
@@ -493,33 +499,6 @@ footer {
 .error,
 [role='alert'] {
   color: var(--danger);
-}
-
-.google-button {
-  min-height: 44px;
-  margin: 1rem 0;
-}
-
-.google-button.busy {
-  opacity: 0.5;
-  pointer-events: none;
-}
-
-.profile {
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  margin-bottom: 1rem;
-}
-
-.name {
-  margin: 0;
-  font-weight: 600;
-}
-
-.profile .small {
-  margin: 0;
-  overflow-wrap: anywhere;
 }
 
 .actions {
@@ -573,19 +552,66 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
-.dev-form {
-  display: grid;
-  gap: 0.5rem;
-  margin-top: 2rem;
-  padding: 1rem;
-  border: 1px dashed var(--line);
-  border-radius: 0.5rem;
+.welcome-start,
+.welcome-restore {
+  margin: 1.5rem 0;
 }
 
-.dev-form label {
+.welcome-start > button.primary {
+  min-width: 10rem;
+}
+
+/* 復元の欄（案内の画面と、設定の画面） */
+.restore-form {
   display: grid;
   gap: 0.25rem;
+}
+
+.restore-form label {
+  margin-top: 0.5rem;
   font-size: 0.85rem;
+}
+
+.restore-form textarea {
+  font-family: ui-monospace, monospace;
+  word-break: break-all;
+}
+
+/* 設定の画面の区切り（配色、復元用のキー、利用者の番号、退会） */
+.settings-part + .settings-part {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.settings-part h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.settings-check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.settings-id {
+  font-family: ui-monospace, monospace;
+  font-size: 1rem;
+  user-select: all;
+}
+
+.settings-restore > p:first-child {
+  margin-top: 0;
+}
+
+/* 狭い画面では、ファイルを選ぶ欄も、押せる大きさ（44 px）にする */
+@media (max-width: 767.98px) {
+  .restore-form input[type='file'] {
+    min-height: 44px;
+  }
 }
 
 input {
@@ -3212,4 +3238,143 @@ input[type='checkbox'] {
   .def-row-text:has(.def-row-update) {
     row-gap: 22px;
   }
+}
+
+/* 「足す」の自分の定義の行の、公開中の印（アイコン。読み上げの名前は「公開中」） */
+.def-row-published {
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent);
+}
+
+.def-row-published svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* 定義の内容の「公開」の節 */
+.def-publish h3 {
+  margin-top: 0;
+}
+
+.def-publish p {
+  margin: 0.25rem 0;
+}
+
+.def-publish .actions {
+  margin: 0.5rem 0 0.25rem;
+}
+
+/* 管理のモーダル */
+.review-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+/* 選んでいる状態は、地の色に加えて、下の太い線と太字（色だけで伝えない） */
+.review-states button[aria-pressed='true'] {
+  font-weight: 700;
+  background: color-mix(in srgb, var(--brand) 18%, transparent);
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+
+.review-ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  margin: 0.5rem 0;
+}
+
+.review-progress {
+  margin: 0;
+  font-weight: 600;
+}
+
+.review-status {
+  min-height: 1.2em;
+  margin: 0.25rem 0;
+}
+
+.review-rows {
+  display: grid;
+  gap: 1rem;
+}
+
+.review-row {
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.review-row h3 {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.review-fields {
+  margin: 0.5rem 0;
+}
+
+.review-port-count {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.review-ports {
+  margin: 0;
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+/* 判断（Claude か管理者）。Claude が書いた理由は、引用の形（左の線と、地の色）。アプリの文と見分けるため */
+.review-verdict {
+  margin: 0.75rem 0 0;
+}
+
+.review-verdict-head {
+  margin: 0 0 0.25rem;
+  font-weight: 700;
+}
+
+.review-quote {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-left: 4px solid var(--line);
+  background: color-mix(in srgb, var(--muted) 10%, transparent);
+}
+
+.review-reason {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.review-reject {
+  margin-top: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--danger);
+  border-radius: 0.5rem;
+}
+
+.review-reject textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* 行の中身（利用者の長い文など）が、枠の外へはみ出して、ほかの行や操作に重ならないよう切る。
+   中のボタンの焦点の輪は、枠の内側の余白（0.75rem）に収まる */
+.review-row {
+  overflow: hidden;
+}
+
+/* 知らせの所（決めた後・まとめての確認の後に、焦点を置く） */
+.review-messages {
+  margin: 0.25rem 0;
+  border-radius: 0.375rem;
 }

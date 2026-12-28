@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace App;
 
-use App\Auth\AuthController;
+use App\Auth\AccountController;
 use App\Definitions\DefinitionController;
 use App\Definitions\Definitions;
 use App\Definitions\GenericCatalog;
@@ -33,11 +33,14 @@ use App\Places\DiagramItems;
 use App\Places\Diagrams;
 use App\Places\RoomController;
 use App\Places\Rooms;
+use App\Review\ClaudeReviewer;
+use App\Review\ReviewController;
+use App\Review\Reviews;
 
 final class Kernel
 {
     private readonly Router $router;
-    private readonly AuthController $auth;
+    private readonly AccountController $auth;
     /** @var \Closure(): \PDO 1 回のリクエストの中で、つなぐのは 1 回だけにする */
     private readonly \Closure $sharedPdo;
     private ?\PDO $pdo = null;
@@ -50,22 +53,21 @@ final class Kernel
         ?\Closure $httpGet = null,
         /** @var array{default:string,ini:string}|null アプリが変える前の、ホストのタイムゾーン */
         ?array $serverTimezone = null,
-        ?\Closure $httpFetch = null,
         ?\Closure $clock = null,
         /** @var ?\Closure(): list<array{key:string, input:array<string,mixed>}> 汎用の定義の一覧（テストで差し替える）。null ならファイルの一覧 */
         ?\Closure $genericEntries = null,
+        /** @var ?\Closure(string, array<string,string>, string, int): array{status:int, body:string, request_id?:?string} Claude を呼ぶ POST（テストで差し替える）。null なら curl */
+        ?\Closure $claudePost = null,
     ) {
         $this->router = new Router();
         $clock ??= static fn (): \DateTimeImmutable => new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
         $this->sharedPdo = fn (): \PDO => $this->pdo ??= ($pdoFactory)();
-        $auth = $this->auth = new AuthController($config, $this->sharedPdo, $privateDir, $clock, $httpFetch);
+        $auth = $this->auth = new AccountController($config, $this->sharedPdo, $clock);
         $this->router->add('GET', '/me', fn (Request $r, array $p): Response => $auth->me($r));
-        $this->router->add('DELETE', '/me', fn (Request $r, array $p): Response => $auth->deleteMe($r));
-        $this->router->add('POST', '/auth/google', fn (Request $r, array $p): Response => $auth->google($r));
-        $this->router->add('POST', '/auth/logout', fn (Request $r, array $p): Response => $auth->logout($r));
-        if ($auth->devLoginEnabled()) {
-            $this->router->add('POST', '/auth/dev-login', fn (Request $r, array $p): Response => $auth->devLogin($r));
-        }
+        $this->router->add('POST', '/account', fn (Request $r, array $p): Response => $auth->start($r));
+        $this->router->add('DELETE', '/account', fn (Request $r, array $p): Response => $auth->delete($r));
+        $this->router->add('POST', '/account/key', fn (Request $r, array $p): Response => $auth->issueKey($r));
+        $this->router->add('POST', '/account/restore', fn (Request $r, array $p): Response => $auth->restore($r));
 
         // コントローラは、ログインを確かめた後に、初めて要るときに作る（DB につなぐのも、そのとき）
         $placeRepo = self::lazy(fn (): Places => new Places(($this->sharedPdo)(), $clock));
@@ -98,10 +100,32 @@ final class Kernel
         $this->router->add('GET', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->show($r, $p['id'])));
         $this->router->add('PUT', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
         $this->router->add('DELETE', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
+        $this->router->add('POST', '/definitions/{id}/publish', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->publish($r, $p['id'])));
+        $this->router->add('DELETE', '/definitions/{id}/publish', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->unpublish($r, $p['id'])));
         $this->router->add('GET', '/catalog', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->catalog($r)));
         $this->router->add('POST', '/definitions/{id}/copy', $this->authed($imports, fn (ImportController $c, Request $r, array $p): Response => $c->copy($r, $p['id'])));
         $this->router->add('GET', '/definitions/{id}/diff', $this->authed($imports, fn (ImportController $c, Request $r, array $p): Response => $c->diff($r, $p['id'])));
         $this->router->add('POST', '/definitions/{id}/merge', $this->authed($imports, fn (ImportController $c, Request $r, array $p): Response => $c->merge($r, $p['id'])));
+
+        // 管理の API。管理者でなければ 404 なので、authed（401）を通さない。管理者の確かめは ReviewController の中
+        $review = new ReviewController(
+            $auth,
+            $config,
+            self::lazy(fn (): Reviews => new Reviews(($this->sharedPdo)(), $clock, $repo())),
+            $repo,
+            $claudePost ?? ClaudeReviewer::curlPost(),
+        );
+        $this->router->add('GET', '/review/definitions', fn (Request $r, array $p): Response => $review->list($r));
+        $this->router->add('POST', '/review/definitions/{id}/decide', fn (Request $r, array $p): Response => $review->decide($r, $p['id']));
+        $this->router->add('POST', '/review/definitions/{id}/ask', fn (Request $r, array $p): Response => $review->ask($r, $p['id']));
+        // ほかのメソッドも、管理者でなければ 404（Router の 405 で、経路があることを教えない）
+        foreach (['/review/definitions' => 'GET', '/review/definitions/{id}/decide' => 'POST', '/review/definitions/{id}/ask' => 'POST'] as $path => $allowed) {
+            foreach (['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as $method) {
+                if ($method !== $allowed) {
+                    $this->router->add($method, $path, fn (Request $r, array $p): Response => $review->methodNotAllowed($r));
+                }
+            }
+        }
 
         $places = self::lazy(fn (): PlaceController => new PlaceController($placeRepo(), $auth));
         $placementRepo = self::lazy(fn (): Placement => new Placement(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $roomRepo()));
@@ -189,8 +213,8 @@ final class Kernel
         };
     }
 
-    /** 後の API が requireUser / currentUser を使うための、1 つだけの AuthController */
-    public function auth(): AuthController
+    /** 後の API が requireUser / currentUser を使うための、1 つだけの AccountController */
+    public function auth(): AccountController
     {
         return $this->auth;
     }
@@ -206,9 +230,11 @@ final class Kernel
             if (!$multipart && $declared !== null && ctype_digit($declared) && (int) $declared > strlen($request->body)) {
                 throw new HttpError(413, 'PAYLOAD_TOO_LARGE', '送られたデータが大きすぎます');
             }
-            return $this->router->dispatch($request);
+            // 鍵の期限を延ばしたときは、同じ鍵の Cookie を付け直す
+            return $this->auth->withRenewedCookie($request, $this->router->dispatch($request));
         } catch (HttpError $e) {
-            return self::errorResponse($e);
+            // 鍵を確かめた後の誤り（404 など）でも、延ばした期限を Cookie に映す
+            return $this->auth->withRenewedCookie($request, self::errorResponse($e));
         } catch (\Throwable $e) {
             // 引数を含むスタックトレースは残さない（接続の引数に DB のパスワードが入りうる）
             $line = sprintf('%s: %s in %s:%d', $e::class, $e->getMessage(), $e->getFile(), $e->getLine());

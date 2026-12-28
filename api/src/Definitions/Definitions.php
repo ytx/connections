@@ -19,10 +19,17 @@ use App\Places\Items;
  *   結線を作る処理はポートの行を、実物を作る処理は定義の行を FOR SHARE で押さえるので、ここで順に並ぶ。
  * - 定義の削除は、場所の行をロックしない（結線を作る処理は「場所 → 定義」の順なので、逆の順にするとデッドロックになる）。
  *
+ * 公開の状態（区切り 11。publish_state）
+ * - private（公開していない。最初）、pending（確認待ち）、published（公開中）、rejected（公開しない。理由つき）、held（人が見る）。
+ * - 申し込めるのは private からだけ。rejected は、中身を直すと private に戻り、もう一度申し込める（同じ中身を何度も送らせない）。
+ * - ほかの人に見えるのは published だけ（探す、見る、写す、差分、更新の取り込み、「更新があります」）。汎用の定義は、いつも published。
+ * - 状態を変える所（requestPublish、withdrawPublish、中身を変える replace）は、定義の行の FOR UPDATE の後に読み、書く。
+ *
  * @phpstan-import-type Input from DefinitionInput
  * @phpstan-type RowPort array{id:int, port_key:string, label:string, shape:string, gender:string, standard:string, direction:string}
- * @phpstan-type Row array{id:int, owner_id:int, kind:string, maker:string, model:string, name:string, purchase_url:?string, manual_url:?string, memo:string, width_cm:?float, depth_cm:?float, height_cm:?float, cable_length_cm:?float, version:int, source_definition_id:?int, source_version:?int, import_count:int, hidden:bool, generic:bool, updated_at:string, ports:list<RowPort>}
- * @phpstan-type ListRow array{id:int, owner_id:int, kind:string, maker:string, model:string, name:string, version:int, source_definition_id:?int, source_version:?int, import_count:int, hidden:bool, generic:bool, updated_at:string, port_count:int}
+ * @phpstan-type Row array{id:int, owner_id:int, kind:string, maker:string, model:string, name:string, purchase_url:?string, manual_url:?string, memo:string, width_cm:?float, depth_cm:?float, height_cm:?float, cable_length_cm:?float, version:int, source_definition_id:?int, source_version:?int, import_count:int, hidden:bool, generic:bool, publish_state:string, publish_reason:?string, updated_at:string, ports:list<RowPort>}
+ * @phpstan-type ListRow array{id:int, owner_id:int, kind:string, maker:string, model:string, name:string, version:int, source_definition_id:?int, source_version:?int, import_count:int, hidden:bool, generic:bool, publish_state:string, publish_reason:?string, updated_at:string, port_count:int}
+ * @phpstan-type ReviewContent array{kind:string, maker:string, model:string, name:string, purchase_url:?string, manual_url:?string, memo:string, width_cm:?float, depth_cm:?float, height_cm:?float, cable_length_cm:?float, ports:list<array{label:string, shape:string, gender:string, standard:string, direction:string}>}
  */
 final class Definitions
 {
@@ -30,9 +37,14 @@ final class Definitions
     public const CATALOG_PAGE_SIZE = 30;
     public const MAX_COPIES = 50;
 
+    /** 公開中（ほかの人に見える） */
+    public const PUBLISHED = 'published';
+    /** 中身を変えると、確認待ちに戻る状態 */
+    private const BACK_TO_PENDING = ['pending', 'published', 'held'];
+
     /** 一覧に使う列（ポートの数を含む） */
     private const LIST_COLUMNS = 'd.id, d.owner_id, d.kind, d.maker, d.model, d.name, d.version, d.source_definition_id, d.source_version,
-        d.import_count, d.hidden_at, d.generic_key, d.updated_at,
+        d.import_count, d.hidden_at, d.generic_key, d.publish_state, d.publish_reason, d.updated_at,
         (SELECT COUNT(*) FROM definition_ports p WHERE p.definition_id = d.id) AS port_count';
 
     /**
@@ -97,14 +109,14 @@ final class Definitions
     }
 
     /**
-     * 汎用の定義の持ち主（users の google_sub = 'app:generic' の行。0019 が入れる）の id
+     * 汎用の定義の持ち主（users の system_key = 'generic' の行。0019 が入れ、0022 が印を付ける）の id
      *
      * @throws \RuntimeException 行が無い
      */
     public function genericOwnerId(): int
     {
-        $st = $this->pdo->prepare('SELECT id FROM users WHERE google_sub = ?');
-        $st->execute([GenericCatalog::OWNER_SUB]);
+        $st = $this->pdo->prepare('SELECT id FROM users WHERE system_key = ?');
+        $st->execute([GenericCatalog::OWNER_SYSTEM_KEY]);
         $id = $st->fetchColumn();
         if ($id === false) {
             throw new \RuntimeException('汎用の定義の持ち主の行がありません');
@@ -143,7 +155,7 @@ final class Definitions
      *
      * @return int 写しの id
      * @throws TooManyDefinitions 持ち主の定義が、すでに上限の数ある
-     * @throws SourceUnavailable 元の定義が、無い、または隠されている
+     * @throws SourceUnavailable 元の定義が、無い、隠されている、または公開中でない
      */
     public function createCopy(int $ownerId, int $sourceId): int
     {
@@ -235,7 +247,7 @@ final class Definitions
         // 元の定義を、写しを作り終えるまでロックする（ロックの順は、自分の users の行 → 元の定義）。
         // 読んだ後に直された・消された・隠された元から、写しを作らない
         $source = $this->load($sourceId, true);
-        if ($source === null || $source['hidden']) {
+        if ($source === null || $source['hidden'] || $source['publish_state'] !== self::PUBLISHED) {
             throw new SourceUnavailable('元の定義がありません');
         }
         $id = $this->insert($ownerId, DefinitionDiff::inputOf($source), $sourceId, $source['version']);
@@ -260,8 +272,9 @@ final class Definitions
     private function insert(int $ownerId, array $input, ?int $sourceId, ?int $sourceVersion, ?string $genericKey = null): int
     {
         $now = $this->now();
-        $cols = ['owner_id', ...DefinitionInput::FIELDS, 'source_definition_id', 'source_version', 'generic_key', 'created_at', 'updated_at'];
-        $values = [$ownerId, ...self::fieldValues($input), $sourceId, $sourceVersion, $genericKey, $now, $now];
+        // 公開の列は写さない（写しも、新しい定義も、公開していない）。汎用の定義だけは、いつも公開中
+        $cols = ['owner_id', ...DefinitionInput::FIELDS, 'source_definition_id', 'source_version', 'generic_key', 'publish_state', 'created_at', 'updated_at'];
+        $values = [$ownerId, ...self::fieldValues($input), $sourceId, $sourceVersion, $genericKey, $genericKey !== null ? self::PUBLISHED : 'private', $now, $now];
         $this->pdo->prepare(sprintf(
             'INSERT INTO definitions (%s) VALUES (%s)',
             implode(', ', $cols),
@@ -278,6 +291,8 @@ final class Definitions
      * 内容を入れ替える。ポートは port_key で突き合わせ、行の id を保つ。
      * 入力の port_key が、いまの定義に無ければ、その port_key で行を足す（取り込みで使う）。
      * ポートの並びだけが違うときは、並びだけを保存し、版番号と updated_at は変えない。
+     * 中身が変わったとき（版番号が上がるとき）は、確認待ち・公開中・人が見るを確認待ちに、公開しないを公開していないに戻す
+     * （汎用の定義は除く）。
      *
      * @param Input $input
      * @return Row
@@ -302,6 +317,7 @@ final class Definitions
             }
             if (self::content($current) !== self::content($input)) {
                 $this->writeContent($id, $current, $input);
+                $this->resetPublishOnChange($id);
             } elseif (array_column($current['ports'], 'port_key') !== array_column($input['ports'], 'port_key')) {
                 $this->writePositions($id, $input);
             }
@@ -337,6 +353,133 @@ final class Definitions
         });
     }
 
+    /**
+     * 「みんなに公開する」。公開していない → 確認待ち（理由と決めた日時を消し、申し込みの日時をいまにする）。
+     * 確認待ち・公開中・人が見るなら、何も変えない。持ち主の確かめは、呼ぶ側がトランザクションの前に済ませる。
+     * 最初の文で定義の行を FOR UPDATE で押さえ、状態と版番号は、その後に読む
+     *
+     * @throws RejectedUnchanged 公開しない、と決まった後、中身を直していない（何も書き換えない）
+     * @throws SameAsSource 取り込んでから中身を変えていない写し（何も書き換えない）
+     * @throws \OutOfBoundsException 定義が無い
+     */
+    public function requestPublish(int $id): void
+    {
+        $this->transaction(function () use ($id): void {
+            $st = $this->pdo->prepare('SELECT publish_state, version, source_version FROM definitions WHERE id = ? FOR UPDATE');
+            $st->execute([$id]);
+            $r = $st->fetch(\PDO::FETCH_ASSOC);
+            if ($r === false) {
+                throw new \OutOfBoundsException('定義がありません');
+            }
+            if ($r['publish_state'] === 'rejected') {
+                // 中身を直すと private に戻る（resetPublishOnChange）。rejected のままなら、中身は断られたときのまま
+                throw new RejectedUnchanged('公開しない、と決まった内容のままです');
+            }
+            if ($r['publish_state'] !== 'private') {
+                return;
+            }
+            // 写しは source_version を持つ（取り込み元が消えて source_definition_id が NULL になっても残る）。
+            // 写しは版番号 1 で作られ、中身を変える保存だけが版番号を上げるので、版番号 1 の写しは、取り込んだときの中身のまま
+            if ($r['source_version'] !== null && (int) $r['version'] === 1) {
+                throw new SameAsSource('取り込み元と同じ内容です');
+            }
+            $this->pdo->prepare(
+                "UPDATE definitions SET publish_state = 'pending', publish_reason = NULL, publish_decided_at = NULL, publish_decided_by = NULL,
+                 publish_requested_at = ? WHERE id = ?"
+            )->execute([$this->now(), $id]);
+        });
+    }
+
+    /**
+     * 「公開をやめる」。公開していない、に戻す（理由と日時を消す）。すでにある写しは、変わらない。
+     * 公開しない（rejected）は、変えない（やめる → 申し込む、で、断られた中身をもう一度送れないように）。
+     * 持ち主の確かめは、呼ぶ側がトランザクションの前に済ませる
+     *
+     * @throws \OutOfBoundsException 定義が無い
+     */
+    public function withdrawPublish(int $id): void
+    {
+        $this->transaction(function () use ($id): void {
+            $st = $this->pdo->prepare('SELECT id FROM definitions WHERE id = ? FOR UPDATE');
+            $st->execute([$id]);
+            if ($st->fetchColumn() === false) {
+                throw new \OutOfBoundsException('定義がありません');
+            }
+            $this->pdo->prepare(
+                "UPDATE definitions SET publish_state = 'private', publish_reason = NULL, publish_decided_at = NULL, publish_decided_by = NULL,
+                 publish_requested_at = NULL WHERE id = ? AND publish_state <> 'rejected'"
+            )->execute([$id]);
+        });
+    }
+
+    /**
+     * 中身が変わったときの、公開の状態。確認待ち・公開中・人が見る → 確認待ち（申し込みの日時を、いまに）、
+     * 公開しない → 公開していない（もう一度、申し込める）。どちらも、理由と決めた日時・決めた者を消す。
+     * replace のトランザクションの中で、定義の行の FOR UPDATE の後に呼ぶ。公開していない、と、汎用の定義（いつも公開中）は、そのまま
+     */
+    private function resetPublishOnChange(int $id): void
+    {
+        // MySQL の UPDATE は、SET を左から順に当て、後の式は書き換えた後の値を見る。publish_state を読む式を先に置く
+        $this->pdo->prepare(sprintf(
+            "UPDATE definitions SET
+               publish_requested_at = CASE WHEN publish_state = 'rejected' THEN NULL ELSE ? END,
+               publish_state = CASE WHEN publish_state = 'rejected' THEN 'private' ELSE 'pending' END,
+               publish_reason = NULL, publish_decided_at = NULL, publish_decided_by = NULL
+             WHERE id = ? AND generic_key IS NULL AND publish_state IN ('rejected', %s)",
+            implode(', ', array_fill(0, count(self::BACK_TO_PENDING), '?')),
+        ))->execute([$this->now(), $id, ...self::BACK_TO_PENDING]);
+    }
+
+    /**
+     * Claude に見せる中身（Task 7 の確認で使う）。種類、メーカー、型番、製品名、リンク、メモ、大きさ、ポート（並びの順）だけ。
+     * id、持ち主、日時、版番号、ポートのキー、公開の列は入れない。無ければ null
+     *
+     * @return ReviewContent|null
+     */
+    public function contentForReview(int $id): ?array
+    {
+        $row = $this->find($id);
+        return $row === null ? null : self::reviewContent($row);
+    }
+
+    /**
+     * 中身のハッシュ（SHA-256 の 16 進）。contentForReview の形に直してから、キーの順を固定した JSON にして計算する。
+     * 行（find の結果）を渡しても、contentForReview の結果を渡しても、同じ中身なら同じ値。ポートの並びは中身に含む
+     *
+     * @param array<string,mixed> $definition
+     */
+    public static function contentHash(array $definition): string
+    {
+        $c = self::reviewContent($definition);
+        // 大きさは DECIMAL(5,1)。設定（serialize_precision）によらない文字にする
+        foreach (DefinitionShape::SIZES as $f) {
+            $c[$f] = $c[$f] === null ? null : sprintf('%.1F', $c[$f]);
+        }
+        return hash('sha256', json_encode($c, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @param array<string,mixed> $d Row か ReviewContent
+     * @return ReviewContent
+     */
+    private static function reviewContent(array $d): array
+    {
+        $out = [];
+        foreach (DefinitionInput::FIELDS as $f) {
+            $v = $d[$f] ?? null;
+            $out[$f] = in_array($f, DefinitionShape::SIZES, true) && $v !== null ? (float) $v : $v;
+        }
+        $out['ports'] = array_map(static function (array $p): array {
+            $c = [];
+            foreach (DefinitionShape::PORT_ATTRS as $a) {
+                $c[$a] = $p[$a];
+            }
+            return $c;
+        }, array_values($d['ports'] ?? []));
+        /** @var ReviewContent */
+        return $out;
+    }
+
     /** その定義の実物の数（表示のため。ロックなしで読む） */
     public function itemCount(int $id): int
     {
@@ -359,7 +502,7 @@ final class Definitions
     }
 
     /**
-     * 隠されていない定義を探す。語は、すべて「メーカー 型番 名前」に含まれること。
+     * 隠されていない、公開中の定義を探す（自分の定義も、公開中のものだけ）。語は、すべて「メーカー 型番 名前」に含まれること。
      * 並びは、汎用の定義が先。その後は、取り込まれた回数の多い順、新しい順。
      *
      * @param list<string> $words
@@ -367,7 +510,7 @@ final class Definitions
      */
     public function search(array $words, ?string $kind, int $page): array
     {
-        $where = ['d.hidden_at IS NULL'];
+        $where = ['d.hidden_at IS NULL', "d.publish_state = 'published'"];
         $params = [];
         if ($kind !== null) {
             $where[] = 'd.kind = ?';
@@ -390,7 +533,8 @@ final class Definitions
     }
 
     /**
-     * 取り込み元の、いまの版番号と、汎用の定義か。無いもの、隠されたものは含めない
+     * 取り込み元の、いまの版番号と、汎用の定義か。無いもの、隠されたもの、公開中でないものは含めない
+     * （公開中でない取り込み元は、写しの持ち主からは、無いものと同じ。「更新があります」を出さない）
      *
      * @param list<int> $ids
      * @return array<int,array{version:int, generic:bool}> id → 版番号と、汎用の定義か
@@ -402,7 +546,7 @@ final class Definitions
         }
         $ids = array_values(array_unique($ids));
         $st = $this->pdo->prepare(sprintf(
-            'SELECT id, version, generic_key FROM definitions WHERE hidden_at IS NULL AND id IN (%s)',
+            "SELECT id, version, generic_key FROM definitions WHERE hidden_at IS NULL AND publish_state = 'published' AND id IN (%s)",
             implode(', ', array_fill(0, count($ids), '?')),
         ));
         $st->execute($ids);
@@ -438,7 +582,8 @@ final class Definitions
     }
 
     /**
-     * それを取り込み元とする、隠されていない定義。新しい順に MAX_COPIES 件まで
+     * それを取り込み元とする、隠されていない、公開中の定義。新しい順に MAX_COPIES 件まで
+     * （取り込み元の持ち主に見せる。ほかの人の、公開していない写しは、一覧に出さない（数は import_count に入る））
      *
      * @return list<array{id:int, version:int, port_count:int, updated_at:string}>
      */
@@ -446,10 +591,10 @@ final class Definitions
     {
         $st = $this->pdo->prepare(
             'SELECT d.id, d.version, d.updated_at, (SELECT COUNT(*) FROM definition_ports p WHERE p.definition_id = d.id) AS port_count
-             FROM definitions d WHERE d.source_definition_id = ? AND d.hidden_at IS NULL
+             FROM definitions d WHERE d.source_definition_id = ? AND d.hidden_at IS NULL AND d.publish_state = ?
              ORDER BY d.updated_at DESC, d.id DESC LIMIT ' . (int) self::MAX_COPIES
         );
-        $st->execute([$sourceId]);
+        $st->execute([$sourceId, self::PUBLISHED]);
         return array_map(static fn (array $r): array => [
             'id' => (int) $r['id'],
             'version' => (int) $r['version'],
@@ -502,6 +647,8 @@ final class Definitions
             'import_count' => (int) $r['import_count'],
             'hidden' => $r['hidden_at'] !== null,
             'generic' => $r['generic_key'] !== null,
+            'publish_state' => (string) $r['publish_state'],
+            'publish_reason' => $r['publish_reason'] === null ? null : (string) $r['publish_reason'],
             'updated_at' => self::isoTime((string) $r['updated_at']),
             'ports' => $ports,
         ];
@@ -637,6 +784,8 @@ final class Definitions
             'import_count' => (int) $r['import_count'],
             'hidden' => $r['hidden_at'] !== null,
             'generic' => $r['generic_key'] !== null,
+            'publish_state' => (string) $r['publish_state'],
+            'publish_reason' => $r['publish_reason'] === null ? null : (string) $r['publish_reason'],
             'updated_at' => self::isoTime((string) $r['updated_at']),
             'port_count' => (int) $r['port_count'],
         ];

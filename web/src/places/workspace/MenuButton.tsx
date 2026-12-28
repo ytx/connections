@@ -17,6 +17,8 @@ type Props = {
   buttonActive?: boolean
   // ボタンの説明（title。アイコンだけのボタンのとき）
   buttonTitle?: string
+  // ボタンの読み上げの説明（aria-describedby。説明の要素の id）
+  buttonDescribedBy?: string
   // 真なら、開いた欄は ARIA の menu（中身が role="menu" と menuitem・menuitemradio を描く）。
   // ボタンに aria-haspopup="menu"。開くと最初の項目へ焦点。矢印のキーは項目（押せない項目も含む）を移り、Home・End で端へ
   menu?: boolean
@@ -24,12 +26,12 @@ type Props = {
   children: (close: () => void) => ReactNode
 }
 
-// 帯のメニュー（アバターのメニュー、図・部屋のメニュー、絞り込み）の開閉。押して開く。外を押す、外へフォーカスが移る、Esc で閉じる
+// 帯のメニュー（☰、図・部屋のメニュー、絞り込み）の開閉。押して開く。外を押す、外へフォーカスが移る、Esc で閉じる
 // （Esc と、項目を選んで閉じたときは、ボタンへフォーカスを戻す。外を押したときは戻さない）。開いている間は、↑↓ か Tab で、欄の中のリンクとボタンを移る（端では反対の端へ）。
 // 既定は ARIA の menu ではなく、開閉のボタンと、その直後の欄（中身はリンクやボタンのまま）。だから aria-haspopup は付けない。
-// menu のとき（アバターのメニュー）だけ、ARIA の menu として振る舞う。
+// menu のとき（帯のメニュー（☰））だけ、ARIA の menu として振る舞う。
 // aria-controls は、欄があるとき（開いているとき）だけ付ける
-export default function MenuButton({ className, popupClassName, buttonLabel, button, buttonActive, buttonTitle, menu = false, children }: Props) {
+export default function MenuButton({ className, popupClassName, buttonLabel, button, buttonActive, buttonTitle, buttonDescribedBy, menu = false, children }: Props) {
   const id = useId()
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -91,6 +93,7 @@ export default function MenuButton({ className, popupClassName, buttonLabel, but
         type="button"
         aria-label={buttonLabel}
         title={buttonTitle}
+        aria-describedby={buttonDescribedBy}
         aria-haspopup={menu ? 'menu' : undefined}
         data-active={buttonActive ? 'true' : undefined}
         aria-expanded={open}

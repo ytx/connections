@@ -42,7 +42,7 @@ describe('AppShell（1 つの枠）', () => {
   beforeEach(() => localStorage.clear())
   afterEach(() => localStorage.clear())
 
-  test('結線図：帯に、ロゴ、場所の名前、切り替え、図のメニュー、絞り込み、アバターが、この順で並ぶ（DOM の順＝Tab の順。仮の入口「定義」「探す」は無い）', async () => {
+  test('結線図：帯に、ロゴ、場所の名前、切り替え、図のメニュー、絞り込み、メニューが、この順で並ぶ（DOM の順＝Tab の順。仮の入口「定義」「探す」は無い）', async () => {
     renderApp('/places/1/diagrams/2')
     await within(banner()).findByRole('button', { name: '結線図を選ぶ：机' })
     expect(tabOrder()).toEqual([
@@ -52,7 +52,7 @@ describe('AppShell（1 つの枠）', () => {
       '配置図',
       '結線図を選ぶ：机',
       '種類で絞る：すべて',
-      'アカウントのメニュー',
+      'メニュー',
     ])
     const bar = within(banner()).getByRole('navigation', { name: '場所' })
     expect(within(bar).getByRole('link', { name: '結線図' })).toHaveAttribute('aria-current', 'page')
@@ -71,7 +71,7 @@ describe('AppShell（1 つの枠）', () => {
       '配置図',
       '部屋を選ぶ：書斎',
       '種類で絞る：すべて',
-      'アカウントのメニュー',
+      'メニュー',
     ])
   })
 
@@ -99,8 +99,8 @@ describe('AppShell（1 つの枠）', () => {
     renderApp('/places/9', { 'GET /api/places/9/graph': () => failure(404, 'NOT_FOUND') })
     expect(await screen.findByRole('heading', { name: '場所が見つかりません' })).toBeInTheDocument()
     expect(readLast()).toEqual({ place: 1, view: 'diagram', id: 1 })
-    // 枠（ロゴとアバター）は残る
-    expect(within(banner()).getByRole('button', { name: 'アカウントのメニュー' })).toBeInTheDocument()
+    // 枠（ロゴとメニュー）は残る
+    expect(within(banner()).getByRole('button', { name: 'メニュー' })).toBeInTheDocument()
   })
 
   test('最後の図の id が消えていたら（Landing から来たとき）、その場所の入口へ移る', async () => {
@@ -250,11 +250,11 @@ describe('AppShell（1 つの枠）', () => {
     const r = renderApp('/nowhere')
     expect(await screen.findByRole('heading', { name: 'ページが見つかりません' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '図へ戻る' })).toHaveAttribute('href', '/')
-    expect(within(banner()).getByRole('button', { name: 'アカウントのメニュー' })).toBeInTheDocument()
+    expect(within(banner()).getByRole('button', { name: 'メニュー' })).toBeInTheDocument()
     expect(r.path()).toBe('/nowhere')
   })
 
-  test('画面の下に release: の表示は無い（アバターのメニューに移った）', async () => {
+  test('画面の下に release: の表示は無い（メニュー（☰）に移った）', async () => {
     renderApp('/places/1/diagrams/1')
     await screen.findByText('にせものの図 2')
     expect(screen.queryByText(/^release:/)).not.toBeInTheDocument()

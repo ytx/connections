@@ -17,8 +17,8 @@ final class DiagramEndpointTest extends PlaceCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->a = $this->login('a@example.com');
-        $this->b = $this->login('b@example.com');
+        $this->a = $this->loginAs('a');
+        $this->b = $this->loginAs('b');
     }
 
     /** @return list<array<string,mixed>> */
@@ -308,7 +308,7 @@ final class DiagramEndpointTest extends PlaceCase
         $this->onDiagram($this->wholeOf($other['id']), $otherItem['id']);
 
         $bFirst = $this->firstPlaceOf($this->b['id']);
-        $this->assertSame(200, $this->call('DELETE', '/me', null, $this->a['cookies'])->status);
+        $this->assertSame(200, $this->call('DELETE', '/account', null, $this->a['cookies'])->status);
         // 連鎖で、図と、図に載せた行も消える（ログインのときにできた「自宅」の図も）。ほかの人のものは残る
         $this->assertSame([$bFirst, $other['id']], array_map('intval', array_column($this->diagramRows(), 'place_id')));
         $this->assertSame([$otherItem['id']], array_map('intval', array_column($this->diagramItemRows(), 'item_id')));

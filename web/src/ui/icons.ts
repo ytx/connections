@@ -21,17 +21,24 @@ export {
   Download as IconImport,
   RotateCw as IconRotate,
   Settings as IconSettings,
-  LogOut as IconLogout,
+  // 帯の右の端のメニュー（☰）
+  Menu as IconMenu,
+  // メニューの「管理」
+  ShieldCheck as IconReview,
   BookOpen as IconManual,
   ScrollText as IconNotes,
   Languages as IconLanguage,
-  SunMoon as IconTheme,
+  // 配色のボタン（いまの配色を出す）
+  Sun as IconLight,
+  Moon as IconDark,
   Check as IconCheck,
   ArrowUp as IconUp,
   ArrowDown as IconDown,
   Armchair as IconFurniture,
   // 結線を外す
   Unlink as IconUnlink,
+  // 公開中の定義の印（「足す」の自分の定義の行）
+  Globe as IconPublished,
 } from 'lucide-react'
 
 export type { LucideIcon as IconType } from 'lucide-react'

@@ -18,8 +18,8 @@ final class DefinitionEndpointTest extends ApiCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->a = $this->login('a@example.com');
-        $this->b = $this->login('b@example.com');
+        $this->a = $this->loginAs('a');
+        $this->b = $this->loginAs('b');
     }
 
     private function definitions(): Definitions
@@ -76,8 +76,9 @@ final class DefinitionEndpointTest extends ApiCase
         $this->assertSame([
             'id', 'kind', 'maker', 'model', 'name', 'version', 'updated_at', 'import_count', 'mine', 'generic', 'hidden', 'source', 'my_copy_ids',
             'purchase_url', 'manual_url', 'memo', 'width_cm', 'depth_cm', 'height_cm', 'cable_length_cm', 'ports', 'copies',
-            'item_count',
+            'item_count', 'publish',
         ], array_keys($d));
+        $this->assertSame(['state' => 'private', 'reason' => null], $d['publish']);
         $this->assertSame(0, $d['item_count']);
         $this->assertIsInt($d['id']);
         $this->assertSame(1, $d['version']);
@@ -126,6 +127,7 @@ final class DefinitionEndpointTest extends ApiCase
         $this->assertSame(200, $list->status);
         $this->assertSame('', $list->body['definitions'][0]['name']);
 
+        $this->publishForTest($d['id']);   // ほかの人が探す・写す・取り込むのは、公開中の定義
         $found = $this->call('GET', '/catalog', null, $this->b['cookies'], ['q' => 'ABC-1']);
         $this->assertSame(200, $found->status);
         $this->assertSame([$d['id']], array_column($found->body['definitions'], 'id'));
@@ -220,6 +222,7 @@ final class DefinitionEndpointTest extends ApiCase
         $this->assertSame([0, 2], array_column($list, 'port_count'));
         $this->assertSame([
             'id', 'kind', 'maker', 'model', 'name', 'port_count', 'version', 'updated_at', 'import_count', 'mine', 'generic', 'hidden', 'source', 'my_copy_ids',
+            'publish',
         ], array_keys($list[1]));
         $this->assertSame($first['id'], $list[1]['id']);
         $this->assertTrue($list[1]['mine']);
@@ -346,6 +349,9 @@ final class DefinitionEndpointTest extends ApiCase
     {
         $d = $this->create($this->a['cookies']);
         $url = '/definitions/' . $d['id'];
+        // ほかの人が見られるのは、公開中の定義（公開していない定義は 404。PublishEndpointTest）
+        $this->publishForTest($d['id']);
+        $d = $this->call('GET', $url, null, $this->a['cookies'])->body['definition'];
         $res = $this->call('GET', $url, null, $this->b['cookies']);
         $this->assertSame(200, $res->status);
         $this->assertFalse($res->body['definition']['mine']);
@@ -358,16 +364,19 @@ final class DefinitionEndpointTest extends ApiCase
     public function testResponseForOthersHidesOwner(): void
     {
         $d = $this->create($this->a['cookies']);
+        $this->publishForTest($d['id']);
         $json = (string) json_encode($this->call('GET', '/definitions/' . $d['id'], null, $this->b['cookies'])->body, JSON_UNESCAPED_UNICODE);
         $this->assertStringNotContainsString('owner', $json);
-        $this->assertStringNotContainsString('a@example.com', $json);
-        $this->assertStringNotContainsString('ユーザーa', $json);
+        // 持ち主の番号（public_id）も、内部の id の欄も出ない
+        $this->assertStringNotContainsString($this->a['public_id'], $json);
+        $this->assertStringNotContainsString('public_id', $json);
         $this->assertStringNotContainsString('"user', $json);
     }
 
     public function testHiddenDefinitionIsVisibleOnlyToOwner(): void
     {
         $d = $this->create($this->a['cookies']);
+        $this->publishForTest($d['id']);   // 公開中でも、隠されたものは、持ち主にだけ見える
         $this->pdo->prepare('UPDATE definitions SET hidden_at = ? WHERE id = ?')->execute(['2026-01-01 00:00:00', $d['id']]);
         $res = $this->call('GET', '/definitions/' . $d['id'], null, $this->a['cookies']);
         $this->assertSame(200, $res->status);
@@ -431,7 +440,7 @@ final class DefinitionEndpointTest extends ApiCase
     {
         $this->create($this->a['cookies']);
         $this->create($this->b['cookies']);
-        $this->assertSame(200, $this->call('DELETE', '/me', null, $this->a['cookies'])->status);
+        $this->assertSame(200, $this->call('DELETE', '/account', null, $this->a['cookies'])->status);
         $this->assertSame(1, $this->rows('definitions'));
         $this->assertSame(2, $this->rows('definition_ports'));
         $st = $this->pdo->prepare('SELECT COUNT(*) FROM definitions WHERE owner_id = ?');
@@ -442,6 +451,7 @@ final class DefinitionEndpointTest extends ApiCase
     public function testSourceCopiesAndImportCount(): void
     {
         $orig = $this->create($this->a['cookies']);
+        $this->publishForTest($orig['id']);   // 写せるのは、公開中の定義
         $defs = $this->definitions();
         $copyId = $defs->createCopy($this->b['id'], $orig['id']);
         $hiddenCopyId = $defs->createCopy($this->b['id'], $orig['id']);
@@ -451,7 +461,9 @@ final class DefinitionEndpointTest extends ApiCase
         $this->assertSame($orig['id'], $row['source_definition_id']);
         $this->assertSame(1, $row['source_version']);
 
-        // 持ち主には、写しの一覧（隠されたものは除く）。取り込まれた回数は 2
+        // 持ち主には、写しの一覧（公開中のもの。隠されたものは除く）。取り込まれた回数は 2
+        $this->publishForTest($copyId);
+        $this->publishForTest($hiddenCopyId);
         $mine = $this->call('GET', '/definitions/' . $orig['id'], null, $this->a['cookies'])->body['definition'];
         $this->assertSame(2, $mine['import_count']);
         $this->assertSame([['id' => $copyId, 'version' => 1, 'port_count' => 2, 'updated_at' => '2026-01-01T00:00:00Z']], $mine['copies']);
@@ -464,6 +476,7 @@ final class DefinitionEndpointTest extends ApiCase
 
         // 元が直されると、has_update
         $this->call('PUT', '/definitions/' . $orig['id'], ['name' => '直した'] + $this->bodyOf($orig), $this->a['cookies']);
+        $this->publishForTest($orig['id']);   // 中身を変えると確認待ちに戻るので、もう一度公開中にする
         $copy = $this->call('GET', "/definitions/$copyId", null, $this->b['cookies'])->body['definition'];
         $this->assertSame(['id' => $orig['id'], 'version' => 1, 'latest_version' => 2, 'has_update' => true, 'generic' => false], $copy['source']);
         $list = $this->call('GET', '/definitions', null, $this->b['cookies'])->body['definitions'];
@@ -476,6 +489,7 @@ final class DefinitionEndpointTest extends ApiCase
         $this->assertSame([], $seen['copies']);
 
         // 写しを、元の持ち主から見ると、系統を見せない
+        $this->publishForTest($copyId);   // ほかの人の定義を見られるのは、公開中のとき
         $other = $this->call('GET', "/definitions/$copyId", null, $this->a['cookies'])->body['definition'];
         $this->assertNull($other['source']);
         $this->assertSame([], $other['my_copy_ids']);

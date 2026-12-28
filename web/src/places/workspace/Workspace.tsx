@@ -16,7 +16,7 @@ const WIDTH_INITIAL = 360
 const WIDTH_STORED_MAX = 2400
 const validWidth = (n: number) => n >= WIDTH_MIN && n <= WIDTH_STORED_MAX
 
-// アプリの題名（web/index.html の <title> と同じ。ログインの画面、「見つかりません」など、図の外のページの題名）
+// アプリの題名（web/index.html の <title> と同じ。案内の画面、「見つかりません」など、図の外のページの題名）
 const APP_TITLE = 'Connections'
 
 // 図のページの題名（タブと履歴に出る）。「場所の名前 – 結線図 | Connections」。離れたら、アプリの題名に戻す。

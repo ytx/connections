@@ -32,7 +32,7 @@ type Props = {
 
 // 帯の、いま見ているものの中身を選ぶメニュー（結線図の図、配置図の部屋）と、種類で絞るメニュー。
 // 閉じているときは、いまの名前を出すボタン。開くと、項目がリンクの並びで出る（いまの項目に aria-current（値は currentKind）と ✓ の印）。
-// リンクなので、選べば移る。移ったら閉じる。開閉はアバターのメニューと同じ（MenuButton）
+// リンクなので、選べば移る。移ったら閉じる。開閉は帯のメニュー（☰）と同じ（MenuButton）
 // ボタンの名前は「label：いまの値」（aria-label が見える文を上書きするので、読み上げで、開かなくても、いまの値が分かるように）。
 // いまの値が label と同じ（無い部屋を開いている、など）ときは label だけ
 // footer のボタンは、リンクの項目と同じく、矢印キーと Tab で移れる（MenuButton が、欄の中のリンクとボタンを並べる）
@@ -63,7 +63,7 @@ export default function PickMenu({ label, current, currentText, items, currentKi
               {items.map((item) => (
                 <li key={item.key}>
                   <Link to={item.to} replace={replace} aria-current={item.current ? currentKind : undefined} onClick={close}>
-                    {/* いまの項目の印（色と太字だけでなく、形でも。アバターのメニューの配色と同じ ✓）。ほかの項目は、同じ幅の空き */}
+                    {/* いまの項目の印（色と太字だけでなく、形でも）。ほかの項目は、同じ幅の空き */}
                     {item.current ? <IconCheck aria-hidden="true" focusable="false" /> : <span className="pick-menu-icon" aria-hidden="true" />}
                     <span>{item.text}</span>
                   </Link>

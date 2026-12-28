@@ -5,9 +5,8 @@ import type { Detail, DiffResponse, Port, Summary } from '../definitions/types'
 // 定義の画面のテストで使う、応答の例と、fetch のにせもの
 
 export const signedIn: Me = {
-  user: { id: 1, email: 'user@example.com', name: '利用者', picture_url: null },
-  google_client_id: '',
-  dev_login: false,
+  user: { public_id: 'user00000001', has_key: false, is_admin: false },
+  accounts_open: true,
 }
 
 export function summaryOf(over: Partial<Summary> = {}): Summary {

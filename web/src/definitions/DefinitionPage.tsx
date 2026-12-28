@@ -1,5 +1,5 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { messageFor } from '../api/session'
 import ModalLink from '../app/ModalLink'
@@ -9,13 +9,23 @@ import { useModal } from '../app/useModal'
 import IconButton from '../ui/IconButton'
 import { IconDelete, IconEdit, IconImport } from '../ui/icons'
 import Modal from '../ui/Modal'
-import { afterDelete, afterSave, copyDefinition, definitionKeys, deleteDefinition, getDefinition } from './api'
+import {
+  afterDelete,
+  afterPublish,
+  afterSave,
+  copyDefinition,
+  definitionKeys,
+  deleteDefinition,
+  getDefinition,
+  publishDefinition,
+  unpublishDefinition,
+} from './api'
 import { tellBehind } from './behindNotice'
 import { directionWord } from './directionWords'
 import { definitionName, formatCm, formatDate, genderLabel, kindLabel, titleOf } from './format'
 import { portNames } from './portNames'
 import { shapeLabel } from './portShapes'
-import type { Copy, Detail, Port, Source } from './types'
+import type { Copy, Detail, Port, Publish, PublishState, Source } from './types'
 
 // ポートの表（表示名、形、オスとメス、向き、規格）。名前の無いポートは、形と向きから作った名前で出す
 export function PortList({ ports }: { ports: Port[] }) {
@@ -199,6 +209,92 @@ function CopyList({ id, copies }: { id: number; copies: Copy[] }) {
   )
 }
 
+// 「みんなに公開する」の下に添える文（設計書 5.16）
+const PUBLISH_NOTE = 'メモとリンクも、ほかの人に見えます。確認のために、内容を Anthropic の Claude に送ります'
+const SAME_AS_SOURCE_TEXT = '取り込み元と同じ内容です。変えてから、公開できます'
+const STATE_TEXT: Record<Exclude<PublishState, 'rejected'>, string> = {
+  private: '公開していません',
+  pending: '確認を待っています',
+  published: '公開中です',
+  held: '管理者が確認します',
+}
+
+// 自分の定義の「公開」の節（設計書 5.16「定義の公開」）。状態の文と、状態ごとのボタン。
+// - 公開していない：「みんなに公開する」。取り込んだまま変えていない写し（取り込み元が見えて、版番号が 1）は、ボタンの代わりに文。
+//   取り込み元が見えない（公開をやめた、消えた）写しは前もって見分けられないので、押した後の 409 SAME_AS_SOURCE で、文に替える
+// - 確認待ち・公開中・人が見る：「公開をやめる」。人が見る、の理由（Claude の途中の答え）は、持ち主には出さない
+// - 公開しない：理由と「内容を直すと、もう一度、公開を申し込めます」。ボタンは出さない（直すと、公開していない、に戻る）
+function PublishBox({ d, publish, refetch }: { d: Detail; publish: Publish; refetch: () => void }) {
+  const client = useQueryClient()
+  const noteId = useId()
+  const headingId = useId()
+  const [sameAsSource, setSameAsSource] = useState(false)
+  const [done, setDone] = useState('')
+  const action = useMutation({
+    mutationKey: definitionKeys.writing,
+    mutationFn: (to: 'publish' | 'unpublish') => (to === 'publish' ? publishDefinition(d.id) : unpublishDefinition(d.id)),
+    onMutate: () => setDone(''),
+    onSuccess: (saved, to) => {
+      setDone(to === 'publish' ? '公開を申し込みました' : '公開をやめました')
+      void afterPublish(client, saved)
+    },
+    onError: (e) => {
+      const code = codeOf(e)
+      if (code === 'SAME_AS_SOURCE') setSameAsSource(true)
+      // ほかの画面で状態が変わっているかもしれないので、読み直す
+      else if (code !== 'UNAUTHENTICATED') refetch()
+    },
+  })
+  const { busy, run } = useBusy()
+  const send = (to: 'publish' | 'unpublish') => void run(() => action.mutateAsync(to).catch(() => undefined))
+  const code = action.error ? codeOf(action.error) : null
+  const { state, reason } = publish
+  const same = sameAsSource || (d.source !== null && d.version === 1)
+  return (
+    <section className="def-section def-publish" aria-labelledby={headingId}>
+      <h3 id={headingId}>公開</h3>
+      {state === 'rejected' ? (
+        <>
+          <p>{reason ? `公開されませんでした：${reason}` : '公開されませんでした'}</p>
+          <p className="small">内容を直すと、もう一度、公開を申し込めます</p>
+        </>
+      ) : (
+        <p>{STATE_TEXT[state]}</p>
+      )}
+      {state === 'private' &&
+        (same ? (
+          <p className="small">{SAME_AS_SOURCE_TEXT}</p>
+        ) : (
+          <>
+            <div className="actions">
+              <button type="button" className="primary" aria-describedby={noteId} aria-disabled={busy ? true : undefined} onClick={() => send('publish')}>
+                みんなに公開する
+              </button>
+            </div>
+            <p id={noteId} className="small">
+              {PUBLISH_NOTE}
+            </p>
+          </>
+        ))}
+      {(state === 'pending' || state === 'published' || state === 'held') && (
+        <div className="actions">
+          <button type="button" aria-disabled={busy ? true : undefined} onClick={() => send('unpublish')}>
+            公開をやめる
+          </button>
+        </div>
+      )}
+      {code !== null && code !== 'SAME_AS_SOURCE' && code !== 'UNAUTHENTICATED' && (
+        <p role="alert" className="error">
+          {messageFor(code)}
+        </p>
+      )}
+      <p role="status" className="small">
+        {done}
+      </p>
+    </section>
+  )
+}
+
 // 定義の内容のモーダル（?m=def:{id}）。取り込み元や写しへのリンクで、同じ部品のまま別の定義に移るので、
 // 削除の確認などが前の定義のまま残らないよう、id ごとに作り直す
 export default function DefinitionModal({ id }: { id: number }) {
@@ -331,6 +427,7 @@ function DefinitionView({ id }: { id: number }) {
             </div>
           </div>
         )}
+        {d.mine && !d.generic && d.publish && <PublishBox d={d} publish={d.publish} refetch={() => void detail.refetch()} />}
         {!d.mine && <ImportActions d={d} />}
         {d.mine && d.source && <SourceBox id={d.id} source={d.source} />}
         <Fields d={d} />

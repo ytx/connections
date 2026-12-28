@@ -73,6 +73,15 @@ export async function mergeDefinition(id: number, body: MergeBody): Promise<Deta
   return parse(DetailBody, await apiFetch<unknown>(`/definitions/${id}/merge`, { method: 'POST', body })).definition
 }
 
+// 公開を申し込む（POST）・やめる（DELETE）。どちらも、その定義の新しい内容が返る
+export async function publishDefinition(id: number): Promise<Detail> {
+  return parse(DetailBody, await apiFetch<unknown>(`/definitions/${id}/publish`, { method: 'POST' })).definition
+}
+
+export async function unpublishDefinition(id: number): Promise<Detail> {
+  return parse(DetailBody, await apiFetch<unknown>(`/definitions/${id}/publish`, { method: 'DELETE' })).definition
+}
+
 const isDetailOf = (key: readonly unknown[], id: number) => key[1] === 'detail' && key[2] === id
 
 // 場所の内容（graph）には、定義の名前やポートが入っている。定義を直したら、どの場所の graph も古い扱いにする
@@ -85,6 +94,13 @@ export function afterSave(client: QueryClient, saved: Detail): Promise<void> {
   client.setQueryData(definitionKeys.detail(saved.id), saved)
   const definitions = client.invalidateQueries({ queryKey: definitionKeys.all, predicate: (q) => !isDetailOf(q.queryKey, saved.id) })
   return Promise.all([definitions, invalidateGraphs(client)]).then(() => undefined)
+}
+
+// 公開を申し込んだ・やめた後。その定義は応答で書き換え、ほかの定義の問い合わせ（一覧の印、探す）を取り直す
+// （中身は変わらないので、場所の内容は取り直さない）
+export function afterPublish(client: QueryClient, saved: Detail): Promise<void> {
+  client.setQueryData(definitionKeys.detail(saved.id), saved)
+  return client.invalidateQueries({ queryKey: definitionKeys.all, predicate: (q) => !isDetailOf(q.queryKey, saved.id) })
 }
 
 // 削除の後。その定義の結果は捨て、ほかと、場所の内容は取り直す。消した定義のページから移った後に呼ぶ

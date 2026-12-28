@@ -1,0 +1,1 @@
+UPDATE users SET public_id = 'genericowner', system_key = 'generic', last_seen_at = last_login_at WHERE google_sub = 'app:generic'

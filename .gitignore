@@ -16,3 +16,6 @@ dist.tmp.*/
 .rehearse-run*.log
 e2e/test-results/
 e2e/playwright-report/
+# e2e が作る管理者の印（e2e/tests/fixtures.ts の admin）。フォルダだけを Git に置く
+e2e/.admins/*
+!e2e/.admins/.gitkeep

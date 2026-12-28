@@ -18,7 +18,7 @@ final class PlacementLockOrderTest extends PlaceCase
     /** @return array{0:int, 1:int, 2:int, 3:int, 4:int} 持ち主の id、場所の id、部屋の id、家具の id、置いた実物の id */
     private function fixture(): array
     {
-        $a = $this->login('a@example.com');
+        $a = $this->loginAs('a');
         $place = $this->place($a['cookies']);
         $room = $this->room($a['cookies'], $place['id']);
         $desk = $this->furniture($a['cookies'], $room['id']);
@@ -159,7 +159,7 @@ final class PlacementLockOrderTest extends PlaceCase
     public function testCreateInRoomLocksPlaceFirst(): void
     {
         // 配置図から実物を作る（Placement::create）も、トランザクションの最初の文で、場所の行を押さえる
-        $a = $this->login('a@example.com');
+        $a = $this->loginAs('a');
         $place = $this->place($a['cookies']);
         $room = $this->room($a['cookies'], $place['id']);
         $def = $this->create($a['cookies']);
@@ -194,7 +194,7 @@ final class PlacementLockOrderTest extends PlaceCase
     public function testCreateInRoomRemovedBeforeLockLeavesNoItem(): void
     {
         // 確かめた後に部屋が消された：置くのに失敗し、置かれていない実物も残らない
-        $a = $this->login('a@example.com');
+        $a = $this->loginAs('a');
         $place = $this->place($a['cookies']);
         $room = $this->room($a['cookies'], $place['id']);
         $def = $this->create($a['cookies']);
@@ -216,7 +216,7 @@ final class PlacementLockOrderTest extends PlaceCase
     public function testCreateWithDefinitionTurnedCableBeforeLockIsRejected(): void
     {
         // 確かめた後に、定義がケーブルに変えられた（実物の無い定義は、種類を変えられる）：ロックの後に読み直して断る
-        $a = $this->login('a@example.com');
+        $a = $this->loginAs('a');
         $place = $this->place($a['cookies']);
         $room = $this->room($a['cookies'], $place['id']);
         $def = $this->create($a['cookies']);

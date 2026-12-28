@@ -1,0 +1,1 @@
+ALTER TABLE definitions ADD KEY ix_definitions_publish (publish_state, publish_requested_at)

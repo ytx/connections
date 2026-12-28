@@ -1,87 +1,91 @@
-import { basename } from 'node:path'
-import { test as base, expect, type Page, type TestInfo } from '@playwright/test'
+import { rmSync, writeFileSync } from 'node:fs'
+import { test as base, expect, type Browser, type Page, type TestInfo } from '@playwright/test'
 
 // API に送る要求に付けるヘッダ（CSRF の印）
 export const HEADERS = { 'X-Connections-Request': '1' }
 
-export type Account = { email: string; name: string }
-
-export type Other = { page: Page; account: Account; signIn: () => Promise<number> }
+export type Other = { page: Page; signIn: () => Promise<string> }
 
 type Fixtures = {
-  account: Account
-  signIn: (page: Page) => Promise<number>
+  signIn: (page: Page) => Promise<string>
   other: Other
+  admin: Other
 }
 
-async function login(page: Page, account: Account): Promise<number> {
-  const res = await page.request.post('/api/auth/dev-login', { headers: HEADERS, data: account })
-  expect(res.ok()).toBeTruthy()
-  return (await res.json()).user.id as number
+// 管理者の印を置くフォルダ（e2e/.admins。ファイルの名前が public_id）。compose の dist のコンテナに /e2e-admins として見え、
+// 手元の設定（api/config.dev.php）が、ここにある利用者を管理者にする。本番のビルドには入らない
+const ADMINS = new URL('../.admins/', import.meta.url)
+
+// 「はじめる」と同じ API で、新しい利用者を作る（鍵は、その page の文脈の Cookie に入る）。public_id を返す
+async function start(page: Page): Promise<string> {
+  const res = await page.request.post('/api/account', { headers: HEADERS })
+  expect(res.status()).toBe(201)
+  return (await res.json()).user.public_id as string
 }
 
-// 退会で消す。消せなかったときは、テストを落とさず、記録と警告（状態コードだけ）を残す
-async function cleanup(page: Page, account: Account, annotate: (description: string) => void) {
-  let res = await page.request.delete('/api/me', { headers: HEADERS })
-  if (res.status() === 401) {
-    // 退会済みで入れなくなっているだけなら、入り直して消す
-    const again = await page.request.post('/api/auth/dev-login', { headers: HEADERS, data: account })
-    if (again.ok()) res = await page.request.delete('/api/me', { headers: HEADERS })
-    else res = again
-  }
-  if (res.status() !== 200) {
+// 退会で消す。消せなかったときは、テストを落とさず、記録と警告（状態コードだけ）を残す。
+// 鍵が無い（テストの中で退会した、Cookie を消した）ときの 401 は、消す相手がいないだけなので、そのまま
+async function cleanup(page: Page, annotate: (description: string) => void) {
+  const res = await page.request.delete('/api/account', { headers: HEADERS })
+  if (res.status() !== 200 && res.status() !== 401) {
     const msg = `後片付けで利用者を消せなかった（状態コード ${res.status()}）`
     annotate(msg)
     console.warn(msg)
   }
 }
 
-// テストを見分ける印（ファイルの名前と行）。ファイルが違えば、同じ行でも別のアドレスになる
-// （2 つの worker が別のファイルの同じ行のテストを同時に動かしても、利用者が重ならないように）
-const idOf = (testInfo: TestInfo) => `${basename(testInfo.file, '.spec.ts')}-l${testInfo.line}`
-
-// テストごとに別のメールアドレスを使い、終わったら（失敗しても）退会で消す
+// テストごとに新しい利用者を作り、終わったら（失敗しても）退会で消す
 export const test = base.extend<Fixtures>({
-  account: async ({}, use, testInfo) => {
-    const account = { email: `e2e-${idOf(testInfo)}-${testInfo.project.name}@example.com`, name: '通し 太郎' }
-    await use(account)
-  },
-  signIn: async ({ account, page }, use, testInfo) => {
+  signIn: async ({ page }, use, testInfo) => {
     let signedIn = false
     await use(async (p: Page) => {
-      const id = await login(p, account)
+      const id = await start(p)
       signedIn = true
       return id
     })
-    if (signedIn) await cleanup(page, account, (description) => testInfo.annotations.push({ type: 'cleanup', description }))
+    if (signedIn) await cleanup(page, (description) => testInfo.annotations.push({ type: 'cleanup', description }))
   },
-  // 2 人目の利用者。別のブラウザの文脈（Cookie が別）で、1 人目と同じ幅で動く。
-  // 名前は、ほかの文に偶然現れない特徴のある文字列にする（持ち主が出ないことの確認に使う）
+  // 2 人目の利用者。別のブラウザの文脈（Cookie が別）で、1 人目と同じ幅で動く
   other: async ({ browser }, use, testInfo) => {
-    const { baseURL, viewport, isMobile, hasTouch, userAgent } = testInfo.project.use
-    const context = await browser.newContext({ baseURL, viewport, isMobile, hasTouch, userAgent })
-    const page = await context.newPage()
-    const account = {
-      email: `e2e-${idOf(testInfo)}-${testInfo.project.name}-b@example.com`,
-      name: '寿限無寿限無五劫の擦り切れ',
-    }
-    let signedIn = false
+    await secondUser(browser, testInfo, use, false)
+  },
+  // 管理者。別のブラウザの文脈で、1 人目と同じ幅で動く。signIn で作った利用者を、管理者の印のフォルダに入れる
+  // （終わったら、印と利用者を消す）
+  admin: async ({ browser }, use, testInfo) => {
+    await secondUser(browser, testInfo, use, true)
+  },
+})
+
+// 別のブラウザの文脈の利用者（other と admin）
+async function secondUser(browser: Browser, testInfo: TestInfo, use: (o: Other) => Promise<void>, asAdmin: boolean) {
+  const { baseURL, viewport, isMobile, hasTouch, userAgent } = testInfo.project.use
+  const context = await browser.newContext({ baseURL, viewport, isMobile, hasTouch, userAgent })
+  const page = await context.newPage()
+  let id: string | null = null
+  try {
     await use({
       page,
-      account,
       signIn: async () => {
-        const id = await login(page, account)
-        signedIn = true
+        id = await start(page)
+        if (asAdmin) {
+          writeFileSync(new URL(id, ADMINS), '')
+          const me = await (await page.request.get('/api/me')).json()
+          expect(me.user.is_admin, '管理者の印が、サーバに見えている').toBe(true)
+        }
         return id
       },
     })
+  } finally {
     try {
-      if (signedIn) await cleanup(page, account, (description) => testInfo.annotations.push({ type: 'cleanup', description }))
+      if (id !== null) {
+        if (asAdmin) rmSync(new URL(id, ADMINS), { force: true })
+        await cleanup(page, (description) => testInfo.annotations.push({ type: 'cleanup', description }))
+      }
     } finally {
       await context.close()
     }
-  },
-})
+  }
+}
 
 export { expect }
 
@@ -137,6 +141,27 @@ export async function updateDefinition(page: Page, id: number, version: number, 
   const res = await page.request.put(`/api/definitions/${id}`, { headers: HEADERS, data: { ...bodyOf(over), version } })
   expect(res.status()).toBe(200)
   return (await res.json()).definition as { id: number; version: number; ports: { port_key: string; label: string }[] }
+}
+
+// 持ち主（owner）が公開を申し込み、管理者（admin）が公開する（API で。ほかの人の定義を、探す・取り込むの相手にする準備）
+export async function publishByAdmin(owner: Page, admin: Page, id: number) {
+  const asked = await owner.request.post(`/api/definitions/${id}/publish`, { headers: HEADERS })
+  expect(asked.status()).toBe(200)
+  // 管理者は、一覧で見た中身のハッシュを添えて決める（確認待ちの一覧を、その定義が見つかるまで読む）
+  let contentHash: string | undefined
+  for (let page = 1; contentHash === undefined; page++) {
+    const listed = await admin.request.get(`/api/review/definitions?state=pending&page=${page}`, { headers: HEADERS })
+    expect(listed.status()).toBe(200)
+    const body = (await listed.json()) as { definitions: { id: number; content_hash: string }[] }
+    expect(body.definitions.length).toBeGreaterThan(0)
+    contentHash = body.definitions.find((d) => d.id === id)?.content_hash
+  }
+  const decided = await admin.request.post(`/api/review/definitions/${id}/decide`, {
+    headers: HEADERS,
+    data: { decision: 'publish', content_hash: contentHash },
+  })
+  expect(decided.status()).toBe(200)
+  expect((await decided.json()).definition.publish.state).toBe('published')
 }
 
 // API で定義を消す

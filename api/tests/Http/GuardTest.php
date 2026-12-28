@@ -81,38 +81,38 @@ final class GuardTest extends TestCase
 
     public function testPostWithoutHeaderIs403(): void
     {
-        $this->assertRejected($this->req('POST', '/auth/logout'), 403, 'CSRF');
+        $this->assertRejected($this->req('POST', '/account'), 403, 'CSRF');
     }
 
     public function testPostWithHeaderPasses(): void
     {
-        $this->assertPasses($this->req('POST', '/auth/logout', self::W));
+        $this->assertPasses($this->req('POST', '/account', self::W));
     }
 
     public function testPostWithWrongHeaderValueIs403(): void
     {
-        $this->assertRejected($this->req('POST', '/auth/logout', ['x-connections-request' => '0']), 403);
+        $this->assertRejected($this->req('POST', '/account', ['x-connections-request' => '0']), 403);
     }
 
     public function testPostWithOtherOriginIs403(): void
     {
-        $this->assertRejected($this->req('POST', '/auth/logout', self::W + ['origin' => 'https://evil.example']), 403, 'CSRF');
+        $this->assertRejected($this->req('POST', '/account', self::W + ['origin' => 'https://evil.example']), 403, 'CSRF');
     }
 
     public function testPostWithSameOriginPasses(): void
     {
-        $this->assertPasses($this->req('POST', '/auth/logout', self::W + ['origin' => 'https://connections.example.com']));
+        $this->assertPasses($this->req('POST', '/account', self::W + ['origin' => 'https://connections.example.com']));
     }
 
     public function testPostWithNullOriginIs403(): void
     {
-        $this->assertRejected($this->req('POST', '/auth/logout', self::W + ['origin' => 'null']), 403);
+        $this->assertRejected($this->req('POST', '/account', self::W + ['origin' => 'null']), 403);
     }
 
     public function testUnparseableOriginsAre403(): void
     {
         foreach (['', 'not a url', 'https://', 'https://connections.example.com@evil.example', 'https://evil.example/connections.example.com', 'https://connections.example.com.evil.example'] as $o) {
-            $this->assertRejected($this->req('POST', '/auth/logout', self::W + ['origin' => $o]), 403);
+            $this->assertRejected($this->req('POST', '/account', self::W + ['origin' => $o]), 403);
         }
     }
 
@@ -123,7 +123,7 @@ final class GuardTest extends TestCase
 
     public function testDeleteNeedsHeader(): void
     {
-        $this->assertRejected($this->req('DELETE', '/me'), 403);
+        $this->assertRejected($this->req('DELETE', '/account'), 403);
     }
 
     public function testPutAndPatchNeedHeader(): void

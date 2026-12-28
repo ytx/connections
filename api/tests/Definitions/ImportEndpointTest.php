@@ -20,8 +20,8 @@ final class ImportEndpointTest extends ApiCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->a = $this->login('a@example.com');
-        $this->b = $this->login('b@example.com');
+        $this->a = $this->loginAs('a');
+        $this->b = $this->loginAs('b');
     }
 
     /** @param array<string,mixed> $detail @return array<string,mixed> PUT の本文（読んだ内容そのまま） */
@@ -39,6 +39,26 @@ final class ImportEndpointTest extends ApiCase
         $res = $this->call('PUT', "/definitions/$id", array_replace($this->bodyOf($now), $over), $cookies);
         $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
         return $res->body['definition'];
+    }
+
+    /** A が登録して、公開中にした定義（ほかの人が見る・写す・取り込むには、公開中であること） @return array<string,mixed> */
+    private function original(): array
+    {
+        $d = $this->create($this->a['cookies']);
+        $this->publishForTest($d['id']);
+        return $this->get($this->a['cookies'], $d['id']);
+    }
+
+    /**
+     * 公開中の定義を直して、もう一度公開中にする（中身を変える保存で、確認待ちに戻るため）
+     *
+     * @param array<string,string> $cookies @param array<string,mixed> $over @return array<string,mixed> 直した後の Detail
+     */
+    private function editPublished(array $cookies, int $id, array $over): array
+    {
+        $d = $this->edit($cookies, $id, $over);
+        $this->publishForTest($id);
+        return $d;
     }
 
     /** @param array<string,string> $cookies @return array<string,mixed> */
@@ -95,8 +115,8 @@ final class ImportEndpointTest extends ApiCase
 
     public function testCopy(): void
     {
-        $orig = $this->create($this->a['cookies']);
-        $orig = $this->edit($this->a['cookies'], $orig['id'], ['name' => '直した']);   // 版番号 2
+        $orig = $this->original();
+        $orig = $this->editPublished($this->a['cookies'], $orig['id'], ['name' => '直した']);   // 版番号 2
         $this->clock->advance(60);
         $c = $this->copied($this->b['cookies'], $orig['id']);
         $this->assertNotSame($orig['id'], $c['id']);
@@ -120,7 +140,7 @@ final class ImportEndpointTest extends ApiCase
 
     public function testCopyOwnIs409(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $this->assertError($this->copy($this->a['cookies'], $orig['id']), 409, 'OWN_DEFINITION');
         $this->assertSame(1, $this->rows('definitions'));
         $this->assertSame(0, $this->importCount($orig['id']));
@@ -128,7 +148,7 @@ final class ImportEndpointTest extends ApiCase
 
     public function testCopyHiddenIs404(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $this->hide($orig['id']);
         $this->assertError($this->copy($this->b['cookies'], $orig['id']), 404, 'NOT_FOUND');
         $this->assertSame(1, $this->rows('definitions'));
@@ -143,7 +163,7 @@ final class ImportEndpointTest extends ApiCase
 
     public function testNeedsLogin(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $id = $orig['id'];
         $this->assertError($this->call('POST', "/definitions/$id/copy"), 401, 'UNAUTHENTICATED');
         $this->assertError($this->call('GET', "/definitions/$id/diff", null, [], ['other' => '1']), 401, 'UNAUTHENTICATED');
@@ -165,7 +185,7 @@ final class ImportEndpointTest extends ApiCase
 
     public function testCreateCopyWithHiddenSourceThrowsAndAddsNothing(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $this->hide($orig['id']);
         $defs = $this->definitionsRepo();
         try {
@@ -180,10 +200,10 @@ final class ImportEndpointTest extends ApiCase
 
     public function testCopyReadsSourceInsideTransaction(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $defs = $this->definitionsRepo();
         // 元を直した後に写す。写しの内容と覚える版番号は、どちらも直した後のもの
-        $edited = $this->edit($this->a['cookies'], $orig['id'], [
+        $edited = $this->editPublished($this->a['cookies'], $orig['id'], [
             'name' => '直した',
             'ports' => [['label' => '足した', 'shape' => 'hdmi', 'gender' => 'female', 'standard' => ''], ...$orig['ports']],
         ]);
@@ -206,12 +226,16 @@ final class ImportEndpointTest extends ApiCase
 
     public function testCopyTwiceMakesTwoCopies(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $c1 = $this->copied($this->b['cookies'], $orig['id']);
         $c2 = $this->copied($this->b['cookies'], $orig['id']);
         $this->assertNotSame($c1['id'], $c2['id']);
         $this->assertSame(3, $this->rows('definitions'));
         $this->assertSame(2, $this->importCount($orig['id']));
+        // 取り込み元の持ち主に見えるのは、公開中の写しだけ
+        $this->assertSame([], $this->get($this->a['cookies'], $orig['id'])['copies']);
+        $this->publishForTest($c1['id']);
+        $this->publishForTest($c2['id']);
         $seenByA = $this->get($this->a['cookies'], $orig['id']);
         $this->assertCount(2, $seenByA['copies']);
         $this->assertEqualsCanonicalizing([$c1['id'], $c2['id']], array_column($seenByA['copies'], 'id'));
@@ -221,7 +245,7 @@ final class ImportEndpointTest extends ApiCase
 
     public function testCopyLimit(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $this->pdo->prepare(
             'INSERT INTO definitions (owner_id, kind, maker, model, name, memo, created_at, updated_at)
              WITH RECURSIVE seq (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < ?)
@@ -235,9 +259,9 @@ final class ImportEndpointTest extends ApiCase
 
     public function testHasUpdateAfterSourceChanges(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $c = $this->copied($this->b['cookies'], $orig['id']);
-        $this->edit($this->a['cookies'], $orig['id'], ['name' => '直した']);
+        $this->editPublished($this->a['cookies'], $orig['id'], ['name' => '直した']);
         $expected = ['id' => $orig['id'], 'version' => 1, 'latest_version' => 2, 'has_update' => true, 'generic' => false];
         $this->assertSame($expected, $this->get($this->b['cookies'], $c['id'])['source']);
         $list = $this->call('GET', '/definitions', null, $this->b['cookies'])->body['definitions'];
@@ -246,9 +270,9 @@ final class ImportEndpointTest extends ApiCase
 
     public function testDiffShowsSourceChanges(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $c = $this->copied($this->b['cookies'], $orig['id']);
-        $orig = $this->edit($this->a['cookies'], $orig['id'], [
+        $orig = $this->editPublished($this->a['cookies'], $orig['id'], [
             'name' => '直した',
             'ports' => [...$orig['ports'], ['label' => '出力 2', 'shape' => 'usb-a', 'gender' => 'female', 'standard' => '']],
         ]);
@@ -277,9 +301,9 @@ final class ImportEndpointTest extends ApiCase
 
     public function testMergeSelected(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $c = $this->copied($this->b['cookies'], $orig['id']);
-        $orig = $this->edit($this->a['cookies'], $orig['id'], [
+        $orig = $this->editPublished($this->a['cookies'], $orig['id'], [
             'name' => '直した',
             'ports' => [...$orig['ports'], ['label' => '出力 2', 'shape' => 'usb-a', 'gender' => 'female', 'standard' => '']],
         ]);
@@ -301,11 +325,11 @@ final class ImportEndpointTest extends ApiCase
 
     public function testDirectionOnlyChangeIsDiffedAndMerged(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $c = $this->copied($this->b['cookies'], $orig['id']);
         $ports = $orig['ports'];
         $ports[1]['direction'] = 'out';
-        $orig = $this->edit($this->a['cookies'], $orig['id'], ['ports' => $ports]);
+        $orig = $this->editPublished($this->a['cookies'], $orig['id'], ['ports' => $ports]);
         $this->assertSame(2, $orig['version']);
 
         $diff = $this->diff($this->b['cookies'], $c['id'], (string) $orig['id'])->body['diff'];
@@ -323,9 +347,9 @@ final class ImportEndpointTest extends ApiCase
 
     public function testMergeNothingStillAdvancesSourceVersion(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $c = $this->copied($this->b['cookies'], $orig['id']);
-        $this->edit($this->a['cookies'], $orig['id'], ['name' => '直した']);
+        $this->editPublished($this->a['cookies'], $orig['id'], ['name' => '直した']);
         $this->clock->advance(60);
 
         $res = $this->merge($this->b['cookies'], $c['id'], 1, $orig['id'], 2);
@@ -340,11 +364,12 @@ final class ImportEndpointTest extends ApiCase
 
     public function testMergeFromNonSourceKeepsSource(): void
     {
-        $c3 = $this->login('c@example.com');
-        $orig = $this->create($this->a['cookies']);
+        $c3 = $this->loginAs('c');
+        $orig = $this->original();
         $c = $this->copied($this->b['cookies'], $orig['id']);
         $theirs = $this->create($c3['cookies'], ['name' => 'C の定義']);
-        $this->edit($this->a['cookies'], $orig['id'], ['memo' => 'A が直した']);   // A の定義は版番号 2
+        $this->publishForTest($theirs['id']);
+        $this->editPublished($this->a['cookies'], $orig['id'], ['memo' => 'A が直した']);   // A の定義は版番号 2
 
         $diff = $this->diff($this->b['cookies'], $c['id'], (string) $theirs['id']);
         $this->assertSame(200, $diff->status);
@@ -360,11 +385,11 @@ final class ImportEndpointTest extends ApiCase
 
     public function testMergeWithStaleOtherVersionIs409(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $c = $this->copied($this->b['cookies'], $orig['id']);
-        $orig = $this->edit($this->a['cookies'], $orig['id'], ['name' => '直した']);
+        $orig = $this->editPublished($this->a['cookies'], $orig['id'], ['name' => '直した']);
         $this->assertSame(200, $this->diff($this->b['cookies'], $c['id'], (string) $orig['id'])->status);
-        $this->edit($this->a['cookies'], $orig['id'], ['name' => 'もう一度直した']);   // 版番号 3
+        $this->editPublished($this->a['cookies'], $orig['id'], ['name' => 'もう一度直した']);   // 版番号 3
         $before = $this->get($this->b['cookies'], $c['id']);
 
         $this->assertError($this->merge($this->b['cookies'], $c['id'], 1, $orig['id'], 2, ['fields' => ['name']]), 409, 'OTHER_CHANGED');
@@ -376,9 +401,9 @@ final class ImportEndpointTest extends ApiCase
 
     public function testMergeWithStaleOwnVersionIs409(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $c = $this->copied($this->b['cookies'], $orig['id']);
-        $orig = $this->edit($this->a['cookies'], $orig['id'], ['name' => '直した']);
+        $orig = $this->editPublished($this->a['cookies'], $orig['id'], ['name' => '直した']);
         $c = $this->edit($this->b['cookies'], $c['id'], ['memo' => 'B のメモ']);   // 版番号 2
 
         $this->assertError($this->merge($this->b['cookies'], $c['id'], 1, $orig['id'], 2, ['fields' => ['name']]), 409, 'VERSION_CONFLICT');
@@ -387,7 +412,7 @@ final class ImportEndpointTest extends ApiCase
 
     public function testMergeIntoOthersIs403(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $mine = $this->create($this->b['cookies'], ['name' => 'B の']);
         $this->assertError($this->merge($this->b['cookies'], $orig['id'], 1, $mine['id'], 1, ['fields' => ['name']]), 403, 'FORBIDDEN');
         $this->assertSame($orig, $this->get($this->a['cookies'], $orig['id']));
@@ -395,16 +420,16 @@ final class ImportEndpointTest extends ApiCase
 
     public function testDiffOfOthersIs403(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $mine = $this->create($this->b['cookies'], ['name' => 'B の']);
         $this->assertError($this->diff($this->b['cookies'], $orig['id'], (string) $mine['id']), 403, 'FORBIDDEN');
     }
 
     public function testMergeFromHiddenIs404(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $c = $this->copied($this->b['cookies'], $orig['id']);
-        $orig = $this->edit($this->a['cookies'], $orig['id'], ['name' => '直した']);
+        $orig = $this->editPublished($this->a['cookies'], $orig['id'], ['name' => '直した']);
         $this->hide($orig['id']);
         $this->assertError($this->diff($this->b['cookies'], $c['id'], (string) $orig['id']), 404, 'NOT_FOUND');
         $this->assertError($this->merge($this->b['cookies'], $c['id'], 1, $orig['id'], 2, ['fields' => ['name']]), 404, 'NOT_FOUND');
@@ -437,7 +462,7 @@ final class ImportEndpointTest extends ApiCase
 
     public function testMergeInvalidBodyIs422(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $c = $this->copied($this->b['cookies'], $orig['id']);
         $res = $this->call('POST', '/definitions/' . $c['id'] . '/merge', [
             'version' => '1', 'other_id' => null, 'other_version' => 0, 'fields' => [], 'add_ports' => [], 'update_ports' => [], 'remove_ports' => [],
@@ -453,9 +478,9 @@ final class ImportEndpointTest extends ApiCase
 
     public function testReverseDirection(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $c = $this->copied($this->b['cookies'], $orig['id']);
-        $c = $this->edit($this->b['cookies'], $c['id'], ['name' => 'B が直した']);
+        $c = $this->editPublished($this->b['cookies'], $c['id'], ['name' => 'B が直した']);
 
         $diff = $this->diff($this->a['cookies'], $orig['id'], (string) $c['id']);
         $this->assertSame(200, $diff->status);
@@ -469,7 +494,7 @@ final class ImportEndpointTest extends ApiCase
 
     public function testSourceDeletedClearsSource(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $c = $this->copied($this->b['cookies'], $orig['id']);
         $this->assertSame(200, $this->call('DELETE', '/definitions/' . $orig['id'], null, $this->a['cookies'])->status);
         $after = $this->get($this->b['cookies'], $c['id']);
@@ -479,9 +504,9 @@ final class ImportEndpointTest extends ApiCase
 
     public function testOwnerDeletesAccountKeepsCopies(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $c = $this->copied($this->b['cookies'], $orig['id']);
-        $this->assertSame(200, $this->call('DELETE', '/me', null, $this->a['cookies'])->status);
+        $this->assertSame(200, $this->call('DELETE', '/account', null, $this->a['cookies'])->status);
         $after = $this->get($this->b['cookies'], $c['id']);
         $this->assertNull($after['source']);
         $this->assertSame($c['name'], $after['name']);
@@ -490,11 +515,11 @@ final class ImportEndpointTest extends ApiCase
 
     public function testResponsesHideOwner(): void
     {
-        $orig = $this->create($this->a['cookies']);
+        $orig = $this->original();
         $copy = $this->copy($this->b['cookies'], $orig['id']);
         $this->assertSame(201, $copy->status);
         $c = $copy->body['definition'];
-        $orig = $this->edit($this->a['cookies'], $orig['id'], ['name' => '直した']);
+        $orig = $this->editPublished($this->a['cookies'], $orig['id'], ['name' => '直した']);
         $diff = $this->diff($this->b['cookies'], $c['id'], (string) $orig['id']);
         $this->assertSame(200, $diff->status);
         $merge = $this->merge($this->b['cookies'], $c['id'], 1, $orig['id'], 2, ['fields' => ['name']]);
@@ -502,8 +527,8 @@ final class ImportEndpointTest extends ApiCase
         foreach ([$copy, $diff, $merge] as $res) {
             $json = json_encode($res->body, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
             $this->assertStringNotContainsString('owner', $json);
-            $this->assertStringNotContainsString('a@example.com', $json);
-            $this->assertStringNotContainsString('ユーザーa', $json);
+            $this->assertStringNotContainsString($this->a['public_id'], $json);
+            $this->assertStringNotContainsString('public_id', $json);
             $this->assertStringNotContainsString('"user', $json);
         }
     }

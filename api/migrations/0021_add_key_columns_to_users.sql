@@ -1,0 +1,1 @@
+ALTER TABLE users ADD COLUMN public_id CHAR(12) CHARACTER SET ascii COLLATE ascii_bin NULL, ADD COLUMN system_key VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin NULL, ADD COLUMN recovery_hash BINARY(32) NULL, ADD COLUMN recovery_created_at DATETIME NULL, ADD COLUMN last_seen_at DATETIME NULL

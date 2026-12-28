@@ -49,7 +49,7 @@ final class PlanTablesTest extends TestCase
     private function fixture(string $sub = 'a'): array
     {
         $user = $this->insert('users', [
-            'google_sub' => $sub, 'email' => $sub . '@example.com', 'name' => $sub, 'created_at' => self::T, 'last_login_at' => self::T,
+            'public_id' => str_pad($sub, 12, '0'), 'created_at' => self::T, 'last_seen_at' => self::T,
         ]);
         $place = $this->insert('places', ['owner_id' => $user, 'name' => '自宅', 'created_at' => self::T, 'updated_at' => self::T]);
         $def = $this->insert('definitions', [

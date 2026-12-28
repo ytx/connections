@@ -5,7 +5,10 @@ namespace App\Auth;
 
 final class Sessions
 {
-    public const TTL_SECONDS = 2592000; // 30 日
+    /** 鍵の期限。400 日（ブラウザが Cookie に認める上限） */
+    public const TTL_SECONDS = 34560000;
+    /** 残りがこれを切ったら、期限を延ばして出し直す（370 日） */
+    public const RENEW_BELOW_SECONDS = 31968000;
 
     /** @param \Closure(): \DateTimeImmutable $clock */
     public function __construct(
@@ -14,7 +17,7 @@ final class Sessions
     ) {
     }
 
-    /** 合言葉を返す。テーブルには SHA-256 のハッシュだけを入れる。あわせて期限切れの行を消す */
+    /** 鍵を返す。テーブルには SHA-256 のハッシュだけを入れる。あわせて期限切れの行を消す */
     public function create(int $userId): string
     {
         $now = ($this->clock)();
@@ -34,9 +37,10 @@ final class Sessions
     }
 
     /**
-     * 期限内で、停止されていない利用者を返す。それ以外は null
+     * 期限内で、停止されていない利用者を返す。それ以外は null。
+     * 汎用の定義の持ち主（system_key のある行）は、鍵を持てないので、行があっても返さない
      *
-     * @return array{id:int, email:string, name:string, picture_url:?string, suspended:bool}|null
+     * @return array{id:int, public_id:string, has_key:bool, suspended:bool}|null
      */
     public function findUser(string $token): ?array
     {
@@ -44,9 +48,9 @@ final class Sessions
             return null;
         }
         $st = $this->pdo->prepare(
-            'SELECT u.id, u.email, u.name, u.picture_url FROM sessions s '
+            'SELECT u.id, u.public_id, u.recovery_hash IS NOT NULL AS has_key FROM sessions s '
             . 'JOIN users u ON u.id = s.user_id '
-            . 'WHERE s.token_hash = ? AND s.expires_at > ? AND u.suspended_at IS NULL',
+            . 'WHERE s.token_hash = ? AND s.expires_at > ? AND u.suspended_at IS NULL AND u.system_key IS NULL',
         );
         $st->bindValue(1, self::hash($token), \PDO::PARAM_LOB);
         $st->bindValue(2, ($this->clock)()->format('Y-m-d H:i:s'));
@@ -57,11 +61,29 @@ final class Sessions
         }
         return [
             'id' => (int) $row['id'],
-            'email' => (string) $row['email'],
-            'name' => (string) $row['name'],
-            'picture_url' => $row['picture_url'] === null ? null : (string) $row['picture_url'],
+            'public_id' => (string) $row['public_id'],
+            'has_key' => (int) $row['has_key'] === 1,
             'suspended' => false,
         ];
+    }
+
+    /**
+     * 期限内の鍵の残りが 370 日を切っていたら、いまから 400 日に延ばす。延ばしたら true（Cookie を出し直す）。
+     * 期限の切れた鍵は、延ばさない
+     */
+    public function renewIfShort(string $token): bool
+    {
+        if (!self::wellFormed($token)) {
+            return false;
+        }
+        $now = ($this->clock)();
+        $st = $this->pdo->prepare('UPDATE sessions SET expires_at = ? WHERE token_hash = ? AND expires_at > ? AND expires_at < ?');
+        $st->bindValue(1, $now->modify('+' . self::TTL_SECONDS . ' seconds')->format('Y-m-d H:i:s'));
+        $st->bindValue(2, self::hash($token), \PDO::PARAM_LOB);
+        $st->bindValue(3, $now->format('Y-m-d H:i:s'));
+        $st->bindValue(4, $now->modify('+' . self::RENEW_BELOW_SECONDS . ' seconds')->format('Y-m-d H:i:s'));
+        $st->execute();
+        return $st->rowCount() > 0;
     }
 
     /** 無くても誤りにしない */

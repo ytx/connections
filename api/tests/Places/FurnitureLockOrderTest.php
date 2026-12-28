@@ -17,7 +17,7 @@ final class FurnitureLockOrderTest extends PlaceCase
     /** @return array{0:int, 1:int, 2:int, 3:int} 持ち主の id、場所の id、部屋の id、家具の id */
     private function fixture(): array
     {
-        $a = $this->login('a@example.com');
+        $a = $this->loginAs('a');
         $place = $this->place($a['cookies']);
         $room = $this->room($a['cookies'], $place['id']);
         $desk = $this->furniture($a['cookies'], $room['id']);

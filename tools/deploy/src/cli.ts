@@ -1,10 +1,10 @@
 import { chmod, stat, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { renderConfigPhp } from './configPhp.js';
+import { renderConfigPhp, settingsFromEnv } from './configPhp.js';
 import { deploy, planDeploy } from './deploy.js';
 import { validateDeployDir } from './deployDir.js';
-import { allowedEmailsSecrets, deployDirSecrets, maskSecrets } from './mask.js';
+import { SECRET_ENV, deployDirSecrets, maskSecrets } from './mask.js';
 import { connectFtps } from './remote.js';
 import { resolveSecure } from './secureMode.js';
 
@@ -21,11 +21,9 @@ function need(names: string[]): Record<string, string> {
 }
 
 // 出力は、必ず伏せ字を通す。環境変数の秘密の値と、DEPLOY_DIR から作った候補が対象
-const SECRET_ENV = ['FTP_HOST', 'FTP_USER', 'FTP_PASSWORD', 'DB_HOST', 'DB_USER', 'DB_NAME', 'DB_PASSWORD', 'DEPLOY_TOKEN', 'APP_URL', 'GOOGLE_CLIENT_ID'];
 const secrets: string[] = [
   ...SECRET_ENV.map((n) => process.env[n] ?? ''),
   ...deployDirSecrets(process.env.DEPLOY_DIR ?? ''),
-  ...allowedEmailsSecrets(process.env.ALLOWED_EMAILS ?? ''),
 ];
 const mask = (s: string) => maskSecrets(s, secrets);
 function fail(err: unknown): never {
@@ -36,7 +34,7 @@ process.on('unhandledRejection', fail);
 process.on('uncaughtException', fail);
 
 async function renderConfig(): Promise<void> {
-  const e = need(['APP_ENV', 'APP_URL', 'RELEASE', 'DEPLOY_TOKEN', 'DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD', 'GOOGLE_CLIENT_ID']);
+  const e = need(['APP_ENV', 'APP_URL', 'RELEASE', 'DEPLOY_TOKEN', 'DB_HOST', 'DB_PORT', 'DB_NAME', 'DB_USER', 'DB_PASSWORD']);
   if (e.APP_ENV !== 'staging' && e.APP_ENV !== 'production') throw new Error('APP_ENV は staging か production');
   if (!/^\d+$/.test(e.DB_PORT!)) throw new Error('DB_PORT は整数');
   const dir = join(DIST, '_private');
@@ -46,7 +44,7 @@ async function renderConfig(): Promise<void> {
   const php = renderConfigPhp({
     env: e.APP_ENV, appUrl: e.APP_URL!, release: e.RELEASE!, deployToken: e.DEPLOY_TOKEN!,
     db: { host: e.DB_HOST!, port: Number(e.DB_PORT), name: e.DB_NAME!, user: e.DB_USER!, password: e.DB_PASSWORD! },
-    googleClientId: e.GOOGLE_CLIENT_ID!, allowedEmails: process.env.ALLOWED_EMAILS ?? '',
+    ...settingsFromEnv(process.env),
   });
   const file = join(dir, 'config.php');
   await writeFile(file, php, { mode: 0o600 });

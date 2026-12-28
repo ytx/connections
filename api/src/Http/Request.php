@@ -14,6 +14,8 @@ final class Request
         public readonly string $body,
         /** @var array<string,string> */
         public readonly array $cookies = [],
+        /** 相手の IP アドレス（REMOTE_ADDR）。無ければ空の文字 */
+        private readonly string $remoteAddr = '',
     ) {
     }
 
@@ -27,6 +29,7 @@ final class Request
             $headers,
             (string) file_get_contents('php://input'),
             array_filter($_COOKIE, 'is_string'),
+            is_string($_SERVER['REMOTE_ADDR'] ?? null) ? $_SERVER['REMOTE_ADDR'] : '',
         );
     }
 
@@ -66,6 +69,12 @@ final class Request
     public function header(string $name): ?string
     {
         return $this->headers[strtolower($name)] ?? null;
+    }
+
+    /** 相手の IP アドレス（REMOTE_ADDR だけを見る。X-Forwarded-For などのヘッダは、送る側が好きに書けるので見ない） */
+    public function remoteAddr(): string
+    {
+        return $this->remoteAddr;
     }
 
     public function cookie(string $name): ?string

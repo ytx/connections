@@ -1,8 +1,9 @@
 import type { Page } from '@playwright/test'
-import { test, expect, createDefinition, createPlace, deleteDefinition, firstDiagram, getDefinition, updateDefinition } from './fixtures'
+import { test, expect, createDefinition, createPlace, deleteDefinition, firstDiagram, getDefinition, publishByAdmin, updateDefinition } from './fixtures'
 import { catalogSection, defSection, dialog, expectTouchHeight, openCatalog, openDefinitions } from './flow'
 
-// 探すと取り込むは、結線図の左のパネルの「足す」の「探して取り込む」。定義の内容は、図の上のモーダル（?m=def:{id}）
+// 探すと取り込むは、結線図の左のパネルの「足す」の「探して取り込む」。定義の内容は、図の上のモーダル（?m=def:{id}）。
+// 探す・取り込むの相手は、公開中の定義だけ（区切り 11）。相手の定義は、作った後に、管理者が公開する（publishByAdmin）
 
 // 2 つの幅が並行して動くので、検索の語は、テストごと・幅ごとに違うものにする
 const tagOf = (testInfo: { line: number; project: { name: string } }) => `tk${testInfo.line}${testInfo.project.name}`
@@ -49,12 +50,14 @@ async function importOpened(page: Page): Promise<number> {
   return Number(m?.[1])
 }
 
-test('探して、取り込む', async ({ page, other, signIn }, testInfo) => {
+test('探して、取り込む', async ({ page, other, admin, signIn }, testInfo) => {
   const tag = tagOf(testInfo)
   const title = `取り込む機器 ${tag}`
   await signIn(page)
   await other.signIn()
-  await createDefinition(other.page, { name: title })
+  await admin.signIn()
+  const src = await createDefinition(other.page, { name: title })
+  await publishByAdmin(other.page, admin.page, src.id)
   const path = await openPlace(page)
 
   await findAndOpen(page, tag, title)
@@ -72,12 +75,14 @@ test('探して、取り込む', async ({ page, other, signIn }, testInfo) => {
   await expect(list.getByRole('link', { name: title })).toHaveAttribute('href', `${path}?m=def:${copyId}`)
 })
 
-test('持ち主が出ない', async ({ page, other, signIn }, testInfo) => {
+test('持ち主が出ない', async ({ page, other, admin, signIn }, testInfo) => {
   const tag = tagOf(testInfo)
   const title = `持ち主の見えない機器 ${tag}`
   await signIn(page)
-  await other.signIn()
+  const otherId = await other.signIn()
+  await admin.signIn()
   const { id } = await createDefinition(other.page, { name: title })
+  await publishByAdmin(other.page, admin.page, id)
 
   const path = await openPlace(page)
   // 画面が呼んだ API の応答を集める
@@ -98,26 +103,26 @@ test('持ち主が出ない', async ({ page, other, signIn }, testInfo) => {
   texts.push(await visibleAndLabels(page))
 
   for (const text of texts) {
-    expect(text).not.toContain(other.account.email)
-    expect(text).not.toContain(other.account.name)
+    expect(text).not.toContain(otherId)
   }
   const responses = await Promise.all(bodies)
   // 探す、定義の表示の応答が含まれている
   expect(responses.some((b) => b.includes(title))).toBe(true)
   for (const body of responses) {
-    expect(body).not.toContain(other.account.email)
-    expect(body).not.toContain(other.account.name)
+    expect(body).not.toContain(otherId)
     expect(body).not.toContain('（読めなかった応答）')
   }
 })
 
-test('更新を選んで取り込む', async ({ page, other, signIn }, testInfo) => {
+test('更新を選んで取り込む', async ({ page, other, admin, signIn }, testInfo) => {
   const tag = tagOf(testInfo)
   const title = `元の機器 ${tag}`
   const newTitle = `新しい機器 ${tag}`
   await signIn(page)
   await other.signIn()
+  await admin.signIn()
   const src = await createDefinition(other.page, { name: title })
+  await publishByAdmin(other.page, admin.page, src.id)
   await openPlace(page)
 
   await findAndOpen(page, tag, title)
@@ -138,6 +143,8 @@ test('更新を選んで取り込む', async ({ page, other, signIn }, testInfo)
     memo: '相手のメモ',
     ports: [...before.ports, { label: 'USB-A 前面', shape: 'usb-a', gender: 'female', standard: '' }],
   })
+  // 直すと確認待ちに戻る（取り込み元の更新は、公開中になるまで見えない）。管理者が、もう一度、公開する
+  await publishByAdmin(other.page, admin.page, src.id)
 
   // 読み込み直して、「足す」の一覧の「更新があります」から、差分のモーダルへ
   await page.reload()
@@ -177,12 +184,14 @@ test('更新を選んで取り込む', async ({ page, other, signIn }, testInfo)
   await expect(defSection(page).getByRole('link', { name: /に更新があります/ })).toHaveCount(0)
 })
 
-test('元が消えても、写しは残る', async ({ page, other, signIn }, testInfo) => {
+test('元が消えても、写しは残る', async ({ page, other, admin, signIn }, testInfo) => {
   const tag = tagOf(testInfo)
   const title = `消えていく元 ${tag}`
   await signIn(page)
   await other.signIn()
+  await admin.signIn()
   const src = await createDefinition(other.page, { name: title })
+  await publishByAdmin(other.page, admin.page, src.id)
   await openPlace(page)
 
   await findAndOpen(page, tag, title)
@@ -202,12 +211,14 @@ test('元が消えても、写しは残る', async ({ page, other, signIn }, tes
   await expect(modal(page).getByRole('region', { name: '取り込み元' })).toHaveCount(0)
 })
 
-test('取り込み済みの定義', async ({ page, other, signIn }, testInfo) => {
+test('取り込み済みの定義', async ({ page, other, admin, signIn }, testInfo) => {
   const tag = tagOf(testInfo)
   const title = `取り込み済みの機器 ${tag}`
   await signIn(page)
   await other.signIn()
+  await admin.signIn()
   const src = await createDefinition(other.page, { name: title })
+  await publishByAdmin(other.page, admin.page, src.id)
   const path = await openPlace(page)
 
   await findAndOpen(page, tag, title)

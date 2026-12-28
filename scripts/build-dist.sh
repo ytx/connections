@@ -23,12 +23,6 @@ echo "== web =="
 pnpm --dir web install --frozen-lockfile
 pnpm --dir web build
 
-# 開発用のログインが、どのファイル（遅れて読み込まれる部分も含む）にも入っていないこと
-if grep -rlF 'dev-login' web/dist > /dev/null 2>&1; then
-  echo "本番のビルドに、開発用のログインが含まれています" >&2
-  exit 1
-fi
-
 mkdir -p "$tmp/api" "$tmp/_private"
 
 # 画面（web/public/.htaccess もビルドで web/dist に入っている）
@@ -60,6 +54,11 @@ for f in index.html .htaccess api/index.php api/.htaccess _private/.htaccess \
   [ -f "$tmp/$f" ] || { echo "足りないファイル: $f" >&2; exit 1; }
 done
 ls "$tmp"/_private/migrations/*.sql > /dev/null 2>&1 || { echo "migrations に .sql がありません" >&2; exit 1; }
+# 手元だけの設定（api/config.dev.php と、e2e の管理者の印 /e2e-admins）が、どのファイルにも入っていないこと
+if grep -rlF -e 'config.dev.php' -e 'e2e-admins' "$tmp" > /dev/null 2>&1; then
+  echo "本番のビルドに、手元だけの設定が含まれています" >&2
+  exit 1
+fi
 
 chmod -R a+rX "$tmp"
 mv "$tmp" "$root/dist"

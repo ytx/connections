@@ -1,0 +1,1 @@
+UPDATE definitions SET publish_state = 'published' WHERE generic_key IS NOT NULL

@@ -35,8 +35,8 @@ final class InUseTest extends PlaceCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->a = $this->login('a@example.com');
-        $this->b = $this->login('b@example.com');
+        $this->a = $this->loginAs('a');
+        $this->b = $this->loginAs('b');
         $c = $this->a['cookies'];
         $this->place = $this->place($c);
         $tv = $this->create($c, ['kind' => 'device', 'name' => 'テレビ', 'ports' => [
@@ -148,10 +148,16 @@ final class InUseTest extends PlaceCase
         $this->assertSame(['item_id' => $this->t['id'], 'port_id' => $this->tv['ports'][0]], $graph['connections'][0]['a']);
     }
 
-    /** B がテレビの写しを作り、HDMI 1 と LAN を消す。A が、その写しから取り込む @return array{id:int, version:int, keys:list<string>} */
+    /**
+     * B がテレビの写しを作り、HDMI 1 と LAN を消す。A が、その写しから取り込む
+     * （写すのも、取り込むのも、相手の定義が公開中であること。どちらも公開中にしておく）
+     *
+     * @return array{id:int, version:int, keys:list<string>}
+     */
     private function othersCopyWithoutHdmi1AndLan(): array
     {
         $keys = array_column($this->detail()['ports'], 'port_key');
+        $this->publishForTest($this->tv['id']);
         $res = $this->call('POST', "/definitions/{$this->tv['id']}/copy", null, $this->b['cookies']);
         $this->assertSame(201, $res->status);
         $copy = $res->body['definition'];
@@ -159,6 +165,7 @@ final class InUseTest extends PlaceCase
         $body['ports'] = [$copy['ports'][1]];
         $res = $this->call('PUT', "/definitions/{$copy['id']}", $body, $this->b['cookies']);
         $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->publishForTest($copy['id']);
         return ['id' => $copy['id'], 'version' => $res->body['definition']['version'], 'keys' => $keys];
     }
 
@@ -220,7 +227,8 @@ final class InUseTest extends PlaceCase
         $this->assertSame(2, $this->detail()['item_count']);
         $unused = $this->create($this->a['cookies'], ['name' => '未使用']);
         $this->assertSame(0, $unused['item_count']);
-        // ほかの人から見ると null（キーはある）
+        // ほかの人から見ると null（キーはある）。ほかの人が見られるのは、公開中の定義
+        $this->publishForTest($this->tv['id']);
         $theirs = $this->detail($this->b['cookies']);
         $this->assertArrayHasKey('item_count', $theirs);
         $this->assertNull($theirs['item_count']);
@@ -231,12 +239,13 @@ final class InUseTest extends PlaceCase
 
     public function testDeleteAccountRemovesEverything(): void
     {
+        $this->publishForTest($this->tv['id']);
         $res = $this->call('POST', "/definitions/{$this->tv['id']}/copy", null, $this->b['cookies']);
         $this->assertSame(201, $res->status);
         $copyId = $res->body['definition']['id'];
         $this->place($this->b['cookies'], 'B の部屋');
 
-        $res = $this->call('DELETE', '/me', null, $this->a['cookies']);
+        $res = $this->call('DELETE', '/account', null, $this->a['cookies']);
         $this->assertSame(200, $res->status, json_encode($res->body, JSON_UNESCAPED_UNICODE) ?: '');
         $count = function (string $sql): int {
             $st = $this->pdo->prepare($sql);
@@ -325,6 +334,8 @@ final class InUseTest extends PlaceCase
     {
         $theirs = $this->create($this->b['cookies'], ['kind' => 'cable', 'name' => 'ケーブル', 'ports' => []]);
         $theirAdapter = $this->create($this->b['cookies'], ['kind' => 'adapter', 'name' => 'アダプタ', 'ports' => []]);
+        $this->publishForTest($theirs['id']);
+        $this->publishForTest($theirAdapter['id']);
         $before = $this->snapshot();
         $this->clock->advance(60);
         $merge = fn (array $other, int $version): \App\Http\Response => $this->call('POST', "/definitions/{$this->tv['id']}/merge", [

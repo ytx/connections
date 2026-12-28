@@ -18,7 +18,7 @@ final class ItemLockOrderTest extends PlaceCase
     /** @return array{0:int, 1:int, 2:int} 持ち主の id、場所の id、実物の id */
     private function fixture(): array
     {
-        $a = $this->login('a@example.com');
+        $a = $this->loginAs('a');
         $place = $this->place($a['cookies']);
         $def = $this->create($a['cookies']);
         $item = $this->item($a['cookies'], $place['id'], $def['id'], ['name' => '元']);
@@ -89,7 +89,7 @@ final class ItemLockOrderTest extends PlaceCase
     private function assertChangedBeforeLockIsNotFound(\Closure $change, \Closure $call): void
     {
         [$ownerId, , $itemId] = $this->fixture();
-        $cookies = $this->login('a@example.com')['cookies'];
+        $cookies = $this->loginAs('a')['cookies'];
         $other = $this->place($cookies, '実家');
 
         $second = RecordingPdo::open();

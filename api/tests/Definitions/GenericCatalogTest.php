@@ -42,7 +42,7 @@ final class GenericCatalogTest extends ApiCase
 
     private function appUserId(): int
     {
-        return (int) $this->pdo->query("SELECT id FROM users WHERE google_sub = 'app:generic'")->fetchColumn();
+        return (int) $this->pdo->query("SELECT id FROM users WHERE system_key = 'generic'")->fetchColumn();
     }
 
     public function testFirstSyncCreatesEveryEntryOwnedByTheApp(): void
@@ -144,7 +144,7 @@ final class GenericCatalogTest extends ApiCase
 
     public function testMissingOwnerThrowsAndWritesNothing(): void
     {
-        $this->pdo->exec("DELETE FROM users WHERE google_sub = 'app:generic'");
+        $this->pdo->exec("DELETE FROM users WHERE system_key = 'generic'");
         try {
             $this->sync();
             $this->fail('例外が出ない');
@@ -199,7 +199,7 @@ final class GenericCatalogTest extends ApiCase
     public function testOrdinaryUserCannotBeTheOwnerOfCables(): void
     {
         // ふつうの利用者のケーブルは、汎用のケーブルに入らない
-        $a = $this->login('a@example.com');
+        $a = $this->loginAs('a');
         $this->create($a['cookies'], ['kind' => 'cable', 'ports' => [
             ['label' => 'A', 'shape' => 'hdmi', 'gender' => 'male', 'standard' => ''],
             ['label' => 'B', 'shape' => 'hdmi', 'gender' => 'male', 'standard' => ''],
