@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, test } from 'vitest'
+import { noteResponse } from '../api/offline'
 import { readLast, wasDeletedHere, writeLast } from '../app/lastOpened'
 import { useModal } from '../app/useModal'
 import { failure, json, signedIn, stubApi } from '../test/definitions'
@@ -39,6 +40,7 @@ const rowOf = async (name: string) => {
 }
 
 afterEach(() => {
+  noteResponse(null)
   document.getElementById('root')?.remove()
   localStorage.clear()
 })
@@ -688,5 +690,51 @@ describe('PlacesModal', () => {
     expect(within(await rowOf('事務所')).getByRole('button', { name: '事務所を消す' })).toHaveAttribute('aria-disabled', 'true')
     // 消せなかった場所は、消した場所として覚えない
     expect(wasDeletedHere(9)).toBe(false)
+  })
+
+  // 通信がないとき（Service Worker が控えを返した。応答に X-Connections-Cached-At）
+  const cachedJson = (body: unknown) =>
+    new Response(JSON.stringify(body), { status: 200, headers: { 'X-Connections-Cached-At': '2026-12-27T01:02:03.000Z' } })
+
+  test('通信がないとき：場所の名前を押して移るだけ。足す、名前を変える、消す、公開リンクは出さない', async () => {
+    const token = 'abcdefghijklmnopqrstuvwxyz012345'
+    const calls = stubApi({
+      'GET /api/places': () => cachedJson({ places: [two()[0], placeOf({ ...two()[1], share_token: token })] }),
+      'GET /api/places/2/graph': () => cachedJson(graphOf({ place: { id: 2, name: '事務所' } })),
+    })
+    noteResponse('2026-12-27T01:02:03.000Z')
+    const r = open()
+    const home = await rowOf('自宅')
+    const office = await rowOf('事務所')
+    expect(within(home).getByRole('button', { name: '自宅' })).toHaveAttribute('aria-current', 'true')
+    expect(home).toHaveTextContent('実物 3 個')
+    for (const [row, name] of [
+      [home, '自宅'],
+      [office, '事務所'],
+    ] as const) {
+      expect(within(row).getAllByRole('button')).toHaveLength(1)
+      expect(within(row).queryByRole('button', { name: `${name}の名前を変える` })).not.toBeInTheDocument()
+      expect(within(row).queryByRole('button', { name: `${name}を消す` })).not.toBeInTheDocument()
+      expect(within(row).queryByRole('textbox')).not.toBeInTheDocument()
+      expect(within(row).queryByText(/公開リンク/)).not.toBeInTheDocument()
+    }
+    expect(within(dialog()).queryByRole('textbox', { name: '場所の名前' })).not.toBeInTheDocument()
+    expect(within(dialog()).queryByRole('button', { name: '場所を作る' })).not.toBeInTheDocument()
+    expect(within(dialog()).queryByRole('heading', { name: '新しい場所' })).not.toBeInTheDocument()
+    expect(screen.queryByText('最後の場所は消せません')).not.toBeInTheDocument()
+    // 選ぶと、控えから読んで移る
+    await r.user.click(within(office).getByRole('button', { name: '事務所' }))
+    await waitFor(() => expect(r.path()).toBe('/places/2'))
+    expect(calls.map((c) => c.key)).toEqual(['GET /api/places', 'GET /api/places/2/graph'])
+  })
+
+  test('通信がなく、場所が 0 件なら、作る欄を出さない', async () => {
+    stubApi({ 'GET /api/places': () => cachedJson({ places: [] }) })
+    noteResponse('2026-12-27T01:02:03.000Z')
+    open()
+    expect(await screen.findByRole('dialog', { name: '場所' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('読み込み中…')).not.toBeInTheDocument())
+    expect(within(dialog()).queryByRole('textbox', { name: '場所の名前' })).not.toBeInTheDocument()
+    expect(within(dialog()).queryByRole('button', { name: '場所を作る' })).not.toBeInTheDocument()
   })
 })

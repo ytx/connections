@@ -2,6 +2,7 @@ import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useLocation } from 'react-router'
 import { ApiFailure } from '../api/client'
+import { useCachedAt } from '../api/offline'
 import { messageFor } from '../api/session'
 import { forgetLast, rememberDeleted } from '../app/lastOpened'
 import { codeOf } from '../app/queryClient'
@@ -136,10 +137,12 @@ type RowProps = {
   onDeleted: () => void
   // 一覧が変わっていた（404、LAST_PLACE）
   onGone: (message: string) => void
+  // 通信がない（端末の控えを使っている）。名前を押して移るだけ（名前を変える、消す、公開リンクを出さない）
+  offline: boolean
 }
 
 // 一覧の 1 行。名前を変えるときは、その行が欄に切り替わる。消すときは、その行で確かめる
-function PlaceRow({ place, current, only, mode, draft, setDraft, locked, onSelect, onOpen, onClose, onRenamed, onDeleted, onGone }: RowProps) {
+function PlaceRow({ place, current, only, mode, draft, setDraft, locked, onSelect, onOpen, onClose, onRenamed, onDeleted, onGone, offline }: RowProps) {
   const client = useQueryClient()
   const id = useId()
   // 焦点を戻すボタン
@@ -211,7 +214,7 @@ function PlaceRow({ place, current, only, mode, draft, setDraft, locked, onSelec
     close()
   }
 
-  if (mode === 'rename') {
+  if (mode === 'rename' && !offline) {
     const { field, top } = goneMessageOf(rename.error) ? {} : errorsOf(rename.error)
     return (
       <li>
@@ -274,26 +277,30 @@ function PlaceRow({ place, current, only, mode, draft, setDraft, locked, onSelec
         )}
       </span>
       <span className="small">実物 {place.item_count} 個</span>
-      <span className="place-actions">
-        <IconButton ref={renameButton} icon={IconEdit} label={`${place.name}の名前を変える`} busy={locked} onClick={() => open('rename')} />
-        <IconButton
-          ref={removeButton}
-          icon={IconDelete}
-          label={`${place.name}を消す`}
-          danger
-          busy={locked}
-          disabled={only}
-          describedBy={only ? `${id}-only` : undefined}
-          onClick={() => open('confirm')}
-        />
-      </span>
-      {only && (
-        <span id={`${id}-only`} className="small place-row-wide place-only">
-          最後の場所は消せません
-        </span>
+      {!offline && (
+        <>
+          <span className="place-actions">
+            <IconButton ref={renameButton} icon={IconEdit} label={`${place.name}の名前を変える`} busy={locked} onClick={() => open('rename')} />
+            <IconButton
+              ref={removeButton}
+              icon={IconDelete}
+              label={`${place.name}を消す`}
+              danger
+              busy={locked}
+              disabled={only}
+              describedBy={only ? `${id}-only` : undefined}
+              onClick={() => open('confirm')}
+            />
+          </span>
+          {only && (
+            <span id={`${id}-only`} className="small place-row-wide place-only">
+              最後の場所は消せません
+            </span>
+          )}
+          <ShareLink place={place} />
+        </>
       )}
-      <ShareLink place={place} />
-      {mode === 'confirm' && (
+      {mode === 'confirm' && !offline && (
         <div className="confirm place-row-wide" onKeyDown={onEscape}>
           <p>{place.item_count > 0 ? `この場所の実物 ${place.item_count} 個と、その結線も消えます` : 'この場所を消します'}</p>
           {removeError && (
@@ -351,6 +358,8 @@ export default function PlacesModal() {
     if (alertSeq !== undefined) alertRef.current?.focus()
   }, [alertSeq])
   const listRef = useRef<HTMLUListElement>(null)
+  // 通信がない（端末の控えを使っている）間は、選んで移るだけ（設計書 5.19）
+  const offline = useCachedAt() !== null
   // 選んで、移る先の内容を読んでいる間
   const { busy: selecting, run: runSelect } = useBusy()
   // どれかを送っている間と、選んで読んでいる間は、閉じない・ほかの操作をしない
@@ -423,7 +432,7 @@ export default function PlacesModal() {
           </button>
         </div>
       )}
-      {places?.length === 0 && (
+      {places?.length === 0 && !offline && (
         <div className="empty">
           <p>場所を作ると、機器を置いて、つなげます</p>
           <CreatePlaceForm name={newName} setName={setNewName} locked={blocked} onCreated={(p) => leaveTo(diagramPath(p.id))} />
@@ -451,13 +460,16 @@ export default function PlacesModal() {
                 }}
                 onDeleted={() => onDeleted(p)}
                 onGone={onGone}
+                offline={offline}
               />
             ))}
           </ul>
-          <section className="place-new" aria-labelledby="place-new-heading">
-            <h3 id="place-new-heading">新しい場所</h3>
-            <CreatePlaceForm name={newName} setName={setNewName} locked={blocked} onCreated={(p) => leaveTo(diagramPath(p.id))} />
-          </section>
+          {!offline && (
+            <section className="place-new" aria-labelledby="place-new-heading">
+              <h3 id="place-new-heading">新しい場所</h3>
+              <CreatePlaceForm name={newName} setName={setNewName} locked={blocked} onCreated={(p) => leaveTo(diagramPath(p.id))} />
+            </section>
+          )}
         </>
       )}
     </Modal>

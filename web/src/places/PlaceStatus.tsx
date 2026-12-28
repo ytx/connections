@@ -18,11 +18,15 @@ export function PlaceNotFound({ placeId }: { placeId: number | null }) {
   )
 }
 
-// 場所の内容（graph）を読めなかった。やり直せる（鍵の切れは、案内の画面に任せるので、呼ぶ側で除く）
-export function GraphLoadFailed({ code, onRetry, retrying }: { code: string; onRetry: () => void; retrying: boolean }) {
+// 場所のページ（結線図、配置図）で、サーバに届かず、端末の控えにも無かったとき（開いたことのない場所。設計書 5.19）
+export const OFFLINE_TEXT = '通信がないため、表示できません'
+
+// 場所の内容（graph）を読めなかった。やり直せる（鍵の切れは、案内の画面に任せるので、呼ぶ側で除く）。
+// 場所のページ（offline）では、つながらないときの文を「通信がないため、表示できません」にする
+export function GraphLoadFailed({ code, onRetry, retrying, offline = false }: { code: string; onRetry: () => void; retrying: boolean; offline?: boolean }) {
   return (
     <div role="alert" className="error">
-      <p>{messageFor(code)}</p>
+      <p>{offline && code === 'NETWORK' ? OFFLINE_TEXT : messageFor(code)}</p>
       <button type="button" onClick={onRetry} disabled={retrying}>
         やり直す
       </button>

@@ -1,15 +1,18 @@
-import { createElement } from 'react'
+import { createElement, Fragment } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
+import { getCachedAt, subscribeCachedAt } from '../api/offline'
+import OfflineBand from './OfflineBand'
 import UpdateBand from './UpdateBand'
 
 // Service Worker の登録（設計書 5.19）。main.tsx が、本番のビルドでだけ、後から読み込む。
 // 新しい版が待っていると分かったら、body の最後に置き場を作り、帯（UpdateBand）を描く。
-// 新しい版は、利用者が「読み込み直す」を押すまで有効にしない（自動では読み込み直さない）
+// 新しい版は、利用者が「読み込み直す」を押すまで有効にしない（自動では読み込み直さない）。
+// 通信がない（端末の控えを使っている）ときの帯（OfflineBand）も、同じ置き場に描く
 
 let root: Root | null = null
 
-// 帯の置き場。body の最後に 1 つだけ作る（Task 7 の通信なしの帯も、ここに描く）
+// 帯の置き場。body の最後に 1 つだけ作る（新しい版の帯と、通信なしの帯）
 function slotRoot(): Root {
   if (root) return root
   const el = document.createElement('div')
@@ -44,9 +47,27 @@ async function reloadToNewVersion() {
   void updateSW()
 }
 
+// 新しい版が待っているか（帯を出すか）
+let needRefresh = false
+
+// 置き場に、帯を並べて描く。通信なしの帯は、控えを使っていないときは何も描かない（OfflineBand が見る）
+function renderBands() {
+  slotRoot().render(
+    createElement(Fragment, null, createElement(OfflineBand), needRefresh && createElement(UpdateBand, { onReload: () => void reloadToNewVersion() })),
+  )
+}
+
+// 控えを使い始めたら、置き場を作って描く（作った後は、OfflineBand が自分で出し入れする）
+function onCachedAt() {
+  if (!root && getCachedAt() !== null) renderBands()
+}
+subscribeCachedAt(onCachedAt)
+onCachedAt()
+
 const updateSW = registerSW({
   onNeedRefresh() {
-    slotRoot().render(createElement(UpdateBand, { onReload: () => void reloadToNewVersion() }))
+    needRefresh = true
+    renderBands()
   },
   // 新しい版がページを受け持ったとき。既定はページの読み込み直しなので、押したタブだけにする
   onNeedReload() {

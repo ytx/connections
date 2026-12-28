@@ -1,4 +1,4 @@
-/* PWA の帯（新しい版の知らせ。Task 7 の通信なしの帯も、ここに足す）。後から読み込む塊にだけ入る。
+/* PWA の帯（新しい版の知らせと、通信なしの知らせ）。後から読み込む塊にだけ入る。
    置き場（register.ts）は body の最後にあり、画面の下に重ねて出す。
    図の右下の拡大・縮小のボタン（幅 44 px と余白）を隠さないよう、右に 4rem を残す。下の帯（幅 768 px 未満の .bottom-bar）があれば、その上 */
 .pwa-band {
@@ -31,4 +31,53 @@ body:has(.bottom-bar) .pwa-band {
     max-width: calc(100% - 9rem);
     transform: translateX(-50%);
   }
+}
+
+/* 通信なしの帯（設計書 5.19）。上の帯のすぐ下に、幅いっぱいの帯で出す。重ねて隠さないよう、その分だけ、上の帯の下を空ける
+   （ページの中身は、その下から始まる）。知らせるだけなので、押せる所は持たない。
+   上の帯の高さは index.css の --bar-height（3rem）。幅 768 px 未満で上の帯の下に 1 行（.app-bar-subrow、3rem）があれば、その下。
+   幅が狭いと文が 2 行になるので、高さを 2 行分にする */
+:root {
+  --offline-band-height: 2rem;
+}
+
+@media (max-width: 479px) {
+  :root {
+    --offline-band-height: 3rem;
+  }
+}
+
+.pwa-band.pwa-band-offline {
+  /* 開いたメニュー（z-index 20）より下 */
+  z-index: 15;
+  top: calc(env(safe-area-inset-top, 0px) + 3rem);
+  right: 0;
+  bottom: auto;
+  left: 0;
+  justify-content: center;
+  max-width: none;
+  height: var(--offline-band-height);
+  padding: 0 calc(0.75rem + env(safe-area-inset-right, 0px)) 0 calc(0.75rem + env(safe-area-inset-left, 0px));
+  font-size: 0.875rem;
+  line-height: 1.4;
+  text-align: center;
+  background: color-mix(in srgb, var(--fg) 6%, var(--bg));
+  border-width: 0 0 1px;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+  pointer-events: none;
+}
+
+body:has(.app-bar-subrow) .pwa-band.pwa-band-offline {
+  top: calc(env(safe-area-inset-top, 0px) + 6rem);
+}
+
+/* 下の帯（.bottom-bar）の上に出す決まり（新しい版の帯）を、通信なしの帯には当てない */
+body:has(.bottom-bar) .pwa-band.pwa-band-offline {
+  bottom: auto;
+}
+
+body:has(.pwa-band-offline) .app-bar {
+  margin-bottom: var(--offline-band-height);
 }

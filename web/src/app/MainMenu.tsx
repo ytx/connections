@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
+import { useCachedAt } from '../api/offline'
 import MenuButton from '../places/workspace/MenuButton'
 import { IconDark, IconDefinitions, IconLanguage, IconLight, IconManual, IconMenu, IconNotes, IconReview, IconSettings, type IconType } from '../ui/icons'
 import { useMe } from './useMe'
@@ -18,14 +19,19 @@ type ItemProps = {
   onSelect?: () => void
   // 押せない項目（準備中）。焦点は入る（説明を読めるように）が、押しても何も起きない。右の端に「準備中」を見える文字で出す
   soon?: boolean
+  // 押せない理由（通信がないとき）。準備中と同じく押せない形にし、理由は、名前の下に小さな文で出す（右の端には長すぎるため）
+  off?: string
   // 名前の下に添える、小さな文（説明として読ませる）
   note?: string
 }
 
 // メニューの 1 項目（role="menuitem"）。焦点は矢印のキーで移す（Tab の順には入れない）。
-// 押せない項目の「準備中」は、説明（aria-describedby）として読ませ、名前（aria-labelledby）には混ぜない
-function Item({ icon: Icon, children, onSelect, soon = false, note }: ItemProps) {
+// 押せない項目の「準備中」・押せない理由は、説明（aria-describedby）として読ませ、名前（aria-labelledby）には混ぜない
+function Item({ icon: Icon, children, onSelect, soon = false, off, note: givenNote }: ItemProps) {
   const id = useId()
+  const disabled = soon || off !== undefined
+  // 押せない理由があれば、名前の下の文は、その理由だけにする（説明は 1 つ）
+  const note = off ?? givenNote
   const described = soon ? `${id}-soon` : note ? `${id}-note` : undefined
   return (
     <button
@@ -33,12 +39,12 @@ function Item({ icon: Icon, children, onSelect, soon = false, note }: ItemProps)
       role="menuitem"
       tabIndex={-1}
       className="main-menu-item"
-      aria-disabled={soon ? true : undefined}
+      aria-disabled={disabled ? true : undefined}
       aria-labelledby={described ? `${id}-name` : undefined}
       aria-describedby={described}
-      title={soon ? '準備中' : undefined}
+      title={soon ? '準備中' : off}
       onClick={() => {
-        if (!soon) onSelect?.()
+        if (!disabled) onSelect?.()
       }}
     >
       <Icon aria-hidden="true" focusable="false" />
@@ -67,6 +73,8 @@ function MenuContent({ isAdmin, hasKey, close }: { isAdmin: boolean; hasKey: boo
   const langId = useId()
   const release = useRelease()
   const modal = useModal()
+  // 通信がない（端末の控えを使っている）間は、定義・設定・管理を開けない（設計書 5.19）
+  const off = useCachedAt() === null ? undefined : '通信がないため、開けません'
   // 見えている配色（押すたびに読み直す）
   const [shown, setShown] = useState(visibleTheme)
   const toDark = shown === 'light'
@@ -114,14 +122,14 @@ function MenuContent({ isAdmin, hasKey, close }: { isAdmin: boolean; hasKey: boo
         {versionText(release)}
       </p>
       <div role="separator" />
-      <Item icon={IconDefinitions} onSelect={() => openModal('defs')}>
+      <Item icon={IconDefinitions} onSelect={() => openModal('defs')} off={off}>
         定義
       </Item>
-      <Item icon={IconSettings} onSelect={() => openModal('settings')} note={hasKey ? undefined : NO_KEY_NOTE}>
+      <Item icon={IconSettings} onSelect={() => openModal('settings')} off={off} note={hasKey ? undefined : NO_KEY_NOTE}>
         設定
       </Item>
       {isAdmin && (
-        <Item icon={IconReview} onSelect={() => openModal('review')}>
+        <Item icon={IconReview} onSelect={() => openModal('review')} off={off}>
           管理
         </Item>
       )}

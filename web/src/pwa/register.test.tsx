@@ -146,4 +146,38 @@ describe('register', () => {
     await Promise.resolve()
     expect(screen.queryByRole('status')).toBeNull()
   })
+
+  test('通信がない（控えを使っている）と、同じ置き場に、通信がない旨の帯が出る。通信が戻ると消える', async () => {
+    await load()
+    const { noteResponse } = await import('../api/offline')
+    expect(document.querySelector('[data-pwa-slot]')).toBeNull()
+    act(() => noteResponse(new Date(2026, 11, 27, 9, 5).toISOString()))
+    const band = await screen.findByRole('status')
+    expect(band).toHaveTextContent('通信がありません。12月27日 9時05分に取得した内容です')
+    expect(document.body.lastElementChild).toHaveAttribute('data-pwa-slot')
+    expect(document.body.lastElementChild!.contains(band)).toBe(true)
+    act(() => noteResponse(null))
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  })
+
+  test('読み込んだときに、すでに控えを使っていれば、帯を出す', async () => {
+    const { noteResponse } = await import('../api/offline')
+    noteResponse('2026-12-27T01:02:03.000Z')
+    await load()
+    expect(await screen.findByRole('status')).toHaveTextContent('通信がありません。')
+    act(() => noteResponse(null))
+  })
+
+  test('新しい版の帯と、通信がない旨の帯は、並んで出る（置き場は 1 つ）', async () => {
+    const options = await load()
+    const { noteResponse } = await import('../api/offline')
+    await showBand(options)
+    act(() => noteResponse('2026-12-27T01:02:03.000Z'))
+    await waitFor(() => expect(screen.getAllByRole('status')).toHaveLength(2))
+    expect(screen.getByRole('button', { name: '読み込み直す' })).toBeInTheDocument()
+    expect(document.querySelectorAll('[data-pwa-slot]')).toHaveLength(1)
+    act(() => noteResponse(null))
+    await waitFor(() => expect(screen.getAllByRole('status')).toHaveLength(1))
+    expect(screen.getByRole('status')).toHaveTextContent('新しい版があります')
+  })
 })

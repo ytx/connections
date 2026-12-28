@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
+import { useCachedAt } from '../api/offline'
 import { FROM_LANDING, useDropLandingMark, useRememberLast } from '../app/lastOpened'
 import { codeOf } from '../app/queryClient'
 import { carryModal } from '../app/useModal'
@@ -12,6 +13,7 @@ import { useOnly } from './families'
 import { DIAGRAM_GONE_TEXT } from './outcome'
 import { GraphLoadFailed, PlaceNotFound } from './PlaceStatus'
 import { usePlacePaths } from './placePaths'
+import { ReadOnlyContext, useReadOnly } from './readOnly'
 import type { Graph, GraphDiagram } from './types'
 import { useLayoutSave } from './useLayoutSave'
 import FrameOnly, { EmptyFrame } from './workspace/FrameOnly'
@@ -20,6 +22,7 @@ import type { SelectionCarry } from './workspace/useSelection'
 import { usePanel } from './workspace/usePanel'
 import { useNotice } from './workspace/useNotice'
 import { useRecheck } from './workspace/useRecheck'
+import { useRefetchWhenOnline } from './useRefetchWhenOnline'
 
 // 内容が壊れているとき（ありえない）。図の画面の骨組みを使わない（枠の帯の道具は出ない。ロゴとメニューは出る）
 function Broken({ graph, onRetry, retrying }: { graph: Graph; onRetry: () => void; retrying: boolean }) {
@@ -52,11 +55,13 @@ type DiagramViewProps = {
   onRetry: () => void
   retrying: boolean
   carry: SelectionCarry
+  // 帯の「結線図を管理…」を出すか（通信がないときは出さない）
+  manage: boolean
 }
 
 // 1 枚の結線図。graph から、その図の箱と線と印を作り（種類で絞っていれば narrow）、編集（Editor）に渡す。
 // 図ごとに作り直す（ページが key で分ける）。絞り方を変えても作り直さない（箱の位置と、図の収まり方を変えない）
-function DiagramView({ graph, diagram, panel, onMove, refresh, recheck, notice, onRetry, retrying, carry }: DiagramViewProps) {
+function DiagramView({ graph, diagram, panel, onMove, refresh, recheck, notice, onRetry, retrying, carry, manage }: DiagramViewProps) {
   const only = useOnly()
   const whole = useMemo(() => {
     try {
@@ -85,9 +90,15 @@ function DiagramView({ graph, diagram, panel, onMove, refresh, recheck, notice, 
       panel={panel}
       notice={notice}
       carry={carry}
+      manage={manage}
     />
   )
 }
+
+// 読み取り専用の間に、図へ渡す（位置の保存も、取り直しの確かめもしない）
+const noMove = () => {}
+const noRefresh = () => Promise.resolve()
+const noRecheck = () => {}
 
 // 場所の結線図（/places/:id と /places/:id/diagrams/:diagramId）。図の画面の骨組み（Workspace）に載せる。
 // :diagramId が無ければ、最初の図（id の小さい順）へ移る。図が無ければ、図の枠に「まだありません」と、管理のモーダルを開く「結線図を作る」。
@@ -95,11 +106,19 @@ function DiagramView({ graph, diagram, panel, onMove, refresh, recheck, notice, 
 // 左のパネルの開閉とタブは、ここで持つ（図を切り替えても、開いているタブは変えない）。
 // 図が別の画面で消されていたときは、どの操作でも、入口へ移って理由の文を出す（useRecheck。配置図の部屋と同じ道）。
 // 読み込み中、見つからない、読めない、のときは、骨組みを使わない（枠の帯の道具は出ない。ロゴとメニューは出る）。
+// 通信がない（端末の控えを使っている）間は、読み取り専用の形で出す（位置の保存、取り直しの確かめ、結線図の管理をしない）。
+// 控えにも無い場所は「通信がないため、表示できません」。
 // このページは、図（React Flow）と一緒に、経路の側（routes.tsx）で後から読み込む
 export default function DiagramPage() {
+  // 通信がない（端末の控えを使っている）。外側で読み取り専用と決まっていれば、それも引き継ぐ
+  const offline = useCachedAt() !== null
+  const outer = useReadOnly()
+  const readOnly = offline || outer
   const params = useParams()
   const id = idFromParam(params.id)
   const graph = useQuery({ queryKey: placeKeys.graph(id ?? 0), queryFn: () => getGraph(id ?? 0), enabled: id !== null })
+  // 通信がない間に、ブラウザが通信の戻りを知らせたら、取り直す（控えにも無くて出せなかったときも）
+  useRefetchWhenOnline(offline || graph.isError, graph.refetch)
   const notice = useNotice(graph.data !== undefined && !(params.diagramId === undefined && graph.data.diagrams.length > 0))
   const panel = usePanel()
   const diagramId = params.diagramId === undefined ? null : idFromParam(params.diagramId)
@@ -141,7 +160,7 @@ export default function DiagramPage() {
   if (id === null || (graph.isError && codeOf(graph.error) === 'NOT_FOUND')) return <PlaceNotFound placeId={id} />
   if (graph.isError && !graph.data) {
     if (codeOf(graph.error) === 'UNAUTHENTICATED') return null
-    return <GraphLoadFailed code={codeOf(graph.error)} onRetry={() => void graph.refetch()} retrying={graph.isFetching} />
+    return <GraphLoadFailed code={codeOf(graph.error)} onRetry={() => void graph.refetch()} retrying={graph.isFetching} offline />
   }
   if (!graph.data) return <p>読み込み中…</p>
 
@@ -174,39 +193,45 @@ export default function DiagramPage() {
 
   if (diagram) {
     return (
-      <DiagramView
-        key={diagram.id}
-        graph={graph.data}
-        diagram={diagram}
-        panel={panel}
-        onMove={layout.onMove}
-        refresh={layout.refresh}
-        recheck={recheck}
-        notice={noticeNode}
-        onRetry={() => void graph.refetch()}
-        retrying={graph.isFetching}
-        carry={carry}
-      />
+      <ReadOnlyContext value={readOnly}>
+        <DiagramView
+          key={diagram.id}
+          graph={graph.data}
+          diagram={diagram}
+          panel={panel}
+          onMove={readOnly ? noMove : layout.onMove}
+          refresh={readOnly ? noRefresh : layout.refresh}
+          recheck={readOnly ? noRecheck : recheck}
+          notice={noticeNode}
+          onRetry={() => void graph.refetch()}
+          retrying={graph.isFetching}
+          carry={carry}
+          manage={!readOnly}
+        />
+      </ReadOnlyContext>
     )
   }
   return (
-    <FrameOnly
-      graph={graph.data}
-      current="diagram"
-      panel={panel}
-      notice={noticeNode}
-      noticeLabel="結線図の知らせ"
-    >
-      {params.diagramId === undefined ? (
-        <EmptyFrame createLabel="結線図を作る" readOnlyText="結線図は、まだありません" />
-      ) : (
-        <section>
-          <h2>結線図が見つかりません</h2>
-          <p>
-            <Link to={paths.diagram(id)}>結線図の入口へ</Link>
-          </p>
-        </section>
-      )}
-    </FrameOnly>
+    <ReadOnlyContext value={readOnly}>
+      <FrameOnly
+        graph={graph.data}
+        current="diagram"
+        panel={panel}
+        notice={noticeNode}
+        noticeLabel="結線図の知らせ"
+        manage={!readOnly}
+      >
+        {params.diagramId === undefined ? (
+          <EmptyFrame createLabel="結線図を作る" readOnlyText="結線図は、まだありません" />
+        ) : (
+          <section>
+            <h2>結線図が見つかりません</h2>
+            <p>
+              <Link to={paths.diagram(id)}>結線図の入口へ</Link>
+            </p>
+          </section>
+        )}
+      </FrameOnly>
+    </ReadOnlyContext>
   )
 }

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { messageFor, startAccount, type Me, type User } from '../api/session'
 import Logo from '../app/Logo'
-import { codeOf } from '../app/queryClient'
+import { codeOf, forgetCachedResponses } from '../app/queryClient'
 import { Release } from '../app/Release'
 import { useBusy } from '../app/useBusy'
 import { meKey } from '../app/useMe'
@@ -19,6 +19,11 @@ export default function Welcome({ accountsOpen }: { accountsOpen: boolean }) {
   // 前のパスの場所の id は、別の利用者のものかもしれない。ルーターの移動は transition で、me の書き込みより後に描かれるので、
   // / へ移り終えてから（すでに / にいれば、すぐに）me に書く。それまで、前のパスのページを、新しい利用者で描かない
   const location = useLocation()
+  // 鍵が無い：端末に残した API の応答（前に、このブラウザで見た人のもの）を消す。前の利用者がいない道（開いたときから鍵が無い）では、
+  // App の forgetUserData が呼ばれないので、ここで消す。「はじめる」「復元する」で入った人に、前の人の控えを見せない
+  useEffect(() => {
+    forgetCachedResponses()
+  }, [])
   const [entered, setEntered] = useState<User | null>(null)
   const enter = (user: User) => {
     setEntered(user)

@@ -1,5 +1,6 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { noteResponse } from '../api/offline'
 import type { Me } from '../api/session'
 import { json, signedIn, stubApi } from '../test/definitions'
 import { renderWithProviders } from '../test/render'
@@ -45,6 +46,7 @@ describe('MainMenu', () => {
     stubOsTheme(false)
   })
   afterEach(() => {
+    noteResponse(null)
     vi.unstubAllGlobals()
     localStorage.clear()
     document.documentElement.removeAttribute('data-theme')
@@ -239,5 +241,47 @@ describe('MainMenu', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     expect(r.path()).toBe('/places/1/diagrams/2?only=usb&m=defs')
     expect(r.button).toHaveFocus()
+  })
+
+  test('通信がない（控えを使っている）とき：「定義」「設定」「管理」は押せない。説明は「通信がないため、開けません」。押しても何も起きず、閉じない', async () => {
+    // 通信がないので、バージョンの問い合わせも届かない（控えの印は変わらない）
+    stubApi({
+      'GET /api/health': () => {
+        throw new TypeError('network')
+      },
+    })
+    noteResponse('2026-12-27T01:02:03.000Z')
+    const r = renderWithProviders(<MainMenu />, { route: '/places/1/diagrams/2', me: admin })
+    await r.user.click(screen.getByRole('button', { name: 'メニュー' }))
+    for (const name of ['定義', '設定', '管理']) {
+      const item = screen.getByRole('menuitem', { name })
+      expect(item).toHaveAttribute('aria-disabled', 'true')
+      expect(item).toHaveAccessibleDescription('通信がないため、開けません')
+      expect(within(item).getByText('通信がないため、開けません')).toBeVisible()
+      await r.user.click(item)
+      item.focus()
+      await r.user.keyboard('{Enter}')
+      expect(screen.getByRole('menu')).toBeInTheDocument()
+      expect(r.path()).toBe('/places/1/diagrams/2')
+    }
+    // 復元用のキーの文は、押せない間は出さない（説明は 1 つ）
+    expect(screen.queryByText('復元用のキーを、まだダウンロードしていません', { selector: '.main-menu-note' })).not.toBeInTheDocument()
+    // 配色は、通信がなくても変えられる
+    expect(screen.getByRole('menuitem', { name: 'ダークにする' })).not.toHaveAttribute('aria-disabled')
+  })
+
+  test('通信が戻る（控えの印が null になる）と、「定義」「設定」は、また押せる', async () => {
+    stubApi({
+      'GET /api/health': () => {
+        throw new TypeError('network')
+      },
+    })
+    noteResponse('2026-12-27T01:02:03.000Z')
+    const r = renderWithProviders(<MainMenu />, { route: '/places/1/diagrams/2', me: signedIn })
+    await r.user.click(screen.getByRole('button', { name: 'メニュー' }))
+    expect(screen.getByRole('menuitem', { name: '設定' })).toHaveAttribute('aria-disabled', 'true')
+    act(() => noteResponse(null))
+    expect(screen.getByRole('menuitem', { name: '定義' })).not.toHaveAttribute('aria-disabled')
+    expect(screen.getByRole('menuitem', { name: '設定' })).not.toHaveAttribute('aria-disabled')
   })
 })

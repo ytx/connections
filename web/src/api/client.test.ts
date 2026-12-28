@@ -1,5 +1,6 @@
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test } from 'vitest'
 import { ApiFailure, apiFetch } from './client'
+import { getCachedAt, noteResponse } from './offline'
 
 type Call = { url: string; init: RequestInit }
 
@@ -102,5 +103,81 @@ describe('apiFetch', () => {
     const { fetchImpl } = recorder(() => new Response(JSON.stringify(body), { status: 403 }))
     const err = await apiFetch('/auth/logout', { method: 'POST' }, fetchImpl).catch((e: unknown) => e)
     expect((err as ApiFailure).error.code).toBe('CSRF')
+  })
+
+  // 誤りの本文の形を確かめる（前の zod の形と同じ）。形が違えば UNKNOWN
+  test.each([
+    ['error が null', { error: null }],
+    ['error が配列', { error: [] }],
+    ['code が数', { error: { code: 1, message: 'x' } }],
+    ['fields が配列', { error: { code: 'VALIDATION', message: 'x', fields: [] } }],
+    ['fields が null', { error: { code: 'VALIDATION', message: 'x', fields: null } }],
+    ['fields の値が数', { error: { code: 'VALIDATION', message: 'x', fields: { name: 1 } } }],
+  ])('誤りの本文の形が違えば（%s）、code UNKNOWN', async (_name, body) => {
+    const { fetchImpl } = recorder(() => new Response(JSON.stringify(body), { status: 422 }))
+    const err = await apiFetch('/definitions', { method: 'POST' }, fetchImpl).catch((e: unknown) => e)
+    expect((err as ApiFailure).error.code).toBe('UNKNOWN')
+    expect((err as ApiFailure).error.fields).toEqual({})
+  })
+
+  test('fields の鍵が "__proto__" のものは、確かめる前に飛ばし、結果にも入れない', async () => {
+    const text = '{"error":{"code":"VALIDATION","message":"x","fields":{"__proto__":1}}}'
+    const { fetchImpl } = recorder(() => new Response(text, { status: 422 }))
+    const err = await apiFetch('/definitions', { method: 'POST' }, fetchImpl).catch((e: unknown) => e)
+    expect((err as ApiFailure).error.code).toBe('VALIDATION')
+    expect((err as ApiFailure).error.fields).toEqual({})
+    expect(Object.keys((err as ApiFailure).error.fields)).toEqual([])
+    expect(Object.getPrototypeOf((err as ApiFailure).error.fields)).toBe(Object.prototype)
+  })
+
+  test('fields の "__proto__" の値が文字でも入れず、ほかの欄は残す', async () => {
+    const text = '{"error":{"code":"VALIDATION","message":"x","fields":{"__proto__":"y","name":"名前を入れてください"}}}'
+    const { fetchImpl } = recorder(() => new Response(text, { status: 422 }))
+    const err = await apiFetch('/definitions', { method: 'POST' }, fetchImpl).catch((e: unknown) => e)
+    expect((err as ApiFailure).error.fields).toEqual({ name: '名前を入れてください' })
+    expect(Object.getPrototypeOf((err as ApiFailure).error.fields)).toBe(Object.prototype)
+  })
+})
+
+// 控えを使っているか（Service Worker が付ける X-Connections-Cached-At）を、GET の応答ごとに知らせる
+describe('apiFetch と控えの印', () => {
+  afterEach(() => {
+    noteResponse(null)
+  })
+  const cached = (at: string, status = 200) => () =>
+    new Response(JSON.stringify({ ok: true }), { status, headers: { 'X-Connections-Cached-At': at } })
+
+  test('GET の応答にヘッダがあれば、その値が入る。無い GET で null に戻る', async () => {
+    await apiFetch('/places', undefined, recorder(cached('2026-12-27T01:02:03.000Z')).fetchImpl)
+    expect(getCachedAt()).toBe('2026-12-27T01:02:03.000Z')
+    await apiFetch('/definitions', undefined, recorder(ok).fetchImpl)
+    expect(getCachedAt()).toBeNull()
+  })
+
+  test('誤りの GET の応答（401 など）でも、ヘッダが無ければ null に戻る', async () => {
+    noteResponse('2026-12-27T01:02:03.000Z')
+    const { fetchImpl } = recorder(() => new Response(JSON.stringify({ error: { code: 'UNAUTHENTICATED', message: 'x' } }), { status: 401 }))
+    await apiFetch('/me', undefined, fetchImpl).catch(() => {})
+    expect(getCachedAt()).toBeNull()
+  })
+
+  test('GET 以外（POST、PUT、DELETE）では変わらない', async () => {
+    noteResponse('2026-12-27T01:02:03.000Z')
+    for (const method of ['POST', 'PUT', 'DELETE']) {
+      await apiFetch('/places', { method }, recorder(ok).fetchImpl)
+      expect(getCachedAt()).toBe('2026-12-27T01:02:03.000Z')
+    }
+    noteResponse(null)
+    await apiFetch('/places', { method: 'POST' }, recorder(cached('2026-12-27T01:02:03.000Z')).fetchImpl)
+    expect(getCachedAt()).toBeNull()
+  })
+
+  test('つながらない（NETWORK）ときは変わらない', async () => {
+    noteResponse('2026-12-27T01:02:03.000Z')
+    const fetchImpl = (async () => {
+      throw new TypeError('network')
+    }) as typeof fetch
+    await apiFetch('/places', undefined, fetchImpl).catch(() => {})
+    expect(getCachedAt()).toBe('2026-12-27T01:02:03.000Z')
   })
 })

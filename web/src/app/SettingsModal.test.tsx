@@ -310,6 +310,14 @@ describe('SettingsModal', () => {
       const { dialog } = open()
       expect(within(dialog).getByText('復元用のキーを無くし、ブラウザのデータも消すと、データには戻れません')).toBeInTheDocument()
     })
+
+    test('この端末に、最後に見た内容が残ることと、共有の機械では鍵を消すことを書く', () => {
+      const { dialog } = open()
+      const region = within(dialog).getByRole('region', { name: '復元用のキー' })
+      expect(
+        within(region).getByText('この端末には、通信がないときのために、最後に見た内容が残ります。共有の機械では、使い終わったら鍵を消してください'),
+      ).toBeInTheDocument()
+    })
   })
 
   test('閉じるボタンで、?m= が外れる（?only= は残る）', async () => {

@@ -94,6 +94,7 @@ export default function Settings() {
       </Part>
       <Part title="復元用のキー">
         <RecoveryKey publicId={user.public_id} hasKey={user.has_key} />
+        <p className="small">この端末には、通信がないときのために、最後に見た内容が残ります。共有の機械では、使い終わったら鍵を消してください</p>
       </Part>
       <Part title="利用者の番号">
         <p>

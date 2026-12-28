@@ -347,4 +347,60 @@ describe('App', () => {
     await r.user.click(screen.getByRole('button', { name: 'やり直す' }))
     expect(await screen.findByRole('dialog', { name: '設定' })).toBeInTheDocument()
   })
+
+  // 端末に残した API の応答（Service Worker の connections-api）を、利用者が替わるどの道でも消す（前の人の中身を、次の人に見せない）
+  describe('端末に残した応答を消す', () => {
+    const stubCaches = () => {
+      const del = vi.fn(async () => true)
+      vi.stubGlobal('caches', { delete: del })
+      return del
+    }
+
+    test('退会すると消す', async () => {
+      const del = stubCaches()
+      stubApi({ 'DELETE /api/account': () => json({ ok: true }) })
+      const r = renderWithProviders(<App />, { route: '/account', me: signedIn })
+      const dialog = await screen.findByRole('dialog', { name: '設定' })
+      expect(del).not.toHaveBeenCalled()
+      await r.user.click(within(dialog).getByRole('button', { name: '退会する' }))
+      await r.user.click(within(dialog).getByRole('button', { name: '退会を確定する' }))
+      expect(await screen.findByRole('button', { name: 'はじめる' })).toBeInTheDocument()
+      await waitFor(() => expect(del).toHaveBeenCalledWith('connections-api'))
+    })
+
+    test('利用者が A から B に直接替わったら（復元、別のタブ）消す', async () => {
+      stubApi({})
+      const r = renderWithProviders(<App />, { route: '/nowhere/5', me: signedIn })
+      await screen.findByRole('heading', { name: 'ページが見つかりません' })
+      const del = stubCaches()
+      const other: Me = { ...signedIn, user: { ...user, public_id: 'other0000002' } }
+      act(() => r.client.setQueryData(['me'], other))
+      await waitFor(() => expect(r.path()).toBe('/'))
+      await waitFor(() => expect(del).toHaveBeenCalledWith('connections-api'))
+    })
+
+    test('どこかの問い合わせが 401 で案内の画面になったら消す', async () => {
+      stubApi({ 'GET /api/places': () => json({ error: { code: 'UNAUTHENTICATED', message: 'x' } }, 401) })
+      const del = stubCaches()
+      renderWithProviders(<App />, { route: '/', me: signedIn })
+      expect(await screen.findByRole('button', { name: 'はじめる' })).toBeInTheDocument()
+      await waitFor(() => expect(del).toHaveBeenCalledWith('connections-api'))
+    })
+
+    test('鍵が無く、案内の画面を出したら消す（前に、ほかの人がこのブラウザで見た控えを、「はじめる」「復元する」で入った人に見せない）', async () => {
+      const del = stubCaches()
+      stubApi({ 'GET /api/me': () => json(signedOut) })
+      renderWithProviders(<App />, { route: '/places/1' })
+      expect(await screen.findByRole('button', { name: 'はじめる' })).toBeInTheDocument()
+      await waitFor(() => expect(del).toHaveBeenCalledWith('connections-api'))
+    })
+
+    test('ログインしたまま開いただけでは消さない', async () => {
+      const del = stubCaches()
+      stubApi({ 'GET /api/me': () => json(signedIn) })
+      renderWithProviders(<App />, { route: '/nowhere' })
+      expect(await screen.findByRole('heading', { name: 'ページが見つかりません' })).toBeInTheDocument()
+      expect(del).not.toHaveBeenCalled()
+    })
+  })
 })

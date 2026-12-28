@@ -1,4 +1,5 @@
 import type { ZodMiniType } from 'zod/mini'
+import { noteResponse } from './offline'
 
 // fields は入力の誤り（422 VALIDATION）のときの、欄の名前 → 文。ほかのときは {}
 export type ApiError = { status: number; code: string; message: string; fields: Record<string, string> }
@@ -25,14 +26,21 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 
 // このアプリの誤りの形 {"error":{"code","message","fields"?}} から、中身を取り出す。形が違えば null。
 // zod を使わずに確かめる（この部分は、最初に読み込む JavaScript に入るため。zod は、後から読み込む塊にだけ入れる）。
-// 決まりは、前の zod の形（z.object、z.optional(z.record(z.string(), z.string()))）と同じ：fields は、無いか、値がどれも文字の object
+// 決まりは、前の zod の形（z.object、z.optional(z.record(z.string(), z.string()))）と同じ：fields は、無いか、値がどれも文字の object。
+// 鍵が "__proto__" のものは、確かめる前に飛ばし、結果にも入れない（前の zod と同じ）
 function errorOf(body: unknown): { code: string; message: string; fields: Record<string, string> } | null {
   if (!isRecord(body) || !isRecord(body.error)) return null
   const { code, message, fields } = body.error
   if (typeof code !== 'string' || typeof message !== 'string') return null
   if (fields === undefined) return { code, message, fields: {} }
-  if (!isRecord(fields) || !Object.values(fields).every((v) => typeof v === 'string')) return null
-  return { code, message, fields: { ...(fields as Record<string, string>) } }
+  if (!isRecord(fields)) return null
+  const out: Record<string, string> = {}
+  for (const [key, value] of Object.entries(fields)) {
+    if (key === '__proto__') continue
+    if (typeof value !== 'string') return null
+    out[key] = value
+  }
+  return { code, message, fields: out }
 }
 
 // /api + path を呼ぶ。GET 以外には CSRF 対策のヘッダを付ける
@@ -53,6 +61,8 @@ export async function apiFetch<T>(path: string, init: Init = {}, fetchImpl: type
   } catch {
     throw new ApiFailure({ status: 0, code: 'NETWORK', message: '', fields: {} })
   }
+  // 控えを使っているか（Service Worker が付ける、控えを取得した時刻。設計書 5.19）。GET の応答ごとに知らせる
+  if (method === 'GET') noteResponse(res.headers.get('X-Connections-Cached-At'))
 
   let parsed: unknown = null
   try {

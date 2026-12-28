@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useRef, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
+import { useCachedAt } from '../../api/offline'
 import { FROM_LANDING, useDropLandingMark, useRememberLast } from '../../app/lastOpened'
 import { codeOf } from '../../app/queryClient'
 import { carryModal } from '../../app/useModal'
@@ -15,11 +16,13 @@ import { useNotice } from '../workspace/useNotice'
 import type { SelectionCarry } from '../workspace/useSelection'
 import { useOnly } from '../families'
 import { usePlacePaths } from '../placePaths'
+import { ReadOnlyContext, useReadOnly } from '../readOnly'
 import PlanEditor from './PlanEditor'
 import { toPlan } from './planModel'
+import { useRefetchWhenOnline } from '../useRefetchWhenOnline'
 
 // 部屋の配置図が出せないとき（部屋が無い入口、無い部屋、内容が壊れている）の骨組み（結線図と共通の FrameOnly。左のパネルは無い）
-function PlanFrameOnly({ graph, panel, notice, children }: { graph: Graph; panel: Panel; notice: ReactNode; children: ReactNode }) {
+function PlanFrameOnly({ graph, panel, notice, children, manage }: { graph: Graph; panel: Panel; notice: ReactNode; children: ReactNode; manage: boolean }) {
   return (
     <FrameOnly
       graph={graph}
@@ -27,6 +30,7 @@ function PlanFrameOnly({ graph, panel, notice, children }: { graph: Graph; panel
       panel={panel}
       notice={notice}
       noticeLabel="配置図の知らせ"
+      manage={manage}
     >
       {children}
     </FrameOnly>
@@ -34,7 +38,8 @@ function PlanFrameOnly({ graph, panel, notice, children }: { graph: Graph; panel
 }
 
 // 1 つの部屋の配置図。graph から部屋の分を作り（種類で絞っていれば、その仲間の線だけ）、編集（PlanEditor）に渡す
-function RoomPlan({ graph, roomId, panel, notice, carry }: { graph: Graph; roomId: number; panel: Panel; notice: ReactNode; carry: SelectionCarry }) {
+type RoomPlanProps = { graph: Graph; roomId: number; panel: Panel; notice: ReactNode; carry: SelectionCarry; manage: boolean }
+function RoomPlan({ graph, roomId, panel, notice, carry, manage }: RoomPlanProps) {
   const only = useOnly()
   const plan = useMemo(() => {
     try {
@@ -45,14 +50,14 @@ function RoomPlan({ graph, roomId, panel, notice, carry }: { graph: Graph; roomI
   }, [graph, roomId, only])
   if (plan === null) {
     return (
-      <PlanFrameOnly graph={graph} panel={panel} notice={notice}>
+      <PlanFrameOnly graph={graph} panel={panel} notice={notice} manage={manage}>
         <p role="alert" className="error">
           場所の内容を読めませんでした。読み込み直してください
         </p>
       </PlanFrameOnly>
     )
   }
-  return <PlanEditor graph={graph} plan={plan} panel={panel} notice={notice} carry={carry} />
+  return <PlanEditor graph={graph} plan={plan} panel={panel} notice={notice} carry={carry} manage={manage} />
 }
 
 // 場所の配置図（/places/:id/plan と /places/:id/plan/:roomId）。図の画面の骨組み（Workspace）に載せる。
@@ -60,11 +65,18 @@ function RoomPlan({ graph, roomId, panel, notice, carry }: { graph: Graph; roomI
 // :roomId が無ければ、最初の部屋へ移る。部屋が無ければ、図の枠に「まだありません」と、管理のモーダルを開く「部屋を作る」。
 // 左のパネルの開閉とタブは、ここで持つ（部屋を切り替えても、開いているタブは変えない）。
 // 読み込み中、見つからない、読めない、のときは、骨組みを使わない（枠の帯の道具は出ない。ロゴとメニューは出る）。
+// 通信がない（端末の控えを使っている）間は、読み取り専用の形で出す（部屋の管理も出さない）。控えにも無い場所は「通信がないため、表示できません」。
 // このページは、経路の側（routes.tsx）で、開いたときに読み込む
 export default function PlanPage() {
+  // 通信がない（端末の控えを使っている）。外側で読み取り専用と決まっていれば、それも引き継ぐ
+  const offline = useCachedAt() !== null
+  const outer = useReadOnly()
+  const readOnly = offline || outer
   const params = useParams()
   const id = idFromParam(params.id)
   const graph = useQuery({ queryKey: placeKeys.graph(id ?? 0), queryFn: () => getGraph(id ?? 0), enabled: id !== null })
+  // 通信がない間に、ブラウザが通信の戻りを知らせたら、取り直す（控えにも無くて出せなかったときも）
+  useRefetchWhenOnline(offline || graph.isError, graph.refetch)
   const notice = useNotice(graph.data !== undefined && !(params.roomId === undefined && graph.data.rooms.length > 0))
   const panel = usePanel()
   const paths = usePlacePaths()
@@ -85,7 +97,7 @@ export default function PlanPage() {
   if (id === null || (graph.isError && codeOf(graph.error) === 'NOT_FOUND')) return <PlaceNotFound placeId={id} />
   if (graph.isError && !graph.data) {
     if (codeOf(graph.error) === 'UNAUTHENTICATED') return null
-    return <GraphLoadFailed code={codeOf(graph.error)} onRetry={() => void graph.refetch()} retrying={graph.isFetching} />
+    return <GraphLoadFailed code={codeOf(graph.error)} onRetry={() => void graph.refetch()} retrying={graph.isFetching} offline />
   }
   if (!graph.data) return <p>読み込み中…</p>
 
@@ -107,19 +119,24 @@ export default function PlanPage() {
     </p>
   )
 
-  if (room) return <RoomPlan key={room.id} graph={graph.data} roomId={room.id} panel={panel} notice={noticeNode} carry={carry} />
   return (
-    <PlanFrameOnly graph={graph.data} panel={panel} notice={noticeNode}>
-      {params.roomId === undefined ? (
-        <EmptyFrame createLabel="部屋を作る" readOnlyText="部屋は、まだありません" />
+    <ReadOnlyContext value={readOnly}>
+      {room ? (
+        <RoomPlan key={room.id} graph={graph.data} roomId={room.id} panel={panel} notice={noticeNode} carry={carry} manage={!readOnly} />
       ) : (
-        <section>
-          <h2>部屋が見つかりません</h2>
-          <p>
-            <Link to={paths.plan(id)}>配置図の入口へ</Link>
-          </p>
-        </section>
+        <PlanFrameOnly graph={graph.data} panel={panel} notice={noticeNode} manage={!readOnly}>
+          {params.roomId === undefined ? (
+            <EmptyFrame createLabel="部屋を作る" readOnlyText="部屋は、まだありません" />
+          ) : (
+            <section>
+              <h2>部屋が見つかりません</h2>
+              <p>
+                <Link to={paths.plan(id)}>配置図の入口へ</Link>
+              </p>
+            </section>
+          )}
+        </PlanFrameOnly>
       )}
-    </PlanFrameOnly>
+    </ReadOnlyContext>
   )
 }
