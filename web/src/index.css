@@ -2149,6 +2149,114 @@ input[type='checkbox'] {
   }
 }
 
+/* 一覧の上の入力と候補（設計書 5.17）。候補は、入力のすぐ下に、パネルの流れの中で開く（重ねて出さない）。
+   狭い画面でも、下の帯やキーボードに隠れず、パネルの中で送れる。候補の中も、縦に送る */
+.add-box {
+  display: grid;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.add-box input {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+/* 候補の高さは、パネルの中身の見えている高さ（上の段の高さは、境目で変わる）から、ラベルと入力の分を引いた分まで。
+   中身の入れ物は、親が高さを決める（flex: 1）ので、大きさの入れ物（container-type: size）にしても、高さは変わらない */
+.side-panel-content:has(> .add-box) {
+  container-type: size;
+}
+
+.add-box-list {
+  max-height: max(8rem, min(20rem, 45dvh, calc(100cqh - 6.5rem)));
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.add-box-list[hidden] {
+  display: none;
+}
+
+.add-box-group + .add-box-group {
+  border-top: 1px solid var(--line);
+}
+
+/* 群の見出し。候補を送っても、上に残す */
+.add-box-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--bg);
+}
+
+.add-box-option {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 36px;
+  padding: 0.25rem 0.5rem;
+  cursor: pointer;
+}
+
+.add-box-option .kind-icon {
+  flex: none;
+}
+
+.add-box-text {
+  display: grid;
+  min-width: 0;
+}
+
+/* 題名は 1 行。長い題名は「…」で切る（title に全文） */
+.add-box-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.add-box-option:hover {
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+
+/* 選びかけている行：薄い地と、左の端の線（色だけにしない） */
+.add-box-option[aria-selected='true'] {
+  background: color-mix(in srgb, var(--brand) 18%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* 地が明るくなる行では、小さな文（灰色）を、ふつうの文字の色にして、文字と地の比 4.5 を保つ */
+.add-box-option[aria-selected='true'] .small,
+.add-box-option:hover .small {
+  color: var(--fg);
+}
+
+/* 置けない行（配置図のケーブル）。押せないことは、理由の文で伝える */
+.add-box-option[aria-disabled='true'] {
+  cursor: default;
+  color: var(--muted);
+}
+
+.add-box-more {
+  padding: 0.25rem 0.5rem 0.5rem;
+}
+
+.add-box-notice {
+  margin: 0;
+}
+
+@media (max-width: 767.98px) {
+  .add-box input,
+  .add-box-option {
+    min-height: 44px;
+  }
+}
+
 /* ---- 図の画面の骨組み（設計書 5.12）。上の帯、左のパネル、残りの全部が図の枠。ページはスクロールしない ---- */
 
 .workspace {

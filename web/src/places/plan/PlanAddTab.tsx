@@ -23,7 +23,7 @@ export default function PlanAddTab({ plan, actions }: Props) {
       </section>
       <DefinitionPanels
         busy={actions.busy}
-        onPlace={(d) => actions.createFromDefinition(d.id)}
+        onPlace={(d) => actions.createFromDefinition({ definition_id: d.id })}
         cannotPlace={(d) => (d.kind === 'cable' ? CABLE_NOT_PLACEABLE_TEXT : null)}
       />
     </>

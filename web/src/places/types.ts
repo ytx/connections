@@ -139,9 +139,17 @@ export type BypassResult = z.infer<typeof BypassResult>
 
 // ---- 送る本文の型。サーバはキーの組がちょうど合うものだけを受けるので、誤った組み合わせを型で書けないようにする
 
+// 実物を作る元の定義。自分の定義（definition_id）か、汎用・ほかの人の公開中の定義（catalog_definition_id。サーバが、自分の写しを
+// 決めて（あれば使い、無ければ作る）、実物を作る。設計書 5.17）。サーバは片方のキーだけを受ける（もう片方を null で送ると 422）
+export type DefinitionPick = { definition_id: number; catalog_definition_id?: never } | { catalog_definition_id: number; definition_id?: never }
+
+// 送る本文に、片方のキーだけを書き出す
+export function pickBody(pick: DefinitionPick): { definition_id: number } | { catalog_definition_id: number } {
+  return pick.catalog_definition_id !== undefined ? { catalog_definition_id: pick.catalog_definition_id } : { definition_id: pick.definition_id }
+}
+
 // 実物を置く。名前と長さは省くと null。x、y は、開いている結線図の上の位置
-export type NewItem = {
-  definition_id: number
+export type NewItem = DefinitionPick & {
   x: number
   y: number
   name?: string | null

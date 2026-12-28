@@ -23,7 +23,7 @@ import {
   updateItem,
   updateRoom,
 } from './api'
-import { createFurniture, deleteFurniture, placeItem, updateFurniture } from './plan/editApi'
+import { createFurniture, createPlacedItem, deleteFurniture, placeItem, updateFurniture } from './plan/editApi'
 
 const ok = () => json({ ok: true })
 const direct = () => json({ connections: [connectionOf()], item: null, definition: null }, 201)
@@ -59,6 +59,18 @@ describe('places/api', () => {
       { diagram_id: 4, definition_id: 3, name: null, x: 10, y: -20, cable_length_cm: null },
       { name: 'テレビ裏', cable_length_cm: null },
       undefined,
+    ])
+  })
+
+  test('実物を足す本文は、definition_id か catalog_definition_id の、片方のキーだけ（もう片方を null で送らない）', async () => {
+    const calls = stubApi({ 'POST /api/places/1/items': () => json({ item: itemOf({ id: 9, definition_id: 3 }), definition: cableDefinition() }, 201) })
+    await addItem(1, { catalog_definition_id: 5, x: 1, y: 2 }, 4)
+    await createPlacedItem(1, { catalog_definition_id: 6 }, { room_id: 3, x_cm: 10, y_cm: 20, rotation: 0, height_cm: null })
+    await createPlacedItem(1, { definition_id: 7 }, { room_id: 3, x_cm: 10, y_cm: 20, rotation: 0, height_cm: null })
+    expect(calls.map((c) => c.body)).toEqual([
+      { diagram_id: 4, catalog_definition_id: 5, name: null, x: 1, y: 2, cable_length_cm: null },
+      { catalog_definition_id: 6, name: null, placement: { room_id: 3, x_cm: 10, y_cm: 20, rotation: 0, height_cm: null } },
+      { definition_id: 7, name: null, placement: { room_id: 3, x_cm: 10, y_cm: 20, rotation: 0, height_cm: null } },
     ])
   })
 

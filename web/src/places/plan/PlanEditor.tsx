@@ -128,6 +128,7 @@ export default function PlanEditor({ graph, plan, panel, notice, carry }: Props)
           selectedId={current?.type === 'item' ? current.id : null}
           onSelect={(row) => selected.chooseFromList({ type: 'item', id: row.itemId })}
           place={(itemId) => actions.placeItem(itemId, false)}
+          add={(pick) => actions.createFromDefinition(pick, false)}
           busy={actions.busy}
           onAdd={() => reveal('add')}
         />

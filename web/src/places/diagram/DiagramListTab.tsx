@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ListRow, ListSort } from '../listRows'
+import AddBox from '../workspace/AddBox'
 import ItemList from '../workspace/ItemList'
 import { unplacedText, type DiagramActions, type Outcome } from './useDiagramActions'
 
@@ -15,13 +16,16 @@ type Props = {
   // 行の「この図に載せる」（選んでいるものは変えない）
   putOn: (itemId: number) => Promise<Outcome>
   actions: DiagramActions
+  // 上の入力から足す実物を置く位置（図の座標、整数。「足す」の「定義から置く」と同じ）
+  position: () => { x: number; y: number }
   // 「足す」へ切り替える（実物が 1 つも無いとき）
   onAdd: () => void
 }
 
 // 結線図の、左のパネルの「一覧」のタブ。この場所の実物の全部（設計書 5.15）。この図に無い実物は、薄くして「この図に無い」と添え、
-// 行の右のボタンで、この図に載せる。種類で絞っていても、一覧は絞らない
-export default function DiagramListTab({ rows, sort, onSort, selectedId, onSelect, putOn, actions, onAdd }: Props) {
+// 行の右のボタンで、この図に載せる。種類で絞っていても、一覧は絞らない。
+// いちばん上に、入力から候補を選んで足す欄（設計書 5.17）。足した実物は、いまの図の、見えている所の真ん中に載る（選ばない）
+export default function DiagramListTab({ rows, sort, onSort, selectedId, onSelect, putOn, actions, position, onAdd }: Props) {
   const [error, setError] = useState<string | null>(null)
   const put = async (row: ListRow) => {
     const outcome = await putOn(row.itemId)
@@ -30,6 +34,7 @@ export default function DiagramListTab({ rows, sort, onSort, selectedId, onSelec
   }
   return (
     <>
+      <AddBox busy={actions.busy} onPick={(pick) => actions.addItem({ ...pick, name: null, ...position() })} />
       {error && (
         <p role="alert" className="error">
           {error}

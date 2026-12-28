@@ -193,6 +193,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
           onSelect={(row) => selected.chooseFromList(rowSelection(row))}
           putOn={(itemId) => putItems([itemId])}
           actions={actions}
+          position={position}
           onAdd={() => reveal('add')}
         />
       ),
