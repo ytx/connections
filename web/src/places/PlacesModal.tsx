@@ -14,15 +14,15 @@ import { useRequestClose } from '../ui/modalClose'
 import { getGraph } from './api'
 import { diagramPath } from './diagram/paths'
 import { placeKeys } from './keys'
-import { afterPlaceDeleted, afterPlaceSaved, createPlace, deletePlace, listPlaces, newestPlace, renamePlace } from './placesApi'
+import { afterPlaceDeleted, afterPlaceSaved, createPlace, deletePlace, listPlaces, newestPlace, placeEditKey, renamePlace } from './placesApi'
 import type { Place } from './placeTypes'
 import ShareLink from './ShareLink'
 
 // サーバの上限（Places::NAME_MAX）
 const NAME_MAX = 60
 
-// 場所の書き込み（作る、名前を変える、消す）の印。どれかを送っている間は、モーダルを閉じない（Modal の busy）
-const editKey = ['places', 'edit'] as const
+// 場所の書き込み（作る、名前を変える、消す、公開リンク）の印。どれかを送っている間は、モーダルを閉じない（Modal の busy）
+const editKey = placeEditKey
 
 // 一覧が、ほかの画面で変わっていたときの文（選んだ・名前を変えようとした場所が、もう無い）
 const GONE = 'その場所は見つかりません。ほかの画面で消された可能性があります'

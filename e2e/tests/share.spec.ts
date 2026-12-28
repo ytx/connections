@@ -39,10 +39,20 @@ const INVALID_TEXT = 'このリンクは、無効になったか、まちがっ�
 const plan = (page: Page) => page.getByRole('region', { name: '配置図', exact: true })
 const chosen = (page: Page) => page.getByRole('region', { name: '選んだもの' })
 
+// 外へのリンク（同じオリジンでない a[href]）は、図のライブラリの表示「React Flow」の 1 つだけ（行き先は reactflow.dev）。
+// 参照元を送らない指定（meta referrer）が same-origin（設計書 5.19。合言葉の入った URL を、外へ漏らさない）
+async function expectOnlyLibraryLink(page: Page) {
+  const external = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLAnchorElement>('a[href]')].filter((a) => a.origin !== location.origin).map((a) => a.hostname),
+  )
+  expect(external).toEqual(['reactflow.dev'])
+  expect(await page.evaluate(() => document.querySelector('meta[name=referrer]')?.getAttribute('content'))).toBe('same-origin')
+}
+
 // 鍵（Cookie）の無い、新しいブラウザの文脈（1 人目と同じ幅）
 async function freshPage(browser: Browser, testInfo: TestInfo) {
-  const { baseURL, viewport, isMobile, hasTouch, userAgent } = testInfo.project.use
-  const context = await browser.newContext({ baseURL, viewport, isMobile, hasTouch, userAgent })
+  const { baseURL, viewport, isMobile, hasTouch, userAgent, serviceWorkers } = testInfo.project.use
+  const context = await browser.newContext({ baseURL, viewport, isMobile, hasTouch, userAgent, serviceWorkers })
   return { context, page: await context.newPage() }
 }
 
@@ -94,6 +104,8 @@ test('公開リンク：場所のモーダルで作る → 鍵のないブラウ
     await expect(g.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex')
     await expect(g).toHaveTitle('実家')
 
+    await expectOnlyLibraryLink(g)
+
     // 一覧に、足すための入力が無い
     await openTab(g, '一覧')
     await expect(listPane(g).getByRole('combobox', { name: '足す' })).toHaveCount(0)
@@ -125,6 +137,7 @@ test('公開リンク：場所のモーダルで作る → 鍵のないブラウ
     await expect(plan(g).getByRole('group', { name: '家具: 机', exact: true })).toBeVisible()
     await expect(plan(g).getByRole('group', { name: /^実物: / })).toHaveCount(2)
     await waitFitted(plan(g))
+    await expectOnlyLibraryLink(g)
 
     // ここまでに、GET 以外の要求は 0。API は、公開の読み（/api/shared/…）だけ（/api/me は 0）
     expect(requests.filter((r) => r.method !== 'GET')).toEqual([])

@@ -10,6 +10,9 @@ const ListBody = z.object({ places: z.array(Place) })
 const PlaceBody = z.object({ place: Place })
 const ShareBody = z.object({ token: z.string() })
 
+// 場所のモーダルの書き込み（作る、名前を変える、消す、公開リンク）の印。どれかを送っている間は、モーダルを閉じず、ほかの書き込みも押せない
+export const placeEditKey = ['places', 'edit'] as const
+
 // いちばん新しく変えた場所（Landing の送り先と、いまの場所を消した後の移り先）。
 // updated_at は、サーバが同じ形（ISO 8601、UTC）で返すので、文字の比べで新しさが分かる。同じ時刻（秒まで）なら、後に作った場所
 export function newestPlace(places: Place[]): Place | null {

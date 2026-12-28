@@ -195,6 +195,14 @@ final class ShareTest extends PlaceCase
         $this->assertSame(200, $res->status);
         $this->assertSame('noindex', $res->headers['X-Robots-Tag'] ?? null);
         $this->assertSame('no-store', $res->headers['Cache-Control'] ?? null);
+
+        // 開けないとき（形が違う、無い、無効にされた）の 404 にも付ける
+        $this->assertSame(200, $this->call('DELETE', "/places/{$place['id']}/share", null, $this->a['cookies'])->status);
+        foreach ([substr($token, 0, 31), $this->freshToken(), $token] as $bad) {
+            $gone = $this->shared($bad);
+            $this->assertSame(404, $gone->status, $bad);
+            $this->assertSame('noindex', $gone->headers['X-Robots-Tag'] ?? null, $bad);
+        }
     }
 
     public function testPlaceListCarriesShareToken(): void

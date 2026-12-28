@@ -307,6 +307,26 @@ describe('PlacesModal', () => {
     await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'))
   })
 
+  test('公開リンクを送っている間は、ほかの書き込みと同じく、モーダルを閉じず、ほかの行の操作も押せない', async () => {
+    let finish!: (r: Response) => void
+    stubApi({
+      'GET /api/places': () => json({ places: two() }),
+      'PUT /api/places/2/share': () => new Promise<Response>((res) => (finish = res)),
+    })
+    const r = open()
+    const office = await rowOf('事務所')
+    await r.user.click(within(office).getByRole('button', { name: '事務所の公開リンクを作る' }))
+    const close = within(dialog()).getByRole('button', { name: '閉じる' })
+    await waitFor(() => expect(close).toHaveAttribute('aria-disabled', 'true'))
+    await r.user.keyboard('{Escape}')
+    expect(dialog()).toBeInTheDocument()
+    expect(within(await rowOf('自宅')).getByRole('button', { name: '自宅の公開リンクを作る' })).toHaveAttribute('aria-disabled', 'true')
+    expect(within(await rowOf('自宅')).getByRole('button', { name: '自宅の名前を変える' })).toHaveAttribute('aria-disabled', 'true')
+    await act(async () => finish(json({ token: 'abcdefghijklmnopqrstuvwxyz012345' })))
+    await waitFor(() => expect(close).not.toHaveAttribute('aria-disabled'))
+    expect(within(await rowOf('事務所')).getByRole('textbox', { name: '事務所の公開リンク' })).toBeInTheDocument()
+  })
+
   // ---- 書きかけ
 
   test('新しい場所の名前に書きかけがあれば、Esc・閉じるボタンで確かめる。空なら、確かめずに閉じる', async () => {

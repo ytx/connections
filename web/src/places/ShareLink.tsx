@@ -1,9 +1,9 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { messageFor } from '../api/session'
 import { codeOf } from '../app/queryClient'
 import { useBusy } from '../app/useBusy'
-import { afterShareChanged, deleteShare, putShare } from './placesApi'
+import { afterShareChanged, deleteShare, placeEditKey, putShare } from './placesApi'
 
 type Props = { place: { id: number; name: string; share_token: string | null } }
 
@@ -30,11 +30,14 @@ export default function ShareLink({ place }: Props) {
   const token = place.share_token
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [copied, setCopied] = useState(false)
-  const { busy, run } = useBusy()
+  const { busy: sending, run } = useBusy()
+  // 場所のモーダルのほかの書き込み（作る、名前を変える、消す、ほかの行の公開リンク）を送っている間も、押せない
+  const busy = useIsMutating({ mutationKey: placeEditKey }) > 0 || sending
   const input = useRef<HTMLInputElement>(null)
   const buttons = useRef<Partial<Record<FocusTo, HTMLButtonElement | null>>>({})
   const focusTo = useRef<FocusTo | null>(null)
   const save = useMutation({
+    mutationKey: placeEditKey,
     mutationFn: async (kind: 'put' | 'delete'): Promise<string | null> => {
       if (kind === 'put') return putShare(place.id)
       await deleteShare(place.id)
