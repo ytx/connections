@@ -47,6 +47,17 @@ export async function dragIn(page: Page, frame: Locator, from: Locator, to: Loca
   await page.mouse.down()
   await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 5 })
   await page.mouse.move(b.x, b.y, { steps: 5 })
+  // 引いている間に、図が動くことがある（端の近くから引くと、React Flow が図を自動で送る。遅い機械ほど、大きく動く）。
+  // 行き先が端子なら、離す前に測り直して、動いていたら追う（人も、動いた端子を追う）
+  if (!('dx' in to)) {
+    let at = b
+    for (let i = 0; i < 5; i++) {
+      const now = await centerIn(frame, to)
+      if (Math.abs(now.x - at.x) < 1 && Math.abs(now.y - at.y) < 1) break
+      at = now
+      await page.mouse.move(at.x, at.y, { steps: 2 })
+    }
+  }
   await page.mouse.up()
 }
 
