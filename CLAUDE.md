@@ -16,6 +16,7 @@
 - 計画（区切り 9 の続き、左のパネルと帯の直し）: `docs/superpowers/plans/2026-12-27-panel-split.md`
 - 計画（区切り 10、一覧と結線の直し）: `docs/superpowers/plans/2026-12-27-list-and-reconnect.md`
 - 計画（区切り 11、ブラウザの鍵で見分ける）: `docs/superpowers/plans/2026-12-27-token-login.md`
+- 計画（区切り 12、一覧の入力から足す）: `docs/superpowers/plans/2026-12-28-quick-add.md`
 - 記録: `docs/journal/`（区切りごと。公開される。実名を書かない）
 - デプロイの手引き: `docs/setup-lolipop.md`
 
@@ -48,5 +49,5 @@
 - 画面と API は同じドメイン。API は `/api/` の下。
 - 公開されないファイルは `_private/` に置く。
 - Composer で入れる実行時のライブラリは無い（0 個）。開発用は PHPUnit だけ。
-- コミットは、実行中の計画に書かれたブランチに行う（区切り 11 の計画なら `feat/token-login`）。main へのマージと push は、利用者の指示を受けてから行う。
+- コミットは、実行中の計画に書かれたブランチに行う（区切り 12 の計画なら `feat/quick-add`）。main へのマージと push は、利用者の指示を受けてから行う。
 - `articles/` は Git の管理外。下書きはそこに書くが、コミットしない。
