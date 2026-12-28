@@ -4,7 +4,7 @@ import { cableDefinition, connectionOf, furnitureOf, graphDefinitionOf, graphOf,
 import { Connection, ConnectResult, Furniture, Graph, Item, Place, Room } from './types'
 
 // サーバ（Task 4〜6 の報告と、api/src/Places のコントローラ）の応答の見本
-const place = { id: 3, name: '自宅', item_count: 2, updated_at: '2026-12-23T10:00:00Z' }
+const place = { id: 3, name: '自宅', item_count: 2, updated_at: '2026-12-23T10:00:00Z', share_token: null }
 
 const graph = {
   place: { id: 3, name: '自宅' },

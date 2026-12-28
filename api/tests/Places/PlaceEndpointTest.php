@@ -32,14 +32,14 @@ final class PlaceEndpointTest extends PlaceCase
     {
         // ログインのときに、それぞれ「自宅」が 1 つできている
         $home = $this->list($this->a['cookies']);
-        $this->assertSame([['id' => $this->firstPlaceOf($this->a['id']), 'name' => '自宅', 'item_count' => 0, 'updated_at' => '2026-01-01T00:00:00Z']], $home);
+        $this->assertSame([['id' => $this->firstPlaceOf($this->a['id']), 'name' => '自宅', 'item_count' => 0, 'updated_at' => '2026-01-01T00:00:00Z', 'share_token' => null]], $home);
         $theirs = $this->list($this->b['cookies']);
         $this->clock->advance(3661);
         $res = $this->call('POST', '/places', ['name' => ' 実家 '], $this->a['cookies']);
         $this->assertSame(201, $res->status);
         $place = $res->body['place'];
         $this->assertIsInt($place['id']);
-        $this->assertSame(['id' => $place['id'], 'name' => '実家', 'item_count' => 0, 'updated_at' => '2026-01-01T01:01:01Z'], $place);
+        $this->assertSame(['id' => $place['id'], 'name' => '実家', 'item_count' => 0, 'updated_at' => '2026-01-01T01:01:01Z', 'share_token' => null], $place);
         $this->assertSame([...$home, $place], $this->list($this->a['cookies']));
         // ほかの人の一覧は変わらない
         $this->assertSame($theirs, $this->list($this->b['cookies']));
@@ -81,7 +81,7 @@ final class PlaceEndpointTest extends PlaceCase
         $this->clock->advance(86400 + 7);
         $res = $this->call('PUT', '/places/' . $place['id'], ['name' => '実家'], $this->a['cookies']);
         $this->assertSame(200, $res->status);
-        $this->assertSame(['id' => $place['id'], 'name' => '実家', 'item_count' => 0, 'updated_at' => '2026-01-02T00:00:07Z'], $res->body['place']);
+        $this->assertSame(['id' => $place['id'], 'name' => '実家', 'item_count' => 0, 'updated_at' => '2026-01-02T00:00:07Z', 'share_token' => null], $res->body['place']);
         $this->assertSame(['自宅', '実家'], array_column($this->list($this->a['cookies']), 'name'));
     }
 
@@ -294,7 +294,7 @@ final class PlaceEndpointTest extends PlaceCase
         $this->clock->advance(60);
         $places->ensureFirst($this->a['id']);
         $list = $this->list($this->a['cookies']);
-        $this->assertSame([['name' => '自宅', 'item_count' => 0, 'updated_at' => '2026-01-01T00:01:00Z']], array_map(static fn (array $p): array => array_diff_key($p, ['id' => 1]), $list));
+        $this->assertSame([['name' => '自宅', 'item_count' => 0, 'updated_at' => '2026-01-01T00:01:00Z', 'share_token' => null]], array_map(static fn (array $p): array => array_diff_key($p, ['id' => 1]), $list));
         $st = $this->pdo->prepare('SELECT name FROM diagrams WHERE place_id = ?');
         $st->execute([$list[0]['id']]);
         $this->assertSame(['全体'], $st->fetchAll(\PDO::FETCH_COLUMN));

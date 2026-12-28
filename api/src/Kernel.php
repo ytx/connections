@@ -37,6 +37,7 @@ use App\Places\DiagramLines;
 use App\Places\DiagramItems;
 use App\Places\Diagrams;
 use App\Places\RoomController;
+use App\Places\ShareController;
 use App\Places\Rooms;
 use App\Review\ReviewController;
 use App\Review\Reviews;
@@ -143,11 +144,12 @@ final class Kernel
 
         $places = self::lazy(fn (): PlaceController => new PlaceController($placeRepo(), $auth));
         $placementRepo = self::lazy(fn (): Placement => new Placement(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $roomRepo()));
+        $graphRepo = self::lazy(fn (): Graph => new Graph(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $connectionRepo(), $roomRepo(), $furnitureRepo(), $diagramRepo(), $diagramLineRepo()));
         $items = self::lazy(fn (): ItemController => new ItemController(
             $itemRepo(),
             $placeRepo(),
             $repo(),
-            new Graph(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $connectionRepo(), $roomRepo(), $furnitureRepo(), $diagramRepo(), $diagramLineRepo()),
+            $graphRepo(),
             $auth,
             $placementRepo(),
         ));
@@ -168,6 +170,11 @@ final class Kernel
         $this->router->add('POST', '/places', $this->authed($places, fn (PlaceController $c, Request $r, array $p): Response => $c->create($r)));
         $this->router->add('PUT', '/places/{id}', $this->authed($places, fn (PlaceController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
         $this->router->add('DELETE', '/places/{id}', $this->authed($places, fn (PlaceController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
+        // 公開リンク（区切り 13）。作る・無効にするは鍵が要る。読むほうは鍵なし（authed を通さない。Cookie を見ない）
+        $share = new ShareController($placeRepo, $graphRepo, $auth);
+        $this->router->add('PUT', '/places/{id}/share', $this->authed(static fn (): ShareController => $share, fn (ShareController $c, Request $r, array $p): Response => $c->share($r, $p['id'])));
+        $this->router->add('DELETE', '/places/{id}/share', $this->authed(static fn (): ShareController => $share, fn (ShareController $c, Request $r, array $p): Response => $c->unshare($r, $p['id'])));
+        $this->router->add('GET', '/shared/{token}', fn (Request $r, array $p): Response => $share->show($p['token']));
         $this->router->add('GET', '/places/{id}/graph', $this->authed($items, fn (ItemController $c, Request $r, array $p): Response => $c->graph($r, $p['id'])));
         $this->router->add('POST', '/places/{id}/items', $this->authed($items, fn (ItemController $c, Request $r, array $p): Response => $c->create($r, $p['id'])));
         $this->router->add('PUT', '/items/{id}', $this->authed($items, fn (ItemController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));

@@ -11,7 +11,7 @@ import type { Connection, DiagramItem, Furniture, Graph, GraphDefinition, GraphP
 // 線のずれ（diagram_lines）は、既定では無い
 
 export function placeOf(over: Partial<Place> = {}): Place {
-  return { id: 1, name: '自宅', item_count: 0, updated_at: '2026-01-01T12:00:00Z', ...over }
+  return { id: 1, name: '自宅', item_count: 0, updated_at: '2026-01-01T12:00:00Z', share_token: null, ...over }
 }
 
 const portOf = (id: number, label: string, over: Partial<GraphPort> = {}): GraphPort => ({

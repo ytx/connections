@@ -93,7 +93,7 @@ describe('App', () => {
   test('起動したら「確認中…」。ログインしていれば / は、最後に開いていた図（覚えていなければ、いちばん新しい場所の結線図）へ移る。枠に、ロゴとメニュー', async () => {
     stubApi({
       'GET /api/me': () => json(signedIn),
-      'GET /api/places': () => json({ places: [{ id: 1, name: '自宅', item_count: 0, updated_at: '2026-01-01T12:00:00Z' }] }),
+      'GET /api/places': () => json({ places: [{ id: 1, name: '自宅', item_count: 0, updated_at: '2026-01-01T12:00:00Z', share_token: null }] }),
       'GET /api/places/1/graph': () => json(emptyGraph),
     })
     const r = renderWithProviders(<App />, { route: '/' })
@@ -131,7 +131,7 @@ describe('App', () => {
         me = signedIn
         return json({ user }, 201)
       },
-      'GET /api/places': () => json({ places: [{ id: 1, name: '自宅', item_count: 0, updated_at: '2026-01-01T12:00:00Z' }] }),
+      'GET /api/places': () => json({ places: [{ id: 1, name: '自宅', item_count: 0, updated_at: '2026-01-01T12:00:00Z', share_token: null }] }),
       'GET /api/places/1/graph': () => json(emptyGraph),
     })
     const r = renderWithProviders(<App />, { route: '/definitions/5?m=settings' })

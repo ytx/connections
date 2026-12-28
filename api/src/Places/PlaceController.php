@@ -90,10 +90,15 @@ final class PlaceController
         return $name ?? throw new HttpError(422, 'VALIDATION', '入力を確かめてください', ['name' => '名前を入れてください']);
     }
 
-    /** @param Row $r @return array{id:int, name:string, item_count:int, updated_at:string} */
+    /**
+     * 応答の場所。公開リンクの合言葉（share_token。無ければ null）は、持ち主にしか返らない（自分の場所だけを返すため）
+     *
+     * @param Row $r
+     * @return array{id:int, name:string, item_count:int, updated_at:string, share_token:?string}
+     */
     private static function place(array $r): array
     {
-        return ['id' => $r['id'], 'name' => $r['name'], 'item_count' => $r['item_count'], 'updated_at' => $r['updated_at']];
+        return ['id' => $r['id'], 'name' => $r['name'], 'item_count' => $r['item_count'], 'updated_at' => $r['updated_at'], 'share_token' => $r['share_token']];
     }
 
     private function viewer(Request $request): int

@@ -8,5 +8,7 @@ export const Place = z.object({
   // その場所の実物の数
   item_count: z.int(),
   updated_at: z.string(),
+  // 公開リンクの合言葉（区切り 13）。無ければ null。持ち主にしか返らない
+  share_token: z.nullable(z.string()),
 })
 export type Place = z.infer<typeof Place>

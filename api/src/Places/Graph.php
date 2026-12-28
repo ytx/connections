@@ -59,6 +59,31 @@ final class Graph
     }
 
     /**
+     * 公開リンクの合言葉の場所の内容（load と同じ形）。無い・無効にされた合言葉は null。
+     * 持ち主を見ない。すべてを 1 つのトランザクションの中で読む（ロックはしない）
+     *
+     * @return GraphData|null
+     */
+    public function loadShared(string $token): ?array
+    {
+        $this->pdo->beginTransaction();
+        try {
+            $place = $this->places->findShared($token);
+            $result = $place === null ? null : [
+                'place' => ['id' => $place['id'], 'name' => $place['name']],
+                ...$this->contents($place['id']),
+            ];
+            $this->pdo->commit();
+            return $result;
+        } catch (\Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
      * 定義の行（Definitions::find の Row）を、応答の GraphDefinition にする
      *
      * @param array{id:int, kind:string, maker:string, model:string, name:string, cable_length_cm:?float, width_cm:?float, depth_cm:?float, height_cm:?float, ports:list<array<string,mixed>>} $row
