@@ -340,9 +340,12 @@ export default function PlanPanel({ graph, plan, whole = plan, selection, action
         <KindIcon kind={def.kind} /> {def.kind === 'cable' ? cableLabel(item, def) : (placed?.title ?? itemTitle(item, def))}
       </>
     )
-    // 置いてあれば位置、どこにも置いていなければ「置いていません」。ほかの部屋の居場所は、OffRoomBody の「この部屋へ移す」の説明にあるので重ねない。
-    // ケーブルの両端と距離（と、線が無いこと）は、CableBody にあるので重ねない
-    if (def.kind !== 'cable') note = placed ? positionText(placed) : item.room_id === null || item.room_id === plan.room.id ? NOT_PLACED_NOTE : null
+    // 置いてあれば位置、ほかの部屋なら「（部屋）にあります」、どこにも置いていなければ「置いていません」（一覧の行の文と同じ。巻かずに見える所に出す。
+    // 下の「この部屋へ移す」の説明は、そのまま残す）。ケーブルの両端と距離（と、線が無いこと）は、CableBody が長さの欄のすぐ下に出すので重ねない
+    if (def.kind !== 'cable') {
+      const elsewhere = item.room_id === null || item.room_id === plan.room.id ? null : (graph.rooms.find((r) => r.id === item.room_id)?.name ?? null)
+      note = placed ? positionText(placed) : elsewhere !== null ? `${elsewhere}にあります` : NOT_PLACED_NOTE
+    }
     const props = { graph, room: plan.room, actions, finish, onSelect }
     body =
       def.kind === 'cable' ? (

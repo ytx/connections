@@ -817,7 +817,7 @@ describe('PlanEditor', () => {
       expect(listTab().getByRole('button', { name: '古いモニターをこの部屋に置く' })).toHaveAttribute('title', 'この部屋に置く')
     })
 
-    test('一覧で選ぶと、詳細の名前のすぐ下に、場所の文：置いてあれば位置、置いていなければ「置いていません」。ほかの部屋なら、居場所の文を 1 つだけ', async () => {
+    test('一覧で選ぶと、詳細の名前のすぐ下に、場所の文：置いてあれば位置、置いていなければ「置いていません」。ほかの部屋なら「（部屋）にあります」', async () => {
       listServer()
       const r = renderAt('/places/1/plan/4')
       await screen.findByRole('region', { name: '配置図' })
@@ -828,8 +828,7 @@ describe('PlanEditor', () => {
       await r.user.click(listTab().getByRole('button', { name: /^機器 古いモニター/ }))
       expect(noteUnder(await selectedPanel().findByRole('heading', { name: '機器 古いモニター' }))).toHaveTextContent('置いていません')
       await r.user.click(listTab().getByRole('button', { name: /^機器 予備の PC/ }))
-      await selectedPanel().findByRole('heading', { name: '機器 予備の PC' })
-      expect(selectedPanel().getAllByText(/居間にあります/)).toHaveLength(1)
+      expect(noteUnder(await selectedPanel().findByRole('heading', { name: '機器 予備の PC' }))).toHaveTextContent(/^居間にあります$/)
     })
 
     test('実物の表の下に「家具」の表（この部屋の家具。名前と大きさ）。その下に「家具を足す」。名前を押すと、詳細に家具のフォーム。図で選ぶと、行に印', async () => {
