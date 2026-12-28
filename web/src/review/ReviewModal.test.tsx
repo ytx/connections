@@ -60,7 +60,7 @@ describe('管理のモーダル', () => {
       'GET /api/me': () => json(notAdmin),
       'GET /api/health': () => json({ ok: true, db: true, release: 'r1' }),
       'GET /api/places/1/graph': () =>
-        json({ place: { id: 1, name: '自宅' }, definitions: [], items: [], connections: [], rooms: [], furniture: [], diagrams: [], diagram_items: [] }),
+        json({ place: { id: 1, name: '自宅' }, definitions: [], items: [], connections: [], rooms: [], furniture: [], diagrams: [], diagram_items: [], diagram_lines: [] }),
     })
     const r = renderWithProviders(<App />, { route: '/places/1?m=review' })
     await waitFor(() => expect(r.path()).toBe('/places/1'))
@@ -73,7 +73,7 @@ describe('管理のモーダル', () => {
       'GET /api/me': () => json(admin(false)),
       'GET /api/health': () => json({ ok: true, db: true, release: 'r1' }),
       'GET /api/places/1/graph': () =>
-        json({ place: { id: 1, name: '自宅' }, definitions: [], items: [], connections: [], rooms: [], furniture: [], diagrams: [], diagram_items: [] }),
+        json({ place: { id: 1, name: '自宅' }, definitions: [], items: [], connections: [], rooms: [], furniture: [], diagrams: [], diagram_items: [], diagram_lines: [] }),
       'GET /api/review/definitions?state=pending&page=1': () => json(listBody([])),
     })
     renderWithProviders(<App />, { route: '/places/1?m=review' })

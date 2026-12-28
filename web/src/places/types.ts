@@ -104,8 +104,12 @@ export type GraphDiagram = z.infer<typeof GraphDiagram>
 export const DiagramItem = z.object({ diagram_id: z.int(), item_id: z.int(), x: z.int(), y: z.int() })
 export type DiagramItem = z.infer<typeof DiagramItem>
 
+// 結線図の線のずれ（図ごと・結線ごと。縦の線分を横にずらす量。図の座標。整数）。行が無い結線は 0
+export const GraphDiagramLine = z.object({ diagram_id: z.int(), connection_id: z.int(), dx: z.int() })
+export type GraphDiagramLine = z.infer<typeof GraphDiagramLine>
+
 // GET /places/{id}/graph の応答。部屋は id の順、家具はその場所の全部の部屋の分（id の順）。
-// 結線図は id の順、diagram_items は diagram_id、item_id の順
+// 結線図は id の順、diagram_items は diagram_id、item_id の順、diagram_lines は diagram_id、connection_id の順
 export const Graph = z.object({
   place: z.object({ id: z.int(), name: z.string() }),
   definitions: z.array(GraphDefinition),
@@ -115,6 +119,7 @@ export const Graph = z.object({
   furniture: z.array(Furniture),
   diagrams: z.array(GraphDiagram),
   diagram_items: z.array(DiagramItem),
+  diagram_lines: z.array(GraphDiagramLine),
 })
 export type Graph = z.infer<typeof Graph>
 

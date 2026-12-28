@@ -57,6 +57,10 @@ const graph = {
     { diagram_id: 2, item_id: 20, x: 150, y: 40 },
     { diagram_id: 5, item_id: 7, x: 10, y: 10 },
   ],
+  diagram_lines: [
+    { diagram_id: 2, connection_id: 14, dx: 16 },
+    { diagram_id: 5, connection_id: 14, dx: -8 },
+  ],
 }
 
 describe('places/types', () => {
@@ -68,6 +72,7 @@ describe('places/types', () => {
     expect(r.data?.connections[1].warning).toBe('shape')
     expect(r.data?.diagrams.map((d) => d.name)).toEqual(['全体', '書斎'])
     expect(r.data?.diagram_items[2]).toEqual({ diagram_id: 5, item_id: 7, x: 10, y: 10 })
+    expect(r.data?.diagram_lines[1]).toEqual({ diagram_id: 5, connection_id: 14, dx: -8 })
     // 結線図での位置は、図の行（diagram_items）だけが持つ。実物に x、y が付いて来ても、スキーマに無いキーとして捨てる
     expect(r.data?.items[0]).not.toHaveProperty('x')
   })
@@ -140,12 +145,16 @@ describe('places/types', () => {
     expect(portIds(c.b.item_id)).toContain(c.b.port_id)
   })
 
-  test('形の違うもの（図の上の位置が小数、図が無い、ポートの向きが知らない値、item_count が無い）は、通らない', () => {
+  test('形の違うもの（図の上の位置が小数、図が無い、線のずれが無い・小数、ポートの向きが知らない値、item_count が無い）は、通らない', () => {
     expect(Graph.safeParse({ ...graph, diagram_items: [{ ...graph.diagram_items[0], x: 1.5 }] }).success).toBe(false)
     const { diagrams: _d, ...noDiagrams } = graph
     expect(Graph.safeParse(noDiagrams).success).toBe(false)
     const { diagram_items: _i, ...noRows } = graph
     expect(Graph.safeParse(noRows).success).toBe(false)
+    // 線のずれは必須。小数のずれは通らない
+    const { diagram_lines: _l, ...noLines } = graph
+    expect(Graph.safeParse(noLines).success).toBe(false)
+    expect(Graph.safeParse({ ...graph, diagram_lines: [{ ...graph.diagram_lines[0], dx: 1.5 }] }).success).toBe(false)
     const def = graph.definitions[1]
     const badPort = { ...def.ports[0], direction: 'both' }
     expect(Graph.safeParse({ ...graph, definitions: [{ ...def, ports: [badPort] }] }).success).toBe(false)

@@ -37,6 +37,7 @@ const emptyGraph = {
   furniture: [],
   diagrams: [],
   diagram_items: [],
+  diagram_lines: [],
 }
 
 type Handler = () => Response | Promise<Response>
