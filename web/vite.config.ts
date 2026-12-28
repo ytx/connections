@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { loadEnv } from 'vite'
+import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vitest/config'
 
 // 開発用のポートは、リポジトリの直下の .env.dev から読む（無ければ .env.dev.example）
@@ -17,7 +18,26 @@ if (!webPort || !apiPort) throw new Error(`${envFile} に WEB_PORT と API_PORT 
 
 export default defineConfig({
   base: '/',
-  plugins: [react()],
+  plugins: [
+    react(),
+    // PWA（設計書 5.19）。Service Worker は自分で書く（src/sw.ts）。ビルドが、画面のファイルの一覧を埋め込み、dist/sw.js にする。
+    // - 登録は main.tsx → src/pwa/register.ts（virtual:pwa-register）。プラグインの自動の差し込みは使わない
+    // - registerType は prompt。新しい版は、利用者が「読み込み直す」を押すまで有効にしない（autoUpdate にしない）
+    // - manifest は public/manifest.webmanifest をそのまま使う（プラグインには作らせない。index.html のリンクも手で書く）
+    // - 開発用のサーバでは動かさない（devOptions を入れない。既定で無効）
+    VitePWA({
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
+      injectRegister: false,
+      registerType: 'prompt',
+      manifest: false,
+      injectManifest: {
+        // 一覧に入れるもの: HTML、JS、CSS、アイコン、manifest。.htaccess（ドットで始まる）は入らない
+        globPatterns: ['**/*.{html,js,css,png,ico,svg,webmanifest}'],
+      },
+    }),
+  ],
   server: {
     port: webPort,
     strictPort: true,

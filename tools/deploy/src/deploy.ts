@@ -58,16 +58,19 @@ export async function planDeploy(o: { distDir: string; remote: Remote }):
   return { plan, prev, next };
 }
 
-// _private/.htaccess → ほかの .htaccess → _private/ → api/ → そのほか → index.html の順
+// _private/.htaccess → ほかの .htaccess → _private/ → api/ → そのほか → sw.js → index.html の順。
+// sw.js（画面の Service Worker）は、画面のファイルの一覧を持つので、index.html と同じ最後の組にする
+// （新しい一覧が、まだ送っていないファイルを指さないように。設計書 5.19）
 function rank(p: string): number {
   if (p === PRIVATE_HTACCESS) return 0;
-  if (p === 'index.html') return 5;
+  if (p === 'index.html') return 6;
+  if (p === 'sw.js') return 5;
   if (p === '.htaccess' || p.endsWith('/.htaccess')) return 1;
   if (p.startsWith('_private/')) return 2;
   if (p.startsWith('api/')) return 3;
   return 4;
 }
-function sendOrder(paths: string[]): string[] {
+export function sendOrder(paths: string[]): string[] {
   return [...paths].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
 }
 

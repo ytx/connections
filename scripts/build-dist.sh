@@ -49,7 +49,7 @@ cp -R "$work/vendor" "$tmp/_private/vendor"
 rm -rf "$work"
 
 # 置き換えの前に、要るものが揃っているか確かめる
-for f in index.html .htaccess api/index.php api/.htaccess _private/.htaccess \
+for f in index.html .htaccess sw.js manifest.webmanifest api/index.php api/.htaccess _private/.htaccess \
          _private/vendor/autoload.php _private/src/Kernel.php; do
   [ -f "$tmp/$f" ] || { echo "足りないファイル: $f" >&2; exit 1; }
 done

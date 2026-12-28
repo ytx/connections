@@ -14,6 +14,9 @@ export default defineConfig({
     baseURL: 'http://localhost',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    // 画面の Service Worker（設計書 5.19）は止めておく。端末に残した画面が、ほかのテストの結果を変えないように。
+    // 確かめる spec（pwa.spec.ts、offline.spec.ts）だけ、test.use({ serviceWorkers: 'allow' }) で動かす
+    serviceWorkers: 'block',
   },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },

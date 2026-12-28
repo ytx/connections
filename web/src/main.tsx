@@ -10,6 +10,9 @@ import { applyTheme, readTheme } from './app/theme'
 // 最初の描画の前に、覚えた配色を付ける（ちらつかないように。設計書 5.14）
 applyTheme(readTheme())
 
+// PWA の登録と、新しい版の知らせ（本番のビルドでだけ。後から読み込む塊。設計書 5.19）
+if (import.meta.env.PROD && 'serviceWorker' in navigator) void import('./pwa/register')
+
 const queryClient = createQueryClient()
 
 createRoot(document.getElementById('root')!).render(

@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { deploy, MANIFEST_PATH, MARKER_FILE, MarkerMissingError } from '../src/deploy.js';
+import { deploy, MANIFEST_PATH, MARKER_FILE, MarkerMissingError, sendOrder } from '../src/deploy.js';
 import { buildManifest } from '../src/manifest.js';
 import type { Remote } from '../src/remote.js';
 
@@ -317,6 +317,12 @@ test('送る順: _private/.htaccess → 他の .htaccess → _private/ → api/ 
     'assets/a.js', 'zzz.txt',
     'index.html',
   ]);
+});
+
+test('sw.js は index.html と同じ最後の組（sw.js → index.html の順）', () => {
+  expect(sendOrder(['index.html', 'sw.js', 'assets/a.js', '.htaccess']).slice(-2)).toEqual(['sw.js', 'index.html']);
+  // 辞書順で sw.js より後ろのファイルがあっても、sw.js は最後の組のまま
+  expect(sendOrder(['sw.js', 'index.html', 'zzz.txt', 'assets/a.js'])).toEqual(['assets/a.js', 'zzz.txt', 'sw.js', 'index.html']);
 });
 
 test('初回: 最初の書き込みは _private/.htaccess、2 番目がマニフェスト', async () => {
