@@ -1,4 +1,5 @@
 import type { ZodMiniType } from 'zod/mini'
+import { isKept } from './kept'
 import { noteResponse } from './offline'
 
 // fields は入力の誤り（422 VALIDATION）のときの、欄の名前 → 文。ほかのときは {}
@@ -61,8 +62,9 @@ export async function apiFetch<T>(path: string, init: Init = {}, fetchImpl: type
   } catch {
     throw new ApiFailure({ status: 0, code: 'NETWORK', message: '', fields: {} })
   }
-  // 控えを使っているか（Service Worker が付ける、控えを取得した時刻。設計書 5.19）。GET の応答ごとに知らせる
-  if (method === 'GET') noteResponse(res.headers.get('X-Connections-Cached-At'))
+  // 控えを使っているか（Service Worker が付ける、控えを取得した時刻。設計書 5.19）。残す 3 つの道の GET の、成功の応答でだけ知らせる。
+  // ほかの道（控えを持たない）や、成功でない応答（5xx など。画面は前のデータを残す）では、控えの中身を見ているかは変わらない
+  if (res.ok && isKept(method, `/api${path}`)) noteResponse(res.headers.get('X-Connections-Cached-At'))
 
   let parsed: unknown = null
   try {

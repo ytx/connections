@@ -46,9 +46,13 @@ const body = (v: unknown) => JSON.stringify(v)
 function setup(fetchImpl: (req: Request, init?: RequestInit) => Promise<Response>) {
   const cache = memoryCache()
   const fetch = vi.fn(fetchImpl) as unknown as typeof globalThis.fetch
-  const deps = { fetch, cache, now: () => NOW, timeoutMs: 8000 }
-  return { cache, fetch, deps, request: new Request(URL_GRAPH) }
+  // 置き場を開く（開いた回数を数える）
+  const open = vi.fn(async () => cache)
+  const deps = { fetch, open, now: () => NOW, timeoutMs: 8000 }
+  return { cache, fetch, open, deps, request: new Request(URL_GRAPH) }
 }
+
+const JSON_HEADERS = { 'Content-Type': 'application/json' }
 
 // 前に取った控え（取得した時刻のヘッダ付き）
 function keep(cache: ReturnType<typeof memoryCache>, value: unknown, fetchedAt = '2026-12-27T01:02:03.000Z') {
@@ -140,10 +144,71 @@ describe('answer', () => {
   })
 
   test('控えに書けなくても（容量など）、画面へは、もとの応答を返す', async () => {
-    const { cache, deps, request } = setup(async () => new Response(body({ v: 'new' }), { status: 200 }))
+    const { cache, deps, request } = setup(async () => new Response(body({ v: 'new' }), { status: 200, headers: JSON_HEADERS }))
     cache.put.mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'))
     const res = await answer(request, deps)
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ v: 'new' })
+  })
+
+  test('200 でも、JSON でない応答は、控えに書かない（良い控えを残す）。画面へは、そのまま返す', async () => {
+    const { cache, deps, request } = setup(async () => new Response('<html>', { status: 200, headers: { 'Content-Type': 'text/html' } }))
+    keep(cache, { v: 'old' })
+    const res = await answer(request, deps)
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('<html>')
+    expect(cache.put).not.toHaveBeenCalled()
+    expect(await cache.store.get(URL_GRAPH)!.clone().json()).toEqual({ v: 'old' })
+  })
+
+  test('200 でも、Content-Type が無い応答は、控えに書かない', async () => {
+    const { cache, deps, request } = setup(async () => new Response(body({ v: 'new' }), { status: 200 }))
+    await answer(request, deps)
+    expect(cache.put).not.toHaveBeenCalled()
+  })
+
+  test('Content-Type に charset が付いた JSON は、控えに書く', async () => {
+    const { cache, deps, request } = setup(async () => new Response(body({ v: 'new' }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8' } }))
+    await answer(request, deps)
+    expect(cache.put).toHaveBeenCalledTimes(1)
+  })
+
+  test('200 でも、リダイレクトされた応答は、控えに書かない。画面へは、そのまま返す', async () => {
+    const { cache, deps, request } = setup(async () => {
+      const res = new Response(body({ v: 'new' }), { status: 200, headers: JSON_HEADERS })
+      Object.defineProperty(res, 'redirected', { value: true })
+      return res
+    })
+    keep(cache, { v: 'old' })
+    const res = await answer(request, deps)
+    expect(await res.json()).toEqual({ v: 'new' })
+    expect(cache.put).not.toHaveBeenCalled()
+  })
+
+  // 置き場は、answer の始めに 1 回だけ開き、最後まで同じものを使う。途中で置き場が消されても（利用者が替わった）、
+  // 遅れて届いた前の人の応答は、消された置き場に入るだけで、新しい置き場を作り直さない
+  test.each([
+    ['200', async () => new Response(body({ v: 'new' }), { status: 200, headers: JSON_HEADERS })],
+    ['404', async () => new Response(body({ error: { code: 'NOT_FOUND', message: 'x' } }), { status: 404 })],
+    [
+      '届かない',
+      async () => {
+        throw new TypeError('Failed to fetch')
+      },
+    ],
+  ])('1 回の answer で、置き場を開くのは 1 回（%s）。開くのは、サーバへ送る前', async (_name, impl) => {
+    const order: string[] = []
+    const { cache, open, deps, request } = setup(async () => {
+      order.push('fetch')
+      return impl()
+    })
+    open.mockImplementation(async () => {
+      order.push('open')
+      return cache
+    })
+    keep(cache, { v: 'old' })
+    await answer(request, deps)
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(order).toEqual(['open', 'fetch'])
   })
 })

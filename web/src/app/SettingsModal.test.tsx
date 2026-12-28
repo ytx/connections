@@ -311,11 +311,11 @@ describe('SettingsModal', () => {
       expect(within(dialog).getByText('復元用のキーを無くし、ブラウザのデータも消すと、データには戻れません')).toBeInTheDocument()
     })
 
-    test('この端末に、最後に見た内容が残ることと、共有の機械では鍵を消すことを書く', () => {
+    test('この端末に、最後に見た内容が残ることと、共有の機械では、ブラウザでこのサイトのデータを消すことを書く（退会と取り違えない）', () => {
       const { dialog } = open()
       const region = within(dialog).getByRole('region', { name: '復元用のキー' })
       expect(
-        within(region).getByText('この端末には、通信がないときのために、最後に見た内容が残ります。共有の機械では、使い終わったら鍵を消してください'),
+        within(region).getByText('この端末には、通信がないときのために、最後に見た内容が残ります。共有の機械では、使い終わったら、ブラウザの設定で、このサイトのデータを消してください（鍵と、残した内容が消えます。サーバのデータは残り、復元用のキーで戻せます）'),
       ).toBeInTheDocument()
     })
   })

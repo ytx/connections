@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import { useLocation } from 'react-router'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { apiFetch } from '../api/client'
+import { getCachedAt, noteResponse } from '../api/offline'
 import type { Me } from '../api/session'
 import App from '../App'
 import { renderWithProviders } from '../test/render'
@@ -385,6 +386,19 @@ describe('App', () => {
       renderWithProviders(<App />, { route: '/', me: signedIn })
       expect(await screen.findByRole('button', { name: 'はじめる' })).toBeInTheDocument()
       await waitFor(() => expect(del).toHaveBeenCalledWith('connections-api'))
+    })
+
+    test('控えを見ていた後に、取り直しが 401 で案内の画面になったら、控えの印も消える（帯が残らない）', async () => {
+      stubCaches()
+      stubApi({ 'GET /api/places': () => json({ error: { code: 'UNAUTHENTICATED', message: 'x' } }, 401) })
+      noteResponse('2026-12-27T01:02:03.000Z')
+      try {
+        renderWithProviders(<App />, { route: '/', me: signedIn })
+        expect(await screen.findByRole('button', { name: 'はじめる' })).toBeInTheDocument()
+        await waitFor(() => expect(getCachedAt()).toBeNull())
+      } finally {
+        noteResponse(null)
+      }
     })
 
     test('鍵が無く、案内の画面を出したら消す（前に、ほかの人がこのブラウザで見た控えを、「はじめる」「復元する」で入った人に見せない）', async () => {

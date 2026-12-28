@@ -139,45 +139,54 @@ describe('apiFetch', () => {
   })
 })
 
-// 控えを使っているか（Service Worker が付ける X-Connections-Cached-At）を、GET の応答ごとに知らせる
+// 控えを使っているか（Service Worker が付ける X-Connections-Cached-At）を、残す 3 つの道の GET の、成功の応答ごとに知らせる
 describe('apiFetch と控えの印', () => {
   afterEach(() => {
     noteResponse(null)
   })
+  const AT = '2026-12-27T01:02:03.000Z'
   const cached = (at: string, status = 200) => () =>
     new Response(JSON.stringify({ ok: true }), { status, headers: { 'X-Connections-Cached-At': at } })
+  const plain = (status: number) => () => new Response(JSON.stringify({ error: { code: 'X', message: 'x' } }), { status })
 
-  test('GET の応答にヘッダがあれば、その値が入る。無い GET で null に戻る', async () => {
-    await apiFetch('/places', undefined, recorder(cached('2026-12-27T01:02:03.000Z')).fetchImpl)
-    expect(getCachedAt()).toBe('2026-12-27T01:02:03.000Z')
-    await apiFetch('/definitions', undefined, recorder(ok).fetchImpl)
+  test.each(['/me', '/places', '/places/3/graph'])('残す道（%s）の GET：ヘッダがあれば、その値が入る。無い成功の応答で null に戻る', async (path) => {
+    await apiFetch(path, undefined, recorder(cached(AT)).fetchImpl)
+    expect(getCachedAt()).toBe(AT)
+    await apiFetch(path, undefined, recorder(ok).fetchImpl)
     expect(getCachedAt()).toBeNull()
   })
 
-  test('誤りの GET の応答（401 など）でも、ヘッダが無ければ null に戻る', async () => {
-    noteResponse('2026-12-27T01:02:03.000Z')
-    const { fetchImpl } = recorder(() => new Response(JSON.stringify({ error: { code: 'UNAUTHENTICATED', message: 'x' } }), { status: 401 }))
-    await apiFetch('/me', undefined, fetchImpl).catch(() => {})
-    expect(getCachedAt()).toBeNull()
+  test('残さない道の GET（/health、定義の検索、問い合わせの文字列つき）では変わらない', async () => {
+    noteResponse(AT)
+    for (const path of ['/health', '/definitions?q=x', '/places/3/graph?x=1', '/account/key', '/shared/abc']) {
+      await apiFetch(path, undefined, recorder(ok).fetchImpl)
+      expect(getCachedAt()).toBe(AT)
+    }
+  })
+
+  test.each([500, 503, 403, 404, 401])('残す道の GET でも、成功でない応答（%i）では変わらない', async (status) => {
+    noteResponse(AT)
+    await apiFetch('/places/3/graph', undefined, recorder(plain(status)).fetchImpl).catch(() => {})
+    expect(getCachedAt()).toBe(AT)
   })
 
   test('GET 以外（POST、PUT、DELETE）では変わらない', async () => {
-    noteResponse('2026-12-27T01:02:03.000Z')
+    noteResponse(AT)
     for (const method of ['POST', 'PUT', 'DELETE']) {
       await apiFetch('/places', { method }, recorder(ok).fetchImpl)
-      expect(getCachedAt()).toBe('2026-12-27T01:02:03.000Z')
+      expect(getCachedAt()).toBe(AT)
     }
     noteResponse(null)
-    await apiFetch('/places', { method: 'POST' }, recorder(cached('2026-12-27T01:02:03.000Z')).fetchImpl)
+    await apiFetch('/places', { method: 'POST' }, recorder(cached(AT)).fetchImpl)
     expect(getCachedAt()).toBeNull()
   })
 
   test('つながらない（NETWORK）ときは変わらない', async () => {
-    noteResponse('2026-12-27T01:02:03.000Z')
+    noteResponse(AT)
     const fetchImpl = (async () => {
       throw new TypeError('network')
     }) as typeof fetch
     await apiFetch('/places', undefined, fetchImpl).catch(() => {})
-    expect(getCachedAt()).toBe('2026-12-27T01:02:03.000Z')
+    expect(getCachedAt()).toBe(AT)
   })
 })

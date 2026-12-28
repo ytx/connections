@@ -9,12 +9,8 @@ declare const self: ServiceWorkerGlobalScope
 // 画面のファイルとして扱わない道（API と、公開されないファイル）
 const notAppPage = (path: string) => path.startsWith('/api/') || path === '/api' || path.startsWith('/_private')
 
-// API の控えの置き場（開くのは、使うときに。ページの側が forgetUserData で消しても、次に使うときに作り直す）
-const apiCache: Pick<Cache, 'match' | 'put' | 'delete'> = {
-  match: async (request, options) => (await caches.open(API_CACHE)).match(request, options),
-  put: async (request, response) => (await caches.open(API_CACHE)).put(request, response),
-  delete: async (request, options) => (await caches.open(API_CACHE)).delete(request, options),
-}
+// API の控えの置き場を開く。answer が 1 回の要求につき 1 回だけ呼ぶ（ページの側が forgetUserData で消しても、次の要求で作り直す）
+const openApiCache = () => caches.open(API_CACHE)
 
 // サーバの応答を待つ時間。過ぎたら、控えを返す（設計書 5.19）
 const API_TIMEOUT_MS = 8000
@@ -34,7 +30,7 @@ self.addEventListener('fetch', (event) => {
   // API の 3 つの GET（/api/me、/api/places、/api/places/{id}/graph。問い合わせの文字列なし）だけ、控えを使う。
   // ほかの /api/（復元用のキー、GET 以外、公開の画面の /api/shared/… など）と、API の道への移動には、何もしない（ブラウザがそのまま送る）
   if (request.mode !== 'navigate' && url.search === '' && isKept(request.method, url.pathname)) {
-    event.respondWith(answer(request, { fetch: (input, init) => fetch(input, init), cache: apiCache, now: () => new Date(), timeoutMs: API_TIMEOUT_MS }))
+    event.respondWith(answer(request, { fetch: (input, init) => fetch(input, init), open: openApiCache, now: () => new Date(), timeoutMs: API_TIMEOUT_MS }))
     event.stopImmediatePropagation()
     return
   }
