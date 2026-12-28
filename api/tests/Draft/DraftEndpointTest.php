@@ -289,13 +289,63 @@ final class DraftEndpointTest extends DraftCase
         $this->assertTrue($user['draft_ai']);
         $this->assertFalse($user['is_admin']);
         $this->assertArrayNotHasKey('review_ai', $user, 'review_ai は管理者だけ');
-        // 上限に達しても、true のまま（その日の残りは見ない）
-        $this->insertCalls($a['id'], 10, '2026-01-01 00:00:00');
-        $this->assertError($this->draft('x', $a['cookies']), 429, 'DRAFT_LIMIT');
-        $this->assertTrue($this->call('GET', '/me', null, $a['cookies'])->body['user']['draft_ai']);
         // 既定の設定（設定に draft が無い）でも使える
         $this->kernel = $this->makeKernel(['review' => ['api_key' => $this->apiKey]]);
         $this->assertTrue($this->call('GET', '/me', null, $a['cookies'])->body['user']['draft_ai']);
+    }
+
+    public function testMeDraftAiIsFalseWhenTheUserLimitIsReached(): void
+    {
+        $a = $this->loginAs('a');
+        $b = $this->loginAs('b');
+        $this->insertCalls($a['id'], 9, '2026-01-01 00:00:00');
+        $this->assertTrue($this->call('GET', '/me', null, $a['cookies'])->body['user']['draft_ai'], '残りが 1 回あれば true');
+        $this->assertSame(200, $this->draft('x', $a['cookies'])->status);
+        $this->assertError($this->draft('y', $a['cookies']), 429, 'DRAFT_LIMIT');
+        $this->assertFalse($this->call('GET', '/me', null, $a['cookies'])->body['user']['draft_ai'], '1 人の上限に達したら false');
+        $this->assertTrue($this->call('GET', '/me', null, $b['cookies'])->body['user']['draft_ai'], 'ほかの人は true のまま');
+        // 24 時間を過ぎると、戻る（reserve と同じ日の区切り）
+        $this->clock->advance(24 * 3600 - 1);
+        $this->assertFalse($this->call('GET', '/me', null, $a['cookies'])->body['user']['draft_ai'], '24 時間の内は、まだ数える');
+        $this->clock->advance(1);
+        $this->assertTrue($this->call('GET', '/me', null, $a['cookies'])->body['user']['draft_ai']);
+    }
+
+    public function testMeDraftAiIsFalseForEveryoneWhenTheGlobalLimitIsReached(): void
+    {
+        $this->kernel = $this->draftKernel(['draft' => ['daily_max' => 3]]);
+        $a = $this->loginAs('a');
+        $b = $this->loginAs('b');
+        $this->insertCalls($a['id'], 2, '2026-01-01 00:00:00');
+        $this->assertTrue($this->call('GET', '/me', null, $b['cookies'])->body['user']['draft_ai']);
+        $this->insertCalls($a['id'], 1, '2026-01-01 00:00:00');
+        $this->assertFalse($this->call('GET', '/me', null, $a['cookies'])->body['user']['draft_ai']);
+        $this->assertFalse($this->call('GET', '/me', null, $b['cookies'])->body['user']['draft_ai'], '全体の上限は、全員');
+        $this->assertFalse($this->call('GET', '/me', null, $this->loginAs('c')['cookies'])->body['user']['draft_ai']);
+        $this->clock->advance(24 * 3600 + 1);
+        $this->assertTrue($this->call('GET', '/me', null, $b['cookies'])->body['user']['draft_ai']);
+    }
+
+    public function testMeDraftAiIsFalseWhenTheCallsCannotBeCounted(): void
+    {
+        $a = $this->loginAs('a');
+        $this->pdo->exec('RENAME TABLE draft_calls TO draft_calls_away');
+        try {
+            $res = $this->call('GET', '/me', null, $a['cookies']);
+        } finally {
+            $this->pdo->exec('RENAME TABLE draft_calls_away TO draft_calls');
+        }
+        $this->assertSame(200, $res->status, '数えられなくても 500 にしない');
+        $this->assertFalse($res->body['user']['draft_ai']);
+        // 「はじめる」の応答は、数えない（設定だけで決める）
+        $this->pdo->exec('RENAME TABLE draft_calls TO draft_calls_away');
+        try {
+            $started = $this->call('POST', '/account', null);
+        } finally {
+            $this->pdo->exec('RENAME TABLE draft_calls_away TO draft_calls');
+        }
+        $this->assertSame(201, $started->status, json_encode($started->body, JSON_UNESCAPED_UNICODE) ?: '');
+        $this->assertTrue($started->body['user']['draft_ai']);
     }
 
     public function testWithoutKeyIs401(): void
@@ -375,13 +425,26 @@ final class DraftEndpointTest extends DraftCase
         }
     }
 
-    public function testDeletingTheUserDeletesTheCalls(): void
+    public function testDeletingTheUserKeepsTheCalls(): void
     {
         $a = $this->loginAs('a');
         $this->draft('Anker', $a['cookies']);
         $this->insertCalls($this->loginAs('b')['id'], 1, '2026-01-01 00:00:00');
         $this->assertSame(2, $this->rows('draft_calls'));
         $this->pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$a['id']]);
-        $this->assertSame(1, $this->rows('draft_calls'));
+        $this->assertSame(2, $this->rows('draft_calls'), '回数の行は、利用者が消えても残す');
+        $this->assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM draft_calls WHERE user_id IS NULL')->fetchColumn());
+    }
+
+    public function testDeletedUsersCallsStillCountTowardTheGlobalLimit(): void
+    {
+        $this->kernel = $this->draftKernel(['draft' => ['daily_max' => 2]]);
+        $a = $this->loginAs('a');
+        $this->assertSame(200, $this->draft('一', $a['cookies'])->status);
+        $this->assertSame(200, $this->draft('二', $a['cookies'])->status);
+        // 退会しても、全体の数から外れない
+        $this->assertSame(200, $this->call('DELETE', '/account', null, $a['cookies'])->status);
+        $this->assertError($this->draft('三', $this->loginAs('b')['cookies']), 429, 'DRAFT_LIMIT');
+        $this->assertCount(2, $this->posts);
     }
 }

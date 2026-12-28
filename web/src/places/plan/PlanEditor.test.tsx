@@ -387,6 +387,23 @@ describe('PlanEditor', () => {
     expect(await within(shownTab()).findByRole('alert')).toHaveTextContent('この場所の実物は 300 個までです')
   })
 
+  test('汎用を選んで置くのが 409 DEFINITIONS_FULL（写しを作れない）→ 定義の上限の文（実物の文ではない）', async () => {
+    stubApi({
+      'GET /api/places/1/graph': () => json(full()),
+      'GET /api/definitions': () => json({ definitions: [] }),
+      'GET /api/catalog?page=1': () =>
+        json({ definitions: [summaryOf({ id: 100, kind: 'adapter', maker: '', model: '', name: '変換アダプタ', mine: false, generic: true })], page: 1, has_more: false }),
+      'POST /api/places/1/items': () => failure(409, 'DEFINITIONS_FULL'),
+    })
+    const r = renderAt('/places/1/plan/4')
+    await screen.findByRole('region', { name: '配置図' })
+    const options = await openAddBox(r)
+    await r.user.click(await options.findByRole('option', { name: /変換アダプタ/ }))
+    const alert = await within(shownTab()).findByRole('alert')
+    expect(alert).toHaveTextContent('定義は 500 個までです。使っていない定義を消してから、試してください')
+    expect(alert).not.toHaveTextContent('実物')
+  })
+
   test('入力の候補から置くときに部屋が消されていた（422 room_id）→ 取り直して、入口へ移り、理由の文', async () => {
     let gone = false
     stubApi({

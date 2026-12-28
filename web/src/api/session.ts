@@ -64,6 +64,9 @@ export async function deleteAccount(fetchImpl?: typeof fetch): Promise<void> {
   await apiFetch<unknown>('/account', { method: 'DELETE' }, fetchImpl)
 }
 
+// 1 人の定義の数の上限（サーバの Definitions::MAX_PER_OWNER）
+export const MAX_DEFINITIONS = 500
+
 const MESSAGES: Record<string, string> = {
   INVALID_KEY: 'キーが正しくありません',
   INVALID_KEY_FORMAT: 'キーの形が正しくありません',
@@ -79,6 +82,8 @@ const MESSAGES: Record<string, string> = {
   FORBIDDEN: 'この操作は、できません',
   NOT_FOUND: '見つかりません',
   TOO_MANY: '登録できる数の上限です',
+  // 実物を置く途中で、汎用・みんなの定義の写しを作れなかった（定義の数が上限。サーバは Definitions::MAX_PER_OWNER）
+  DEFINITIONS_FULL: `定義は ${MAX_DEFINITIONS} 個までです。使っていない定義を消してから、試してください`,
   OWN_DEFINITION: '自分の定義は、取り込めません',
   VALIDATION: '入力を確かめてください',
   PORT_IN_USE: '結線で使っているポートは消せません',

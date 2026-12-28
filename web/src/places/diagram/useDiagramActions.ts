@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiFailure } from '../../api/client'
-import { messageFor } from '../../api/session'
+import { MAX_DEFINITIONS, messageFor } from '../../api/session'
 import { codeOf } from '../../app/queryClient'
 import { useBusy } from '../../app/useBusy'
 import { definitionKeys } from '../../definitions/api'
@@ -56,8 +56,6 @@ export type DiagramActions = {
   replug: (line: Line, end: 'from' | 'to', to: End) => Promise<Outcome>
 }
 
-// サーバの上限（Definitions::MAX_PER_OWNER。実物の数は ../outcome）
-const MAX_DEFINITIONS = 500
 // サーバの TOO_MANY は、場所の数（20 個）と実物の数（300 個）で同じコード。ここは実物（TOO_MANY_ITEMS_TEXT。../outcome）
 // 線を引いてつなぐ（自動）ときの TOO_MANY は、実物の数か、定義の数（汎用のケーブルの写しを作るとき）。
 // 画面からは、どちらの上限かが確実には分からない（取り違えると、要らない定義を消しに行かせてしまう）ので、両方に当てはまる文にする

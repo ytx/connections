@@ -302,9 +302,9 @@ final class CatalogPlaceEndpointTest extends PlaceCase
         for ($i = $this->definitionCountOfA(); $i < Definitions::MAX_PER_OWNER; $i++) {
             $this->insertDefinition($this->a['id']);
         }
-        // 写しを作るときは、定義の登録と同じ誤り
+        // 写しを作るときは、実物の上限（TOO_MANY）と見分けられるコード。文は、定義の登録と同じ
         $res = $this->placeFrom($place['id'], $generic);
-        $this->assertError($res, 409, 'TOO_MANY');
+        $this->assertError($res, 409, 'DEFINITIONS_FULL');
         $this->assertSame('定義は 500 個までです', $res->body['error']['message']);
         $this->assertSame([], $this->copiesOf($generic));
         // すでに写しがあれば、上限でも置ける

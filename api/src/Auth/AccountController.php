@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Auth;
 
 use App\Config;
+use App\Draft\DraftCalls;
 use App\Draft\DraftSettings;
 use App\Http\HttpError;
 use App\Http\Request;
@@ -42,12 +43,30 @@ final class AccountController
     public function me(Request $request): Response
     {
         $user = $this->currentUser($request);
+        $public = null;
+        if ($user !== null) {
+            $public = $this->publicUser($user);
+            // /me でだけ、その日の残り（1 人と全体）も見る。上限に達したら、画面は「Claude に作ってもらう」の行を出さない
+            $public['draft_ai'] = $public['draft_ai'] && $this->draftRoomFor($user['id']);
+        }
         $res = Response::json([
-            'user' => $user === null ? null : $this->publicUser($user),
+            'user' => $public,
             'accounts_open' => $this->accountsOpenFor($user),
         ]);
         // Cookie があるのに使えないときは、消す
         return ($user === null && $request->cookie($this->cookieName()) !== null) ? $this->clearCookie($res) : $res;
+    }
+
+    /** 下書きの回数に、まだ残りがあるか。数えられない（DB の失敗）ときは、500 にせず、false（呼ばせない側） */
+    private function draftRoomFor(int $userId): bool
+    {
+        try {
+            return (new DraftCalls($this->pdo(), $this->clock))
+                ->hasRoom($userId, DraftSettings::userDailyMax($this->config), DraftSettings::dailyMax($this->config));
+        } catch (\Throwable $e) {
+            self::logFailure('下書きの回数を数えられません', $e);
+            return false;
+        }
     }
 
     /**
@@ -238,7 +257,7 @@ final class AccountController
     }
 
     /**
-     * 応答に出す形（内部の id は出さない）。draft_ai（Claude に定義の下書きを作ってもらえるか。その日の残りは見ない）は、全員に出す。
+     * 応答に出す形（内部の id は出さない）。draft_ai（Claude に定義の下書きを作ってもらえるか。ここでは設定だけを見る。その日の残りは、me() で足す）は、全員に出す。
      * review_ai（Claude による確認が使えるか）は、管理者のときだけ足す
      *
      * @return array{public_id:string, has_key:bool, is_admin:bool, draft_ai:bool, review_ai?:bool}

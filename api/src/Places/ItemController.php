@@ -140,7 +140,8 @@ final class ItemController
             // 確かめた後に、元の定義が、公開をやめた・隠された・消された
             throw ItemInput::invalid(['definition_id' => ItemInput::DEFINITION_MESSAGE]);
         } catch (TooManyDefinitions) {
-            throw DefinitionController::tooMany();
+            // 画面が「実物の上限」の文と取り違えないよう、TOO_MANY とは別のコード
+            throw DefinitionController::tooMany('DEFINITIONS_FULL');
         }
         $definition = $this->definitions->find($copyId) ?? throw ItemInput::invalid(['definition_id' => ItemInput::DEFINITION_MESSAGE]);
         if ($placed && $definition['kind'] === 'cable') {

@@ -8,6 +8,9 @@ import type { Outcome } from '../outcome'
 import type { DefinitionPick } from '../types'
 import AddBox, { ASKING_TEXT, PRIVACY_TEXT } from './AddBox'
 import { announcePlaced } from '../../app/placeTarget'
+import type { Me } from '../../api/session'
+import { useMe } from '../../app/useMe'
+import { useCreateDefinition } from '../../definitions/draft'
 
 const mine = [
   summaryOf({ id: 1, kind: 'device', maker: 'Anker', model: 'A8381', name: 'USB ハブ', port_count: 4 }),
@@ -48,6 +51,8 @@ const input = () => screen.getByRole('combobox', { name: '足す' })
 const listbox = () => screen.getByRole('listbox')
 const group = (name: string) => within(listbox()).getByRole('group', { name })
 const option = (name: RegExp) => within(listbox()).getByRole('option', { name })
+// draft_ai を付けた /api/me の答え
+const withDraftAi = (draftAi: boolean): Me => ({ ...signedIn, user: { public_id: 'user00000001', has_key: false, is_admin: false, draft_ai: draftAi } })
 const catalogCalls = (calls: { key: string }[]) => calls.filter((c) => c.key.startsWith('GET /api/catalog'))
 
 afterEach(() => vi.useRealTimers())
@@ -488,6 +493,30 @@ describe('AddBox（一覧の上の入力と候補）', () => {
       expect(row).toHaveAttribute('aria-disabled', 'true')
       await user.click(row)
       expect(onCreate).not.toHaveBeenCalled()
+    })
+
+    test('上限に達した（429 DRAFT_LIMIT）後、取り直した me が draft_ai: false なら、Claude の行と、送ることの文が消える', async () => {
+      stubApi({
+        'GET /api/definitions': () => json({ definitions: mine }),
+        [catalogKey('')]: () => catalogBody(generic),
+        [catalogKey('ハブ')]: () => catalogBody(others),
+        'POST /api/definitions/draft': () => failure(429, 'DRAFT_LIMIT'),
+        'GET /api/me': () => json(withDraftAi(false)),
+      })
+      // 図の一覧の側と同じつなぎ方（draft_ai は useMe から、作る道は useCreateDefinition）
+      function Live() {
+        const draftAi = useMe().data?.user?.draft_ai === true
+        const create = useCreateDefinition()
+        return <AddBox onPick={() => Promise.resolve<Outcome>({ ok: true })} busy={false} onCreate={create} draftAi={draftAi} />
+      }
+      const { user } = renderWithProviders(<Live />, { route: '/places/1/diagrams/1', me: withDraftAi(true) })
+      expect(screen.getByText(PRIVACY_TEXT)).toBeInTheDocument()
+      await user.type(input(), 'ハブ')
+      await user.click(await within(listbox()).findByRole('option', { name: /Claude に作ってもらう/ }))
+      await waitFor(() => expect(screen.queryByText(PRIVACY_TEXT)).toBeNull())
+      await user.click(input())
+      await within(listbox()).findByRole('option', { name: /自分で作る/ })
+      expect(within(listbox()).queryByRole('option', { name: /Claude に作ってもらう/ })).toBeNull()
     })
 
     test('入力のそばに、Claude に送ることを書く（draft_ai のときだけ）。入力の説明にもつなぐ', async () => {

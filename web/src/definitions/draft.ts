@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { ApiFailure, apiFetch } from '../api/client'
+import { messageFor } from '../api/session'
 import { markSignedOut } from '../app/queryClient'
 import { meKey } from '../app/useMe'
 import { useModal } from '../app/useModal'
@@ -144,17 +145,21 @@ export function useCreateDefinition(): (text: string, how: 'ai' | 'self', signal
     if (how === 'self') return show(named(), null)
     const at = here.current
     let result: DraftResult
+    // 失敗の道で、理由の文に替えて出す文（WAF に止められたときは、言い回しを変えての文）
+    let failedText: string | null = null
     try {
       result = await requestDraft(text)
     } catch (e) {
-      if (e instanceof ApiFailure && e.error.code === 'UNAUTHENTICATED') {
+      const code = e instanceof ApiFailure ? e.error.code : ''
+      if (code === 'UNAUTHENTICATED') {
         markSignedOut(client)
         return
       }
+      if (code === 'BLOCKED') failedText = messageFor('BLOCKED')
       result = { draft: null, reason: 'failed' }
     }
     if (result.reason === 'limit' || result.reason === 'off') void client.invalidateQueries({ queryKey: meKey })
     if (at === null || here.current !== at || signal?.aborted) return
-    show(result.draft ?? named(), result.draft ? DRAFT_NOTICE : REASON_TEXT[result.reason ?? 'failed'])
+    show(result.draft ?? named(), result.draft ? DRAFT_NOTICE : (failedText ?? REASON_TEXT[result.reason ?? 'failed']))
   }
 }

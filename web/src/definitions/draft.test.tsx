@@ -2,6 +2,7 @@ import { act, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { messageFor } from '../api/session'
 import { meKey } from '../app/useMe'
 import { failure, json, signedIn, stubApi } from '../test/definitions'
 import { renderWithProviders } from '../test/render'
@@ -189,6 +190,15 @@ describe('useCreateDefinition（「作る」の行から、登録のモーダル
     await r.user.click(screen.getByRole('button', { name: 'AI' }))
     await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/1?m=def-new'))
     expect(shownState()).toEqual({ name: 'Anker A8381', model: '', notice: text, place: true })
+  })
+
+  test('WAF に止められた（403 で本文が HTML。BLOCKED）：製品名だけ入れて開き、言い回しを変えての文', async () => {
+    stubApi({ [DRAFT_KEY]: () => new Response('<html><body>Forbidden</body></html>', { status: 403 }) })
+    const r = renderHarness()
+    await r.user.click(screen.getByRole('button', { name: 'AI' }))
+    await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/1?m=def-new'))
+    expect(shownState()).toEqual({ name: 'Anker A8381', model: '', notice: messageFor('BLOCKED'), place: true })
+    expect(messageFor('BLOCKED')).toContain('言い回しを変えて試してください')
   })
 
   test.each([
