@@ -185,14 +185,14 @@
 - `UpdateBand`: props は `onReload: () => void`。画面の下に、「新しい版があります」と、ボタン「読み込み直す」。`role="status"`。図や下の帯を隠さない位置（下の帯があれば、その上）。閉じるボタンは無い。
 - `manifest.webmanifest`: `name`・`short_name` は `connections`、`lang` は `ja`、`start_url` と `scope` は `/`、`display` は `standalone`、`theme_color` は `index.html` の `theme-color` と同じ、`background_color` は明るい配色の地の色、アイコン 3 つ（192、512、512 の `maskable`）。
 - アイコンは、`work/connections-icon.png` から作る（区切り 9 で `apple-touch-icon.png` を作ったときと同じ道具。`docs/journal/09-…` を見る）。`maskable` は、まわりに余白を足す（絵が、中央の 80% に収まる）。`work/` はコミットしない。
-- `tools/deploy` の送る順: `sw.js` は、`index.html` と同じ最後の組（`sw.js` → `index.html` の順）。
+- `tools/deploy` の送る順: `index.html` の後、いちばん最後に `sw.js`（`index.html` → `sw.js` の順。新しい `sw.js` が出る時点で、入口も塊も新しいものが揃っているように）。
 - `scripts/build-dist.sh` の「揃っているか」に、`sw.js` と `manifest.webmanifest`。
 - `e2e/playwright.config.ts`: 全体の `use` に `serviceWorkers: 'block'`（いまのテストは、Service Worker なしのまま）。`pwa.spec.ts` と Task 7 の `offline.spec.ts` だけ、`test.use({ serviceWorkers: 'allow' })`。
 
 - [ ] **Step 1:** `vite-plugin-pwa` と `workbox-precaching` を入れる（`NODE_OPTIONS=--dns-result-order=ipv4first pnpm --dir web add -D …`）。入った版の文書で、`injectManifest`、`injectRegister`、`registerSW` の書き方を確かめ、確かめた先を報告に書く。
 - [ ] **Step 2: 落ちるテストを書く**
   - `UpdateBand.test.tsx`: 文とボタンが出る。押すと `onReload` が 1 回。
-  - `tools/deploy`: `sendOrder(['index.html', 'sw.js', 'assets/a.js', '.htaccess'])` の最後の 2 つが `sw.js`、`index.html`。
+  - `tools/deploy`: `sendOrder(['index.html', 'sw.js', 'assets/a.js', '.htaccess'])` の最後の 2 つが `index.html`、`sw.js`。
   - `e2e/tests/pwa.spec.ts`: (a) `link[rel=manifest]` があり、取れて、JSON の `display` が `standalone`、アイコン 3 つが 200。(b) 開いてしばらくすると、`navigator.serviceWorker.ready` が返る。(c) その後、`context.setOffline(true)` で読み込み直しても、白い画面にならず、ロゴが出る（中身は Task 7）。(d) `/api/health` は、通信なしのとき、失敗する（控えから返らない）。
 - [ ] **Step 3:** 実装する。
 - [ ] **Step 4:** `pnpm --dir web test`、`pnpm --dir tools/deploy test`、ビルドと `check-bundle.sh`、`scripts/build-dist.sh`、e2e の `pwa.spec.ts` と、いまの spec から 2 つ（`diagram.spec.ts`、`login.spec.ts`）が、変わらず通ること。

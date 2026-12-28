@@ -58,13 +58,15 @@ export async function planDeploy(o: { distDir: string; remote: Remote }):
   return { plan, prev, next };
 }
 
-// _private/.htaccess → ほかの .htaccess → _private/ → api/ → そのほか → sw.js → index.html の順。
-// sw.js（画面の Service Worker）は、画面のファイルの一覧を持つので、index.html と同じ最後の組にする
-// （新しい一覧が、まだ送っていないファイルを指さないように。設計書 5.19）
+// _private/.htaccess → ほかの .htaccess → _private/ → api/ → そのほか → index.html → sw.js の順。
+// sw.js（画面の Service Worker）は、画面のファイルの一覧を持ち、入れ替わると、一覧のファイルを取り直して端末に残す。
+// いちばん最後に送り、新しい sw.js が出る時点で、入口（index.html）も塊も新しいものが揃っているようにする
+// （sw.js を index.html より先に送ると、その隙間に開いた端末で、新しい sw.js が、まだ古い index.html を
+// 新しい版として端末に残してしまう。設計書 5.19）
 function rank(p: string): number {
   if (p === PRIVATE_HTACCESS) return 0;
-  if (p === 'index.html') return 6;
-  if (p === 'sw.js') return 5;
+  if (p === 'sw.js') return 6;
+  if (p === 'index.html') return 5;
   if (p === '.htaccess' || p.endsWith('/.htaccess')) return 1;
   if (p.startsWith('_private/')) return 2;
   if (p.startsWith('api/')) return 3;

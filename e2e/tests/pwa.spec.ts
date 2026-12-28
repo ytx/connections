@@ -1,4 +1,5 @@
-import { test, expect } from './fixtures'
+import { test, expect, addItem, createDefinition, createPlace, HEADERS } from './fixtures'
+import { diagram, waitFitted } from './flow'
 
 // ホーム画面に置く（manifest）と、画面のファイルを端末に残す（Service Worker）。設計書 5.19。
 // ほかの spec は Service Worker を止めている（playwright.config.ts）。ここだけ動かす
@@ -45,5 +46,48 @@ test('開くと Service Worker が用意され、通信が無くても、読み�
     expect(ok).toBe('failed')
   } finally {
     await context.setOffline(false)
+  }
+})
+
+test('通信が無いとき、/api/ への移動は、アプリの画面（index.html）で受けない', async ({ page, context }) => {
+  await page.goto('/')
+  await page.evaluate(async () => (await navigator.serviceWorker.ready).scope)
+  await page.reload()
+  expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true)
+
+  await context.setOffline(true)
+  try {
+    // Service Worker が受けなければ、通信が無いので、移動そのものが失敗する
+    const failed = await page.goto('/api/health').then(
+      () => false,
+      () => true,
+    )
+    expect(failed).toBe(true)
+    await expect(page.getByRole('heading', { name: 'connections' })).toHaveCount(0)
+  } finally {
+    await context.setOffline(false)
+  }
+})
+
+test('公開の画面（/s/…）を開いただけの、鍵のない新しいブラウザには、Service Worker を登録しない', async ({ page, signIn, browser }, testInfo) => {
+  await signIn(page)
+  const def = await createDefinition(page, { name: 'テレビ' })
+  const placeId = await createPlace(page, '居間')
+  await addItem(page, placeId, { definition_id: def.id })
+  const res = await page.request.put(`/api/places/${placeId}/share`, { headers: HEADERS })
+  expect(res.status()).toBe(200)
+  const { token } = (await res.json()) as { token: string }
+
+  const { baseURL, viewport, isMobile, hasTouch, userAgent } = testInfo.project.use
+  const context = await browser.newContext({ baseURL, viewport, isMobile, hasTouch, userAgent, serviceWorkers: 'allow' })
+  try {
+    const shared = await context.newPage()
+    await shared.goto(`/s/${token}`)
+    await waitFitted(diagram(shared))
+    // 画面が出て、通信が落ち着くまで待っても、登録は無い（/ を開いたときは、この間に登録される）
+    await shared.waitForLoadState('networkidle')
+    expect(await shared.evaluate(async () => (await navigator.serviceWorker.getRegistration()) === undefined)).toBe(true)
+  } finally {
+    await context.close()
   }
 })

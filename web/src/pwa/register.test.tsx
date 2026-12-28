@@ -15,7 +15,21 @@ vi.mock('virtual:pwa-register', () => ({
   },
 }))
 
+// 待っている新しい版（ServiceWorker の代わり）。state を変えて statechange を出せる
+class FakeWorker extends EventTarget {
+  state: ServiceWorkerState = 'installed'
+  activate() {
+    this.state = 'activated'
+    this.dispatchEvent(new Event('statechange'))
+  }
+}
+
+type FakeRegistration = { waiting: FakeWorker | null; update: ReturnType<typeof vi.fn> }
+
 const reload = vi.fn()
+let registration: FakeRegistration
+// このタブを受け持っている Service Worker（null は、受け持たれていないタブ）
+let controller: object | null
 
 beforeEach(() => {
   vi.resetModules()
@@ -23,16 +37,43 @@ beforeEach(() => {
   sw.update.mockClear()
   reload.mockClear()
   vi.stubGlobal('location', { ...window.location, reload })
+  registration = { waiting: new FakeWorker(), update: vi.fn(async () => undefined) }
+  controller = {}
+  Object.defineProperty(navigator, 'serviceWorker', {
+    configurable: true,
+    value: {
+      get controller() {
+        return controller
+      },
+      getRegistration: async () => registration,
+    },
+  })
 })
 
 afterEach(() => {
   document.querySelectorAll('[data-pwa-slot]').forEach((el) => el.remove())
+  delete (navigator as { serviceWorker?: unknown }).serviceWorker
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
 })
 
 async function load() {
   await import('./register')
   expect(sw.options).toBeDefined()
-  return sw.options!
+  const options = sw.options!
+  act(() => options.onRegisteredSW!('/sw.js', registration as unknown as ServiceWorkerRegistration))
+  return options
+}
+
+async function showBand(options: RegisterSWOptions) {
+  act(() => options.onNeedRefresh!())
+  return screen.findByRole('status')
+}
+
+const pressReload = () => userEvent.click(screen.getByRole('button', { name: '読み込み直す' }))
+
+function setVisibility(state: DocumentVisibilityState) {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: state })
+  document.dispatchEvent(new Event('visibilitychange'))
 }
 
 describe('register', () => {
@@ -44,8 +85,7 @@ describe('register', () => {
 
   test('新しい版が待っていると、body の最後の置き場に帯が出る。押すと入れ替えを頼み、入れ替わったら読み込み直す', async () => {
     const options = await load()
-    act(() => options.onNeedRefresh!())
-    const band = await screen.findByRole('status')
+    const band = await showBand(options)
     expect(band).toHaveTextContent('新しい版があります')
     expect(document.body.lastElementChild).toHaveAttribute('data-pwa-slot')
     expect(document.body.lastElementChild!.contains(band)).toBe(true)
@@ -54,19 +94,38 @@ describe('register', () => {
     expect(sw.update).not.toHaveBeenCalled()
     expect(reload).not.toHaveBeenCalled()
 
-    await userEvent.click(screen.getByRole('button', { name: '読み込み直す' }))
+    await pressReload()
     expect(sw.update).toHaveBeenCalledTimes(1)
+    expect(reload).not.toHaveBeenCalled()
     act(() => options.onNeedReload!())
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
-  test('ほかのタブで入れ替わっても、このタブは自分からは読み込み直さない', async () => {
+  test('ほかのタブで入れ替わっても、このタブは自分からは読み込み直さない。その後に押すと、読み込み直す', async () => {
     const options = await load()
-    act(() => options.onNeedRefresh!())
-    await screen.findByRole('status')
+    await showBand(options)
+    // ほかのタブで押されて、待っていた版が有効になった（このタブの受け持ちも替わる）
+    registration.waiting = null
     act(() => options.onNeedReload!())
     expect(reload).not.toHaveBeenCalled()
     expect(sw.update).not.toHaveBeenCalled()
+
+    // 待っている版はもう無いので、入れ替えを頼まず、そのまま読み込み直す
+    await pressReload()
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  test('受け持たれていないタブでは、押すと入れ替えを頼み、新しい版が有効になったら読み込み直す', async () => {
+    controller = null
+    const options = await load()
+    await showBand(options)
+    const waiting = registration.waiting!
+    await pressReload()
+    expect(sw.update).toHaveBeenCalledTimes(1)
+    // 受け持ちの替わり（onNeedReload）は、このタブには来ない
+    expect(reload).not.toHaveBeenCalled()
+    act(() => waiting.activate())
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 
   test('知らせが 2 回来ても、帯は 1 つ', async () => {
@@ -75,5 +134,16 @@ describe('register', () => {
     act(() => options.onNeedRefresh!())
     await waitFor(() => expect(screen.getAllByRole('status')).toHaveLength(1))
     expect(document.querySelectorAll('[data-pwa-slot]')).toHaveLength(1)
+  })
+
+  test('画面が前に戻ったとき（見える状態になったとき）に、新しい版を探す。通信が無くて失敗しても、何も出さない', async () => {
+    await load()
+    setVisibility('hidden')
+    expect(registration.update).not.toHaveBeenCalled()
+    registration.update.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    setVisibility('visible')
+    expect(registration.update).toHaveBeenCalledTimes(1)
+    await Promise.resolve()
+    expect(screen.queryByRole('status')).toBeNull()
   })
 })
