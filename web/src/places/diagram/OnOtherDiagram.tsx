@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import type { GraphDiagram } from '../types'
 import type { Box, Stub } from './model'
 import { usePlacePaths } from '../placePaths'
+import { useReadOnly } from '../readOnly'
 import { StubContext, stubName } from './stubContext'
 import { unplacedText, type DiagramActions } from './useDiagramActions'
 
@@ -44,9 +45,11 @@ type Props = {
 }
 
 // 印を選んだときの「詳細」の中身。相手の名前、「この図に載せる」、相手が載っている図へのリンク。
-// 載せると、印は線に変わる（印の選択は消える。載せた箱は、見えていなければ図が見せる）
+// 載せると、印は線に変わる（印の選択は消える。載せた箱は、見えていなければ図が見せる）。
+// 読み取り専用（readOnly.ts）のときは、「この図に載せる」を描かない（相手が載っている図へのリンクは出す）
 export function StubPanel({ stub, boxes, diagrams, placeId, actions, position, panelRef, headingRef }: Props) {
   const id = useId()
+  const readOnly = useReadOnly()
   const [error, setError] = useState<string | null>(null)
   const box = boxes.find((b) => b.itemId === stub.itemId)
   const port = box?.ports.find((p) => p.portId === stub.portId)
@@ -69,11 +72,13 @@ export function StubPanel({ stub, boxes, diagrams, placeId, actions, position, p
         </p>
       )}
       <p>{`${box?.title ?? '？'} の ${port?.label ?? '？'} は、${stub.other.title} につながっています`}</p>
-      <div className="actions">
-        <button type="button" className="primary" aria-disabled={actions.busy} onClick={() => void putOn()}>
-          この図に載せる
-        </button>
-      </div>
+      {!readOnly && (
+        <div className="actions">
+          <button type="button" className="primary" aria-disabled={actions.busy} onClick={() => void putOn()}>
+            この図に載せる
+          </button>
+        </div>
+      )}
       <h3 id={`${id}-on`}>相手が載っている結線図</h3>
       {on.length === 0 ? (
         <p className="small">相手は、どの結線図にも載っていません</p>

@@ -5,6 +5,7 @@ import { shapeLabel } from '../../definitions/portShapes'
 import { handleId, type Box, type Stub } from './model'
 import { StubMark } from './OnOtherDiagram'
 import { GrabContext, grabKey } from './grabContext'
+import { useReadOnly } from '../readOnly'
 
 // 端子を押した（タップした）ときは、箱を選ばない。React Flow は、箱の中のどこを押しても箱を選ぶ（押した知らせが、
 // 端子から箱へ伝わる）ので、端子を包む要素で止める。端子そのものの「押してつなぐ」動きは、端子の中で先に済んでいる
@@ -23,6 +24,9 @@ function ItemNode({ id, data }: NodeProps<ItemNodeType>) {
   const { box, stubs } = data
   // 選んでいる線の端の端子（その上では、線の端を掴む所を押せるようにする）
   const grabbed = useContext(GrabContext)
+  // 読み取り専用（readOnly.ts）では、どの端子からも引けず、どの端子へもつなげない
+  // （React Flow の nodesConnectable は、端子の isConnectable に自動では入らないので、端子に直接渡す）
+  const readOnly = useReadOnly()
   // ポートの並びや向きが変わると、端子の位置が変わる。箱の大きさが同じだと React Flow は測り直さないので、知らせる
   // （取り直しで、定義を直した内容が来たとき）。最初に描いたときは、React Flow が自分で測る
   const updateNodeInternals = useUpdateNodeInternals()
@@ -54,8 +58,9 @@ function ItemNode({ id, data }: NodeProps<ItemNodeType>) {
                     type="source"
                     id={handleId(p.portId)}
                     position={out ? Position.Right : Position.Left}
-                    isConnectableStart={free}
-                    isConnectableEnd={free}
+                    isConnectable={!readOnly}
+                    isConnectableStart={free && !readOnly}
+                    isConnectableEnd={free && !readOnly}
                     className={free ? 'port-free' : grabbed.has(grabKey(box.itemId, p.portId)) ? 'port-taken port-grabbed' : 'port-taken'}
                     title={free ? `${p.label}（空き）` : `${p.label}（つながっています）`}
                   />

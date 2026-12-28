@@ -316,4 +316,40 @@ describe('TopBar', () => {
     expect(screen.getByRole('button', { name: '種類で絞る：すべて' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '部屋を選ぶ' })).toBeInTheDocument()
   })
+
+  // 読み取り専用の画面（公開リンク、通信がないとき）が使う。既定は、どちらも出す
+  test('manage={false}：結線図のメニューに「結線図を管理…」を出さない（図の項目は出す）。部屋のメニューも同じ', async () => {
+    stubApi({})
+    const r = renderWithProviders(
+      <TopBar placeId={3} placeName="自宅" current="diagram" diagrams={[{ id: 7, name: '全体' }]} diagramId={7} manage={false} />,
+      { route: '/places/3/diagrams/7', me: signedIn },
+    )
+    await r.user.click(screen.getByRole('button', { name: /^結線図を選ぶ/ }))
+    expect(within(screen.getByRole('list', { name: '結線図を選ぶ' })).getAllByRole('link').map((l) => l.textContent)).toEqual(['全体'])
+    expect(screen.queryByRole('button', { name: '結線図を管理…' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument()
+    r.unmount()
+    const plan = renderWithProviders(
+      <TopBar placeId={3} placeName="自宅" current="plan" rooms={[{ id: 4, name: '書斎' }]} roomId={4} manage={false} />,
+      { route: '/places/3/plan/4', me: signedIn },
+    )
+    await plan.user.click(screen.getByRole('button', { name: /^部屋を選ぶ/ }))
+    expect(screen.queryByRole('button', { name: '部屋を管理…' })).not.toBeInTheDocument()
+  })
+
+  test('manage={false} で、図が 1 つも無いときは、結線図のメニューを出さない（項目が無い）', () => {
+    stubApi({})
+    renderWithProviders(<TopBar placeId={3} placeName="自宅" current="diagram" diagrams={[]} manage={false} />, { route: '/places/3', me: signedIn })
+    expect(screen.queryByRole('button', { name: /^結線図を選ぶ/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '結線図' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^種類で絞る/ })).toBeInTheDocument()
+  })
+
+  test('places={false}：場所の名前は見出しの文だけ（場所を選ぶボタンにしない）', () => {
+    stubApi({})
+    renderWithProviders(<TopBar placeId={3} placeName="自宅" current="diagram" places={false} />, { route: '/places/3', me: signedIn })
+    const bar = screen.getByRole('navigation', { name: '場所' })
+    expect(within(bar).getByRole('heading', { level: 1, name: '自宅' })).toBeInTheDocument()
+    expect(within(bar).queryByRole('button', { name: '自宅' })).not.toBeInTheDocument()
+  })
 })

@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { useMe } from '../../app/useMe'
 import { useCreateDefinition } from '../../definitions/draft'
 import type { ListRow, ListSort } from '../listRows'
+import { useReadOnly } from '../readOnly'
 import AddBox from '../workspace/AddBox'
 import ItemList from '../workspace/ItemList'
 import { unplacedText, type DiagramActions, type Outcome } from './useDiagramActions'
@@ -30,15 +31,15 @@ type Props = {
 // 候補に無いものは、「作る」の行から、定義の登録のモーダルを開く（保存して置く先は、Editor が placeTarget に届け出る）。
 // 実物が 1 つも無いときの「実物を足す」は、上の入力へ焦点を移す。
 // （部屋の実物をまとめて載せる節は、なくした。図に無い実物は、行のボタンで 1 つずつ載せる。設計書 5.18）
+// 読み取り専用（readOnly.ts）のときは、上の入力を描かない（鍵の情報 /api/me も読まない）。行のボタンは ItemList が描かない
 export default function DiagramListTab({ rows, sort, onSort, selectedId, onSelect, putOn, actions, position, onReveal }: Props) {
   const [error, setError] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
+  const readOnly = useReadOnly()
   const focusInput = () => {
     onReveal()
     input.current?.focus()
   }
-  const onCreate = useCreateDefinition()
-  const draftAi = useMe().data?.user?.draft_ai === true
   const put = async (row: ListRow) => {
     const outcome = await putOn(row.itemId)
     setError(outcome.ok || outcome.closed ? null : unplacedText(outcome))
@@ -46,13 +47,7 @@ export default function DiagramListTab({ rows, sort, onSort, selectedId, onSelec
   }
   return (
     <>
-      <AddBox
-        busy={actions.busy}
-        onPick={(pick) => actions.addItem({ ...pick, name: null, ...position() })}
-        onCreate={onCreate}
-        draftAi={draftAi}
-        inputRef={input}
-      />
+      {!readOnly && <AddRow actions={actions} position={position} inputRef={input} />}
       {error && (
         <p role="alert" className="error">
           {error}
@@ -77,5 +72,20 @@ export default function DiagramListTab({ rows, sort, onSort, selectedId, onSelec
         }
       />
     </>
+  )
+}
+
+// 上の入力（足す）。定義を作るモーダルと、Claude で下書きを作れるか（/api/me）は、ここでだけ読む（読み取り専用では描かない）
+function AddRow({ actions, position, inputRef }: { actions: DiagramActions; position: () => { x: number; y: number }; inputRef: RefObject<HTMLInputElement | null> }) {
+  const onCreate = useCreateDefinition()
+  const draftAi = useMe().data?.user?.draft_ai === true
+  return (
+    <AddBox
+      busy={actions.busy}
+      onPick={(pick) => actions.addItem({ ...pick, name: null, ...position() })}
+      onCreate={onCreate}
+      draftAi={draftAi}
+      inputRef={inputRef}
+    />
   )
 }

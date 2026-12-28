@@ -17,6 +17,7 @@ import { useConnecting, type LineEnd } from './useConnecting'
 import { useSelectChanges } from './useSelectChanges'
 import FitViewButton from './FitViewButton'
 import { useFinePointer } from '../workspace/media'
+import { useReadOnly } from '../readOnly'
 import { FIT_MAX_ZOOM, FIT_PADDING, MIN_ZOOM, useDiagramView, useRevealPlaced, type ShowRequest } from './useDiagramView'
 
 // 図の外から読む、いまの見え方（実物を置く位置を決めるため）
@@ -98,7 +99,11 @@ const selectedNodeId = (s: Selection | null) => (s?.type === 'item' ? nodeId(s.i
 const selectedEdgeId = (s: Selection | null) => (s?.type === 'line' ? s.key : null)
 
 export default function Diagram(props: DiagramProps) {
-  const { boxes, lines, stubs, onMove, selection, onSelectionChange, onConnect, onReplug, connectable, viewRef, reveal, onRevealed, onPick, show, connectingRef, onShiftLine } = props
+  const { boxes, lines, stubs, onMove, selection, onSelectionChange, onConnect, onReplug, connectable: canConnect, viewRef, reveal, onRevealed, onPick, show, connectingRef, onShiftLine } = props
+  // 読み取り専用（readOnly.ts）：箱を動かせない、線を引けない・挿し直せない、線のハンドルを出さない、位置を渡さない。
+  // 図を動かす・拡大する・全体を収める・選ぶは、できる
+  const readOnly = useReadOnly()
+  const connectable = canConnect && !readOnly
   const [nodes, setNodes] = useState<ItemNodeType[]>(() => syncNodes([], boxes, stubs))
   // 箱の内容（サーバの位置）や印が変わったら、node を合わせる（描く中で合わせる。effect を待つと、古い位置が一度描かれる）
   const [shown, setShown] = useState({ boxes, stubs })
@@ -126,14 +131,14 @@ export default function Diagram(props: DiagramProps) {
           target: nodeId(line.to.item_id),
           targetHandle: handleId(line.to.port_id),
           // ハンドル（線を引っ張る）は、選んでいれば、指だけの端末でも出す。送っている最中は、動かせないだけ
-          data: { line, grab, handle: line.key === selectedEdgeId(selection), locked: !connectable },
+          data: { line, grab, handle: !readOnly && line.key === selectedEdgeId(selection), locked: !connectable },
           className: line.warning !== null || line.directionWarning !== null ? 'line-edge line-edge-warning' : 'line-edge',
           ariaLabel: lineText(line, boxes),
           selected: line.key === selectedEdgeId(selection),
           reconnectable: grab,
         }
       }),
-    [lines, boxes, selection, grabbing, connectable],
+    [lines, boxes, selection, grabbing, connectable, readOnly],
   )
   // 掴む所がある端子（選んでいる線の両端）
   const grabbed = useMemo<ReadonlySet<string>>(() => {
@@ -177,7 +182,7 @@ export default function Diagram(props: DiagramProps) {
     (changes: NodeChangeset<ItemNodeType>) => {
       let moved = false
       for (const c of changes.getByType('position')) {
-        if (c.dragging === false && c.position) {
+        if (!readOnly && c.dragging === false && c.position) {
           pending.current.set(c.id, c.position)
           moved = true
         }
@@ -192,7 +197,7 @@ export default function Diagram(props: DiagramProps) {
         timer.current = setTimeout(flush, KEYBOARD_SAVE_DELAY)
       }
     },
-    [flush, selectChanges],
+    [flush, selectChanges, readOnly],
   )
   const onEdgesChange = useCallback(
     (changes: EdgeChangeset<LineEdgeType>) => selectChanges(changes.getByType('select'), (key) => ({ type: 'line', key })),
@@ -249,7 +254,7 @@ export default function Diagram(props: DiagramProps) {
       <StubContext value={stubContext}>
       <GrabContext value={grabbed}>
       <LaneContext value={laneStore}>
-      <LineShiftContext value={onShiftLine ?? null}>
+      <LineShiftContext value={readOnly ? null : (onShiftLine ?? null)}>
       <ReactFlow<ItemNodeType, LineEdgeType>
         nodes={shownNodes}
         edges={edges}
@@ -286,6 +291,8 @@ export default function Diagram(props: DiagramProps) {
         onNodeDragStop={flush}
         connectionMode={ConnectionMode.Loose}
         nodesConnectable={connectable}
+        nodesDraggable={!readOnly}
+        edgesReconnectable={!readOnly}
         deleteKeyCode={null}
         ariaLabelConfig={ariaLabelConfig}
         // 選んだ線を、ほかの線やラベルより上に上げない（上げると、ラベルの字の上を線が横切る）

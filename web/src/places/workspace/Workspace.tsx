@@ -52,6 +52,9 @@ type Props = {
   // ランドマーク（region）にしないのは、知らせが無いときに、空の目印が増えないように）
   notice?: ReactNode
   noticeLabel: string
+  // 帯の「…を管理…」と、場所を選ぶボタンを出すか（TopBar の manage、places。既定は、どちらも出す）
+  manage?: boolean
+  places?: boolean
   // 図
   children: ReactNode
 }
@@ -61,7 +64,7 @@ type Props = {
 // 幅 768 px 未満では、いちばん下に下の帯（BottomBar。切り替えと、パネルのタブ）を置き、パネルは、その上に下から出る。
 // 幅が変わっても、図の枠とパネルの中身は作り直さない（下の帯を足し引きするだけ。タブは SidePanel が描く場所を替える）
 export default function Workspace(props: Props) {
-  const { placeId, placeName, current, rooms, roomId = null, diagrams, diagramId = null, tabs, tab, onTab, open, onOpenChange, notice, noticeLabel, children } = props
+  const { placeId, placeName, current, rooms, roomId = null, diagrams, diagramId = null, tabs, tab, onTab, open, onOpenChange, notice, noticeLabel, manage, places, children } = props
   usePageTitle(placeName, current)
   const sheet = useSheet()
   // 下の帯の、タブの置き場（描かれたら入る）
@@ -86,7 +89,7 @@ export default function Workspace(props: Props) {
   )
   return (
     <div className="workspace">
-      <TopBar placeId={placeId} placeName={placeName} current={current} rooms={rooms} roomId={roomId} diagrams={diagrams} diagramId={diagramId} />
+      <TopBar placeId={placeId} placeName={placeName} current={current} rooms={rooms} roomId={roomId} diagrams={diagrams} diagramId={diagramId} manage={manage} places={places} />
       {/* 下の帯は、見た目はいちばん下（CSS の order）。DOM（＝Tab の順）は、パネルと図より前に置く
           （タブから Tab で、そのタブの中身へ進めるように） */}
       {sheet && <BottomBar placeId={placeId} current={current} tabsRef={hasPanel ? setTabSlot : undefined} />}

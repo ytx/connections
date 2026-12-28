@@ -4,6 +4,7 @@ import IconButton from '../../ui/IconButton'
 import { IconDelete } from '../../ui/icons'
 import { itemLinks, type ItemLink } from '../links'
 import { OFF_DIAGRAM_NOTE } from '../listRows'
+import { useReadOnly } from '../readOnly'
 import type { Graph, SwapWith } from '../types'
 import ItemDetail from '../workspace/ItemDetail'
 import CableChooser from './CableChooser'
@@ -48,10 +49,13 @@ const removeText = (count: number) => (count > 0 ? `この実物の結線 ${coun
 
 // 選んだもの（箱、箱の無い実物、ケーブルの線、直接の線）の操作。左のパネルの「詳細」の中に出す。
 // 箱は「この図から外す」（実物は残る）と「実物を消す」（すべての図から消える）を、別のボタンにする。
-// 箱の無い実物（一覧の、この図に無い行から選んだ）は、「この図から外す」の代わりに「この図に載せる」
+// 箱の無い実物（一覧の、この図に無い行から選んだ）は、「この図から外す」の代わりに「この図に載せる」。
+// 読み取り専用（readOnly.ts）のときは、読む所だけ（名前・長さのフォーム、ケーブルを替える・はさむ、挿し直す、外す、消す、
+// 線の位置を戻す、図から外す・載せる、定義へのリンクを描かない）。つながりの行から選ぶのは、できる
 export default function SelectionPanel(props: Props) {
   const { graph, boxes, lines, stubs, selection, actions, onClose, onSelect, onDraft, panelRef, headingRef, putOn, canPutOn } = props
   const id = useId()
+  const readOnly = useReadOnly()
   const [error, setError] = useState<string | null>(null)
   // ケーブルを選ぶ一覧を開いているか（ケーブルの線では「替える」、直接の線では「はさむ」）。欄の中の Esc は、欄だけを閉じる
   const { open: swapping, setOpen: setSwapping, opener: swapOpener, onKeyDown: onSwapKeyDown } = useEscapeClose()
@@ -75,19 +79,21 @@ export default function SelectionPanel(props: Props) {
             <li key={end}>
               <div className="line-end">
                 <span>{endText(line[end], boxes)}</span>
-                <button
-                  type="button"
-                  ref={(el) => {
-                    replugOpeners.current[end] = el
-                  }}
-                  aria-label={`（${endText(line[end], boxes, ' — ')}）の側を挿し直す`}
-                  aria-expanded={replugging === end}
-                  onClick={() => toggleReplug(end)}
-                >
-                  挿し直す
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    ref={(el) => {
+                      replugOpeners.current[end] = el
+                    }}
+                    aria-label={`（${endText(line[end], boxes, ' — ')}）の側を挿し直す`}
+                    aria-expanded={replugging === end}
+                    onClick={() => toggleReplug(end)}
+                  >
+                    挿し直す
+                  </button>
+                )}
               </div>
-              {replugging === end && (
+              {replugging === end && !readOnly && (
                 <ReplugForm
                   line={line}
                   end={end}
@@ -109,7 +115,7 @@ export default function SelectionPanel(props: Props) {
         </ul>
         {warnings.length > 0 && <p className="line-warnings">{`注意: ${warnings.join('。')}`}</p>}
         {/* 図のハンドルで動かした線を、元の位置へ戻す（ずれを 0 にする。失敗の文は、ページの知らせの場所に出る） */}
-        {line.shift !== 0 && (
+        {line.shift !== 0 && !readOnly && (
           <div className="actions">
             <button
               type="button"
@@ -181,16 +187,18 @@ export default function SelectionPanel(props: Props) {
           }}
         >
           {/* 説明は、ボタンの上（配置図の「部屋から外す」と同じ並べ方。狭い画面でも、ボタンと一緒に目に入る） */}
-          <div className="take-off">
-            <p id={`${id}-take-off`} className="field-hint">
-              図から外しても、実物と結線は消えません（ほかの図と配置図に残ります）
-            </p>
-            <div className="actions">
-              <button type="button" aria-disabled={actions.busy} aria-describedby={`${id}-take-off`} onClick={() => void actions.takeOff(item.id).then((o) => finish(o))}>
-                この図から外す
-              </button>
+          {!readOnly && (
+            <div className="take-off">
+              <p id={`${id}-take-off`} className="field-hint">
+                図から外しても、実物と結線は消えません（ほかの図と配置図に残ります）
+              </p>
+              <div className="actions">
+                <button type="button" aria-disabled={actions.busy} aria-describedby={`${id}-take-off`} onClick={() => void actions.takeOff(item.id).then((o) => finish(o))}>
+                  この図から外す
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </ItemDetail>
       </>
     )
@@ -241,7 +249,7 @@ export default function SelectionPanel(props: Props) {
           }}
         >
           {lineNote !== null && <p className="field-hint">{lineNote}</p>}
-          {putOn && canPutOn?.(item.id) && (
+          {!readOnly && putOn && canPutOn?.(item.id) && (
             <div className="actions">
               <button type="button" aria-disabled={actions.busy} onClick={() => void put()}>
                 この図に載せる
@@ -261,7 +269,9 @@ export default function SelectionPanel(props: Props) {
     const swap = (pick: SwapWith) => void actions.swapCable(line, pick).then((o) => finish(o))
     // 両端が同じ実物なら、直接はつなげない（サーバも 422）
     const canBypass = line.from.item_id !== line.to.item_id
-    body = (
+    body = readOnly ? (
+      lineEnds(line)
+    ) : (
       <>
         {lineEnds(line)}
         <ItemForm key={item.id} item={item} definition={definition} withName={false} actions={actions} onDraft={onDraft} />
@@ -312,7 +322,9 @@ export default function SelectionPanel(props: Props) {
       return graph.definitions.find((d) => d.id === end?.definition_id)?.kind === 'cable'
     }
     const canInsert = !isCable(line.from.item_id) && !isCable(line.to.item_id)
-    body = (
+    body = readOnly ? (
+      lineEnds(line)
+    ) : (
       <>
         {lineEnds(line)}
         <div className="actions">

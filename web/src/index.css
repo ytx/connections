@@ -145,6 +145,13 @@ main {
   text-overflow: ellipsis;
 }
 
+/* 場所を選べない画面（読み取り専用の公開リンク）では、ボタンにせず、見出しの文だけ（ボタンと同じ位置に、1 行で切る） */
+.app-bar-place > .app-bar-place-name {
+  display: block;
+  padding: 0 0.6rem;
+  white-space: nowrap;
+}
+
 .app-bar-tools {
   display: flex;
   flex: 0 1 auto;

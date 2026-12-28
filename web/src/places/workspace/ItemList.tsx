@@ -3,6 +3,7 @@ import KindIcon from '../../definitions/KindIcon'
 import IconButton from '../../ui/IconButton'
 import { IconAdd } from '../../ui/icons'
 import type { ListRow, ListSort } from '../listRows'
+import { useReadOnly } from '../readOnly'
 
 type Props = {
   // 並べ替えた後の行（listRows の sortRows）
@@ -31,9 +32,11 @@ const SORTS: { value: ListSort; label: string }[] = [
 // 左のパネルの「一覧」（結線図と配置図で共通。設計書 5.15）。この場所の実物の全部を、1 つの並びで出す。
 // 行は、種類の印、名前（押すと選ぶ）、⚠、右のボタン（図に載せる・部屋に置く）。行の文（note）は、見える所には出さない（詳細に出す。設計書 5.18）。
 // いまの図に出ていない行は薄く（is-off）し、理由の文は、読み上げだけに残す（色だけで伝えない）。
-// 上に、並べ替え（名前｜種類）の切り替え。選んでいる行が変わったら、その行を見える所へ寄せる
+// 上に、並べ替え（名前｜種類）の切り替え。選んでいる行が変わったら、その行を見える所へ寄せる。
+// 読み取り専用（readOnly.ts）のときは、右のボタンと、空のときの「足す」へのボタンを描かない（並べ替えと、行を選ぶは、できる）
 export default function ItemList({ rows, sort, onSort, selectedId, onSelect, onAction, actionLabel, busy, emptyAction }: Props) {
   const id = useId()
+  const readOnly = useReadOnly()
   const listRef = useRef<HTMLUListElement>(null)
   const radios = useRef<(HTMLButtonElement | null)[]>([])
 
@@ -107,7 +110,7 @@ export default function ItemList({ rows, sort, onSort, selectedId, onSelect, onA
       {rows.length === 0 ? (
         <div className="item-list-empty">
           <p className="small">実物は、まだありません</p>
-          {emptyAction}
+          {!readOnly && emptyAction}
         </div>
       ) : (
         <ul className="list-rows" ref={listRef}>
@@ -136,7 +139,7 @@ export default function ItemList({ rows, sort, onSort, selectedId, onSelect, onA
                     </span>
                   )}
                 </button>
-                {row.action !== null && (
+                {row.action !== null && !readOnly && (
                   <span className="list-actions">
                     <IconButton
                       icon={IconAdd}

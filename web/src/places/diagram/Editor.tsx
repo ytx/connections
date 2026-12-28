@@ -3,6 +3,7 @@ import { usePlaceTarget } from '../../app/placeTarget'
 import IconButton from '../../ui/IconButton'
 import { IconClose } from '../../ui/icons'
 import type { Family } from '../families'
+import { useReadOnly } from '../readOnly'
 import { diagramRows, sortRows, type ListRow } from '../listRows'
 import type { Graph, GraphDiagram } from '../types'
 import type { Panel, PanelTab } from '../workspace/usePanel'
@@ -42,6 +43,9 @@ type Props = {
   notice?: ReactNode
   // 選んでいる実物を、図を切り替えても持ち越す置き場（ページが持つ。図ごとに Editor を作り直すため）
   carry?: SelectionCarry
+  // 帯の「結線図を管理…」と、場所を選ぶボタンを出すか（TopBar の manage、places。既定は、どちらも出す）
+  manage?: boolean
+  places?: boolean
 }
 
 
@@ -66,8 +70,11 @@ function noticeClass(notices: Notice[]): string {
 // フォームの書きかけは、タブの中身を隠したまま残す形で持つ（SidePanel の Activity）。
 // 端子から端子へ引くと、すぐ自動でつなぎ（合う汎用のケーブルがあれば、サーバがはさむ）、取り直した後に、つないだ線を選ぶ。
 // 選んでいる線の端を掴んで別の端子へ放す（詳細の「挿し直す」でも）と、挿し直し、取り直した後に、その線を選び直す。
-// ただし「詳細」に書きかけ（保存していない名前や長さ）があるときは、選択を変えない（書きかけを消さない。知らせだけ出す）
-export default function Editor({ graph, diagram, boxes, lines, stubs, whole, only, onMove, refresh, recheck, panel, notice, carry }: Props) {
+// ただし「詳細」に書きかけ（保存していない名前や長さ）があるときは、選択を変えない（書きかけを消さない。知らせだけ出す）。
+// 読み取り専用（readOnly.ts）のときは、変える操作を描かず（各部品が useReadOnly で決める）、図は動かせず・引けず、
+// 定義の登録のモーダルの「保存して置く」の先にもならない。開く・選ぶ・収めるだけでは、onMove も refresh も呼ばない
+export default function Editor({ graph, diagram, boxes, lines, stubs, whole, only, onMove, refresh, recheck, panel, notice, carry, manage, places }: Props) {
+  const readOnly = useReadOnly()
   const actions = useDiagramActions(graph.place.id, diagram.id, graph, refresh, recheck, only)
   const { reveal } = panel
   const off = useMemo(() => offDiagram(graph, diagram.id), [graph, diagram.id])
@@ -160,7 +167,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
   const putItem = (itemId: number) => actions.putOn([{ id: itemId, ...position() }])
   const offIds = useMemo(() => new Set(off.map((i) => i.id)), [off])
   // 定義の登録のモーダルの「保存して置く」：作った定義で実物を作り、上の入力から足すときと同じく、いまの図の見えている所に載せる（選ばない）
-  usePlaceTarget((d) => actions.addItem({ definition_id: d.id, name: null, ...position() }))
+  usePlaceTarget(readOnly ? null : (d) => actions.addItem({ definition_id: d.id, name: null, ...position() }))
 
   // 一覧の行（場所の実物の全部）。graph と中身が変わったときだけ作り、並べ替えが変わったときだけ並べ直す
   const [sort, setSort] = useListSort()
@@ -231,6 +238,8 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
       diagramId={diagram.id}
       tabs={tabs}
       noticeLabel="結線図の知らせ"
+      manage={manage}
+      places={places}
       tab={panel.tab}
       onTab={(next) => {
         // 利用者が別のタブを開いたら、つないだ線を選ぶのをやめる（狭い幅で「詳細」へ引き戻さない。
@@ -268,7 +277,11 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
     >
       {boxes.length === 0 ? (
         <p className="empty workspace-empty">
-          {graph.items.length === 0 ? '実物を置いてください' : 'この図に載っている実物はありません。「一覧」から載せるか、一覧の上の「足す」から新しく足してください'}
+          {readOnly
+            ? 'この図に載っている実物はありません'
+            : graph.items.length === 0
+              ? '実物を置いてください'
+              : 'この図に載っている実物はありません。「一覧」から載せるか、一覧の上の「足す」から新しく足してください'}
         </p>
       ) : (
         <div className="diagram-box" tabIndex={-1}>
@@ -296,7 +309,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
             reveal={actions.placed}
             onRevealed={actions.clearPlaced}
             connectingRef={connectingRef}
-            onShiftLine={actions.shiftLine}
+            onShiftLine={readOnly ? undefined : actions.shiftLine}
           />
         </div>
       )}

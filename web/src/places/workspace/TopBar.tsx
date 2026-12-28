@@ -22,6 +22,11 @@ type Props = {
   // 場所の結線図と、見ている図（入口や、無い図のときは null）。結線図のページでだけ使う
   diagrams?: DiagramChoice[]
   diagramId?: number | null
+  // 図・部屋のメニューの最後の「結線図を管理…」「部屋を管理…」を出すか（既定は出す）
+  manage?: boolean
+  // 場所の名前を、場所を選ぶボタン（場所のモーダル）にするか（既定はする）。出さないときは、見出しの文だけ。
+  // 読み取り専用の画面が決める（公開リンクの画面では出さない。通信がないときは、場所を選べるので出す）
+  places?: boolean
 }
 
 // 図の画面の、帯の道具（設計書 5.14）。枠（AppShell）の帯の真ん中に差し込む（BarPortal）。
@@ -31,37 +36,37 @@ type Props = {
 // 場所の中のリンクは、いまの絞り方（?only=）を引き継ぐ（usePlacePaths）。幅の狭い画面では、場所の名前を短く切る
 // 幅 768 px 未満（設計書 5.14）では、帯を上と下に分ける：上の帯には、場所の名前と絞り込みだけ。図・部屋のメニューは、その下の 1 行
 // （.app-bar-subrow。見た目は帯の下に、幅いっぱい）。「結線図」「配置図」の切り替えは、下の帯（BottomBar）へ移るので、ここには出さない
-export default function TopBar({ placeId, placeName, current, rooms = [], roomId = null, diagrams = [], diagramId = null }: Props) {
+export default function TopBar({ placeId, placeName, current, rooms = [], roomId = null, diagrams = [], diagramId = null, manage = true, places = true }: Props) {
   const room = rooms.find((r) => r.id === roomId)
   const diagram = diagrams.find((d) => d.id === diagramId)
   const paths = usePlacePaths()
   const { open } = useModal()
   const sheet = useSheet()
-  // 図・部屋のメニュー。1 つも無いときも出す（項目は、最後の「…を管理…」だけ）。管理は、モーダル（?m=manage）
+  // 図・部屋のメニュー。1 つも無いときも出す（項目は、最後の「…を管理…」だけ）。管理は、モーダル（?m=manage）。
+  // 管理を出さない（manage が偽）ときは、項目が 1 つも無ければ、メニューを出さない
+  const pickItems =
+    current === 'diagram'
+      ? diagrams.map((d) => ({ key: d.id, text: d.name, to: paths.diagram(placeId, d.id), current: d.id === diagramId }))
+      : rooms.map((r) => ({ key: r.id, text: r.name, to: paths.plan(placeId, r.id), current: r.id === roomId }))
+  const footer = manage ? { text: current === 'diagram' ? '結線図を管理…' : '部屋を管理…', onSelect: () => open({ kind: 'manage' }) } : undefined
   const pick =
-    current === 'diagram' ? (
-      <PickMenu
-        label="結線図を選ぶ"
-        current={diagram?.name ?? '結線図を選ぶ'}
-        items={diagrams.map((d) => ({ key: d.id, text: d.name, to: paths.diagram(placeId, d.id), current: d.id === diagramId }))}
-        footer={{ text: '結線図を管理…', onSelect: () => open({ kind: 'manage' }) }}
-      />
+    !manage && pickItems.length === 0 ? null : current === 'diagram' ? (
+      <PickMenu label="結線図を選ぶ" current={diagram?.name ?? '結線図を選ぶ'} items={pickItems} footer={footer} />
     ) : (
-      <PickMenu
-        label="部屋を選ぶ"
-        current={room?.name ?? '部屋を選ぶ'}
-        items={rooms.map((r) => ({ key: r.id, text: r.name, to: paths.plan(placeId, r.id), current: r.id === roomId }))}
-        footer={{ text: '部屋を管理…', onSelect: () => open({ kind: 'manage' }) }}
-      />
+      <PickMenu label="部屋を選ぶ" current={room?.name ?? '部屋を選ぶ'} items={pickItems} footer={footer} />
     )
   return (
     <BarPortal>
       <nav className="app-bar-nav app-bar-nav-place" aria-label="場所">
         <h1 className="app-bar-place">
-          <button type="button" aria-haspopup="dialog" title="場所を選ぶ・作る" onClick={() => open({ kind: 'places' })}>
+          {places ? (
+            <button type="button" aria-haspopup="dialog" title="場所を選ぶ・作る" onClick={() => open({ kind: 'places' })}>
+              <span className="app-bar-place-name">{placeName}</span>
+              <span aria-hidden="true">▾</span>
+            </button>
+          ) : (
             <span className="app-bar-place-name">{placeName}</span>
-            <span aria-hidden="true">▾</span>
-          </button>
+          )}
         </h1>
         <span className="app-bar-tools">
           {!sheet && (
@@ -79,7 +84,7 @@ export default function TopBar({ placeId, placeName, current, rooms = [], roomId
           )}
           <FilterMenu />
         </span>
-        {sheet && <div className="app-bar-subrow">{pick}</div>}
+        {sheet && pick && <div className="app-bar-subrow">{pick}</div>}
       </nav>
     </BarPortal>
   )

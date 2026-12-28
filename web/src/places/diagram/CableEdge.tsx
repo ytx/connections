@@ -11,6 +11,7 @@ import {
   type NodesStore,
 } from '@xyflow/react'
 import { memo, use, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useReadOnly } from '../readOnly'
 import { warningTexts } from './labels'
 import type { Line } from './model'
 import { useLane } from './laneStore'
@@ -354,7 +355,10 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
   // 利用者が引っ張ったずれ（手元の値があれば、それ）。自動の車線は、横の線分が逆を向かない分までに抑えるが、
   // 利用者のずれは抑えない（利用者が決めた位置）
   const line = data?.line
-  const save = use(LineShiftContext)
+  // 読み取り専用（readOnly.ts）では、保存の関数を持たない（ハンドルを描かない）。掴む所の印も描かない
+  const readOnly = useReadOnly()
+  const contextSave = use(LineShiftContext)
+  const save = readOnly ? null : contextSave
   const held = useHeldShift(line, save)
   // 前に描いたハンドルの高さと大きさ（引っ張っている最中に止める・置けなくなったときに使う）。選ぶのをやめたら、忘れる
   const [kept, setKept] = useState<{ y: number; scale: number } | null>(null)
@@ -413,7 +417,7 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
   return (
     <>
       <BaseEdge id={id} path={path} />
-      {data?.grab && (
+      {data?.grab && !readOnly && (
         <>
           <GrabMark {...sourceGrab} />
           <GrabMark {...targetGrab} />

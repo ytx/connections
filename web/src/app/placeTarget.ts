@@ -19,19 +19,22 @@ export function current(): PlaceFn | null {
 }
 
 // 図のページが、開いている間だけ届け出る。描き直すたびに替わる関数は、いちばん新しいものを呼ぶ。
-// 無くなるときは、自分の届け出のときだけ外す（後から別のページが届け出ていれば、そのまま）
-export function usePlaceTarget(fn: PlaceFn): void {
+// 無くなるときは、自分の届け出のときだけ外す（後から別のページが届け出ていれば、そのまま）。
+// null なら届け出ない（読み取り専用の図は、置けない）
+export function usePlaceTarget(fn: PlaceFn | null): void {
   const latest = useRef(fn)
   useEffect(() => {
     latest.current = fn
   })
+  const enabled = fn !== null
   useEffect(() => {
-    const mine: PlaceFn = (d) => latest.current(d)
+    if (!enabled) return
+    const mine: PlaceFn = (d) => latest.current!(d)
     register(mine)
     return () => {
       if (target === mine) register(null)
     }
-  }, [])
+  }, [enabled])
 }
 
 // 「保存して置く」で置けた知らせ（定義の題名）。一覧の上の入力（AddBox）が受け取って、「○○ を足しました」を出す

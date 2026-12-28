@@ -198,7 +198,7 @@ export default function DiagramPage() {
       noticeLabel="結線図の知らせ"
     >
       {params.diagramId === undefined ? (
-        <EmptyFrame createLabel="結線図を作る" />
+        <EmptyFrame createLabel="結線図を作る" readOnlyText="結線図は、まだありません" />
       ) : (
         <section>
           <h2>結線図が見つかりません</h2>
