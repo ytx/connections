@@ -946,8 +946,8 @@ test('最初の読み込みに、図のライブラリが入らない', async ({
   expect((await hasFlow(later)).length).toBeGreaterThan(0)
 })
 
-test('線を選び、ハンドルを → で動かす・マウスで引っ張ると、線が動く。読み込み直しても同じ。「線の位置を戻す」で 0', async ({ page, signIn }, testInfo) => {
-  test.skip(testInfo.project.name !== 'desktop', 'ハンドルは、マウスなどがあるときだけ（掴む所と同じ）')
+// 幅 390（指だけの端末）でも、選んだ線にハンドルが出る（端を掴む印は出ない）
+test('線を選び、ハンドルを → で動かす・引っ張ると、線が動く。読み込み直しても同じ。「線の位置を戻す」で 0', async ({ page, signIn }) => {
   await signIn(page)
   const [pcDef, monitorDef] = await Promise.all([PC, MONITOR].map((d) => createDefinition(page, d)))
   const placeId = await createPlace(page, '居間')

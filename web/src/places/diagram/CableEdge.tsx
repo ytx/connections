@@ -69,6 +69,8 @@ const clampShift = (v: number) => Math.min(MAX_SHIFT, Math.max(-MAX_SHIFT, Math.
 // graph の値（うまくいけば同じ値、失敗すれば、控えが戻した元の値）で描く
 function useHeldShift(line: Line | undefined, save: ShiftLine | null) {
   const [held, setHeld] = useState<number | null>(null)
+  // 引っ張っている最中か（その間、ハンドルの置き場所を、掴んだ所に止める）
+  const [dragging, setDragging] = useState(false)
   const heldRef = useRef<number | null>(null)
   const lineRef = useRef(line)
   useEffect(() => {
@@ -127,7 +129,14 @@ function useHeldShift(line: Line | undefined, save: ShiftLine | null) {
     [],
   )
   const pending = () => timer.current !== null
-  return { held, heldRef, hold, commit, nudge, cancel, pending, stopTimer }
+  // キーボードで動かして保存を待っている値を、待たずに送る（待っていなければ何もしない）
+  const flush = useCallback(() => {
+    if (timer.current === null) return
+    clearTimeout(timer.current)
+    timer.current = null
+    if (heldRef.current !== null) commit(heldRef.current)
+  }, [commit])
+  return { held, heldRef, hold, commit, nudge, cancel, pending, stopTimer, flush, dragging, setDragging }
 }
 
 type HeldShift = ReturnType<typeof useHeldShift>
@@ -139,11 +148,29 @@ type HeldShift = ReturnType<typeof useHeldShift>
 function LineHandle({ x, y, scale, value, shift, locked }: { x: number; y: number; scale: number; value: number; shift: HeldShift; locked: boolean }) {
   const { screenToFlowPosition } = useReactFlow()
   const drag = useRef<{ startX: number; base: number; pointerId: number } | null>(null)
+  // 外れるとき（選ぶのをやめた、など）の片付け。引っ張っている途中なら、取り消す（離していないので、決めた位置ではない）。
+  // キーボードで動かして保存を待っている値は、捨てずに、すぐ送る（押した分は、決めた位置）
+  const shiftRef = useRef(shift)
+  useEffect(() => {
+    shiftRef.current = shift
+  })
+  useEffect(
+    () => () => {
+      const h = shiftRef.current
+      if (drag.current) {
+        drag.current = null
+        h.setDragging(false)
+        h.cancel()
+      } else h.flush()
+    },
+    [],
+  )
   const flowX = (e: PointerEvent) => screenToFlowPosition({ x: e.clientX, y: e.clientY }).x
   const end = (e: PointerEvent) => {
     const el = e.currentTarget as HTMLElement
     if (drag.current && el.hasPointerCapture?.(drag.current.pointerId)) el.releasePointerCapture(drag.current.pointerId)
     drag.current = null
+    shift.setDragging(false)
   }
   const onKeyDown = (e: KeyboardEvent) => {
     let next: number | null = null
@@ -153,13 +180,16 @@ function LineHandle({ x, y, scale, value, shift, locked }: { x: number; y: numbe
     else if (e.key === 'Home') next = 0
     else if (e.key === 'Escape' && (drag.current || shift.pending())) {
       drag.current = null
+      shift.setDragging(false)
       shift.cancel()
       e.preventDefault()
       e.stopPropagation()
       return
     }
-    if (next === null || drag.current || locked) return
+    if (next === null) return
+    // 引っ張っている最中・送っている最中は、動かさない（矢印で、ページを動かさない）
     e.preventDefault()
+    if (drag.current || locked) return
     e.stopPropagation()
     shift.nudge(clampShift(next))
   }
@@ -187,6 +217,7 @@ function LineHandle({ x, y, scale, value, shift, locked }: { x: number; y: numbe
         // キーボードで動かして保存を待っている値は、ここから引き継ぐ（保存は、離したときに 1 回）
         shift.stopTimer()
         drag.current = { startX: flowX(e), base: value, pointerId: e.pointerId }
+        shift.setDragging(true)
       }}
       onPointerMove={(e) => {
         const d = drag.current
@@ -313,6 +344,8 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
   const line = data?.line
   const save = use(LineShiftContext)
   const held = useHeldShift(line, save)
+  // 前に描いたハンドルの高さと大きさ（引っ張っている最中に止める・置けなくなったときに使う）。選ぶのをやめたら、忘れる
+  const [kept, setKept] = useState<{ y: number; scale: number } | null>(null)
   const shift = held.held ?? line?.shift ?? 0
   const offset = clampLane(routed.route.points, lane) + shift
   const route = useMemo(() => shiftRoute(routed.route, offset), [routed, offset])
@@ -326,7 +359,11 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
   // 図の倍率（ハンドルを出す線だけが読む。ほかの線は、拡大・縮小で描き直さない）
   const zoom = useViewportStore((s) => (data?.handle ? s.transform[2] : 1))
   let spot: { x: number; y: number; scale: number } | null = null
-  if (data?.handle && vertical && save && line) {
+  const last = data?.handle ? kept : null
+  if (data?.handle && vertical && save && line && held.dragging && last) {
+    // 引っ張っている最中は、掴んだ所に止める（x だけ、ずれに合わせる。掴む所の印と重なっても、外さない）
+    spot = { x: vertical.x + offset, y: last.y, scale: last.scale }
+  } else if (data?.handle && vertical && save && line) {
     const v = { x: vertical.x + offset, y0: vertical.y0, y1: vertical.y1 }
     // 掴む所の印は、マウスなどがあるときだけ（grab）。無ければ、避けない
     const grabs = (data.grab ? [sourceGrab, targetGrab] : []).map((p) => ({ x: p.x - GRAB_RADIUS, y: p.y - GRAB_RADIUS, width: 2 * GRAB_RADIUS, height: 2 * GRAB_RADIUS }))
@@ -339,6 +376,15 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
         break
       }
     }
+    // 動かした後に置ける所が無くなった（短い縦の線分を、端子の近くへ動かした）ときは、前の高さのまま出し続ける
+    // （消すと、焦点を失う）。前が無ければ（はじめから置けない）、出さない
+    if (!spot && last) spot = { x: v.x, y: Math.min(v.y1, Math.max(v.y0, last.y)), scale: last.scale }
+  }
+  // 描く中で覚え直す（値が同じなら、何もしない）
+  if (!data?.handle) {
+    if (kept !== null) setKept(null)
+  } else if (spot && (kept === null || kept.y !== spot.y || kept.scale !== spot.scale)) {
+    setKept({ y: spot.y, scale: spot.scale })
   }
 
   const path = route.path

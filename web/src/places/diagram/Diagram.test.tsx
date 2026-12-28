@@ -407,6 +407,104 @@ describe('Diagram：線のハンドルで、引っ張る', () => {
     expect(onShiftLine).not.toHaveBeenCalled()
   })
 
+  test('短い縦の線分を、端子の近くまで引っ張っても、ハンドルは外れない。離すと 1 回保存する', async () => {
+    const onShiftLine = vi.fn(() => Promise.resolve({ ok: true }))
+    const { container } = renderDiagram({ type: 'line', key: 'c9' }, bent(0, 30), { onShiftLine })
+    const h = await slider()
+    const path = () => container.querySelector('.react-flow__edge-path')!.getAttribute('d')
+    const zoom = zoomOf(container)
+    // 縦の線分は 30 px（端子の位置は、どちらも箱の左上として測られる）。はじめは、両端の掴む所から離れた中ほどに置ける。
+    // 縦の線分を、PC の端子（線の始まり）の 4 px 右まで引っ張ると、縦の線分の上のどこも、掴む所の当たりと重なる
+    const start = Number(/^M (-?[0-9.]+)/.exec(path() ?? '')?.[1])
+    const x0 = verticalX(container)!
+    const dx = start + 4 - x0
+    fireEvent.pointerDown(h, { clientX: 500, clientY: 100, pointerId: 1, button: 0 })
+    fireEvent.pointerMove(h, { clientX: 500 + dx * zoom, clientY: 100, pointerId: 1 })
+    const moved = Math.round(dx)
+    expect(screen.getByRole('slider', { name: '線の位置' })).toBe(h)
+    expect(h).toHaveAttribute('aria-valuenow', String(moved))
+    fireEvent.pointerUp(h, { clientX: 500 + dx * zoom, clientY: 100, pointerId: 1 })
+    expect(onShiftLine).toHaveBeenCalledTimes(1)
+    expect(onShiftLine).toHaveBeenCalledWith(expect.objectContaining({ key: 'c9' }), moved)
+    // 離した後も、置ける所が無ければ、前の高さのまま出し続ける
+    expect(await slider()).toBeInTheDocument()
+  })
+
+  test('引っ張っている途中で選ぶのをやめた（ハンドルが外れた）ら、取り消す：手元の値は残らず、保存もしない', async () => {
+    const onShiftLine = vi.fn(() => Promise.resolve({ ok: true }))
+    const { container, rerender } = renderDiagram({ type: 'line', key: 'c9' }, bent(0), { onShiftLine })
+    const h = await slider()
+    const x0 = verticalX(container)!
+    fireEvent.pointerDown(h, { clientX: 100, clientY: 100, pointerId: 1, button: 0 })
+    fireEvent.pointerMove(h, { clientX: 300, clientY: 100, pointerId: 1 })
+    expect(verticalX(container)).not.toBe(x0)
+    // 選ぶのをやめた（ページの selection が null になった）
+    rerender(
+      <div style={{ width: 800, height: 600 }}>
+        <Diagram
+          boxes={bent(0).boxes}
+          lines={bent(0).lines}
+          stubs={[]}
+          onMove={() => {}}
+          selection={null}
+          onSelectionChange={() => {}}
+          onConnect={() => {}}
+          onReplug={() => {}}
+          connectable
+          viewRef={{ current: null }}
+          reveal={null}
+          onRevealed={() => {}}
+          onShiftLine={onShiftLine}
+        />
+      </div>,
+    )
+    await vi.waitFor(() => expect(screen.queryByRole('slider')).toBeNull())
+    await vi.waitFor(() => expect(verticalX(container)).toBe(x0))
+    await act(() => new Promise((r) => setTimeout(r, 500)))
+    expect(onShiftLine).not.toHaveBeenCalled()
+  })
+
+  test('キーボードで動かして保存を待つ間に選ぶのをやめたら、待っていた値を、すぐ保存する', async () => {
+    const onShiftLine = vi.fn(() => Promise.resolve({ ok: true }))
+    const { rerender } = renderDiagram({ type: 'line', key: 'c9' }, bent(0), { onShiftLine })
+    const h = await slider()
+    fireEvent.keyDown(h, { key: 'ArrowRight' })
+    rerender(
+      <div style={{ width: 800, height: 600 }}>
+        <Diagram
+          boxes={bent(0).boxes}
+          lines={bent(0).lines}
+          stubs={[]}
+          onMove={() => {}}
+          selection={null}
+          onSelectionChange={() => {}}
+          onConnect={() => {}}
+          onReplug={() => {}}
+          connectable
+          viewRef={{ current: null }}
+          reveal={null}
+          onRevealed={() => {}}
+          onShiftLine={onShiftLine}
+        />
+      </div>,
+    )
+    await vi.waitFor(() => expect(screen.queryByRole('slider')).toBeNull())
+    expect(onShiftLine).toHaveBeenCalledTimes(1)
+    expect(onShiftLine).toHaveBeenCalledWith(expect.objectContaining({ key: 'c9' }), 8)
+    await act(() => new Promise((r) => setTimeout(r, 500)))
+    expect(onShiftLine).toHaveBeenCalledTimes(1)
+  })
+
+  test('引っ張っている最中の ← → は、動かさず、ページへも伝えない（既定の動きを止める）', async () => {
+    const onShiftLine = vi.fn(() => Promise.resolve({ ok: true }))
+    renderDiagram({ type: 'line', key: 'c9' }, bent(0), { onShiftLine })
+    const h = await slider()
+    fireEvent.pointerDown(h, { clientX: 100, clientY: 100, pointerId: 1, button: 0 })
+    const notCanceled = fireEvent.keyDown(h, { key: 'ArrowRight' })
+    expect(notCanceled).toBe(false)
+    expect(h).toHaveAttribute('aria-valuenow', '0')
+  })
+
   test('ハンドルを押しても、線の選択はやめない（図の空いた所の扱いにしない）', async () => {
     const { onSelectionChange } = renderDiagram({ type: 'line', key: 'c9' }, bent(0), { onShiftLine: vi.fn() })
     const h = await slider()
