@@ -147,9 +147,9 @@ export function useDiagramActions(
       const fields = e instanceof ApiFailure ? e.error.fields : {}
       if (Object.keys(fields).length > 0) {
         if ('diagram_id' in fields) recheck()
-        // 載せる実物が、ほかの画面で消されていた（「足す」の一覧に残さない）
+        // 載せる実物が、ほかの画面で消されていた（一覧に残さない）
         else if ('items' in fields) refresh()
-        // 載せる・はさむ定義が、ほかの画面で消されていた（「足す」の一覧に残さない）
+        // 載せる・はさむ定義が、ほかの画面で消されていた（入力の候補に残さない）
         if ('definition_id' in fields) void client.invalidateQueries({ queryKey: definitionKeys.mine() })
         return { ok: false, fields, top: null, closed: false }
       }

@@ -14,6 +14,7 @@ const SettingsModal = lazy(() => import('./SettingsModal'))
 const PlacesModal = lazy(() => import('../places/PlacesModal'))
 const ManageModal = lazy(() => import('../places/ManageModal'))
 const ReviewModal = lazy(() => import('../review/ReviewModal'))
+const DefinitionsModal = lazy(() => import('../definitions/DefinitionsModal'))
 
 // 帯の真ん中（ロゴとメニューの間）の置き場。ページ（図の画面の TopBar）が、
 // BarPortal で中身を差し込む。undefined は「枠の外」（部品のテスト）、null は「置き場がまだ描かれていない」
@@ -34,7 +35,7 @@ function CloseNow() {
   return null
 }
 
-// ?m= のモーダル（設定、場所、結線図・部屋の管理、管理、定義）。1 度に 1 つだけ描く。
+// ?m= のモーダル（設定、場所、結線図・部屋の管理、管理、メニューの「定義」、定義）。1 度に 1 つだけ描く。
 // 管理は、図のページ（/places/{id}…）にいるときだけ（いま見ているほうの図・部屋を扱う）
 function Modals() {
   const { current } = useModal()
@@ -66,6 +67,15 @@ function Modals() {
       <LoadBoundary key="settings" message="設定を表示できませんでした">
         <Suspense fallback={null}>
           <SettingsModal />
+        </Suspense>
+      </LoadBoundary>
+    )
+  }
+  if (current?.kind === 'defs') {
+    return (
+      <LoadBoundary key="defs" message="定義を表示できませんでした">
+        <Suspense fallback={null}>
+          <DefinitionsModal />
         </Suspense>
       </LoadBoundary>
     )

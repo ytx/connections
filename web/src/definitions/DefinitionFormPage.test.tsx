@@ -43,6 +43,19 @@ describe('定義の登録・変更のモーダル', () => {
     await waitFor(() => expect(within(dialog).getByRole('radio', { name: '機器' })).toHaveFocus())
   })
 
+  test('見える範囲の案内（あなただけが使えます…）は、登録のモーダルだけ。変更のモーダルでは出さない', async () => {
+    stubApi({ 'GET /api/definitions/1': () => json({ definition: detailOf() }) })
+    const r = renderDefModal('?m=def-new')
+    const created = await screen.findByRole('dialog', { name: '定義を登録' })
+    expect(within(created).getByText(/^登録した定義は、あなただけが使えます/)).toBeInTheDocument()
+    r.unmount()
+    renderDefModal('?m=def-edit:1')
+    await screen.findByLabelText('製品名')
+    const edit = screen.getByRole('dialog', { name: '定義を変更' })
+    expect(within(edit).queryByText(/あなただけが使えます/)).toBeNull()
+    expect(within(edit).getByText('公開すると、メモも、ほかの人に見えます')).toBeInTheDocument()
+  })
+
   test('変更では、読んだときの version を送る。保存すると内容のモーダルへ', async () => {
     const calls = stubApi({
       'GET /api/definitions/1': () => json({ definition: detailOf({ version: 3 }) }),

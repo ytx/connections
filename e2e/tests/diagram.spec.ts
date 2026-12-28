@@ -16,9 +16,10 @@ import {
   box,
   boxAt,
   centerIn,
+  addFromBox,
+  addInput,
   closeSheet,
-  defRow,
-  defSection,
+  defsDialog,
   dialog,
   diagram,
   dragIn,
@@ -35,6 +36,7 @@ import {
   openDefinitions,
   openTab,
   expectSheetClosed,
+  listPane,
   panelTab,
   pressable,
   showFrame,
@@ -140,14 +142,13 @@ test('置いて、つなぐ', async ({ page, signIn }) => {
 
   await page.goto(`/places/${placeId}`)
   await expect(page.getByText('実物を置いてください')).toBeVisible()
-  // 左のパネルの「足す」のタブの「定義から置く」で、行の置くボタンを押して、続けて 4 台置く。
+  // 左のパネルの「一覧」の上の入力（足す）で、名前を打って候補を選び、続けて 4 台置く。
   // 置くたびに、置いた箱の全体が図の枠の中に見えている（はみ出すなら、図が全体を収め直す）
-  const form = await openDefinitions(page)
   for (const [i, name] of ['PC', 'モニター', 'ゲーム機', 'レコーダー'].entries()) {
-    await defRow(page, name).getByRole('button', { name: `${name}を置く`, exact: true }).click()
-    await expect(form.getByRole('status')).toHaveText(`置きました：${name}`)
-    // 置いた後も、一覧はそのまま（続けて置ける）
-    await expect(defRow(page, name).getByRole('button', { name: `${name}を置く`, exact: true })).toBeVisible()
+    await addFromBox(page, name)
+    // 置いた後は、入力が空になり、焦点は入力に残る（続けて置ける）
+    await expect(addInput(page)).toHaveValue('')
+    await expect(addInput(page)).toBeFocused()
     const placed = box(page, `機器: ${name}`)
     await expect(placed).toBeVisible()
     await expect.poll(() => insideFrame(page, placed), `${name} が図の枠の中にある`).toBe(true)
@@ -257,12 +258,18 @@ test('直接つなぐと、警告', async ({ page, signIn }) => {
   // 知らせは、ケーブルが入ったことだけ（向きの知らせは出ない）
   await expect(status.getByRole('listitem')).toHaveText(['HDMI ケーブル をはさんでつなぎました'])
 
-  // 一覧の行と、詳細の「つながり」は、キーボードだけで使える（「足す」のタブ → ← で「一覧」→ Tab で行の名前 → Enter →
-  // 詳細の「つながり」の行 → Enter で線を選ぶ → Tab で「線を消す」→ Enter）
-  await openTab(page, '足す')
-  await panelTab(page, '足す').focus()
-  await page.keyboard.press('ArrowLeft')
-  await expect(panelTab(page, '一覧')).toBeFocused()
+  // 一覧の行と、詳細の「つながり」は、キーボードだけで使える（幅 390：「詳細」のタブ → ← で「一覧」、
+  // 広い画面：一覧の上の入力 → Tab で行の名前 → Enter → 詳細の「つながり」の行 → Enter で線を選ぶ → Tab で「線を消す」→ Enter）
+  if ((page.viewportSize()?.width ?? 0) < 768) {
+    await openTab(page, '詳細')
+    await panelTab(page, '詳細').focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(panelTab(page, '一覧')).toBeFocused()
+    await expect(panelTab(page, '一覧')).toHaveAttribute('aria-selected', 'true')
+  } else {
+    await openTab(page, '一覧')
+    await addInput(page).focus()
+  }
   await expect(page.getByRole('heading', { name: '実物', exact: true })).toBeVisible()
   const pcName = listRows(page).getByRole('button', { name: /^機器 PC / })
   await tabUntil(page, pcName)
@@ -292,7 +299,7 @@ test('HDMI のメスどうしを引くと、汎用の HDMI ケーブルが入る
   ]
   for (const [i, [x, y]] of at.entries()) await addItem(page, placeId, { definition_id: ids[i].id, x, y })
   const status = page.getByRole('group', { name: '結線図の知らせ' }).getByRole('status')
-  // 自分の定義の一覧（「足す」の「定義から置く」）の「HDMI ケーブル（汎用）」（汎用の HDMI ケーブルの写し）の数
+  // 自分の定義の一覧（メニューの「定義」のモーダルの「自分の定義」）の「HDMI ケーブル（汎用）」（汎用の HDMI ケーブルの写し）の数
   // （読み込み直して数える。線を引いたときにサーバが作る写しを、一覧の取り直しに頼らずに見る）
   const copies = async () => {
     await openDiagram(page, placeId, 4)
@@ -550,7 +557,7 @@ test('定義を直すと、図に出る。別の場所へ移ると、その場�
 
   // 図の画面の帯には、古いアプリ全体の見出し（navigation「メニュー」）は無い
   await expect(page.getByRole('navigation', { name: 'メニュー' })).toHaveCount(0)
-  // 左のパネルの「足す」から、定義の内容を開き（図の上のモーダル）、直す
+  // メニューの「定義」のモーダルから、定義の内容を開き（その上に積むモーダル）、直す
   const shown = await openDefinition(page, 'PC')
   await shown.getByRole('link', { name: '変更する' }).click()
   const form = dialog(page, '定義を変更')
@@ -559,8 +566,11 @@ test('定義を直すと、図に出る。別の場所へ移ると、その場�
   await expect(page).toHaveURL(new RegExp(`\\?m=def:${pcDef.id}$`))
   await expect(dialog(page, 'PC').getByRole('cell', { name: 'HDMI 出力（背面）' })).toBeVisible()
 
-  // 閉じると、後ろの図は、もう新しい名前
+  // 閉じると、定義のモーダルに戻る。それも閉じると、後ろの図は、もう新しい名前
   await dialog(page, 'PC').getByRole('button', { name: '閉じる' }).click()
+  await expect(page).toHaveURL(/\?m=defs$/)
+  await defsDialog(page).getByRole('button', { name: '閉じる' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: '居間', level: 1 })).toBeVisible()
   await closeSheet(page)
   const pc = box(page, '機器: PC')
@@ -834,10 +844,8 @@ test('幅 390：パネルを引き出しても、選んだ箱と、置いた箱�
   await center(monitor)
   expect(await pressable(diagram(page), monitor)).toBe(true)
 
-  // パネルを開いたまま、「足す」から置く → 置いた箱は、枠の中に見えていて、押せる
-  const form = await openDefinitions(page)
-  await defRow(page, 'ルーター').getByRole('button', { name: 'ルーターを置く', exact: true }).click()
-  await expect(form.getByRole('status')).toHaveText('置きました：ルーター')
+  // パネルを開いたまま、一覧の上の入力から置く → 置いた箱は、枠の中に見えていて、押せる
+  await addFromBox(page, 'ルーター')
   const router = box(page, '機器: ルーター')
   await expect(router).toBeVisible()
   await expect.poll(() => insideFrame(page, router), 'ルーターが、縮んだ枠の中にある').toBe(true)
@@ -864,12 +872,12 @@ test('箱を引いて動かすだけでは、パネルを開かない。同じ�
     empty: '図の中の箱か線を選んでください',
     heading: '機器 PC',
   })
-  // 選んだまま「足す」へ移る（幅 390 では、たたむ）→ 同じ箱を押し直す → また詳細に出る（幅 390 では開く。広い画面では「足す」のまま）
+  // 選んだまま、一覧の上の入力へ移る（幅 390 では、たたむ）→ 同じ箱を押し直す → また詳細に出る（幅 390 では開く。広い画面では一覧も出たまま）
   if (narrow) await closeSheet(page)
-  else await openTab(page, '足す')
+  else await addInput(page).focus()
   await title.click()
   await expectDetailShown(page)
-  if (!narrow) await expect(panelTab(page, '足す')).toHaveAttribute('aria-selected', 'true')
+  if (!narrow) await expect(listPane(page)).toBeVisible()
   await expect(detailPane(page).getByRole('heading', { name: '機器 PC' })).toBeVisible()
 })
 

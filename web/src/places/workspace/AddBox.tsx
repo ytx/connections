@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type Ref } from 'react'
 import { messageFor } from '../../api/session'
 import { onPlaced } from '../../app/placeTarget'
 import { codeOf } from '../../app/queryClient'
@@ -24,6 +24,8 @@ type Props = {
   onCreate: (text: string, how: 'ai' | 'self', signal?: AbortSignal) => Promise<void>
   // Claude に作ってもらえるか（/api/me の draft_ai）。偽なら「自分で作る」の行だけ
   draftAi: boolean
+  // 入力の欄（一覧が空のときの「実物を足す」から、焦点を移す）
+  inputRef?: Ref<HTMLInputElement>
 }
 
 // 打つのが止まってから、サーバに尋ねるまでの時間
@@ -61,7 +63,7 @@ type Row = DefRow | CreateRow
 // 操作：下で開いて最初の行、上下で移る（端で回る）、Enter で選ぶ（変換の途中は選ばない）、Esc で閉じる（図の選択はやめない）、Tab で閉じて次へ。
 // 言葉を打っているときは、候補の最後に「作る」の行（Claude に作ってもらう・自分で作る）を、同じ listbox の option として出す（候補が 0 件でも）。
 // Claude の答えを待つ間は、入力の下に「Claude に尋ねています…」。その行は、もう 1 度は押せない（ほかの操作は止めない）
-export default function AddBox({ onPick, busy, cannotPlace, onCreate, draftAi }: Props) {
+export default function AddBox({ onPick, busy, cannotPlace, onCreate, draftAi, inputRef }: Props) {
   const id = useId()
   const client = useQueryClient()
   const [text, setText] = useState('')
@@ -249,6 +251,7 @@ export default function AddBox({ onPick, busy, cannotPlace, onCreate, draftAi }:
         足す
       </label>
       <input
+        ref={inputRef}
         id={`${id}-input`}
         type="text"
         role="combobox"

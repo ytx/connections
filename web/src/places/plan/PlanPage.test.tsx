@@ -54,12 +54,10 @@ async function chooseRoom(r: { user: { click: (e: Element) => Promise<void> } },
   await r.user.click(link)
 }
 const sidePanel = () => screen.getByRole('complementary', { name: 'パネル' })
-const tab = (name: string) => within(sidePanel()).getByRole('tab', { name })
-const shownTab = () => within(sidePanel()).getByRole('tabpanel')
-// 左のパネルのタブを開く
-async function openTab(r: { user: { click: (e: Element) => Promise<void> } }, name: string) {
-  await r.user.click(tab(name))
-  expect(tab(name)).toHaveAttribute('aria-selected', 'true')
+// 広い幅の、パネルの上の段（見出し「一覧」の付いたまとまり。タブの並びは無い）
+const shownTab = () => within(sidePanel()).getByRole('region', { name: '一覧' })
+async function openList() {
+  expect(await within(sidePanel()).findByRole('region', { name: '一覧' })).toBeVisible()
 }
 
 describe('PlanPage', () => {
@@ -124,14 +122,14 @@ describe('PlanPage', () => {
     stubApi({ 'GET /api/places/1/graph': () => json(twoRooms()) })
     const r = renderAt('/places/1/plan/5')
     expect(await screen.findByRole('button', { name: '部屋を選ぶ：居間' })).toBeInTheDocument()
-    expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
+    expect(within(sidePanel()).getByRole('heading', { name: '一覧', level: 2 })).toBeInTheDocument()
     // 部屋の名前と大きさは、詳細には出さない（管理のモーダルで見る）
     expect(within(sidePanel()).queryByText(/500 × 350/)).not.toBeInTheDocument()
     expect(roomButton()).toHaveTextContent('居間')
     expect((await roomLinks(r)).map((l) => l.textContent)).toEqual(['書斎', '居間'])
     await r.user.keyboard('{Escape}')
     expect(screen.getByRole('region', { name: '配置図' })).toBeInTheDocument()
-    await openTab(r, '一覧')
+    await openList()
     // どちらの部屋にも何も置いていない（一覧は、場所の実物の全部で、どれも「置いていません」）
     expect(within(shownTab()).getAllByText('置いていません')).toHaveLength(2)
     await chooseRoom(r, '書斎')
@@ -144,7 +142,7 @@ describe('PlanPage', () => {
     stubApi({ 'GET /api/places/1/graph': () => json({ ...twoRooms(), items: [itemOf({ id: 1, name: 'PC', room_id: 4, plan_x_cm: 100, plan_y_cm: 80 })] }) })
     const r = renderAt('/places/1/plan/4')
     await screen.findByRole('button', { name: '部屋を選ぶ：書斎' })
-    await openTab(r, '一覧')
+    await openList()
     await r.user.click(within(within(shownTab()).getByRole('region', { name: '実物' })).getByRole('button', { name: /^機器 PC/ }))
     const selected = () => within(sidePanel()).getByRole('region', { name: '選んだもの' })
     expect(within(selected()).getByRole('heading', { name: '機器 PC' })).toBeInTheDocument()
@@ -389,7 +387,7 @@ describe('PlanPage', () => {
       expect(screen.getByRole('button', { name: /^種類で絞る/ })).toHaveTextContent('ネットワーク')
       expect(screen.getByRole('link', { name: '結線図' })).toHaveAttribute('href', '/places/1?only=network')
       expect([...r.container.querySelectorAll('.react-flow__edge')].map((e) => e.getAttribute('data-id'))).toEqual(['c3'])
-      await openTab(r, '一覧')
+      await openList()
       expect(within(shownTab()).queryByText(/だけを表示しています/)).not.toBeInTheDocument()
       const rows = within(within(shownTab()).getByRole('region', { name: '実物' })).getAllByRole('listitem')
       expect(rows).toHaveLength(4)

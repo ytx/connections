@@ -97,7 +97,7 @@ export function usePlanActions(
       const fields = e instanceof ApiFailure ? e.error.fields : {}
       if (Object.keys(fields).length > 0) {
         if ('room_id' in fields) recheck()
-        // 定義から置く定義が、ほかの画面で消されていた（「足す」の一覧に残さない）
+        // 置く定義が、ほかの画面で消されていた（入力の候補に残さない）
         if ('definition_id' in fields) void client.invalidateQueries({ queryKey: definitionKeys.mine() })
         return { ok: false, fields, top: null, closed: false }
       }

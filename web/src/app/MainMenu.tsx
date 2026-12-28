@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
 import MenuButton from '../places/workspace/MenuButton'
-import { IconDark, IconLanguage, IconLight, IconManual, IconMenu, IconNotes, IconReview, IconSettings, type IconType } from '../ui/icons'
+import { IconDark, IconDefinitions, IconLanguage, IconLight, IconManual, IconMenu, IconNotes, IconReview, IconSettings, type IconType } from '../ui/icons'
 import { useMe } from './useMe'
 import { useModal } from './useModal'
 import { useRelease } from './useRelease'
@@ -61,7 +61,7 @@ function Item({ icon: Icon, children, onSelect, soon = false, note }: ItemProps)
   )
 }
 
-// 開いたメニューの中身（設計書 5.16 の並び）。いちばん上の行に、日・英と配色のボタン
+// 開いたメニューの中身（設計書 5.16 の並び。「定義」は、設定の上。5.17）。いちばん上の行に、日・英と配色のボタン
 function MenuContent({ isAdmin, hasKey, close }: { isAdmin: boolean; hasKey: boolean; close: () => void }) {
   const versionId = useId()
   const langId = useId()
@@ -73,7 +73,7 @@ function MenuContent({ isAdmin, hasKey, close }: { isAdmin: boolean; hasKey: boo
   const themeLabel = toDark ? 'ダークにする' : 'ライトにする'
   const ThemeIcon = toDark ? IconLight : IconDark
   // 先にボタンへ焦点を戻す（モーダルは、開いたときの焦点の場所を覚えて、閉じたときにそこへ戻す）
-  const openModal = (kind: 'settings' | 'review') => {
+  const openModal = (kind: 'defs' | 'settings' | 'review') => {
     close()
     modal.open({ kind })
   }
@@ -114,6 +114,9 @@ function MenuContent({ isAdmin, hasKey, close }: { isAdmin: boolean; hasKey: boo
         {versionText(release)}
       </p>
       <div role="separator" />
+      <Item icon={IconDefinitions} onSelect={() => openModal('defs')}>
+        定義
+      </Item>
       <Item icon={IconSettings} onSelect={() => openModal('settings')} note={hasKey ? undefined : NO_KEY_NOTE}>
         設定
       </Item>

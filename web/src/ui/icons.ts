@@ -25,6 +25,8 @@ export {
   Menu as IconMenu,
   // メニューの「管理」
   ShieldCheck as IconReview,
+  // メニューの「定義」
+  Library as IconDefinitions,
   BookOpen as IconManual,
   ScrollText as IconNotes,
   Languages as IconLanguage,
@@ -37,7 +39,7 @@ export {
   Armchair as IconFurniture,
   // 結線を外す
   Unlink as IconUnlink,
-  // 公開中の定義の印（「足す」の自分の定義の行）
+  // 公開中の定義の印（「定義」のモーダルの、自分の定義の行）
   Globe as IconPublished,
 } from 'lucide-react'
 

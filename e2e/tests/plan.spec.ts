@@ -22,8 +22,10 @@ import {
   boxAt,
   boxes,
   centerIn,
+  addCandidate,
+  addFromBox,
+  addInput,
   closeSheet,
-  defRow,
   detailPane,
   diagram,
   dragIn,
@@ -32,8 +34,8 @@ import {
   freePort,
   line,
   manageDialog,
+  listPane,
   manageRow,
-  openDefinitions,
   openManage,
   openTab,
   pressable,
@@ -96,6 +98,17 @@ const planNotice = (page: Page) => page.getByRole('group', { name: '配置図の
 // 左のパネルの「一覧」（場所の実物の全部。結線図と同じ部品。開いてから使う）と、その 1 行（名前で探す）
 const itemList = (page: Page) => page.getByRole('region', { name: '実物', exact: true })
 const listRow = (page: Page, title: string) => itemList(page).getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) })
+// 「一覧」の、実物の表の下の「家具を足す」の節を開いて返す（はじめは閉じている。開いていれば、そのまま）
+async function openFurniture(page: Page): Promise<Locator> {
+  await openTab(page, '一覧')
+  const section = listPane(page).getByRole('region', { name: '家具を足す', exact: true })
+  const toggle = section.getByRole('button', { name: '家具を足す', exact: true }).first()
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  return section
+}
+// 家具のフォームの送るボタン（節の見出しのボタンと同じ名前なので、フォームの中で探す）
+const furnitureSubmit = (section: Locator) => section.locator('form').getByRole('button', { name: '家具を足す', exact: true })
 
 // 図の倍率（PX_PER_CM）。実物の箱の左上（図の座標）は、中心（cm）から箱の半分を引いた所
 const px = (cm: number) => cm * 2
@@ -206,14 +219,18 @@ test('部屋を作り、家具を足し、機器を置く。読み込み直し�
   await expect(sized).toHaveCount(0)
   await expect(plan(page)).toBeVisible()
 
-  // 家具を足す（「足す」のタブ。部屋の真ん中に置かれ、選ばれて「詳細」に出る）
-  await openTab(page, '足す')
-  const form = page.getByRole('region', { name: '家具を足す' })
+  // 家具を足す（「一覧」の表の下の「家具を足す」の節。はじめは閉じている。部屋の真ん中に置かれ、選ばれて「詳細」に出る）
+  await openTab(page, '一覧')
+  await expect(listPane(page).getByRole('region', { name: '家具を足す', exact: true }).getByRole('button', { name: '家具を足す', exact: true }).first()).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  )
+  const form = await openFurniture(page)
   await form.getByLabel('家具の名前').fill('机')
   await form.getByLabel('幅（cm）').fill('160')
   await form.getByLabel('奥行き（cm）').fill('70')
   const added = responseOf(page, 'POST', `/api/rooms/${roomId}/furniture`)
-  await form.getByRole('button', { name: '家具を足す' }).click()
+  await furnitureSubmit(form).click()
   expect((await added).status()).toBe(201)
   await expect(planBox(page, '家具: 机')).toBeVisible()
   await expect(panel(page).getByRole('heading', { name: '家具 机' })).toBeVisible()
@@ -261,7 +278,7 @@ test('部屋を作り、家具を足し、機器を置く。読み込み直し�
   }
 })
 
-test('配置図の「足す」で、定義から実物を作って部屋の真ん中に置く。結線図には載らず、結線図の「一覧」の行から載せる', async ({ page, signIn }) => {
+test('配置図の一覧の上の入力で、定義から実物を作って部屋の真ん中に置く。結線図には載らず、結線図の「一覧」の行から載せる', async ({ page, signIn }) => {
   await signIn(page)
   await Promise.all([PC, HDMI_CABLE].map((d) => createDefinition(page, d)))
   const placeId = await createPlace(page, '自宅')
@@ -269,17 +286,25 @@ test('配置図の「足す」で、定義から実物を作って部屋の真�
   await page.goto(`/places/${placeId}/plan/${roomId}`)
   await expect(plan(page)).toBeVisible()
 
-  // ケーブルの定義には、置くボタンが無く、理由の文
-  await openDefinitions(page)
-  await expect(defRow(page, 'HDMI ケーブル')).toContainText('ケーブルは、部屋には置けません')
-  await expect(defRow(page, 'HDMI ケーブル').getByRole('button', { name: /を置く$/ })).toHaveCount(0)
+  // ケーブルの定義の候補は、選べず（aria-disabled）、理由の文。押しても作らない
+  await openTab(page, '一覧')
+  await addInput(page).fill('HDMI ケーブル')
+  const cableOption = addCandidate(page, 'HDMI ケーブル', '自分の定義')
+  await expect(cableOption).toContainText('ケーブルは、部屋には置けません')
+  await expect(cableOption).toHaveAttribute('aria-disabled', 'true')
+  await cableOption.click({ force: true })
+  await expect(planBox(page, '実物: HDMI ケーブル')).toHaveCount(0)
+  expect((await getGraph(page, placeId)).items).toEqual([])
+  await addInput(page).fill('')
 
-  // PC を置く → 部屋の真ん中。置いた実物が選ばれて、「詳細」に出る
+  // PC を置く → 部屋の真ん中。足した実物は選ばない（設計書 5.17。入力に焦点が残り、続けて足せる）
   const created = responseOf(page, 'POST', `/api/places/${placeId}/items`)
-  await defRow(page, 'PC').getByRole('button', { name: 'PCを置く', exact: true }).click()
+  await addFromBox(page, 'PC')
   expect((await created).status()).toBe(201)
   await expect(planBox(page, '実物: PC')).toBeVisible()
-  await expect(panel(page).getByRole('heading', { name: '機器 PC' })).toBeVisible()
+  await expect(planBox(page, '実物: PC')).not.toHaveClass(/\bselected\b/)
+  await expect(panel(page)).toHaveCount(0)
+  await expect(addInput(page)).toBeFocused()
   const pcAt = itemBoxAt(200, 150, 45, 20)
   await expectBoxAt(planBox(page, '実物: PC'), pcAt.x, pcAt.y)
 
@@ -290,10 +315,11 @@ test('配置図の「足す」で、定義から実物を作って部屋の真�
   ])
   expect(graph.diagram_items).toEqual([])
 
-  // 同じ定義から、もう 1 台置く → 名前は同じ（定義の題名）。「詳細」の名前の欄で変えると、札の名前が変わる
-  await openDefinitions(page)
-  await defRow(page, 'PC').getByRole('button', { name: 'PCを置く', exact: true }).click()
+  // 同じ定義から、もう 1 台置く → 名前は同じ（定義の題名）。一覧の行で選び、「詳細」の名前の欄で変えると、札の名前が変わる
+  await addFromBox(page, 'PC')
   await expect(plan(page).getByRole('group', { name: '実物: PC', exact: true })).toHaveCount(2)
+  await expect(itemList(page).getByRole('listitem')).toHaveCount(2)
+  await itemList(page).getByRole('button', { name: /^機器 PC/ }).last().click()
   const chosen = panel(page)
   await expect(chosen.getByRole('heading', { name: '機器 PC' })).toBeVisible()
   await chosen.getByRole('textbox', { name: '名前' }).fill('予備の PC')
@@ -909,15 +935,14 @@ test('別のタブで部屋が消された後の操作は、入口へ移って�
   const placeId = await createPlace(page, '自宅')
   const study = await createRoom(page, placeId, '書斎', 400, 300)
   const living = await createRoom(page, placeId, '居間', 500, 400)
-  // 家具を足す（「足す」のタブ）
+  // 家具を足す（「一覧」の表の下の「家具を足す」の節）
   const addFurniture = async (roomId: number) => {
-    await openTab(page, '足す')
-    const form = page.getByRole('region', { name: '家具を足す' })
+    const form = await openFurniture(page)
     await form.getByLabel('家具の名前').fill('棚')
     await form.getByLabel('幅（cm）').fill('80')
     await form.getByLabel('奥行き（cm）').fill('40')
     const sent = responseOf(page, 'POST', `/api/rooms/${roomId}/furniture`)
-    await form.getByRole('button', { name: '家具を足す' }).click()
+    await furnitureSubmit(form).click()
     expect((await sent).status()).toBe(404)
   }
 

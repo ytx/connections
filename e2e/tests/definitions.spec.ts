@@ -1,7 +1,7 @@
 import { test, expect, HEADERS, createDefinition, createPlace, firstDiagram, getDefinition, publishByAdmin, updateDefinition } from './fixtures'
-import { catalogSection, defRow, defSection, dialog, expectTouchHeight, hitsAt, openCatalog, openDefinition, openDefinitions, panelTab, panelTabs, startButton, viewLink } from './flow'
+import { catalogSection, defRow, defSection, defsDialog, dialog, expectTouchHeight, hitsAt, openCatalog, openDefinition, openDefinitions, startButton, viewLink } from './flow'
 
-// 定義は、結線図と配置図の左のパネルの「足す」から見る。内容・登録・変更は、図の上のモーダル（?m=def…）
+// 定義は、メニュー（☰）の「定義」のモーダル（?m=defs）で見る。内容・登録・変更は、その上に積むモーダル（?m=def…。閉じると定義のモーダルへ戻る）
 const EMPTY = 'まだ、定義がありません'
 
 test('登録して、一覧に出る', async ({ page, signIn }) => {
@@ -41,8 +41,13 @@ test('登録して、一覧に出る', async ({ page, signIn }) => {
   await expect(shown.getByRole('cell', { name: 'HDMI 1' })).toBeVisible()
   await expect(shown.getByRole('cell', { name: 'LAN', exact: true })).toBeVisible()
 
-  // 閉じると、図に戻る。「足す」の一覧に 1 行。再読み込みしても出る
+  // 閉じると、定義のモーダルに戻り、一覧に 1 行。もう 1 度閉じると、図に戻る。再読み込みしても出る
   await shown.getByRole('button', { name: '閉じる' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  await expect(defsDialog(page)).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${diagramId}\\?m=defs$`))
+  await expect(defSection(page).getByRole('link', { name: '通し ドック' })).toHaveCount(1)
+  await defsDialog(page).getByRole('button', { name: '閉じる' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${diagramId}$`))
   for (const reload of [false, true]) {
@@ -88,12 +93,13 @@ test('型番だけ、ポートの名前なしで登録すると、型番の見�
   await expect(rows.nth(3).getByRole('cell').first()).toHaveText('USB-A ホスト')
   await expect(rows.nth(3).getByRole('cell').nth(3)).toHaveText('ホスト')
 
-  // 一覧にも、型番の名前で出る（モーダルの後ろで、もう新しくなっている）
+  // 閉じると定義のモーダルに戻り、一覧に、型番の名前で出る（もう新しくなっている）
   await shown.getByRole('button', { name: '閉じる' }).click()
+  await expect(page).toHaveURL(/\?m=defs$/)
   await expect(defSection(page).getByRole('link', { name: 'E2E-100' })).toHaveCount(1)
 })
 
-test('直すと、内容が変わる。閉じると図に 1 度で戻り、「戻る」でモーダルが開き直さない', async ({ page, signIn }) => {
+test('直すと、内容が変わる。閉じると定義のモーダルに 1 度で戻り、もう 1 度で図。「戻る」でモーダルが開き直さない', async ({ page, signIn }) => {
   await signIn(page)
   const { id } = await createDefinition(page, { name: '直す前の名前' })
   const placeId = await createPlace(page, '居間')
@@ -121,11 +127,15 @@ test('直すと、内容が変わる。閉じると図に 1 度で戻り、「�
   await expect(after.getByRole('cell', { name: 'HDMI 1' })).toBeVisible()
   await expect(after.getByRole('cell', { name: 'LAN', exact: true })).toHaveCount(0)
 
-  // × で 1 度閉じると、図。後ろの一覧は新しい名前
+  // × で 1 度閉じると、定義のモーダル（変更と内容の間を行き来しても、積んだのは 1 つ）。一覧は新しい名前
   await after.getByRole('button', { name: '閉じる' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${diagramId}\\?m=defs$`))
+  await expect(defSection(page).getByRole('link', { name: '直した後の名前', exact: true })).toBeVisible()
+  // もう 1 度閉じると、図
+  await defsDialog(page).getByRole('button', { name: '閉じる' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page).toHaveURL(diagramPath)
-  await expect(defSection(page).getByRole('link', { name: '直した後の名前', exact: true })).toBeVisible()
   // 「戻る」は、モーダルを開く前のページ（配置図）へ。モーダルは開き直さない
   await page.goBack()
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/plan(/\\d+)?$`))
@@ -152,10 +162,11 @@ test('入力の誤りが、欄に出る', async ({ page, signIn }) => {
   await expect(form.getByText('http:// か https:// で始まる URL を入れてください')).toBeVisible()
   await expect(page).toHaveURL(/\?m=def-new$/)
 
-  // 書きかけなので、閉じる前に確かめる。捨てて閉じると、一覧は空のまま
+  // 書きかけなので、閉じる前に確かめる。捨てて閉じると、定義のモーダルに戻り、一覧は空のまま
   await form.getByRole('button', { name: '閉じる' }).click()
   await form.getByRole('button', { name: '書きかけを捨てて閉じる' }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  await expect(page).toHaveURL(/\?m=defs$/)
   await expect(defSection(page).getByText(EMPTY)).toBeVisible()
 })
 
@@ -171,9 +182,9 @@ test('消す', async ({ page, signIn }) => {
   await expect(shown.getByText('この定義を消します。元に戻せません')).toBeVisible()
   await shown.getByRole('button', { name: '削除を確定する' }).click()
 
-  // モーダルは閉じ、知らせは後ろの「足す」に出る
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${diagramId}$`))
+  // 内容のモーダルは閉じ、定義のモーダルに戻る。知らせは、その「自分の定義」に出る
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${diagramId}\\?m=defs$`))
   await expect(defSection(page).getByRole('status')).toHaveText('「消す機器」を消しました')
   await expect(defSection(page).getByText(EMPTY)).toBeVisible()
   await expect(defSection(page).getByRole('link', { name: '消す機器' })).toHaveCount(0)
@@ -189,13 +200,16 @@ test('古い URL（/definitions/{id}）を直接開くと、最後の図の上�
   await page.goto(path)
   await expect(dialog(page, '直接開く機器')).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${diagramId}\\?m=def:${id}$`))
-  // 後ろは図の画面（パネルのタブがある。幅 390 では、閉じたパネルは描かれないので、下の帯のタブで確かめる）
-  await expect(panelTabs(page)).toBeAttached()
+  // 後ろは図の画面（左のパネルがある。幅 390 では、閉じたパネルは見えないので、要素があることで確かめる）
+  await expect(page.locator('aside.side-panel')).toHaveCount(1)
 
-  // 「探す」の古い URL は、「足す」のタブを開く
-  await page.goto('/catalog')
-  await expect(panelTab(page, '足す')).toHaveAttribute('aria-selected', 'true')
-  await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${diagramId}$`))
+  // 「探す」と「定義の一覧」の古い URL は、最後の図の上に、定義のモーダル（「探して取り込む」もある）
+  for (const old of ['/catalog', '/definitions']) {
+    await page.goto(old)
+    await expect(catalogSection(page)).toBeVisible()
+    await expect(defSection(page)).toBeVisible()
+    await expect(page).toHaveURL(new RegExp(`/places/${placeId}/diagrams/${diagramId}\\?m=defs$`))
+  }
 
   // id が正の整数でなければ、「ページが見つかりません」
   await page.goto('/definitions/abc')
@@ -215,7 +229,7 @@ test('古い URL（/definitions/{id}）を直接開くと、最後の図の上�
   }
 })
 
-test('幅 390：「足す」の行は、題名を 2 行で切り（3 行目は見えない）、題名・「更新があります」・置くボタンの押せる範囲は 44 px 以上で、重ならない', async ({ page, other, admin, signIn }, testInfo) => {
+test('幅 390：定義のモーダルの行は、題名を 2 行で切り（3 行目は見えない）、題名・「更新があります」・取り込むボタンの押せる範囲は 44 px 以上で、重ならない', async ({ page, other, admin, signIn }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', '幅 390 だけ')
   await signIn(page)
   const long = `とても長い名前の多機能ドッキングステーション 前面 USB 付き 縦置きスタンド対応 壁掛け金具付き 予備の電源アダプタ同梱 ${testInfo.line}`
@@ -230,6 +244,9 @@ test('幅 390：「足す」の行は、題名を 2 行で切り（3 行目は�
   const before = await getDefinition(other.page, src.id)
   await updateDefinition(other.page, src.id, before.version, { name: `${hub} 新` })
   await publishByAdmin(other.page, admin.page, src.id)
+  // まだ取り込んでいない、ほかの人の公開中の定義（探すの行に、取り込むボタンが出る）
+  const fresh = await createDefinition(other.page, { name: `${hub} 別` })
+  await publishByAdmin(other.page, admin.page, fresh.id)
   const placeId = await createPlace(page, '居間')
   await page.goto(`/places/${placeId}`)
   await openDefinitions(page)
@@ -241,30 +258,31 @@ test('幅 390：「足す」の行は、題名を 2 行で切り（3 行目は�
   expect(lines).toBeLessThan(2.1)
   await expectTouchHeight(longLink)
 
-  // 更新のある行：題名、札、置くボタンの押せる範囲
+  // 更新のある行：題名と札の押せる範囲（置くボタンは無い。置くのは一覧の上の入力）
   const row = defRow(page, hub)
   const title = row.getByRole('link', { name: hub, exact: true })
   const update = row.getByRole('link', { name: `${hub}に更新があります。差分を確かめる`, exact: true })
-  const place = row.getByRole('button', { name: `${hub}を置く`, exact: true })
+  await expect(row.getByRole('button', { name: /を置く$/ })).toHaveCount(0)
   await expectTouchHeight(title)
   await expectTouchHeight(update)
-  await expectTouchHeight(place)
   const t = (await title.boundingBox())!
   const u = (await update.boundingBox())!
-  const p = (await place.boundingBox())!
-  // 題名の真ん中 → 題名。札の上下の端から 4 px 外 → 札。置くボタンの真ん中 → 置くボタン
+  // 題名の真ん中 → 題名。札の上下の端から 4 px 外 → 札
   expect(await hitsAt(title, { x: Math.min(t.width / 2, 20), y: t.height / 2 }, title)).toBe(true)
   expect(await hitsAt(update, { x: u.width / 2, y: -4 }, update)).toBe(true)
   expect(await hitsAt(update, { x: u.width / 2, y: u.height + 4 }, update)).toBe(true)
-  expect(await hitsAt(place, { x: p.width / 2, y: p.height / 2 }, place)).toBe(true)
   // 題名のすぐ下（札の押せる範囲との間）は、札でなく題名か、どちらでもない。札の真ん中は札
   expect(await hitsAt(title, { x: Math.min(t.width / 2, 20), y: t.height + 2 }, update)).toBe(false)
   expect(await hitsAt(update, { x: u.width / 2, y: u.height / 2 }, title)).toBe(false)
 
-  // 探すの行の題名も、押せる範囲が 44 px 以上
+  // 探すの行の題名と、取り込むボタンも、押せる範囲が 44 px 以上（同じモーダルの下の節）
   const section = await openCatalog(page)
   await section.getByRole('searchbox', { name: '探す言葉' }).fill(hub)
   await section.getByRole('button', { name: '探す', exact: true }).click()
   await expectTouchHeight(catalogSection(page).getByRole('link', { name: `${hub} 新`, exact: true }))
+  const take = catalogSection(page).getByRole('button', { name: `${hub} 別を取り込む`, exact: true })
+  await expectTouchHeight(take)
+  const k = (await take.boundingBox())!
+  expect(await hitsAt(take, { x: k.width / 2, y: k.height / 2 }, take)).toBe(true)
   await expect(defSection(page)).toBeAttached()
 })

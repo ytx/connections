@@ -779,7 +779,7 @@ button.primary {
   font-size: 0.85rem;
 }
 
-/* ほかの利用者に見えることの案内 */
+/* 見える範囲の案内（登録のフォームの上） */
 .form-note {
   margin: 0;
   font-size: 0.9rem;
@@ -1760,14 +1760,9 @@ input[type='checkbox'] {
   border-radius: 0.5rem;
 }
 
-/* 左のパネルのタブの中の欄（実物を置く） */
+/* 左のパネルの節（PanelFold） */
 .panel-section:focus {
   outline: none;
-}
-
-.panel-section h3 {
-  margin: 0.75rem 0 0.25rem;
-  font-size: 0.95rem;
 }
 
 .panel-section .field input,
@@ -2478,28 +2473,27 @@ input[type='checkbox'] {
   border-bottom-color: var(--accent);
 }
 
-/* 広い幅のタブ：アイコンと文字を横に並べる。右の端は「パネルをたたむ」の場所 */
-.side-panel:not(.side-panel-sheet) > .side-panel-tabs {
-  padding-right: 2.75rem;
-}
-
-.side-panel:not(.side-panel-sheet) > .side-panel-tabs [role='tab'] {
-  display: inline-flex;
-  gap: 0.3rem;
+/* 広い幅の上の段の見出し「一覧」（タブの並びの代わり。上の段のタブは 1 つなので）。アイコンと文字を横に並べる。
+   高さは、右の端の「パネルをたたむ」（44 px）と揃える。右の端は、そのボタンの場所 */
+.side-panel-heading {
+  display: flex;
+  flex: none;
+  gap: 0.4rem;
   align-items: center;
-  justify-content: center;
-  min-width: 0;
-  padding: 0 0.25rem;
-  white-space: nowrap;
+  min-height: 52px;
+  margin: 0;
+  padding: 0 3.25rem 0 1rem;
+  font-size: 1rem;
+  border-bottom: 1px solid var(--line);
 }
 
-.side-panel:not(.side-panel-sheet) > .side-panel-tabs [role='tab'] svg {
+.side-panel-heading svg {
   width: 1.125rem;
   height: 1.125rem;
   flex: none;
 }
 
-/* 上の段（「一覧」「足す」の中身）と、下の段（詳細）。広い幅では縦に並べ、高さは --panel-split の割合（上の段。SidePanel が
+/* 上の段（「一覧」の中身）と、下の段（詳細）。広い幅では縦に並べ、高さは --panel-split の割合（上の段。SidePanel が
    style で渡す）。中身の量によらず、割合どおり（flex-basis は 0）。それぞれの中で巻く。
    狭い幅では、見せている 1 つだけが、パネルの高さいっぱい（もう 1 つは hidden） */
 .side-panel-upper,
@@ -2810,7 +2804,7 @@ input[type='checkbox'] {
   border-color: transparent;
 }
 
-/* 下の帯（幅 768 px 未満。BottomBar）。左に「結線図」「配置図」、区切り、パネルの 3 つのタブ（「一覧」「足す」「詳細」）。
+/* 下の帯（幅 768 px 未満。BottomBar）。左に「結線図」「配置図」、区切り、パネルの 2 つのタブ（「一覧」「詳細」）。
    どれも、アイコンと、その下の小さな文字。高さ 56 px に、端末の下の余白を足す */
 .bottom-bar {
   order: 1;
@@ -2976,7 +2970,7 @@ input[type='checkbox'] {
   overflow-wrap: anywhere;
 }
 
-/* 結線図の「足す」の、部屋の実物をまとめて載せる */
+/* 結線図の「一覧」の下の節の、部屋の実物をまとめて載せる */
 .off-diagram-rooms {
   margin-top: 0.75rem;
 }
@@ -3161,8 +3155,8 @@ input[type='checkbox'] {
 
 /* ---- 左のパネルの、見出しを押して開け閉めする節（PanelFold） ---- */
 
-.panel-fold + .panel-section,
-.panel-section + .panel-fold {
+/* 一覧の表の下の節（「部屋の実物をまとめて載せる」「家具を足す」）は、表との間を空ける */
+.panel-fold {
   margin-top: 1rem;
 }
 
@@ -3216,7 +3210,18 @@ input[type='checkbox'] {
   }
 }
 
-/* ---- 「足す」の定義の一覧（DefinitionsSection、CatalogSection） ---- */
+/* ---- 「定義」のモーダル（DefinitionsModal）：自分の定義（DefinitionsSection）と、探して取り込む（CatalogSection） ---- */
+
+.defs-part > h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.defs-part + .defs-part {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
 
 .def-panel-status:empty {
   display: none;
@@ -3325,7 +3330,7 @@ input[type='checkbox'] {
   border-top: 1px solid var(--line);
 }
 
-/* 「足す」の行の、開くリンク（題名）と「更新があります」は、狭い画面では、押せる範囲だけを 44px の高さに広げる
+/* 定義の一覧の行の、開くリンク（題名）と「更新があります」は、狭い画面では、押せる範囲だけを 44px の高さに広げる
    （見た目の大きさと、題名を 2 行で切る形は変えない。::after は、そのリンクとして押される）。
    ::after は、リンクの縦の真ん中に、高さ max(リンクの高さ, 44px) で置く（上下に (44px − 高さ) ÷ 2 ずつはみ出す）。
    押せる範囲どうしが重ならないよう、行の上下の余白（12px）と、札のある行の題名と札の間（22px）を空ける
@@ -3361,7 +3366,7 @@ input[type='checkbox'] {
   }
 }
 
-/* 「足す」の自分の定義の行の、公開中の印（アイコン。読み上げの名前は「公開中」） */
+/* 自分の定義の行の、公開中の印（アイコン。読み上げの名前は「公開中」） */
 .def-row-published {
   display: inline-flex;
   align-items: center;

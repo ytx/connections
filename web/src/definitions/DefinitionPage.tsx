@@ -5,7 +5,7 @@ import { messageFor } from '../api/session'
 import ModalLink from '../app/ModalLink'
 import { codeOf } from '../app/queryClient'
 import { useBusy } from '../app/useBusy'
-import { useModal } from '../app/useModal'
+import { isStacked, useModal } from '../app/useModal'
 import IconButton from '../ui/IconButton'
 import { IconDelete, IconEdit, IconImport } from '../ui/icons'
 import Modal from '../ui/Modal'
@@ -305,8 +305,9 @@ export default function DefinitionModal({ id }: { id: number }) {
 function DefinitionView({ id }: { id: number }) {
   const client = useQueryClient()
   const { close } = useModal()
-  // 知らせを出す図の道（モーダルを閉じると、この道に戻る）
-  const { pathname } = useLocation()
+  // 知らせを出す図の道（モーダルを閉じると、この道に戻る）と、「定義」のモーダルの上に積んで開いたか（閉じると、そこへ戻る）
+  const { pathname, state } = useLocation()
+  const stacked = isStacked(state)
   const [confirming, setConfirming] = useState(false)
   // 登録のモーダルの「保存して置く」で、保存は通り、置けなかった理由（履歴の state で受け取る。読んだ後は消す）
   const taken = useTakenState(DEF_NOTICE)
@@ -322,9 +323,10 @@ function DefinitionView({ id }: { id: number }) {
     mutationKey: definitionKeys.writing,
     mutationFn: (target: number) => deleteDefinition(target),
     onSuccess: (_, target) => {
-      // モーダルを閉じて、知らせは後ろ（「足す」の一覧）に出す。消した定義の結果を捨て、一覧などを取り直す
+      // モーダルを閉じて、知らせは戻った先（「定義」のモーダルの、自分の定義の一覧）に出す。消した定義の結果を捨て、一覧などを取り直す。
+      // 「定義」のモーダルから開いたのでなければ（「詳細」のリンクなど）、戻る先に一覧が無いので、書かない
       setDeleted(true)
-      tellBehind(detail.data ? `「${titleOf(detail.data)}」を消しました` : '定義を消しました', pathname)
+      if (stacked) tellBehind(detail.data ? `「${titleOf(detail.data)}」を消しました` : '定義を消しました', pathname)
       close()
       void afterDelete(client, target)
     },

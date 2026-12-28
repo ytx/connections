@@ -1,21 +1,18 @@
 import { Activity, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import IconButton from '../../ui/IconButton'
-import { IconAdd, IconClose, IconCollapse, IconDetail, IconExpand, IconList, type IconType } from '../../ui/icons'
+import { IconClose, IconCollapse, IconDetail, IconExpand, IconList, type IconType } from '../../ui/icons'
 import { useSheet } from './media'
 import Splitter from './Splitter'
 import { useStoredSize } from './useResize'
-import type { PanelTab, PanelTabId, UpperTabId } from './usePanel'
+import type { PanelTab, PanelTabId } from './usePanel'
 
 type Props = {
-  // タブ（狭い幅の並びの順。「一覧」「足す」「詳細」）。広い幅では、selection（詳細）を下の段に描き、残りを上の段のタブにする
+  // タブ（狭い幅の並びの順。「一覧」「詳細」）。広い幅では、selection（詳細）を下の段に描き、残り（一覧）を上の段に、見出しを付けて描く
   tabs: PanelTab[]
   // 狭い幅のタブ
   tab: PanelTabId
   onTab: (tab: PanelTabId) => void
-  // 広い幅の、上の段のタブ
-  upper: UpperTabId
-  onUpper: (tab: UpperTabId) => void
   open: boolean
   onOpenChange: (open: boolean) => void
   // 幅 768 px 未満で、タブの並びを描く置き場（下の帯。Workspace が渡す）。undefined は「置き場が無い」（部品だけのテスト）で、
@@ -32,19 +29,19 @@ const SPLIT_MAX = 0.8
 const SPLIT_INITIAL = 0.5
 const validSplit = (n: number) => n >= SPLIT_MIN && n <= SPLIT_MAX
 
-// タブのアイコン（どの幅でも、アイコンと文字。狭い幅は下の帯で、アイコンの下に小さな文字。広い幅は横に並べる）
-const TAB_ICONS: Record<PanelTabId, IconType> = { selection: IconDetail, list: IconList, add: IconAdd }
+// タブのアイコン（どの幅でも、アイコンと文字。狭い幅は下の帯で、アイコンの下に小さな文字。広い幅の見出しは横に並べる）
+const TAB_ICONS: Record<PanelTabId, IconType> = { selection: IconDetail, list: IconList }
 
-// 左のパネル（設計書 5.12、5.14）。
-// 広い幅：上の段（side-panel-upper）は、タブ（「一覧」「足す」）と、選ばれたタブの中身。下の段（side-panel-detail）は「詳細」
-// （選んだものの内容。何も選んでいなければ空）で、どちらのタブでも出たまま。
+// 左のパネル（設計書 5.12、5.14、5.17）。
+// 広い幅：上の段（side-panel-upper）は「一覧」。タブが 1 つなので、タブの並びは描かず、見出し「一覧」を、パネルの上の端に置く。
+// 下の段（side-panel-detail）は「詳細」（選んだものの内容。何も選んでいなければ空）で、出たまま。
 // 2 つの間の境目を上下に引くと、分け方が変わる（上の段は 2〜8 割。最初は 5 割。cx.panel.split に覚える）。たたむと、両方を隠す。
-// 狭い幅（下の帯の上に、下から出る形）：上下には分けず、タブ 3 つ（「一覧」「足す」「詳細」）の、選ばれたものだけを見せる。
-// タブの並びは 1 組だけ：広い幅ではパネルの上の端に、狭い幅では下の帯（tabSlot）へ描く。
+// 狭い幅（下の帯の上に、下から出る形）：上下には分けず、タブ 2 つ（「一覧」「詳細」）の、選ばれたものだけを見せる。
+// タブの並びは、狭い幅だけ：下の帯（tabSlot）へ描く。
 // 中身は、見せているものだけを見せる。一度見せた中身は、隠したまま残す（React の Activity）ので、
 // タブを替えたり、たたんだり、幅を変えたりしても、書きかけの入力は消えない（入れ物の形は、幅によらず同じにして、作り直さない）。
 // 隠している間は、中身の effect は止まる
-export default function SidePanel({ tabs, tab, onTab, upper, onUpper, open, onOpenChange, tabSlot, widthHandle }: Props) {
+export default function SidePanel({ tabs, tab, onTab, open, onOpenChange, tabSlot, widthHandle }: Props) {
   const id = useId()
   const sheet = useSheet()
   const buttons = useRef(new Map<PanelTabId, HTMLButtonElement>())
@@ -52,42 +49,32 @@ export default function SidePanel({ tabs, tab, onTab, upper, onUpper, open, onOp
   const upperRef = useRef<HTMLDivElement>(null)
   const detailRef = useRef<HTMLElement>(null)
   const [split, setSplit, resetSplit] = useStoredSize(SPLIT_KEY, SPLIT_INITIAL, validSplit)
-  // いま見せている中身（広い幅では、上の段のタブと詳細。狭い幅では、選んだタブ）
-  const shownIds: PanelTabId[] = !open ? [] : sheet ? [tab] : [upper, 'selection']
+  // タブの並び（狭い幅）と、広い幅の上の段（「詳細」を除いたもの＝一覧）
+  const upperTabs = tabs.filter((t) => t.id !== 'selection')
+  const detailTab = tabs.find((t) => t.id === 'selection')
+  // いま見せている中身（広い幅では、上の段と詳細。狭い幅では、選んだタブ）
+  const shownIds: PanelTabId[] = !open ? [] : sheet ? [tab] : [...upperTabs.map((t) => t.id), 'selection']
   // 一度でも見せた中身（まだ見せていない中身は、作らない。問い合わせも始めない）
   const [visited, setVisited] = useState<ReadonlySet<PanelTabId>>(() => new Set(shownIds))
   if (shownIds.some((t) => !visited.has(t))) setVisited(new Set([...visited, ...shownIds]))
 
-  // タブの並び（広い幅は「詳細」を除く）と、選ばれたタブ
-  const upperTabs = tabs.filter((t) => t.id !== 'selection')
-  const tabbed = sheet ? tabs : upperTabs
-  const selectedTab: PanelTabId = sheet ? tab : upper
-  const detailTab = tabs.find((t) => t.id === 'selection')
-
-  // 横に置く形でたたんだときは、タブの並びも隠す（図が画面の幅いっぱいになる）。下から出す形では、タブ（下の帯）は残す
-  const showTabs = open || sheet
-
-  const select = (next: PanelTabId) => {
-    if (sheet) onTab(next)
-    else if (next !== 'selection') onUpper(next)
-  }
-  // タブを押す：そのタブを選んで、たたんであれば開く。狭い幅で、開いているタブをもう一度押すと、閉じる（選んだタブは保つ）
+  // タブを押す：そのタブを選んで、たたんであれば開く。開いているタブをもう一度押すと、閉じる（選んだタブは保つ）
   const choose = (next: PanelTabId) => {
-    if (sheet && open && next === tab) {
+    if (open && next === tab) {
       onOpenChange(false)
       return
     }
-    select(next)
+    onTab(next)
     if (!open) onOpenChange(true)
   }
   // 矢印キーで移る（移った先のタブを選ぶ。端では反対の端へ回る）。Home と End で端へ
   const onKeyDown = (e: KeyboardEvent) => {
-    const index = tabbed.findIndex((t) => t.id === selectedTab)
-    const to = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabbed.length - 1 }[e.key]
-    if (to === undefined || tabbed.length === 0) return
+    const index = tabs.findIndex((t) => t.id === tab)
+    const to = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1 }[e.key]
+    if (to === undefined || tabs.length === 0) return
     e.preventDefault()
-    const next = tabbed[(to + tabbed.length) % tabbed.length].id
-    select(next)
+    const next = tabs[(to + tabs.length) % tabs.length].id
+    onTab(next)
     buttons.current.get(next)?.focus()
   }
   // 狭い幅のパネルの「たたむ」：閉じて、焦点を選んでいるタブ（下の帯）へ移す（押したボタンは消えるので）
@@ -97,12 +84,14 @@ export default function SidePanel({ tabs, tab, onTab, upper, onUpper, open, onOp
   }
 
   const tabId = (t: PanelTabId) => `${id}-${t}-tab`
+  const headingId = (t: PanelTabId) => `${id}-${t}-heading`
   const panelId = (t: PanelTabId) => `${id}-${t}-panel`
   const classes = ['side-panel', sheet ? 'side-panel-sheet' : '', open ? 'side-panel-open' : 'side-panel-closed'].filter((c) => c !== '')
 
-  const tablist = showTabs && (
+  // タブの並び（狭い幅だけ。下の帯へ描く）
+  const tablist = sheet && (
     <div role="tablist" aria-label="パネルのタブ" className="side-panel-tabs" onKeyDown={onKeyDown}>
-      {tabbed.map((t) => {
+      {tabs.map((t) => {
         const Icon = TAB_ICONS[t.id]
         return (
           <button
@@ -114,12 +103,12 @@ export default function SidePanel({ tabs, tab, onTab, upper, onUpper, open, onOp
             id={tabId(t.id)}
             type="button"
             role="tab"
-            className={sheet ? 'bottom-bar-item' : undefined}
-            aria-selected={t.id === selectedTab}
-            // 狭い幅では、パネルが閉じていても選んだタブは保つ。開いているかは aria-expanded で伝える
-            aria-expanded={sheet ? t.id === tab && open : undefined}
+            className="bottom-bar-item"
+            aria-selected={t.id === tab}
+            // パネルが閉じていても選んだタブは保つ。開いているかは aria-expanded で伝える
+            aria-expanded={t.id === tab && open}
             aria-controls={visited.has(t.id) ? panelId(t.id) : undefined}
-            tabIndex={t.id === selectedTab ? 0 : -1}
+            tabIndex={t.id === tab ? 0 : -1}
             onClick={() => choose(t.id)}
           >
             <Icon aria-hidden="true" focusable="false" />
@@ -129,6 +118,18 @@ export default function SidePanel({ tabs, tab, onTab, upper, onUpper, open, onOp
       })}
     </div>
   )
+  // 広い幅の、上の段の見出し（開いているときだけ。タブの並びの代わり）
+  const headings = !sheet &&
+    open &&
+    upperTabs.map((t) => {
+      const Icon = TAB_ICONS[t.id]
+      return (
+        <h2 key={t.id} id={headingId(t.id)} className="side-panel-heading">
+          <Icon aria-hidden="true" focusable="false" />
+          <span>{t.label}</span>
+        </h2>
+      )
+    })
   // 狭い幅で置き場があれば、そこへ描く
   const placedTabs = sheet && tabSlot !== undefined ? tabSlot && createPortal(tablist, tabSlot) : tablist
   const current = tabs.find((t) => t.id === tab)
@@ -138,11 +139,20 @@ export default function SidePanel({ tabs, tab, onTab, upper, onUpper, open, onOp
     // 上の段の割合は、CSS 変数で渡す（広い幅だけが使う。上の段と下の段の flex-grow）
     <aside className={classes.join(' ')} aria-label="パネル" style={{ '--panel-split': String(split) } as CSSProperties}>
       {placedTabs}
+      {headings}
       <div ref={upperRef} className="side-panel-upper" hidden={!upperTabs.some((t) => shown(t.id))}>
+        {/* 要素の形は幅によらず同じ（属性だけを替える。狭い幅はタブの中身、広い幅は見出しの付いたまとまり）なので、幅をまたいでも、中身は作り直さない */}
         {upperTabs
           .filter((t) => visited.has(t.id))
           .map((t) => (
-            <div key={t.id} id={panelId(t.id)} role="tabpanel" aria-labelledby={tabId(t.id)} className="side-panel-content" hidden={!shown(t.id)}>
+            <div
+              key={t.id}
+              id={panelId(t.id)}
+              role={sheet ? 'tabpanel' : 'region'}
+              aria-labelledby={sheet ? tabId(t.id) : headingId(t.id)}
+              className="side-panel-content"
+              hidden={!shown(t.id)}
+            >
               <Activity mode={shown(t.id) ? 'visible' : 'hidden'}>{t.content}</Activity>
             </div>
           ))}
@@ -186,9 +196,9 @@ export default function SidePanel({ tabs, tab, onTab, upper, onUpper, open, onOp
           <IconButton icon={IconClose} label="パネルをたたむ" onClick={closeSheet} />
         </div>
       )}
-      {/* 広い幅の「たたむ」「開く」。見た目は、開いているときはタブの並びの右の端（アイコンだけ）、たたんだときは図の左下
+      {/* 広い幅の「たたむ」「開く」。見た目は、開いているときは見出しの右の端（アイコンだけ）、たたんだときは図の左下
           （アイコンと文字。パネルが丸ごと消えるので、隅の小さなアイコンだけでは、戻し方に気付きにくいため）（CSS）。
-          DOM は中身の後（タブから Tab で、中身へ直に進めるように） */}
+          DOM は中身の後（中身へ直に進めるように） */}
       {!sheet && (
         <IconButton
           icon={open ? IconCollapse : IconExpand}

@@ -169,8 +169,8 @@ describe('DiagramPage', () => {
       ],
     })
     stubApi({ 'GET /api/places/1/graph': () => json(graph) })
-    const r = renderAt('/places/1')
-    await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+    renderAt('/places/1')
+    await screen.findByRole('heading', { name: '一覧', level: 2 })
     expect(screen.getByRole('heading', { name: '実物' })).toBeVisible()
     expect(within(screen.getByRole('region', { name: '実物' })).getAllByRole('listitem')).toHaveLength(4)
     expect(screen.queryByRole('region', { name: '結線' })).not.toBeInTheDocument()
@@ -190,20 +190,21 @@ describe('DiagramPage', () => {
       'GET /api/places/1/graph': () => json(++n === 1 ? graphOf() : graphOf({ items: [...graphOf().items, itemOf({ id: 3 })] })),
       'GET /api/places': () => json({ places: [] }),
       'GET /api/definitions': () => json({ definitions: [summaryOf({ id: 1, maker: 'メーカー', model: 'PC-1', name: 'パソコン' })] }),
+      'GET /api/catalog?page=1': () => json({ definitions: [], page: 1, has_more: false }),
       'POST /api/places/1/items': () => json({ item: itemOf({ id: 3 }), definition: graphDefinitionOf() }, 201),
     })
     const r = renderAt('/places/1')
-    await r.user.click(await screen.findByRole('tab', { name: '足す' }))
-    await r.user.click(await screen.findByRole('button', { name: 'メーカー PC-1 パソコンを置く' }))
-    expect(await screen.findByText('置きました：メーカー PC-1 パソコン')).toBeInTheDocument()
+    await r.user.click(await screen.findByRole('combobox', { name: '足す' }))
+    await r.user.click(await screen.findByRole('option', { name: /メーカー PC-1 パソコン/ }))
+    await waitFor(() => expect(document.body).toHaveTextContent('メーカー PC-1 パソコン を足しました'))
     const body = calls.find((c) => c.key === 'POST /api/places/1/items')?.body as { x: number; y: number }
     expect(Number.isInteger(body.x) && Number.isInteger(body.y)).toBe(true)
     // 箱の中心が、見えている範囲の中央（100.6, 50.2）の近く
     expect(Math.abs(body.x - 100)).toBeLessThan(200)
     expect(Math.abs(body.y - 50)).toBeLessThan(200)
     await waitFor(() => expect(boxTexts()).toHaveLength(3))
-    // 「足す」のタブは開いたまま（続けて置ける）
-    expect(screen.getByRole('tab', { name: '足す' })).toHaveAttribute('aria-selected', 'true')
+    // 一覧の上の入力に、焦点が残る（続けて足せる）
+    expect(screen.getByRole('combobox', { name: '足す' })).toHaveFocus()
     // 置いた実物を、図に「見せる」ように頼む（見えている範囲の外なら、図が全体を収め直す）。図が終えたら消える
     expect(screen.getByText('見せる 3')).toBeInTheDocument()
     await r.user.click(screen.getByRole('button', { name: '見せ終わる' }))
@@ -311,7 +312,7 @@ describe('DiagramPage', () => {
       'DELETE /api/items/1': () => failure(404, 'NOT_FOUND'),
     })
     const r = renderAt('/places/1')
-    await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+    await screen.findByRole('heading', { name: '一覧', level: 2 })
     await r.user.click(within(await screen.findByRole('region', { name: '実物' })).getByRole('button', { name: '機器 メーカー PC-1 パソコン' }))
     expect(screen.getByRole('heading', { name: '機器 メーカー PC-1 パソコン' })).toBeInTheDocument()
     await r.user.click(screen.getByRole('button', { name: '実物を消す' }))
@@ -343,7 +344,7 @@ describe('DiagramPage', () => {
     const r = renderAt('/places/1')
     await r.user.click(await screen.findByRole('button', { name: '実物 1 を動かす' }))
     // 一覧の PC → 詳細の「つながり」から線を選び、線を消す
-    await r.user.click(screen.getByRole('tab', { name: '一覧' }))
+    screen.getByRole('heading', { name: '一覧', level: 2 })
     await r.user.click(within(screen.getByRole('region', { name: '実物' })).getByRole('button', { name: '機器 メーカー PC-1 パソコン' }))
     await r.user.click(within(screen.getByRole('region', { name: 'つながり' })).getByRole('button', { name: /^HDMI 出力のつながりを選ぶ/ }))
     await r.user.click(screen.getByRole('button', { name: '線を消す' }))
@@ -399,8 +400,8 @@ describe('DiagramPage', () => {
 
     test('「一覧」のタブは絞らない（実物の全部）。絞りの知らせも出さない', async () => {
       stubApi({ 'GET /api/places/1/graph': () => json(filtered()) })
-      const r = renderAt('/places/1/diagrams/1?only=audio')
-      await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+      renderAt('/places/1/diagrams/1?only=audio')
+      await screen.findByRole('heading', { name: '一覧', level: 2 })
       expect(await screen.findByText('線 0')).toBeInTheDocument()
       expect(within(screen.getByRole('region', { name: '実物' })).getAllByRole('listitem')).toHaveLength(3)
       expect(screen.queryByText(/だけを表示しています/)).not.toBeInTheDocument()
@@ -409,8 +410,8 @@ describe('DiagramPage', () => {
 
     test('絞っていないときは、「一覧」に絞りの知らせを出さない', async () => {
       stubApi({ 'GET /api/places/1/graph': () => json(filtered()) })
-      const r = renderAt('/places/1/diagrams/1')
-      await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+      renderAt('/places/1/diagrams/1')
+      await screen.findByRole('heading', { name: '一覧', level: 2 })
       expect(screen.queryByText(/だけを表示しています/)).not.toBeInTheDocument()
       expect(screen.queryByRole('link', { name: 'すべて表示する' })).not.toBeInTheDocument()
     })

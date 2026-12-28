@@ -153,9 +153,18 @@ test('「この図から外す」は、実物を消さない。外した実物�
   await expect(lines(page)).toHaveCount(2)
 
   // 「机」（PC だけ）で、部屋（書斎）の実物を 1 回でまとめて載せる → 3 台と線 2 本
+  // 節は「一覧」の、実物の表の下。はじめは閉じていて、見出しのボタンで開く
   await chooseDiagram(page, '机')
-  await openTab(page, '足す')
+  await openTab(page, '一覧')
   const rooms = sidePanel(page).getByRole('region', { name: '部屋の実物をまとめて載せる' })
+  const roomsToggle = rooms.getByRole('button', { name: '部屋の実物をまとめて載せる', exact: true })
+  const unfoldRooms = async () => {
+    if ((await roomsToggle.getAttribute('aria-expanded')) !== 'true') await roomsToggle.click()
+    await expect(roomsToggle).toHaveAttribute('aria-expanded', 'true')
+  }
+  await expect(roomsToggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(rooms.getByRole('combobox', { name: '部屋' })).toHaveCount(0)
+  await unfoldRooms()
   await rooms.getByRole('combobox', { name: '部屋' }).selectOption({ label: '書斎' })
   await rooms.getByRole('button', { name: 'この部屋の実物を載せる（2 個）' }).click()
   await expect(boxes(page)).toHaveCount(3)
@@ -170,7 +179,8 @@ test('「この図から外す」は、実物を消さない。外した実物�
   await expect(created).toHaveCount(0)
   await expect(menuButton(page)).toHaveText(/書斎の図/)
   await expect(boxes(page)).toHaveCount(0)
-  await openTab(page, '足す')
+  await openTab(page, '一覧')
+  await unfoldRooms()
   await rooms.getByRole('combobox', { name: '部屋' }).selectOption({ label: '書斎' })
   await rooms.getByRole('button', { name: 'この部屋の実物を載せる（3 個）' }).click()
   await expect(boxes(page)).toHaveCount(3)
@@ -197,7 +207,7 @@ test('管理のモーダル（帯のメニューの「結線図を管理…」�
   await manage.getByRole('button', { name: '結線図を作る' }).click()
   await expect(manage).toHaveCount(0)
   await expect(menuButton(page)).toHaveText(/テレビ/)
-  await expect(page.getByText('この図に載っている実物はありません。「一覧」から載せるか、「足す」で新しく作ってください')).toBeVisible()
+  await expect(page.getByText('この図に載っている実物はありません。「一覧」から載せるか、一覧の上の「足す」から新しく足してください')).toBeVisible()
 
   // 名前を変える（鉛筆で、その行が欄に替わる）
   manage = await openManage(page, 'diagram')

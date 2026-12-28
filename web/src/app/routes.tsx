@@ -11,14 +11,14 @@ const PlanPage = lazy(() => import('../places/plan/PlanPage'))
 // 入口（最後の図へ送る）も、開いたときに読み込む（場所の一覧を待つので、読み込みの間の 1 回が増えても、待ち時間はほぼ同じ）
 const Landing = lazy(() => import('./Landing'))
 
-type LandingProps = { modal?: ModalState; other?: number; tab?: 'add' }
+type LandingProps = { modal?: ModalState; other?: number }
 
 // 入口。道ごとに、受け止めの状態を分ける
-function LazyLanding({ modal, other, tab }: LandingProps) {
+function LazyLanding({ modal, other }: LandingProps) {
   return (
-    <LoadBoundary key={`landing:${modal?.kind ?? ''}:${tab ?? ''}`} message="ページを表示できませんでした">
+    <LoadBoundary key={`landing:${modal?.kind ?? ''}`} message="ページを表示できませんでした">
       <Suspense fallback={<p>読み込み中…</p>}>
-        <Landing modal={modal} other={other} tab={tab} />
+        <Landing modal={modal} other={other} />
       </Suspense>
     </LoadBoundary>
   )
@@ -61,7 +61,7 @@ function LegacyDefinition({ kind }: { kind: 'def' | 'def-edit' | 'def-merge' }) 
 // ログインしているときの経路の一覧。どのページも、1 つの枠（AppShell）の中。
 // /、/places、/account、/definitions…、/catalog は、最後に開いていた図へ送る（Landing。設計書 5.14 の古い URL）：
 // /places は場所のモーダル、/account は設定のモーダル、/definitions/… は定義のモーダルを開いた形。
-// /definitions と /catalog は、左のパネルの「足す」のタブを開いた形
+// /definitions と /catalog は、「定義」のモーダル（?m=defs。メニューの「定義」）を開いた形
 export function AppRoutes() {
   return (
     <Routes>
@@ -76,13 +76,13 @@ export function AppRoutes() {
         </Route>
         <Route path="account" element={<LazyLanding modal={{ kind: 'settings' }} />} />
         <Route path="definitions">
-          <Route index element={<LazyLanding tab="add" />} />
+          <Route index element={<LazyLanding modal={{ kind: 'defs' }} />} />
           <Route path="new" element={<LazyLanding modal={{ kind: 'def-new' }} />} />
           <Route path=":id" element={<LegacyDefinition kind="def" />} />
           <Route path=":id/edit" element={<LegacyDefinition kind="def-edit" />} />
           <Route path=":id/merge" element={<LegacyDefinition kind="def-merge" />} />
         </Route>
-        <Route path="catalog" element={<LazyLanding tab="add" />} />
+        <Route path="catalog" element={<LazyLanding modal={{ kind: 'defs' }} />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

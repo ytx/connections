@@ -71,7 +71,7 @@ test('Cookie を消すと、案内の画面', async ({ page, context, signIn }) 
   }
 })
 
-test('メニュー（☰）：日・英と配色の行、バージョン、設定。押せない項目。配色は押すたびに入れ替わり、読み込み直しても残る', async ({ page, signIn }) => {
+test('メニュー（☰）：日・英と配色の行、バージョン、定義、設定。押せない項目。配色は押すたびに入れ替わり、読み込み直しても残る', async ({ page, signIn }) => {
   await signIn(page)
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '自宅', level: 1 })).toBeVisible()
@@ -91,7 +91,11 @@ test('メニュー（☰）：日・英と配色の行、バージョン、設�
   expect(box.x).toBeGreaterThanOrEqual(0)
   expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
   const items = await menu.getByRole('menuitem').all()
-  expect(items).toHaveLength(5)
+  expect(items).toHaveLength(6)
+  // 「定義」（定義のモーダルを開く）は、押せる項目で、「設定」の上
+  await expect(menu.getByRole('menuitem').nth(2)).toHaveText('定義')
+  await expect(menu.getByRole('menuitem').nth(2)).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(menu.getByRole('menuitem').nth(3)).toContainText('設定')
   for (const item of items) expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44)
 
   // 押せない項目の「準備中」は、右の端に見える文字で出し、名前と同じ 1 行に収める

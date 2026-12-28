@@ -93,6 +93,7 @@ export function NewDefinitionModal() {
         error={create.error}
         onSubmit={(input) => create.mutateAsync(input)}
         onDirty={setDirty}
+        creating
       />
       <Cancel onCancel={close} />
     </Modal>

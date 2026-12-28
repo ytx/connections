@@ -1,8 +1,8 @@
 import type { Page } from '@playwright/test'
 import { test, expect, createDefinition, createPlace, deleteDefinition, firstDiagram, getDefinition, publishByAdmin, updateDefinition } from './fixtures'
-import { catalogSection, defSection, dialog, expectTouchHeight, openCatalog, openDefinitions } from './flow'
+import { catalogSection, defSection, defsDialog, dialog, expectTouchHeight, openCatalog, openDefinitions } from './flow'
 
-// 探すと取り込むは、結線図の左のパネルの「足す」の「探して取り込む」。定義の内容は、図の上のモーダル（?m=def:{id}）。
+// 探すと取り込むは、メニュー（☰）の「定義」のモーダルの「探して取り込む」。定義の内容は、その上に積むモーダル（?m=def:{id}。閉じると定義のモーダルへ戻る）。
 // 探す・取り込むの相手は、公開中の定義だけ（区切り 11）。相手の定義は、作った後に、管理者が公開する（publishByAdmin）
 
 // 2 つの幅が並行して動くので、検索の語は、テストごと・幅ごとに違うものにする
@@ -10,7 +10,7 @@ const tagOf = (testInfo: { line: number; project: { name: string } }) => `tk${te
 
 // 探すの結果の一覧の行（画面のほかの一覧の行を数えない）
 const resultItems = (page: Page) => catalogSection(page).getByRole('list', { name: '検索の結果' }).getByRole('listitem')
-// 開いているモーダル（1 度に 1 つ）
+// 開いているモーダル（1 度に 1 つ。積んだモーダルを開いている間、下の定義のモーダルは描かない）
 const modal = (page: Page) => page.getByRole('dialog')
 
 // 場所を作って、その結線図を開く。結線図の道（/places/{id}/diagrams/{id}）を返す
@@ -67,8 +67,10 @@ test('探して、取り込む', async ({ page, other, admin, signIn }, testInfo
   await expect(dialog(page, title)).toBeVisible()
   await expect(modal(page).getByRole('table').getByRole('row')).toHaveCount(3)
 
-  // 閉じると、「定義から置く」の一覧に写しが出ている。「探して取り込む」の行は「取り込み済み」
+  // 閉じると、定義のモーダルに戻る。「探して取り込む」の行は「取り込み済み」（探した言葉と結果は残る）。「自分の定義」に写しが出ている
   await modal(page).getByRole('button', { name: '閉じる' }).click()
+  await expect(page).toHaveURL(new RegExp(`${path}\\?m=defs$`))
+  await expect(catalogSection(page).getByRole('searchbox', { name: '探す言葉' })).toHaveValue(tag)
   await expect(resultItems(page).first()).toContainText('取り込み済み')
   const list = await openDefinitions(page)
   await expect(list.getByRole('link', { name: title })).toHaveCount(1)
@@ -96,9 +98,11 @@ test('持ち主が出ない', async ({ page, other, admin, signIn }, testInfo) =
   expect(shown.pathname + shown.search).toBe(`${path}?m=def:${id}`)
 
   const texts = [await visibleAndLabels(page)]
-  // 「戻る」でモーダルが閉じ、探すの結果が残っている
+  // 「戻る」で内容のモーダルが閉じ、定義のモーダルに戻る。探すの結果が残っている
   await page.goBack()
-  await expect(modal(page)).toHaveCount(0)
+  await expect(modal(page)).toHaveCount(1)
+  await expect(defsDialog(page)).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`${path}\\?m=defs$`))
   await expect(resultItems(page)).toHaveCount(1)
   texts.push(await visibleAndLabels(page))
 
@@ -146,7 +150,7 @@ test('更新を選んで取り込む', async ({ page, other, admin, signIn }, te
   // 直すと確認待ちに戻る（取り込み元の更新は、公開中になるまで見えない）。管理者が、もう一度、公開する
   await publishByAdmin(other.page, admin.page, src.id)
 
-  // 読み込み直して、「足す」の一覧の「更新があります」から、差分のモーダルへ
+  // 読み込み直して、定義のモーダルの「更新があります」から、差分のモーダルへ
   await page.reload()
   const list = await openDefinitions(page)
   // 名前は定義ごとに違う（見える文字は「更新があります」）。幅 390 では、題名のリンクも、このリンクも、指で押せる高さ
@@ -178,8 +182,9 @@ test('更新を選んで取り込む', async ({ page, other, admin, signIn }, te
   await expect(after.getByText('自分のメモ')).toBeVisible()
   await expect(after.getByText('相手のメモ')).toHaveCount(0)
 
-  // 一覧の「更新があります」が消えている（メモは取り込まなかったが、確認済みになる）
+  // 閉じると定義のモーダルに戻り、「更新があります」が消えている（メモは取り込まなかったが、確認済みになる）
   await after.getByRole('button', { name: '閉じる' }).click()
+  await expect(page).toHaveURL(/\?m=defs$/)
   await expect(defSection(page).getByRole('link', { name: newTitle })).toBeVisible()
   await expect(defSection(page).getByRole('link', { name: /に更新があります/ })).toHaveCount(0)
 })

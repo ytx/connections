@@ -19,6 +19,9 @@ type Props = {
   onReload?: () => void
   // 書きかけ（欄を 1 つでも、最初の内容から変えた）かを知らせる。モーダルの閉じる前の確かめに使う
   onDirty?: (dirty: boolean) => void
+  // 新しく登録する（登録のモーダル）。真のときだけ、フォームの上に、見える範囲の案内（あなただけが使える）を出す。
+  // 定義を変える画面では出さない（公開済みの定義でも「あなただけ」と読めてしまうため。公開の状態は、定義の画面にある）
+  creating?: boolean
 }
 
 // 欄の下に文を出せる、上の欄の名前。これ以外（種類、版番号など。画面の操作では起きない）と、
@@ -40,7 +43,7 @@ const PLACED = new Set([
 type TextKey = 'maker' | 'model' | 'name' | 'purchase_url' | 'manual_url' | 'width_cm' | 'depth_cm' | 'height_cm' | 'cable_length_cm'
 
 // 定義の登録と変更のフォーム。送る前に画面で確かめるのは、型番と製品名の両方が空と、数値でない大きさだけ
-export default function DefinitionForm({ initial, submitLabel, error, onSubmit, onReload, onDirty }: Props) {
+export default function DefinitionForm({ initial, submitLabel, error, onSubmit, onReload, onDirty, creating = false }: Props) {
   const id = useId()
   const { busy, run } = useBusy()
   const [state, setState] = useState(initial)
@@ -163,9 +166,11 @@ export default function DefinitionForm({ initial, submitLabel, error, onSubmit, 
         )}
       </div>
 
-      <p className="form-note">
-        登録した定義は、あなただけが使えます。『みんなに公開する』を押して、確認を通ると、メモとリンクも含めて、ほかの人が探して見られます
-      </p>
+      {creating && (
+        <p className="form-note">
+          登録した定義は、あなただけが使えます。『みんなに公開する』を押して、確認を通ると、メモとリンクも含めて、ほかの人が探して見られます
+        </p>
+      )}
 
       <fieldset className="kinds">
         <legend>種類</legend>
@@ -195,7 +200,7 @@ export default function DefinitionForm({ initial, submitLabel, error, onSubmit, 
           aria-describedby={errors.memo ? `${errId('memo')} ${id}-memo-hint` : `${id}-memo-hint`}
         />
         <span id={`${id}-memo-hint`} className="field-hint">
-          メモも、ほかの利用者に見えます
+          公開すると、メモも、ほかの人に見えます
         </span>
         {fieldError('memo')}
       </div>

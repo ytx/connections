@@ -1,5 +1,4 @@
 import { useId, useState } from 'react'
-import DefinitionPanels from '../../definitions/panel/DefinitionPanels'
 import type { Graph, Item } from '../types'
 import { unplacedText, type DiagramActions, type Outcome } from './useDiagramActions'
 
@@ -8,30 +7,13 @@ type Props = {
   // この図に載っていない実物（offDiagram）
   off: Item[]
   actions: DiagramActions
-  // 置く位置（図の座標、整数）
-  position: () => { x: number; y: number }
   // 実物を、この図に載せる（互いに重ならない位置に。Editor が決める）
   putOn: (itemIds: number[]) => Promise<Outcome>
 }
 
-// 結線図の、左のパネルの「足す」のタブ。上から、「定義から置く」（自分の定義から実物を作って、この図の、いま見えている所の
-// 真ん中に置く。名前は付けない＝定義の題名で出る。置いた実物は選ばれて「詳細」に出る）、「探して取り込む」、
-// 「部屋の実物をまとめて載せる」（部屋に置いてある実物のうち、この図に無いものを、まとめて載せる）。
-// この図に無い実物を 1 つずつ載せるのは、「一覧」の行から（設計書 5.15）
-export default function DiagramAddTab({ graph, off, actions, position, putOn }: Props) {
-  return (
-    <>
-      <DefinitionPanels
-        busy={actions.busy}
-        onPlace={(d) => actions.addItem({ definition_id: d.id, name: null, ...position() })}
-      />
-      <RoomPutOn graph={graph} off={off} actions={actions} putOn={putOn} />
-    </>
-  )
-}
-
-// 部屋を選んで、その部屋の実物のうち、この図に無いものを、まとめて載せる（設計書 5.6）
-function RoomPutOn({ graph, off, actions, putOn }: Omit<Props, 'position'>) {
+// 部屋を選んで、その部屋の実物のうち、この図に無いものを、まとめて載せる（設計書 5.6）。
+// 結線図の「一覧」のタブの、実物の表の下の、開け閉めする節（「部屋の実物をまとめて載せる」）の中身。見出しは節が持つ
+export default function RoomPutOn({ graph, off, actions, putOn }: Props) {
   const id = useId()
   const [error, setError] = useState<string | null>(null)
   // 部屋ごとの、この図に無い実物（その部屋に置いてあるもの）。無い部屋は選べない
@@ -47,8 +29,7 @@ function RoomPutOn({ graph, off, actions, putOn }: Omit<Props, 'position'>) {
   }
 
   return (
-    <section aria-labelledby={`${id}-title`} className="panel-section off-diagram">
-      <h2 id={`${id}-title`}>部屋の実物をまとめて載せる</h2>
+    <>
       <p className="small">部屋に置いてある実物のうち、この図に無いものを載せます。載せても、ほかの図はそのまま。1 つずつ載せるときは「一覧」から</p>
       {error && (
         <p role="alert" className="error">
@@ -76,6 +57,6 @@ function RoomPutOn({ graph, off, actions, putOn }: Omit<Props, 'position'>) {
           </div>
         </div>
       )}
-    </section>
+    </>
   )
 }

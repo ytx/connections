@@ -56,15 +56,12 @@ function Harness({ current = 'diagram', empty = false }: { current?: 'diagram' |
           empty
             ? []
             : [
-                { id: 'list', label: '一覧', content: <p>一覧の中身</p> },
-                { id: 'add', label: '足す', content: <Field label="足すの欄" /> },
+                { id: 'list', label: '一覧', content: <Field label="一覧の欄" /> },
                 { id: 'selection', label: '詳細', content: <Field label="詳細の欄" /> },
               ]
         }
         tab={panel.tab}
         onTab={panel.setTab}
-        upper={panel.upper}
-        onUpper={panel.setUpper}
         open={panel.open}
         onOpenChange={panel.setOpen}
       >
@@ -103,7 +100,7 @@ describe('下の帯（幅 768 px 未満）', () => {
     const panel = screen.getByRole('complementary', { name: 'パネル' })
     expect(within(panel).queryByRole('tab')).not.toBeInTheDocument()
     expect(screen.getAllByRole('tablist')).toHaveLength(1)
-    expect(within(tablist()).getAllByRole('tab').map((t) => t.textContent)).toEqual(['一覧', '足す', '詳細'])
+    expect(within(tablist()).getAllByRole('tab').map((t) => t.textContent)).toEqual(['一覧', '詳細'])
     // 切り替えのリンクは tablist の外。並びは、切り替え → 区切り → タブ
     expect(within(tablist()).queryByRole('link')).not.toBeInTheDocument()
     const separator = bottomBar().querySelector('.bottom-bar-separator') as HTMLElement
@@ -151,19 +148,19 @@ describe('下の帯（幅 768 px 未満）', () => {
     // はじめのタブは「一覧」（何も選んでいないと「詳細」は空のため）
     expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
     expect(tab('一覧')).toHaveAttribute('aria-expanded', 'false')
-    await r.user.click(tab('足す'))
-    expect(screen.getByRole('tabpanel', { name: '足す' })).toBeVisible()
-    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
-    expect(tab('足す')).toHaveAttribute('aria-expanded', 'true')
-    expect(tab('足す')).toHaveAttribute('aria-controls', screen.getByRole('tabpanel', { name: '足す' }).id)
+    await r.user.click(tab('詳細'))
+    expect(screen.getByRole('tabpanel', { name: '詳細' })).toBeVisible()
+    expect(tab('詳細')).toHaveAttribute('aria-selected', 'true')
+    expect(tab('詳細')).toHaveAttribute('aria-expanded', 'true')
+    expect(tab('詳細')).toHaveAttribute('aria-controls', screen.getByRole('tabpanel', { name: '詳細' }).id)
     expect(tab('一覧')).toHaveAttribute('aria-expanded', 'false')
-    await r.user.click(tab('足す'))
+    await r.user.click(tab('詳細'))
     expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
-    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
-    expect(tab('足す')).toHaveAttribute('aria-expanded', 'false')
+    expect(tab('詳細')).toHaveAttribute('aria-selected', 'true')
+    expect(tab('詳細')).toHaveAttribute('aria-expanded', 'false')
     // 別のタブを押すと、そのタブで開く
     await r.user.click(tab('一覧'))
-    expect(screen.getByText('一覧の中身')).toBeVisible()
+    expect(screen.getByRole('textbox', { name: '一覧の欄' })).toBeVisible()
     await r.user.click(tab('詳細'))
     expect(screen.getByRole('tabpanel', { name: '詳細' })).toContainElement(screen.getByRole('textbox', { name: '詳細の欄' }))
   })
@@ -184,9 +181,11 @@ describe('下の帯（幅 768 px 未満）', () => {
     const r = draw()
     tab('一覧').focus()
     await r.user.keyboard('{ArrowRight}')
-    expect(tab('足す')).toHaveFocus()
-    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
-    await r.user.keyboard('{ArrowLeft}{ArrowLeft}')
+    expect(tab('詳細')).toHaveFocus()
+    expect(tab('詳細')).toHaveAttribute('aria-selected', 'true')
+    await r.user.keyboard('{ArrowRight}')
+    expect(tab('一覧')).toHaveFocus()
+    await r.user.keyboard('{ArrowLeft}')
     expect(tab('詳細')).toHaveFocus()
     await r.user.keyboard('{Home}')
     expect(tab('一覧')).toHaveFocus()
@@ -198,8 +197,8 @@ describe('下の帯（幅 768 px 未満）', () => {
 
   test('何かを選ぶと（reveal）、閉じていても「詳細」に切り替わって開く', async () => {
     const r = draw()
-    await r.user.click(tab('足す'))
-    await r.user.click(tab('足す'))
+    await r.user.click(tab('一覧'))
+    await r.user.click(tab('一覧'))
     expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
     await r.user.click(screen.getByRole('button', { name: '何かを選ぶ' }))
     expect(screen.getByRole('textbox', { name: '詳細の欄' })).toBeVisible()
@@ -207,19 +206,19 @@ describe('下の帯（幅 768 px 未満）', () => {
     expect(tab('詳細')).toHaveAttribute('aria-expanded', 'true')
   })
 
-  test('幅をまたいでも、詳細の書きかけが消えない。上の段のタブと、狭い幅のタブは、それぞれ保つ', async () => {
+  test('幅をまたいでも、詳細の書きかけが消えない。狭い幅のタブは保つ', async () => {
     const r = draw()
     await r.user.click(tab('詳細'))
     await r.user.type(screen.getByRole('textbox', { name: '詳細の欄' }), '書きかけ')
     const field = screen.getByRole('textbox', { name: '詳細の欄' })
 
     resize(1280)
-    // 広い幅：詳細は下の段に出たまま（同じ欄）。上の段は、はじめの「一覧」
+    // 広い幅：詳細は下の段に出たまま（同じ欄）。上の段は「一覧」（見出し。タブは無い）
     const detail = screen.getByRole('region', { name: '詳細' })
     expect(within(detail).getByRole('textbox', { name: '詳細の欄' })).toBe(field)
     expect(field).toHaveValue('書きかけ')
-    expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
-    await r.user.click(tab('足す'))
+    expect(screen.getByRole('heading', { name: '一覧' })).toBeInTheDocument()
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
 
     resize(390)
     expect(tab('詳細')).toHaveAttribute('aria-selected', 'true')
@@ -228,30 +227,32 @@ describe('下の帯（幅 768 px 未満）', () => {
     expect(field).toHaveValue('書きかけ')
 
     resize(1280)
-    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('textbox', { name: '詳細の欄' })).toBe(field)
   })
 
   test('幅を 390 → 1280 → 390 と変えても、開いていたタブと、書きかけと、図の枠が保たれる', async () => {
     const r = draw()
-    await r.user.click(tab('足す'))
-    await r.user.type(screen.getByRole('textbox', { name: '足すの欄' }), '書きかけ')
+    await r.user.click(tab('一覧'))
+    await r.user.type(screen.getByRole('textbox', { name: '一覧の欄' }), '書きかけ')
+    const field = screen.getByRole('textbox', { name: '一覧の欄' })
     const frame = screen.getByRole('region', { name: '図のにせもの' })
 
     resize(1280)
-    // 広い幅：タブはパネルの上。下の帯は無い。上の段は、広い幅のタブ（はじめの「一覧」）
-    expect(within(screen.getByRole('complementary', { name: 'パネル' })).getByRole('tablist')).toBeInTheDocument()
+    // 広い幅：パネルの上は見出し「一覧」（タブは無い）。下の帯は無い。一覧の欄は、同じ要素のまま見える
+    const panel = screen.getByRole('complementary', { name: 'パネル' })
+    expect(within(panel).queryByRole('tablist')).not.toBeInTheDocument()
+    expect(within(panel).getByRole('heading', { name: '一覧' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: '図の切り替え' })).not.toBeInTheDocument()
     expect(document.querySelector('.bottom-bar')).toBeNull()
-    expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
-    // 「足す」の中身は、隠したまま残る
-    expect(screen.getByDisplayValue('書きかけ')).not.toBeVisible()
+    expect(screen.getByRole('textbox', { name: '一覧の欄' })).toBe(field)
+    expect(field).toBeVisible()
 
     resize(390)
     expect(bottomBar()).not.toBeNull()
-    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
-    expect(tab('足す')).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByRole('textbox', { name: '足すの欄' })).toHaveValue('書きかけ')
+    expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
+    expect(tab('一覧')).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('textbox', { name: '一覧の欄' })).toBe(field)
+    expect(field).toHaveValue('書きかけ')
     // 図は作り直さない（同じ要素のまま）
     expect(screen.getByRole('region', { name: '図のにせもの' })).toBe(frame)
   })
@@ -268,10 +269,11 @@ describe('広い幅（768 px 以上）', () => {
     localStorage.clear()
   })
 
-  test('タブはパネルの上。下の帯は無く、「結線図」「配置図」と図のメニューは上の帯のまま（下の 1 行は無い）', () => {
+  test('パネルの上は見出し「一覧」（タブの並びは無い）。下の帯は無く、「結線図」「配置図」と図のメニューは上の帯のまま（下の 1 行は無い）', () => {
     draw()
     const panel = screen.getByRole('complementary', { name: 'パネル' })
-    expect(within(panel).getByRole('tablist', { name: 'パネルのタブ' })).toBeInTheDocument()
+    expect(within(panel).queryByRole('tablist')).not.toBeInTheDocument()
+    expect(within(panel).getByRole('heading', { name: '一覧' })).toBeInTheDocument()
     expect(document.querySelector('.bottom-bar')).toBeNull()
     expect(screen.queryByRole('navigation', { name: '図の切り替え' })).not.toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: '場所' })
@@ -279,20 +281,12 @@ describe('広い幅（768 px 以上）', () => {
     expect(within(nav).getByRole('button', { name: '結線図を選ぶ：全体' }).closest('.app-bar-subrow')).toBeNull()
   })
 
-  test('開いているタブをもう一度押しても、閉じない（広い幅の動きは変えない）', async () => {
+  test('何かを選ぶと（reveal）、たたんであれば開く。一覧も見える', async () => {
     const r = draw()
-    await r.user.click(tab('一覧'))
-    expect(screen.getByText('一覧の中身')).toBeVisible()
-    expect(tab('一覧')).not.toHaveAttribute('aria-expanded')
-  })
-
-  test('何かを選ぶと（reveal）、たたんであれば開く。上の段のタブは変えない', async () => {
-    const r = draw()
-    await r.user.click(tab('足す'))
     await r.user.click(screen.getByRole('button', { name: 'パネルをたたむ' }))
     expect(screen.queryByRole('region', { name: '詳細' })).not.toBeInTheDocument()
     await r.user.click(screen.getByRole('button', { name: '何かを選ぶ' }))
     expect(within(screen.getByRole('region', { name: '詳細' })).getByRole('textbox', { name: '詳細の欄' })).toBeVisible()
-    expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('textbox', { name: '一覧の欄' })).toBeVisible()
   })
 })

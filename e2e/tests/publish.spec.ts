@@ -94,7 +94,7 @@ test('公開を申し込み、管理者が公開すると、ほかの人が探�
   await expect(theirs.getByRole('button', { name: 'みんなに公開する' })).toHaveCount(0)
   await theirs.getByRole('button', { name: '閉じる' }).click()
 
-  // A：公開中。「足す」の行に、公開中の印
+  // A：公開中。定義のモーダルの行に、公開中の印
   await page.reload()
   await expect((await openDefinitions(page)).getByRole('img', { name: '公開中' })).toHaveCount(1)
   const mine = await openDefinition(page, title)

@@ -19,7 +19,7 @@ type Props = {
   actionLabel: (row: ListRow) => string
   // 送っている最中（右のボタンを押せない）
   busy: boolean
-  // 実物が 1 つも無いときに出す、「足す」へ切り替えるボタン
+  // 実物が 1 つも無いときに出す、一覧の上の入力（足す）へ焦点を移すボタン
   emptyAction?: ReactNode
 }
 

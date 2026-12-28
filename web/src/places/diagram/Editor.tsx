@@ -12,7 +12,6 @@ import { useSelection, type SelectionCarry } from '../workspace/useSelection'
 import { useShowRequest } from '../workspace/useShowNodes'
 import Workspace from '../workspace/Workspace'
 import Diagram, { type DiagramView } from './Diagram'
-import DiagramAddTab from './DiagramAddTab'
 import DiagramListTab from './DiagramListTab'
 import DiagramSelectionTab from './DiagramSelectionTab'
 import type { Notice } from './notices'
@@ -61,7 +60,7 @@ function noticeClass(notices: Notice[]): string {
 }
 
 // 1 枚の結線図を編集する。図の画面の骨組み（Workspace）に載せる。図は画面いっぱい、操作は左のパネル：
-// 「一覧」（場所の実物の全部。この図に無いものは薄く、行から載せる）、「足す」（定義から実物を作る、部屋の実物をまとめて載せる）、
+// 「一覧」（いちばん上に、定義の候補から足す入力。場所の実物の全部。この図に無いものは薄く、行から載せる。下に、部屋の実物をまとめて載せる）、
 // 「詳細」（選んだものの操作、相手の印。広い幅では下の段、狭い幅ではタブ）。選ぶのをやめるのは、Esc と、図の空いた所。図を作る・名前を変える・消すは、管理のモーダル。
 // 選んでいるものは、ここで持つ（タブを替えても残る）。図を切り替えると、ページが作り直す。
 // フォームの書きかけは、タブの中身を隠したまま残す形で持つ（SidePanel の Activity）。
@@ -161,7 +160,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
     const view = viewRef.current
     return placeMany(view?.center() ?? { x: 0, y: 0 }, view?.rects() ?? [], n)
   }
-  // 実物を、この図に載せる（一覧の行、詳細、足すの部屋ごと。位置は、見えている範囲の空いている所に、互いに重ならないように）
+  // 実物を、この図に載せる（一覧の行、詳細、一覧の下の部屋ごと。位置は、見えている範囲の空いている所に、互いに重ならないように）
   const putItems = (itemIds: number[]) => {
     const at = positions(itemIds.length)
     return actions.putOn(itemIds.map((id, i) => ({ id, ...at[i] })))
@@ -197,14 +196,12 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
           putOn={(itemId) => putItems([itemId])}
           actions={actions}
           position={position}
-          onAdd={() => reveal('add')}
+          onReveal={() => reveal('list')}
+          graph={graph}
+          off={off}
+          putMany={putItems}
         />
       ),
-    },
-    {
-      id: 'add',
-      label: '足す',
-      content: <DiagramAddTab graph={graph} off={off} actions={actions} position={position} putOn={putItems} />,
     },
     {
       id: 'selection',
@@ -247,14 +244,8 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
       tab={panel.tab}
       onTab={(next) => {
         // 利用者が別のタブを開いたら、つないだ線を選ぶのをやめる（狭い幅で「詳細」へ引き戻さない。
-        // 広い幅の上の段のタブでも、同じにする：つないだ後に別の操作を始めたら、選択を勝手に替えない）
         clearJoined()
         panel.setTab(next)
-      }}
-      upper={panel.upper}
-      onUpper={(next) => {
-        clearJoined()
-        panel.setUpper(next)
       }}
       open={panel.open}
       onOpenChange={panel.setOpen}
@@ -287,7 +278,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
     >
       {boxes.length === 0 ? (
         <p className="empty workspace-empty">
-          {graph.items.length === 0 ? '実物を置いてください' : 'この図に載っている実物はありません。「一覧」から載せるか、「足す」で新しく作ってください'}
+          {graph.items.length === 0 ? '実物を置いてください' : 'この図に載っている実物はありません。「一覧」から載せるか、一覧の上の「足す」から新しく足してください'}
         </p>
       ) : (
         <div className="diagram-box" tabIndex={-1}>

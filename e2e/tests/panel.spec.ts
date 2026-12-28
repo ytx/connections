@@ -16,6 +16,9 @@ import {
   line,
   lines,
   noPageScroll,
+  addInput,
+  defSection,
+  defsDialog,
   openDefinitions,
   openPlacesModal,
   placesDialog,
@@ -230,7 +233,7 @@ test('広い画面：パネルの右の境目を引くと幅が変わり、読�
   expect(await stored('cx.panel.split')).toBeNull()
 })
 
-test('広い画面：キーボードだけで、タブを移り、「一覧」から実物と線を選び（焦点は行に残り、下の段の詳細に出る）、詳細で線を外す', async ({ page, signIn }, testInfo) => {
+test('広い画面：キーボードだけで、一覧の上の入力から「一覧」の行へ進み、実物と線を選び（焦点は行に残り、下の段の詳細に出る）、詳細で線を外す', async ({ page, signIn }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'キーボードの操作は幅によらない')
   await signIn(page)
   const [pcDef, monitorDef, cableDef] = await Promise.all([PC, MONITOR, HDMI_CABLE].map((d) => createDefinition(page, d)))
@@ -246,20 +249,20 @@ test('広い画面：キーボードだけで、タブを移り、「一覧」�
   await expect(line(page, lineName)).toBeAttached()
 
   const panel = sidePanel(page)
-  const tab = (name: string) => panel.getByRole('tab', { name, exact: true })
   const listRegion = (name: string) => panel.getByRole('region', { name, exact: true })
+  // 上の段（「一覧」のまとまり）が見えている
+  const upperShown = async () => {
+    await expect(listRegion('一覧')).toBeVisible()
+    await expect(panel.getByRole('heading', { name: '一覧', level: 2, exact: true })).toBeVisible()
+  }
 
-  // 上の段のタブは「一覧」「足す」の 2 つ（「詳細」はタブではなく、下の段）
-  await expect(panel.getByRole('tab')).toHaveText(['一覧', '足す'])
-  // ページの先頭から Tab で「一覧」のタブ（はじめのタブ）へ入り、→ で「足す」へ、← で「一覧」へ戻る（フォーカスとタブが移る）
-  await expect(tab('一覧')).not.toBeFocused()
-  await tabUntil(page, tab('一覧'))
-  await page.keyboard.press('ArrowRight')
-  await expect(tab('足す')).toBeFocused()
-  await expect(tab('足す')).toHaveAttribute('aria-selected', 'true')
-  await page.keyboard.press('ArrowLeft')
-  await expect(tab('一覧')).toBeFocused()
-  await expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
+  // 上の段は「一覧」だけなので、タブの並びは無く、見出し「一覧」（「足す」のタブは無い。「詳細」は下の段）
+  await expect(panel.getByRole('tablist')).toHaveCount(0)
+  await expect(panel.getByRole('tab')).toHaveCount(0)
+  await upperShown()
+  // ページの先頭から Tab で、一覧の上の入力（足す）へ入れる
+  await expect(addInput(page)).not.toBeFocused()
+  await tabUntil(page, addInput(page))
   await expect(panel.getByRole('heading', { name: '実物', exact: true })).toBeVisible()
 
   // 一覧は、実物の 1 つの並び（「結線」の段は無い）
@@ -271,7 +274,7 @@ test('広い画面：キーボードだけで、タブを移り、「一覧」�
   await expect(listRegion('実物').getByRole('button', { name: /を選ぶ$/ })).toHaveCount(0)
   await tabUntil(page, pcName)
   await page.keyboard.press('Enter')
-  await expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
+  await upperShown()
   await expect(panel.getByRole('region', { name: '詳細', exact: true }).getByRole('heading', { name: '機器 PC' })).toBeVisible()
   await expect(pcName).toBeFocused()
   await expect(box(page, '機器: PC')).toHaveClass(/selected/)
@@ -285,7 +288,7 @@ test('広い画面：キーボードだけで、タブを移り、「一覧」�
   const lineButton = listRegion('実物').getByRole('button', { name: 'ケーブル HDMI ケーブル（2 m）', exact: true })
   await tabUntil(page, lineButton)
   await page.keyboard.press('Enter')
-  await expect(tab('一覧')).toHaveAttribute('aria-selected', 'true')
+  await upperShown()
   await expect(chosen(page).getByRole('heading', { name: 'ケーブル HDMI ケーブル（2 m）' })).toBeVisible()
   await expect(lineButton).toBeFocused()
   await expect(lineButton).toHaveAttribute('aria-current', 'true')
@@ -318,8 +321,8 @@ test('狭い画面：パネルは、下の帯の上に、下から出る。閉�
   // 閉じている：中身は見えない。下の帯（高さ 56 px）は画面の下の端に。タブは下の帯の中（パネルの中には無い）。
   // 図の枠は、上の帯の下から、下の帯の上まで、画面の幅いっぱい
   await expectSheetClosed(page)
-  // タブは「一覧」「足す」「詳細」の 3 つ。はじめは「一覧」（閉じた形）
-  await expect(panelTabs(page).getByRole('tab')).toHaveText(['一覧', '足す', '詳細'])
+  // タブは「一覧」「詳細」の 2 つ（「足す」のタブは無い）。はじめは「一覧」（閉じた形）
+  await expect(panelTabs(page).getByRole('tab')).toHaveText(['一覧', '詳細'])
   await expect(panelTab(page, '一覧')).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('aside [role=tab]')).toHaveCount(0)
   const bb = await rect(bottomBar(page))
@@ -384,9 +387,19 @@ test('狭い画面：パネルは、下の帯の上に、下から出る。閉�
   await expect(panelTab(page, '詳細')).toHaveAttribute('aria-selected', 'true')
   await expect(chosen(page).getByRole('heading', { name: '機器 モニター' })).toBeFocused()
   await expect(box(page, '機器: モニター')).toHaveClass(/selected/)
+
+  // 下の帯のタブは、← → で移れる（焦点とタブが移り、開いたまま）
+  await panelTab(page, '詳細').focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(panelTab(page, '一覧')).toBeFocused()
+  await expect(panelTab(page, '一覧')).toHaveAttribute('aria-selected', 'true')
+  await expect(panelTab(page, '一覧')).toHaveAttribute('aria-expanded', 'true')
+  await page.keyboard.press('ArrowRight')
+  await expect(panelTab(page, '詳細')).toBeFocused()
+  await expect(panelTab(page, '詳細')).toHaveAttribute('aria-selected', 'true')
 })
 
-test('幅 360：下の帯の 5 つ（結線図、配置図、一覧、足す、詳細）が 1 行に収まり、どれも 44 px 以上。文字は切れない', async ({ page, signIn }, testInfo) => {
+test('幅 360：下の帯の 4 つ（結線図、配置図、一覧、詳細）が 1 行に収まり、どれも 44 px 以上。文字は切れない', async ({ page, signIn }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', '下の帯だけ')
   await page.setViewportSize({ width: 360, height: 740 })
   await signIn(page)
@@ -396,9 +409,10 @@ test('幅 360：下の帯の 5 つ（結線図、配置図、一覧、足す、�
   await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
   await page.goto(`/places/${placeId}/diagrams/${whole}`)
   await waitFitted(diagram(page))
-  const items = [viewLink(page, '結線図'), viewLink(page, '配置図'), ...['一覧', '足す', '詳細'].map((n) => panelTab(page, n))]
-  // 「管理」のタブは無い（帯のメニューから、モーダルで開く）
+  const items = [viewLink(page, '結線図'), viewLink(page, '配置図'), ...['一覧', '詳細'].map((n) => panelTab(page, n))]
+  // 「管理」と「足す」のタブは無い（管理は帯のメニューから、モーダルで開く。足すのは一覧の上の入力）
   await expect(panelTab(page, '管理')).toHaveCount(0)
+  await expect(panelTab(page, '足す')).toHaveCount(0)
   const bb = await rect(bottomBar(page))
   // 帯は横に流れない
   expect(await bottomBar(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
@@ -431,31 +445,34 @@ test('幅を 390 → 1280 → 390 と変えても、それぞれの幅のタブ�
   await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
   await page.goto(`/places/${placeId}/diagrams/${whole}`)
   await waitFitted(diagram(page))
-  const filter = (await openDefinitions(page)).getByRole('searchbox', { name: '定義を語で絞る' })
-  await filter.fill('書きかけ')
+  // 狭い幅：「一覧」の上の入力に書きかけ、タブを「詳細」に替える
+  await openTab(page, '一覧')
+  const input = addInput(page)
+  await input.fill('書きかけ')
+  await openTab(page, '詳細')
+  await expect(input).toBeHidden()
 
-  // 広い幅：タブはパネルの上。下の帯は無い。上の段のタブは、広い幅のタブ（はじめの「一覧」）を保つ。
-  // 「足す」の中身は、隠したまま残り、開くと書きかけが残っている
+  // 広い幅：下の帯もタブの並びも無い。上の段は「一覧」（見出し）、下の段は「詳細」。一覧の中身は作り直さず、書きかけが残っている
   await page.setViewportSize({ width: 1280, height: 800 })
   await expect(bottomBar(page)).toHaveCount(0)
-  await expect(sidePanel(page).getByRole('tab', { name: '一覧', exact: true })).toHaveAttribute('aria-selected', 'true')
-  await expect(filter).toBeHidden()
-  await sidePanel(page).getByRole('tab', { name: '足す', exact: true }).click()
-  await expect(filter).toBeVisible()
-  await expect(filter).toHaveValue('書きかけ')
-  // 上の段を「一覧」に戻してから、狭い幅へ（狭い幅のタブは「足す」のまま）
-  await sidePanel(page).getByRole('tab', { name: '一覧', exact: true }).click()
+  await expect(sidePanel(page).getByRole('tablist')).toHaveCount(0)
+  await expect(sidePanel(page).getByRole('heading', { name: '一覧', level: 2, exact: true })).toBeVisible()
+  await expect(sidePanel(page).getByRole('region', { name: '詳細', exact: true })).toBeVisible()
+  await expect(addInput(page)).toBeVisible()
+  await expect(addInput(page)).toHaveValue('書きかけ')
 
-  // 狭い幅へ戻す：下の帯の「足す」が開いたまま。書きかけも残る
+  // 狭い幅へ戻す：下の帯の「詳細」が開いたまま。「一覧」へ替えると、書きかけも残る
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(bottomBar(page)).toBeVisible()
-  await expect(panelTab(page, '足す')).toHaveAttribute('aria-selected', 'true')
-  await expect(panelTab(page, '足す')).toHaveAttribute('aria-expanded', 'true')
-  await expect(sidePanel(page).getByRole('tabpanel', { name: '足す', exact: true })).toBeVisible()
-  await expect(filter).toHaveValue('書きかけ')
+  await expect(panelTab(page, '詳細')).toHaveAttribute('aria-selected', 'true')
+  await expect(panelTab(page, '詳細')).toHaveAttribute('aria-expanded', 'true')
+  await expect(sidePanel(page).getByRole('tabpanel', { name: '詳細', exact: true })).toBeVisible()
+  await openTab(page, '一覧')
+  await expect(addInput(page)).toHaveValue('書きかけ')
   // もう一度広い幅へ：上の段は「一覧」のまま
   await page.setViewportSize({ width: 1280, height: 800 })
-  await expect(sidePanel(page).getByRole('tab', { name: '一覧', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(sidePanel(page).getByRole('region', { name: '一覧', exact: true })).toBeVisible()
+  await expect(addInput(page)).toHaveValue('書きかけ')
 })
 
 // PC・モニター・電源タップ（PC の電源 → タップ、PC の HDMI 出力 → モニター）。3 台とも書斎に置く。部屋は書斎と居間。
@@ -654,8 +671,13 @@ test('幅 390：線を引くと、つないだ線が「詳細」に出る（下�
   await expect(panelTab(page, '詳細')).toHaveAttribute('aria-selected', 'true')
   await expect(panelTab(page, '詳細')).toHaveAttribute('aria-expanded', 'true')
 
-  // 「足す」→「新しく登録する」→ フォームのモーダル。画面いっぱいで、下の帯はモーダルの後ろ（押しても、モーダルに当たる）
+  // メニューの「定義」→ 定義のモーダル（画面いっぱい。下の帯は後ろ）→「新しく登録する」→ フォームのモーダル。
+  // 画面いっぱいで、下の帯はモーダルの後ろ（押しても、モーダルに当たる）
   const section = await openDefinitions(page)
+  const defs = await rect(defsDialog(page))
+  near(defs.x, 0, '定義のモーダルの左の端')
+  near(defs.width, viewport.width, '定義のモーダルの幅')
+  expect(await coveredByDialog(page, bottomBar(page))).toBe(true)
   await section.getByRole('button', { name: '新しく登録する' }).click()
   const form = dialog(page, '定義を登録')
   await expect(form).toBeVisible()
@@ -674,10 +696,13 @@ test('幅 390：線を引くと、つないだ線が「詳細」に出る（下�
   const shown = dialog(page, 'スマホの帯の機器')
   await expect(shown).toBeVisible()
   await shown.getByRole('button', { name: '閉じる' }).click()
+  // 閉じると、定義のモーダルに戻り、登録した定義が一覧に出る。もう 1 度閉じると、パネルは「詳細」が開いたまま
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  await expect(defSection(page).getByRole('link', { name: 'スマホの帯の機器', exact: true })).toBeVisible()
+  await defsDialog(page).getByRole('button', { name: '閉じる' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  // 閉じると、「足す」が開いたまま。登録した定義が一覧に出る
-  await expect(panelTab(page, '足す')).toHaveAttribute('aria-expanded', 'true')
-  await expect(section.getByRole('link', { name: 'スマホの帯の機器', exact: true })).toBeVisible()
+  await expect(panelTab(page, '詳細')).toHaveAttribute('aria-selected', 'true')
+  await expect(panelTab(page, '詳細')).toHaveAttribute('aria-expanded', 'true')
 
   // 場所のモーダル（画面いっぱい。下の帯は後ろ）で、ほかの場所（自宅）へ切り替える → 自宅の結線図。下の帯は残り、パネルは閉じた形
   const modal = await openPlacesModal(page)

@@ -60,12 +60,12 @@ describe('MainMenu', () => {
     expect(screen.getByRole('menu', { name: 'メニュー' })).toBeInTheDocument()
   })
 
-  test('項目の並び：日・英と配色の行、バージョン、設定、マニュアル、リリースノート。名前、写真、ログアウト、管理は無い', async () => {
+  test('項目の並び：日・英と配色の行、バージョン、定義、設定、マニュアル、リリースノート。名前、写真、ログアウト、管理は無い', async () => {
     const r = renderMenu()
     await r.user.click(r.button)
     const menu = screen.getByRole('menu')
     expect(await within(menu).findByText('v abcdef0')).toBeInTheDocument()
-    expect(rolesOf(menu)).toEqual(['日本語 / English', 'ダークにする', '(v abcdef0)', '---', '設定', '---', 'マニュアル', 'リリースノート'])
+    expect(rolesOf(menu)).toEqual(['日本語 / English', 'ダークにする', '(v abcdef0)', '---', '定義', '設定', '---', 'マニュアル', 'リリースノート'])
     // バージョンは項目でなく、メニューの説明
     expect(menu).toHaveAccessibleDescription('v abcdef0')
     expect(screen.queryByRole('menuitem', { name: /ログアウト|管理/ })).not.toBeInTheDocument()
@@ -80,6 +80,7 @@ describe('MainMenu', () => {
       'ダークにする',
       '(v abcdef0)',
       '---',
+      '定義',
       '設定',
       '管理',
       '---',
@@ -116,8 +117,10 @@ describe('MainMenu', () => {
     await r.user.keyboard('{ArrowDown}')
     expect(screen.getByRole('menuitem', { name: 'ダークにする' })).toHaveFocus()
     await r.user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('menuitem', { name: '定義' })).toHaveFocus()
+    await r.user.keyboard('{ArrowDown}')
     expect(screen.getByRole('menuitem', { name: '設定' })).toHaveFocus()
-    await r.user.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}')
+    await r.user.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp}')
     expect(screen.getByRole('menuitem', { name: 'リリースノート' })).toHaveFocus()
     await r.user.keyboard('{Home}')
     expect(screen.getByRole('menuitem', { name: '日本語 / English' })).toHaveFocus()
@@ -223,6 +226,18 @@ describe('MainMenu', () => {
     await r.user.click(screen.getByRole('menuitem', { name: '設定' }))
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     expect(r.path()).toBe('/places/1/diagrams/2?only=usb&m=settings')
+    expect(r.button).toHaveFocus()
+  })
+
+  test('「定義」：アイコンつき。メニューを閉じて、定義のモーダルを開く（?m=defs。?only= は残る）。焦点は ☰ へ', async () => {
+    const r = renderMenu()
+    await r.user.click(r.button)
+    const item = screen.getByRole('menuitem', { name: '定義' })
+    expect(item.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    expect(item).not.toHaveAttribute('aria-disabled')
+    await r.user.click(item)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(r.path()).toBe('/places/1/diagrams/2?only=usb&m=defs')
     expect(r.button).toHaveFocus()
   })
 })
