@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Auth;
 
 use App\Config;
+use App\Draft\DraftSettings;
 use App\Http\HttpError;
 use App\Http\Request;
 use App\Http\Response;
@@ -237,14 +238,15 @@ final class AccountController
     }
 
     /**
-     * 応答に出す形（内部の id は出さない）。review_ai（Claude による確認が使えるか）は、管理者のときだけ足す
+     * 応答に出す形（内部の id は出さない）。draft_ai（Claude に定義の下書きを作ってもらえるか。その日の残りは見ない）は、全員に出す。
+     * review_ai（Claude による確認が使えるか）は、管理者のときだけ足す
      *
-     * @return array{public_id:string, has_key:bool, is_admin:bool, review_ai?:bool}
+     * @return array{public_id:string, has_key:bool, is_admin:bool, draft_ai:bool, review_ai?:bool}
      */
     private function publicUser(array $u): array
     {
         $admin = $this->isAdmin($u['public_id']);
-        $out = ['public_id' => $u['public_id'], 'has_key' => $u['has_key'], 'is_admin' => $admin];
+        $out = ['public_id' => $u['public_id'], 'has_key' => $u['has_key'], 'is_admin' => $admin, 'draft_ai' => DraftSettings::enabled($this->config)];
         if ($admin) {
             $out['review_ai'] = ReviewSettings::apiKey($this->config) !== '';
         }

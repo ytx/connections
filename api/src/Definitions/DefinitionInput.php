@@ -20,6 +20,12 @@ final class DefinitionInput
     public const DIRECTIONS = ['none', 'in', 'out'];
     public const FIELDS = ['kind', 'maker', 'model', 'name', 'purchase_url', 'manual_url', 'memo', 'width_cm', 'depth_cm', 'height_cm', 'cable_length_cm'];
     public const MAX_PORTS = 100;
+    /** 文字の欄の長さの上限（文字）。Claude の下書き（App\Draft\DraftMaker）も、同じ上限で切る */
+    public const NAME_MAX = 200;
+    public const MAKER_MAX = 100;
+    public const MODEL_MAX = 100;
+    public const LABEL_MAX = 60;
+    public const STANDARD_MAX = 60;
 
     /** @param array<string,mixed> $body @return Input */
     public static function parse(array $body): array
@@ -33,9 +39,9 @@ final class DefinitionInput
         }
 
         // 製品名は任意。型番と製品名の、どちらかは要る（どちらの欄にも誤りが無いときだけ見る）
-        $name = self::text($body, 'name', 0, 200, $e, '');
-        $maker = self::text($body, 'maker', 0, 100, $e, '');
-        $model = self::text($body, 'model', 0, 100, $e, '');
+        $name = self::text($body, 'name', 0, self::NAME_MAX, $e, '');
+        $maker = self::text($body, 'maker', 0, self::MAKER_MAX, $e, '');
+        $model = self::text($body, 'model', 0, self::MODEL_MAX, $e, '');
         if ($name === '' && $model === '' && !isset($e['name']) && !isset($e['model'])) {
             $e['name'] = '型番か製品名の、どちらかを入れてください';
         }
@@ -222,8 +228,8 @@ final class DefinitionInput
                 }
             }
             // 表示名は任意。空なら、画面が形と向きから名前を作って出す（作った名前は保存しない）
-            $label = self::text($p, 'label', 0, 60, $e, '', "ports.$i.label");
-            $standard = self::text($p, 'standard', 0, 60, $e, '', "ports.$i.standard");
+            $label = self::text($p, 'label', 0, self::LABEL_MAX, $e, '', "ports.$i.label");
+            $standard = self::text($p, 'standard', 0, self::STANDARD_MAX, $e, '', "ports.$i.standard");
             $shape = $p['shape'] ?? null;
             if (!is_string($shape) || !in_array($shape, PortShapes::CODES, true)) {
                 $e["ports.$i.shape"] = '形を選んでください';

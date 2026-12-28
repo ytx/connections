@@ -12,6 +12,7 @@ function base(password = 'pw'): ConfigValues {
     db: { host: 'db.example.com', port: 3306, name: 'connections', user: 'u', password },
     accountsOpen: true, accountsMax: 1000, adminUsers: '',
     review: { apiKey: '', model: 'claude-haiku-5-5', dailyMax: 200 },
+    draft: { userDailyMax: 10, dailyMax: 200 },
   };
 }
 
@@ -51,12 +52,20 @@ test('設定の形が Config の期待どおり。google と auth は書かな�
     accounts: { open: true, max: 1000 },
     admin: { users: '' },
     review: { api_key: '', model: 'claude-haiku-5-5', daily_max: 200 },
+    draft: { user_daily_max: 10, daily_max: 200 },
   });
-  const o = got as { db: { port: unknown }; accounts: { open: unknown; max: unknown }; review: { daily_max: unknown } };
+  const o = got as { db: { port: unknown }; accounts: { open: unknown; max: unknown }; review: { daily_max: unknown }; draft: { user_daily_max: unknown; daily_max: unknown } };
   expect(typeof o.db.port).toBe('number');
   expect(typeof o.accounts.open).toBe('boolean');
   expect(typeof o.accounts.max).toBe('number');
   expect(typeof o.review.daily_max).toBe('number');
+  expect(typeof o.draft.user_daily_max).toBe('number');
+  expect(typeof o.draft.daily_max).toBe('number');
+});
+
+test('下書きの回数の上限が、元の値と一致する（0 は使わない）', () => {
+  const got = evalPhp(renderConfigPhp({ ...base(), draft: { userDailyMax: 0, dailyMax: 35 } })) as { draft: { user_daily_max: number; daily_max: number } };
+  expect(got.draft).toEqual({ user_daily_max: 0, daily_max: 35 });
 });
 
 test('accounts.open は false も、そのまま真偽値で戻る', () => {
@@ -82,6 +91,7 @@ test('settingsFromEnv：何も書かなければ既定の値', () => {
   expect(settingsFromEnv({})).toEqual({
     accountsOpen: true, accountsMax: 1000, adminUsers: '',
     review: { apiKey: '', model: 'claude-haiku-5-5', dailyMax: 200 },
+    draft: { userDailyMax: 10, dailyMax: 200 },
   });
 });
 
@@ -89,18 +99,21 @@ test('settingsFromEnv：書いた値が入る。管理者は前後の空白と�
   expect(settingsFromEnv({
     ACCOUNTS_OPEN: 'false', ACCOUNTS_MAX: '50', ADMIN_USERS: ' abcdefghij12 , 0123456789ab,',
     REVIEW_API_KEY: 'sk-test-value', REVIEW_MODEL: 'claude-sonnet-5-5', REVIEW_DAILY_MAX: '0',
+    DRAFT_USER_DAILY_MAX: '3', DRAFT_DAILY_MAX: '0',
   })).toEqual({
     accountsOpen: false, accountsMax: 50, adminUsers: 'abcdefghij12,0123456789ab',
     review: { apiKey: 'sk-test-value', model: 'claude-sonnet-5-5', dailyMax: 0 },
+    draft: { userDailyMax: 3, dailyMax: 0 },
   });
 });
 
 test('settingsFromEnv：空の値は、書かなかったのと同じ（既定）', () => {
-  const s = settingsFromEnv({ ACCOUNTS_OPEN: '', ACCOUNTS_MAX: '', REVIEW_MODEL: '', REVIEW_DAILY_MAX: '' });
+  const s = settingsFromEnv({ ACCOUNTS_OPEN: '', ACCOUNTS_MAX: '', REVIEW_MODEL: '', REVIEW_DAILY_MAX: '', DRAFT_USER_DAILY_MAX: ' ', DRAFT_DAILY_MAX: '' });
   expect(s.accountsOpen).toBe(true);
   expect(s.accountsMax).toBe(1000);
   expect(s.review.model).toBe('claude-haiku-5-5');
   expect(s.review.dailyMax).toBe(200);
+  expect(s.draft).toEqual({ userDailyMax: 10, dailyMax: 200 });
 });
 
 test('settingsFromEnv：古いキー（GOOGLE_CLIENT_ID、ALLOWED_EMAILS）があっても誤りにしない', () => {
@@ -111,6 +124,8 @@ test.each([
   ['ACCOUNTS_OPEN', 'yes'], ['ACCOUNTS_OPEN', 'TRUE'], ['ACCOUNTS_MAX', '-1'], ['ACCOUNTS_MAX', '1.5'], ['ACCOUNTS_MAX', 'abc'],
   ['ADMIN_USERS', 'short'], ['ADMIN_USERS', 'ABCDEFGHIJ12'], ['ADMIN_USERS', 'abcdefghij12;abcdefghij13'], ['ADMIN_USERS', 'abcdefghij12,bad!'],
   ['REVIEW_MODEL', "x'; phpinfo(); //"], ['REVIEW_DAILY_MAX', '2e3'], ['REVIEW_API_KEY', 'has space'], ['REVIEW_API_KEY', 'a\x01b'], ['REVIEW_API_KEY', 'a\x1fb'], ['REVIEW_API_KEY', 'a\x7fb'], ['REVIEW_API_KEY', 'a\0b'],
+  ['DRAFT_USER_DAILY_MAX', '-1'], ['DRAFT_USER_DAILY_MAX', '1.5'], ['DRAFT_USER_DAILY_MAX', 'ten'],
+  ['DRAFT_DAILY_MAX', '-3'], ['DRAFT_DAILY_MAX', '2.5'], ['DRAFT_DAILY_MAX', 'abc'], ['DRAFT_DAILY_MAX', '1e3'],
 ])('settingsFromEnv：%s=%j は誤り。メッセージにキーの名前を入れ、値を入れない', (key, bad) => {
   let msg = '';
   try { settingsFromEnv({ [key]: bad }); } catch (e) { msg = (e as Error).message; }
@@ -123,6 +138,8 @@ test('renderConfigPhp も、形の違う値を拒否する（値は出さない�
   for (const v of [
     { ...base(), adminUsers: 'ZZZ' }, { ...base(), accountsMax: -1 }, { ...base(), accountsMax: 1.5 },
     { ...base(), review: { ...base().review, dailyMax: -1 } }, { ...base(), review: { ...base().review, model: '' } },
+    { ...base(), draft: { userDailyMax: -1, dailyMax: 200 } }, { ...base(), draft: { userDailyMax: 10, dailyMax: 1.5 } },
+    { ...base(), draft: { userDailyMax: Number.NaN, dailyMax: 200 } },
   ]) {
     let msg = '';
     try { renderConfigPhp(v); } catch (e) { msg = (e as Error).message; }

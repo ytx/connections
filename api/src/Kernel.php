@@ -4,10 +4,13 @@ declare(strict_types=1);
 namespace App;
 
 use App\Auth\AccountController;
+use App\Claude\ClaudeClient;
 use App\Definitions\DefinitionController;
 use App\Definitions\Definitions;
 use App\Definitions\GenericCatalog;
 use App\Definitions\ImportController;
+use App\Draft\DraftCalls;
+use App\Draft\DraftController;
 use App\Http\Guard;
 use App\Http\HttpError;
 use App\Http\Request;
@@ -33,7 +36,6 @@ use App\Places\DiagramItems;
 use App\Places\Diagrams;
 use App\Places\RoomController;
 use App\Places\Rooms;
-use App\Review\ClaudeReviewer;
 use App\Review\ReviewController;
 use App\Review\Reviews;
 
@@ -78,6 +80,7 @@ final class Kernel
         $furnitureRepo = self::lazy(fn (): Furniture => new Furniture(($this->sharedPdo)(), $clock, $placeRepo(), $roomRepo()));
         $connectionRepo = self::lazy(fn (): Connections => new Connections(($this->sharedPdo)(), $clock, $placeRepo(), $itemRepo(), $diagramItemRepo()));
         $repo = self::lazy(fn (): Definitions => new Definitions(($this->sharedPdo)(), $clock, $connectionRepo(), $itemRepo()));
+        $claudePost ??= ClaudeClient::curlPost();
         $definitions = self::lazy(fn (): DefinitionController => new DefinitionController($repo(), $auth));
         $imports = self::lazy(fn (): ImportController => new ImportController($repo(), $auth, $definitions(), $connectionRepo()));
 
@@ -97,6 +100,14 @@ final class Kernel
 
         $this->router->add('GET', '/definitions', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->list($r)));
         $this->router->add('POST', '/definitions', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->create($r)));
+        // 入力の文から、Claude が定義の下書きを作る（区切り 12）。/definitions/{id} より先に置く
+        $drafts = self::lazy(fn (): DraftController => new DraftController(
+            $auth,
+            $config,
+            self::lazy(fn (): DraftCalls => new DraftCalls(($this->sharedPdo)(), $clock)),
+            $claudePost,
+        ));
+        $this->router->add('POST', '/definitions/draft', $this->authed($drafts, fn (DraftController $c, Request $r, array $p): Response => $c->draft($r)));
         $this->router->add('GET', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->show($r, $p['id'])));
         $this->router->add('PUT', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
         $this->router->add('DELETE', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
@@ -113,7 +124,7 @@ final class Kernel
             $config,
             self::lazy(fn (): Reviews => new Reviews(($this->sharedPdo)(), $clock, $repo())),
             $repo,
-            $claudePost ?? ClaudeReviewer::curlPost(),
+            $claudePost,
         );
         $this->router->add('GET', '/review/definitions', fn (Request $r, array $p): Response => $review->list($r));
         $this->router->add('POST', '/review/definitions/{id}/decide', fn (Request $r, array $p): Response => $review->decide($r, $p['id']));
