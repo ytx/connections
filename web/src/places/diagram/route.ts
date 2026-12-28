@@ -502,11 +502,13 @@ export function oppositeSideRoute(s: Point, t: Point, a: Rect, b: Rect, allObsta
 // 同じ 2 つの箱の間の線は、同じ所で縦に折れて重なる。そこで、線ごとに、いちばん長い縦の線分（mainVertical）を取り出し、
 // x が近くて y の範囲が重なるものを組にして（lanes）、組の中で少しずつ左右へずらす（shiftRoute）
 
-// 縦の線分。points[index] と points[index + 1] が、その線分（y0 <= y1）
-export type Vertical = { index: number; x: number; y0: number; y1: number }
+// 縦の線分。points[index] と points[index + 1] が、その線分（y0 <= y1）。
+// top は、上の端で横の線分がどちらへ出るか（−1 は左へ、1 は右へ）。車線の並びを決めるのに使う
+export type Vertical = { index: number; x: number; y0: number; y1: number; top: -1 | 1 }
 
 // いちばん長い縦の線分（同じ長さなら先のもの）。両端の点に触れる線分（端子から直に縦へ出るもの。動かすと端子から離れる）と、
-// 長さ 0 のものは数えない。無ければ null
+// 長さ 0 のものは数えない。無ければ null。
+// top は、上の端の点の、縦の線分でない側の隣の点の x が小さければ −1（左へ出る）。隣が無い・同じ x なら 1
 export function mainVertical(points: Point[]): Vertical | null {
   let best: Vertical | null = null
   for (let i = 1; i + 2 < points.length; i++) {
@@ -515,7 +517,10 @@ export function mainVertical(points: Point[]): Vertical | null {
     if (p.x !== q.x || p.y === q.y) continue
     const y0 = Math.min(p.y, q.y)
     const y1 = Math.max(p.y, q.y)
-    if (!best || y1 - y0 > best.y1 - best.y0) best = { index: i, x: p.x, y0, y1 }
+    if (best && y1 - y0 <= best.y1 - best.y0) continue
+    const beside = p.y < q.y ? points[i - 1] : points[i + 2]
+    const top = beside !== undefined && beside.x < p.x ? -1 : 1
+    best = { index: i, x: p.x, y0, y1, top }
   }
   return best
 }
@@ -534,9 +539,12 @@ export function shiftRoute(route: Route, dx: number): Route {
 export const LANE_STEP = 8
 
 // 縦の線分を組にして、線ごとのずらす量を返す。x の差が LANE_STEP より小さく、y の範囲が重なるものを、同じ組にする
-// （つながりは、たどって広げる）。組の中は key の順に並べ、真ん中を 0 にして LANE_STEP ずつ離す。1 本だけの組は 0
-export function lanes(entries: { key: string; x: number; y0: number; y1: number }[]): Map<string, number> {
-  const sorted = [...entries].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+// （つながりは、たどって広げる）。組の中は、x の小さいほうから top * y0 の小さい順（同じなら key の順）に並べ、
+// 真ん中を 0 にして LANE_STEP ずつ離す。1 本だけの組は 0。
+// 上の端で左から来る線（top −1）は、上にあるほど右の車線、右へ出る線（top 1）は、上にあるほど左の車線になる。
+// こうすると、同じ 2 つの箱の間の平行な線も、同じ側を回り込む入れ子の線も、交わらない
+export function lanes(entries: { key: string; x: number; y0: number; y1: number; top: -1 | 1 }[]): Map<string, number> {
+  const sorted = [...entries].sort((a, b) => a.top * a.y0 - b.top * b.y0 || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
   const parent = sorted.map((_, i) => i)
   const find = (i: number): number => {
     while (parent[i] !== i) {

@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { createLaneStore, LaneContext, useLane, type LaneStore } from './laneStore'
 import type { Vertical } from './route'
 
-const v = (x: number, y0 = 0, y1 = 80): Vertical => ({ index: 1, x, y0, y1 })
+const v = (x: number, y0 = 0, y1 = 80): Vertical => ({ index: 1, x, y0, y1, top: -1 })
 
 describe('useLane', () => {
   function withStore(store: LaneStore) {

@@ -13,7 +13,7 @@ export type LaneStore = {
 }
 
 const same = (a: Vertical | undefined, b: Vertical | null) =>
-  a === undefined ? b === null : b !== null && a.x === b.x && a.y0 === b.y0 && a.y1 === b.y1
+  a === undefined ? b === null : b !== null && a.x === b.x && a.y0 === b.y0 && a.y1 === b.y1 && a.top === b.top
 
 export function createLaneStore(): LaneStore {
   const entries = new Map<string, Vertical>()
@@ -35,7 +35,7 @@ export function createLaneStore(): LaneStore {
       }
     },
     laneOf(key) {
-      cached ??= lanes([...entries].map(([k, v]) => ({ key: k, x: v.x, y0: v.y0, y1: v.y1 })))
+      cached ??= lanes([...entries].map(([k, v]) => ({ key: k, x: v.x, y0: v.y0, y1: v.y1, top: v.top })))
       return cached.get(key) ?? 0
     },
   }
@@ -54,11 +54,15 @@ export function useLane(key: string, v: Vertical | null): number {
   const y0 = v?.y0
   const y1 = v?.y1
   const index = v?.index
+  const top = v?.top
   // 描いた後、画面に出る前に届け出る（ずらす前の線が、一度見えないように）。値が同じ間は届け直さない
   useLayoutEffect(() => {
     if (!store) return
-    store.report(key, x === undefined || y0 === undefined || y1 === undefined || index === undefined ? null : { index, x, y0, y1 })
-  }, [store, key, index, x, y0, y1])
+    store.report(
+      key,
+      x === undefined || y0 === undefined || y1 === undefined || index === undefined || top === undefined ? null : { index, x, y0, y1, top },
+    )
+  }, [store, key, index, x, y0, y1, top])
   useLayoutEffect(() => {
     if (!store) return
     return () => store.report(key, null)

@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { createLaneStore } from './laneStore'
 import type { Vertical } from './route'
 
-const v = (x: number, y0 = 0, y1 = 80): Vertical => ({ index: 1, x, y0, y1 })
+const v = (x: number, y0 = 0, y1 = 80): Vertical => ({ index: 1, x, y0, y1, top: -1 })
 
 // useLane（描き直しの回数など）は、useLane.test.tsx（jsdom）
 describe('createLaneStore', () => {
@@ -34,6 +34,9 @@ describe('createLaneStore', () => {
     expect(fn).toHaveBeenCalledTimes(1)
     store.report('a', v(101))
     expect(fn).toHaveBeenCalledTimes(2)
+    // 上の端の向き（top）だけが変わっても知らせる（並びが変わるため）
+    store.report('a', { ...v(101), top: 1 })
+    expect(fn).toHaveBeenCalledTimes(3)
   })
 
   test('subscribe の戻りで、知らせを止める', () => {

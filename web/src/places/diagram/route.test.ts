@@ -498,11 +498,11 @@ describe('mainVertical', () => {
   const t = { x: 200, y: 80 }
 
   test('1 度折れる線：真ん中の縦の線分', () => {
-    expect(mainVertical([s, { x: 100, y: 0 }, { x: 100, y: 80 }, t])).toEqual({ index: 1, x: 100, y0: 0, y1: 80 })
+    expect(mainVertical([s, { x: 100, y: 0 }, { x: 100, y: 80 }, t])).toEqual({ index: 1, x: 100, y0: 0, y1: 80, top: -1 })
   })
 
   test('下から上へ折れても、y0 <= y1', () => {
-    expect(mainVertical([t, { x: 100, y: 80 }, { x: 100, y: 0 }, s])).toEqual({ index: 1, x: 100, y0: 0, y1: 80 })
+    expect(mainVertical([t, { x: 100, y: 80 }, { x: 100, y: 0 }, s])).toEqual({ index: 1, x: 100, y0: 0, y1: 80, top: -1 })
   })
 
   test('まっすぐ（縦の線分が無い）なら null', () => {
@@ -513,12 +513,19 @@ describe('mainVertical', () => {
 
   test('縦の線分が 2 つなら、長いほう', () => {
     const points = [s, { x: 20, y: 0 }, { x: 20, y: 30 }, { x: 100, y: 30 }, { x: 100, y: 200 }, { x: 180, y: 200 }, { x: 200, y: 200 }]
-    expect(mainVertical(points)).toEqual({ index: 3, x: 100, y0: 30, y1: 200 })
+    expect(mainVertical(points)).toEqual({ index: 3, x: 100, y0: 30, y1: 200, top: -1 })
   })
 
   test('同じ長さなら、先のもの', () => {
     const points = [s, { x: 20, y: 0 }, { x: 20, y: 50 }, { x: 100, y: 50 }, { x: 100, y: 100 }, { x: 200, y: 100 }]
     expect(mainVertical(points)?.index).toBe(1)
+  })
+
+  test('top：縦の線分の上の端から、横の線分が左へ出るなら −1、右へ出るなら 1', () => {
+    expect(mainVertical([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 80 }, { x: 200, y: 80 }])?.top).toBe(-1)
+    expect(mainVertical([{ x: 200, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 80 }, { x: 0, y: 80 }])?.top).toBe(1)
+    // 隣が同じ x（縦に続く）なら 1
+    expect(mainVertical([{ x: 100, y: -50 }, { x: 100, y: -20 }, { x: 100, y: 0 }, { x: 100, y: 80 }, { x: 200, y: 80 }])?.top).toBe(1)
   })
 
   test('両端の点に触れる線分（端子から直に縦へ出るもの）と、長さ 0 のものは数えない', () => {
@@ -555,11 +562,11 @@ describe('lanes', () => {
     expect(LANE_STEP).toBe(8)
   })
 
-  test('同じ x・重なる y の 3 本：key の順に −8、0、8', () => {
+  test('同じ x・y0・top の 3 本：key の順に −8、0、8', () => {
     const m = lanes([
-      { key: 'c3', x: 100, y0: 0, y1: 80 },
-      { key: 'c1', x: 100, y0: 20, y1: 120 },
-      { key: 'c2', x: 100, y0: 40, y1: 60 },
+      { key: 'c3', x: 100, y0: 0, y1: 80, top: 1 },
+      { key: 'c1', x: 100, y0: 0, y1: 120, top: 1 },
+      { key: 'c2', x: 100, y0: 0, y1: 60, top: 1 },
     ])
     expect(m.get('c1')).toBe(-8)
     expect(m.get('c2')).toBe(0)
@@ -568,39 +575,96 @@ describe('lanes', () => {
 
   test('y が離れた 2 本は、どちらも 0', () => {
     const m = lanes([
-      { key: 'a', x: 100, y0: 0, y1: 80 },
-      { key: 'b', x: 100, y0: 100, y1: 180 },
+      { key: 'a', x: 100, y0: 0, y1: 80, top: 1 },
+      { key: 'b', x: 100, y0: 100, y1: 180, top: 1 },
     ])
     expect([m.get('a'), m.get('b')]).toEqual([0, 0])
   })
 
   test('x が 8 離れた 2 本は、どちらも 0', () => {
     const m = lanes([
-      { key: 'a', x: 100, y0: 0, y1: 80 },
-      { key: 'b', x: 108, y0: 0, y1: 80 },
+      { key: 'a', x: 100, y0: 0, y1: 80, top: 1 },
+      { key: 'b', x: 108, y0: 0, y1: 80, top: 1 },
     ])
     expect([m.get('a'), m.get('b')]).toEqual([0, 0])
   })
 
   test('つながりは、たどって広げる（a と c は離れていても、b を通して同じ組）', () => {
     const m = lanes([
-      { key: 'a', x: 100, y0: 0, y1: 80 },
-      { key: 'b', x: 106, y0: 0, y1: 80 },
-      { key: 'c', x: 112, y0: 0, y1: 80 },
+      { key: 'a', x: 100, y0: 0, y1: 80, top: 1 },
+      { key: 'b', x: 106, y0: 0, y1: 80, top: 1 },
+      { key: 'c', x: 112, y0: 0, y1: 80, top: 1 },
     ])
     expect([m.get('a'), m.get('b'), m.get('c')]).toEqual([-8, 0, 8])
   })
 
   test('入れる順を変えても、同じ結果', () => {
-    const entries = [
-      { key: 'a', x: 100, y0: 0, y1: 80 },
-      { key: 'b', x: 103, y0: 50, y1: 90 },
-      { key: 'c', x: 300, y0: 0, y1: 80 },
-      { key: 'd', x: 100, y0: 70, y1: 200 },
+    const entries: Parameters<typeof lanes>[0] = [
+      { key: 'a', x: 100, y0: 0, y1: 80, top: 1 },
+      { key: 'b', x: 103, y0: 50, y1: 90, top: 1 },
+      { key: 'c', x: 300, y0: 0, y1: 80, top: 1 },
+      { key: 'd', x: 100, y0: 70, y1: 200, top: 1 },
     ]
     const forward = lanes(entries)
     const backward = lanes([...entries].reverse())
     expect([...backward.entries()].sort()).toEqual([...forward.entries()].sort())
     expect(forward.get('c')).toBe(0)
+  })
+
+  test('上の端で左から来る線（top −1）は、上にあるほど右の車線', () => {
+    const m = lanes([
+      { key: 'a', x: 100, y0: 0, y1: 200, top: -1 },
+      { key: 'b', x: 100, y0: 23, y1: 223, top: -1 },
+      { key: 'c', x: 100, y0: 46, y1: 246, top: -1 },
+    ])
+    expect([m.get('a'), m.get('b'), m.get('c')]).toEqual([8, 0, -8])
+  })
+
+  test('上の端で右へ出る線（top 1）は、上にあるほど左の車線', () => {
+    const m = lanes([
+      { key: 'c', x: 100, y0: 0, y1: 200, top: 1 },
+      { key: 'b', x: 100, y0: 23, y1: 223, top: 1 },
+      { key: 'a', x: 100, y0: 46, y1: 246, top: 1 },
+    ])
+    expect([m.get('c'), m.get('b'), m.get('a')]).toEqual([-8, 0, 8])
+  })
+
+  // 縦と横の線分が、端以外で交わる所の数
+  function crossings(routes: Point[][]): number {
+    const segs = (pts: Point[]) => pts.slice(1).map((q, i) => [pts[i], q] as const)
+    let n = 0
+    for (let i = 0; i < routes.length; i++) {
+      for (let j = 0; j < routes.length; j++) {
+        if (i === j) continue
+        for (const [p, q] of segs(routes[i])) {
+          if (p.x !== q.x) continue
+          for (const [r, u] of segs(routes[j])) {
+            if (r.y !== u.y) continue
+            const inX = p.x > Math.min(r.x, u.x) && p.x < Math.max(r.x, u.x)
+            const inY = r.y > Math.min(p.y, q.y) && r.y < Math.max(p.y, q.y)
+            if (inX && inY) n++
+          }
+        }
+      }
+    }
+    return n
+  }
+  function laid(routes: { key: string; route: ReturnType<typeof stepRoute> }[]) {
+    const entries = routes.map(({ key, route }) => ({ key, ...mainVertical(route.points)! }))
+    const m = lanes(entries)
+    return routes.map(({ key, route }) => shiftRoute(route, m.get(key)!).points)
+  }
+
+  test('同じ 2 つの箱の間の平行な 3 本（左上の箱から右下の箱へ）は、ずらした後に交わらない', () => {
+    const routes = [0, 1, 2].map((i) => ({ key: `c${i + 1}`, route: stepRoute({ x: 150, y: 65 + 23 * i }, { x: 415, y: 325 + 23 * i }) }))
+    const points = laid(routes)
+    expect(crossings(points)).toBe(0)
+    // 上の端子から出る線の縦の線分が、いちばん右
+    expect(points[0][1].x).toBeGreaterThan(points[2][1].x)
+  })
+
+  test('右上の箱から左下の箱への平行な 3 本も、交わらない', () => {
+    const routes = [0, 1, 2].map((i) => ({ key: `c${i + 1}`, route: stepRoute({ x: 415, y: 65 + 23 * i }, { x: 150, y: 325 + 23 * i }) }))
+    expect(crossings(laid(routes))).toBe(0)
   })
 })
