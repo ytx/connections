@@ -8,6 +8,7 @@ import { Place } from './placeTypes'
 
 const ListBody = z.object({ places: z.array(Place) })
 const PlaceBody = z.object({ place: Place })
+const ShareBody = z.object({ token: z.string() })
 
 // いちばん新しく変えた場所（Landing の送り先と、いまの場所を消した後の移り先）。
 // updated_at は、サーバが同じ形（ISO 8601、UTC）で返すので、文字の比べで新しさが分かる。同じ時刻（秒まで）なら、後に作った場所
@@ -31,6 +32,21 @@ export async function renamePlace(id: number, name: string): Promise<Place> {
 // その場所の実物と結線も消える
 export async function deletePlace(id: number): Promise<void> {
   await apiFetch<unknown>(`/places/${id}`, { method: 'DELETE' })
+}
+
+// 公開リンクを作る・作り直す（いつも新しい合言葉。前の合言葉は開けなくなる）。新しい合言葉を返す
+export async function putShare(id: number): Promise<string> {
+  return parse(ShareBody, await apiFetch<unknown>(`/places/${id}/share`, { method: 'PUT' })).token
+}
+
+// 公開リンクを無効にする
+export async function deleteShare(id: number): Promise<void> {
+  await apiFetch<unknown>(`/places/${id}/share`, { method: 'DELETE' })
+}
+
+// 公開リンクを作った・作り直した・無効にした後。場所の一覧の問い合わせの、その場所の合言葉を書き替える（取り直さない）
+export function afterShareChanged(client: QueryClient, id: number, token: string | null): void {
+  client.setQueryData<Place[]>(placeKeys.list(), (list) => list?.map((p) => (p.id === id ? { ...p, share_token: token } : p)))
 }
 
 // 場所を作った・名前を変えた後。一覧を古い扱いにする。名前を変えたときは、その場所の graph も（名前を持つため）

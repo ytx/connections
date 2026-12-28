@@ -17,8 +17,10 @@ const ReviewModal = lazy(() => import('../review/ReviewModal'))
 const DefinitionsModal = lazy(() => import('../definitions/DefinitionsModal'))
 
 // 帯の真ん中（ロゴとメニューの間）の置き場。ページ（図の画面の TopBar）が、
-// BarPortal で中身を差し込む。undefined は「枠の外」（部品のテスト）、null は「置き場がまだ描かれていない」
-const BarSlot = createContext<HTMLElement | null | undefined>(undefined)
+// BarPortal で中身を差し込む。undefined は「枠の外」（部品のテスト）、null は「置き場がまだ描かれていない」。
+// 公開リンクの画面の枠（shared/SharedShell）も、同じ置き場を使う（入口のファイルを増やさないよう、ここから export する）
+// oxlint-disable-next-line react/only-export-components
+export const BarSlot = createContext<HTMLElement | null | undefined>(undefined)
 
 // 帯の真ん中に描く。枠の外（部品だけのテスト）では、その場に描く
 export function BarPortal({ children }: { children: ReactNode }) {

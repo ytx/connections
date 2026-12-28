@@ -16,6 +16,7 @@ import { diagramPath } from './diagram/paths'
 import { placeKeys } from './keys'
 import { afterPlaceDeleted, afterPlaceSaved, createPlace, deletePlace, listPlaces, newestPlace, renamePlace } from './placesApi'
 import type { Place } from './placeTypes'
+import ShareLink from './ShareLink'
 
 // サーバの上限（Places::NAME_MAX）
 const NAME_MAX = 60
@@ -291,6 +292,7 @@ function PlaceRow({ place, current, only, mode, draft, setDraft, locked, onSelec
           最後の場所は消せません
         </span>
       )}
+      <ShareLink place={place} />
       {mode === 'confirm' && (
         <div className="confirm place-row-wide" onKeyDown={onEscape}>
           <p>{place.item_count > 0 ? `この場所の実物 ${place.item_count} 個と、その結線も消えます` : 'この場所を消します'}</p>

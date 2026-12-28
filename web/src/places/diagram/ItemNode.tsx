@@ -53,7 +53,8 @@ function ItemNode({ id, data }: NodeProps<ItemNodeType>) {
             return (
               <li key={p.portId} className={out ? 'item-node-port out' : 'item-node-port'} data-dim={p.dim ? 'true' : undefined}>
                 {/* 包む span は、箱の並びに加わらない（CSS の display: contents。端子の位置は、li を基準のまま） */}
-                <span className="item-node-handle" onClick={stopAtHandle}>
+                {/* 読み取り専用では、端子を押しても箱を選ぶ（つなぐ動きが無いので、止めない） */}
+                <span className="item-node-handle" onClick={readOnly ? undefined : stopAtHandle}>
                   <Handle
                     type="source"
                     id={handleId(p.portId)}
@@ -61,7 +62,9 @@ function ItemNode({ id, data }: NodeProps<ItemNodeType>) {
                     isConnectable={!readOnly}
                     isConnectableStart={free && !readOnly}
                     isConnectableEnd={free && !readOnly}
-                    className={free ? 'port-free' : grabbed.has(grabKey(box.itemId, p.portId)) ? 'port-taken port-grabbed' : 'port-taken'}
+                    className={
+                      free ? 'port-free' : readOnly ? 'port-taken port-readonly' : grabbed.has(grabKey(box.itemId, p.portId)) ? 'port-taken port-grabbed' : 'port-taken'
+                    }
                     title={free ? `${p.label}（空き）` : `${p.label}（つながっています）`}
                   />
                 </span>

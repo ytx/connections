@@ -10,3 +10,11 @@ RewriteRule ^ index.html [L]
 <IfModule mod_headers.c>
   Header setifempty Cache-Control "no-cache"
 </IfModule>
+
+# 公開リンクの画面（/s/…）は、検索に載せない（設計書 5.19。画面の <meta name="robots"> と同じ指定を、応答のヘッダにも）。
+# 画面は index.html への書き換えで返すので、書き換えの前の道（要求の行 THE_REQUEST）で見分ける
+<IfModule mod_headers.c>
+  <If "%{THE_REQUEST} =~ m#^[A-Z]+ /s/#">
+    Header set X-Robots-Tag "noindex"
+  </If>
+</IfModule>

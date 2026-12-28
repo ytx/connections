@@ -71,6 +71,19 @@ describe('PlacesModal', () => {
     expectUniqueNames(items[0].parentElement!)
   })
 
+  test('場所の行ごとに、公開リンク（無ければ作るボタン、あれば URL）。行の中のボタンの名前は重ならない', async () => {
+    const token = 'abcdefghijklmnopqrstuvwxyz012345'
+    stubApi({ 'GET /api/places': () => json({ places: [two()[0], placeOf({ ...two()[1], share_token: token })] }) })
+    open()
+    const home = await rowOf('自宅')
+    const office = await rowOf('事務所')
+    expect(within(home).getByRole('button', { name: '自宅の公開リンクを作る' })).toBeInTheDocument()
+    expect(within(home).queryByRole('textbox')).not.toBeInTheDocument()
+    expect(within(office).getByRole('textbox', { name: '事務所の公開リンク' })).toHaveValue(`${location.origin}/s/${token}`)
+    expect(within(office).queryByRole('button', { name: /公開リンクを作る/ })).not.toBeInTheDocument()
+    expectUniqueNames(home.parentElement!)
+  })
+
   test('URL が場所の外（定義のページ）なら、いまの場所の印は無い', async () => {
     stubApi({ 'GET /api/places': () => json({ places: two() }) })
     open('/definitions?m=places')

@@ -205,6 +205,15 @@ main {
   overflow: hidden;
 }
 
+/* 公開リンクの画面の、帯の右の端の「読み取り専用」の印（☰ の代わり。押せない。色だけでなく文字で伝える） */
+.app-bar-readonly {
+  flex: none;
+  padding: 0.15rem 0.5rem;
+  font-size: 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
 /* 帯の右の端のメニュー（☰） */
 .main-menu {
   position: relative;
@@ -1230,6 +1239,32 @@ input[type='checkbox'] {
   margin-bottom: 0;
 }
 
+/* 場所の行の公開リンク。URL の欄が残りの幅を取り、「写す」は右に並ぶ */
+.place-share .error {
+  margin: 0 0 0.25rem;
+}
+
+.place-share-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.place-share-row input {
+  box-sizing: border-box;
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+/* 「写しました」（いつも置いておく。空なら場所を取らない） */
+.place-share-status {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.place-share .actions {
+  margin: 0.25rem 0 0;
+}
+
 /* 名前を変える欄。欄が残りの幅を取り、ボタンは右に並ぶ */
 .place-rename {
   display: flex;
@@ -1839,6 +1874,13 @@ input[type='checkbox'] {
      つながっている端子は、押しても箱が動かず、引けないことが分かるようにする */
   pointer-events: all;
   cursor: not-allowed;
+}
+
+/* 読み取り専用（公開リンク、通信がないとき）の、つながっている端子。引けないことを示す必要が無いので、押した知らせを受けず、
+   下の箱へ通す（押すと箱が選ばれる。マウスの形も、箱のまま） */
+.diagram .react-flow__handle.port-taken.port-readonly {
+  pointer-events: none;
+  cursor: inherit;
 }
 
 /* 指でも押せるよう、端子の当たりの範囲を広げる（見た目の大きさは変えない） */

@@ -1,9 +1,12 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { ConnectionMode, ReactFlow, type NodeChange, type NodeChangeset, type NodeProps } from '@xyflow/react'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 import ItemNode, { type ItemNodeType } from './ItemNode'
 import type { Box, Stub } from './model'
 import { StubContext } from './stubContext'
+import { ReadOnlyContext } from '../readOnly'
 
 // React Flow の外で描けるよう、端子はにせものにし、useUpdateNodeInternals の呼び出しを数える。
 // 端子を押したときの確かめ（下の describe）では、本物の React Flow の中で、本物の端子を使う
@@ -168,5 +171,36 @@ describe('ItemNode：端子を押す', () => {
     const { selects } = renderFlow()
     fireEvent.click(screen.getByText('モニター'))
     expect(selects).toEqual([expect.objectContaining({ id: 'item-2', selected: true })])
+  })
+
+  test('読み取り専用では、つながっている端子を押しても、箱が選ばれる（禁止の形にしない印 port-readonly）', () => {
+    const selects: NodeChange<ItemNodeType>[] = []
+    const taken = boxOf({ ports: boxOf().ports.map((p) => (p.portId === 11 ? { ...p, connectionId: 5 } : p)) })
+    render(
+      <ReadOnlyContext value={true}>
+        <div style={{ width: 800, height: 600 }}>
+          <ReactFlow<ItemNodeType>
+            nodes={[{ id: 'item-1', type: 'item', position: { x: 0, y: 0 }, data: { box: taken, stubs: [] } }]}
+            nodeTypes={{ item: ItemNode }}
+            onNodesChange={(changes: NodeChangeset<ItemNodeType>) => selects.push(...changes.getByType('select'))}
+            connectionMode={ConnectionMode.Loose}
+          />
+        </div>
+      </ReadOnlyContext>,
+    )
+    const h = handle('item-1', 11)
+    expect(h).toHaveClass('port-taken', 'port-readonly')
+    expect(handle('item-1', 12)).not.toHaveClass('port-readonly')
+    fireEvent.click(h)
+    expect(selects).toEqual([expect.objectContaining({ id: 'item-1', selected: true })])
+  })
+})
+
+// 読み取り専用で、つながっている端子を「禁止」の形にしない CSS（ライブラリの pointer-events を戻し、下の箱へ通す）
+describe('index.css：読み取り専用の端子', () => {
+  test('port-readonly は、押した知らせを受けない（箱へ通す）', () => {
+    const css = readFileSync(resolve(import.meta.dirname, '../../index.css'), 'utf8')
+    const rule = /\.diagram \.react-flow__handle\.port-taken\.port-readonly\s*\{([^}]*)\}/.exec(css)
+    expect(rule?.[1]).toMatch(/pointer-events:\s*none/)
   })
 })
