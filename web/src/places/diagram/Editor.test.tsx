@@ -402,24 +402,19 @@ describe('Editor（結線図の、左のパネル）', () => {
     expect(within(panel()).getByText('図の中の箱か線を選んでください').closest('p')).toHaveFocus()
   })
 
-  test('「一覧」の中は、上から、入力（足す）、実物の表、開け閉めする節「部屋の実物をまとめて載せる」（最初は閉じている）。定義の節（定義から置く、探して取り込む）は無い', async () => {
-    const r = renderEditor()
+  test('「一覧」の中は、上から、入力（足す）、実物の表。「部屋の実物をまとめて載せる」の節は無い。定義の節（定義から置く、探して取り込む）も無い', async () => {
+    renderEditor()
     const box = within(upper()).getByRole('combobox', { name: '足す' })
     const table = within(upper()).getByRole('region', { name: '実物' })
-    const rooms = within(upper()).getByRole('region', { name: '部屋の実物をまとめて載せる' })
     expect(box.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(table.compareDocumentPosition(rooms) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    const toggle = within(rooms).getByRole('button', { name: '部屋の実物をまとめて載せる' })
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect(within(rooms).queryByRole('combobox', { name: '部屋' })).not.toBeInTheDocument()
-    await r.user.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(within(panel()).queryByRole('region', { name: '部屋の実物をまとめて載せる' })).not.toBeInTheDocument()
+    expect(within(panel()).queryByRole('button', { name: '部屋の実物をまとめて載せる' })).not.toBeInTheDocument()
     expect(within(panel()).queryByRole('region', { name: '定義から置く' })).not.toBeInTheDocument()
     expect(within(panel()).queryByRole('region', { name: '探して取り込む' })).not.toBeInTheDocument()
     expect(within(panel()).queryByRole('button', { name: /を置く$/ })).not.toBeInTheDocument()
   })
 
-  test('狭い幅で、タブを替えて戻っても、入力と節の開け閉めが残る（実物の名前、足すの入力、部屋の実物の節）', async () => {
+  test('狭い幅で、タブを替えて戻っても、入力が残る（実物の名前、足すの入力）', async () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
     const r = renderEditor()
     await r.user.click(screen.getByRole('button', { name: 'PC を選ぶ' }))
@@ -427,12 +422,10 @@ describe('Editor（結線図の、左のパネル）', () => {
     await r.user.click(tab('一覧'))
     const list = screen.getByRole('tabpanel', { name: '一覧' })
     await r.user.type(within(list).getByRole('combobox', { name: '足す' }), '予備')
-    await r.user.click(within(list).getByRole('button', { name: '部屋の実物をまとめて載せる' }))
     await r.user.click(tab('詳細'))
     expect(within(panel()).getByRole('textbox', { name: '名前' })).toHaveValue('書斎の PC')
     await r.user.click(tab('一覧'))
     expect(within(list).getByRole('combobox', { name: '足す' })).toHaveValue('予備')
-    expect(within(list).getByRole('button', { name: '部屋の実物をまとめて載せる' })).toHaveAttribute('aria-expanded', 'true')
   })
 
   test('「詳細」で名前を書きかけのまま、別の端子どうしをつなぐと、つなぐが、選択は変えない。書きかけは残り、そのことを知らせる', async () => {
@@ -626,7 +619,10 @@ describe('Editor（結線図の、左のパネル）', () => {
       expect(spareRow()).toHaveClass('is-current')
       expect(spareName()).toHaveFocus()
       const d = detail()
-      expect(within(d).getByRole('heading', { name: '機器 予備の PC' })).toBeInTheDocument()
+      const heading = within(d).getByRole('heading', { name: '機器 予備の PC' })
+      // 一覧では読み上げだけの理由の文を、詳細では、名前（見出し）のすぐ下に見せる
+      expect(heading.nextElementSibling).toHaveTextContent('この図に無い')
+      expect(heading.nextElementSibling).not.toHaveClass('visually-hidden')
       expect(within(d).getByRole('textbox', { name: '名前' })).toHaveValue('予備の PC')
       expect(within(d).getByRole('link', { name: '定義を見る' })).toBeInTheDocument()
       expect(within(d).getByRole('region', { name: 'つながり' })).toHaveTextContent('つながっていません')
@@ -645,6 +641,8 @@ describe('Editor（結線図の、左のパネル）', () => {
       await waitFor(() => expect(screen.getByText('選択 {"type":"item","itemId":3}')).toBeInTheDocument())
       expect(within(detail()).getByRole('button', { name: 'この図から外す' })).toBeInTheDocument()
       expect(within(detail()).getByRole('heading', { name: '機器 予備の PC' })).toHaveFocus()
+      // 載せた後は、理由の文が消える
+      expect(within(detail()).queryByText('この図に無い')).not.toBeInTheDocument()
       expect(spareRow()).not.toHaveClass('is-off')
       expect(within(spareRow()).getByRole('button', { name: '機器 予備の PC' })).toHaveAttribute('aria-current', 'true')
     })
@@ -742,12 +740,12 @@ describe('Editor（結線図の、左のパネル）', () => {
       }
     })
 
-    test('この図に無い実物の 1 つずつの一覧（「この図に無い実物」の節）は無い。部屋を選んでまとめて載せるのは、一覧の表の下の節に残る', async () => {
-      const r = renderEditor({}, offGraph, { start: offGraph })
+    test('この図に無い実物の 1 つずつの一覧（「この図に無い実物」の節）も、部屋ごとにまとめて載せる節も無い（行のボタンで 1 つずつ載せる）', () => {
+      renderEditor({}, offGraph, { start: offGraph })
       expect(within(panel()).queryByRole('region', { name: 'この図に無い実物' })).not.toBeInTheDocument()
-      const rooms = within(upper()).getByRole('region', { name: '部屋の実物をまとめて載せる' })
-      await r.user.click(within(rooms).getByRole('button', { name: '部屋の実物をまとめて載せる' }))
-      expect(within(rooms).getByRole('button', { name: 'この部屋の実物を載せる（1 個）' })).toBeInTheDocument()
+      expect(within(panel()).queryByRole('region', { name: '部屋の実物をまとめて載せる' })).not.toBeInTheDocument()
+      expect(within(panel()).queryByRole('button', { name: /^この部屋の実物を載せる/ })).not.toBeInTheDocument()
+      expect(within(spareRow()).getByRole('button', { name: '予備の PCをこの図に載せる' })).toBeInTheDocument()
     })
 
     test('実物が 1 つも無いとき：「実物は、まだありません」と「実物を足す」（押すと、一覧の上の入力へ焦点。候補が開く）', async () => {

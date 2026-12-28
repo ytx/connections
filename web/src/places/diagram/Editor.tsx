@@ -16,7 +16,7 @@ import DiagramListTab from './DiagramListTab'
 import DiagramSelectionTab from './DiagramSelectionTab'
 import type { Notice } from './notices'
 import { offDiagram, selectionKey, type Box, type DiagramContent, type Line, type Move, type Selection, type Stub } from './model'
-import { cableMidpoint, placeMany, placeNear } from './placement'
+import { cableMidpoint, placeNear } from './placement'
 import { useDiagramActions } from './useDiagramActions'
 
 type Props = {
@@ -60,7 +60,7 @@ function noticeClass(notices: Notice[]): string {
 }
 
 // 1 枚の結線図を編集する。図の画面の骨組み（Workspace）に載せる。図は画面いっぱい、操作は左のパネル：
-// 「一覧」（いちばん上に、定義の候補から足す入力。場所の実物の全部。この図に無いものは薄く、行から載せる。下に、部屋の実物をまとめて載せる）、
+// 「一覧」（いちばん上に、定義の候補から足す入力。場所の実物の全部。この図に無いものは薄く、行から載せる）、
 // 「詳細」（選んだものの操作、相手の印。広い幅では下の段、狭い幅ではタブ）。選ぶのをやめるのは、Esc と、図の空いた所。図を作る・名前を変える・消すは、管理のモーダル。
 // 選んでいるものは、ここで持つ（タブを替えても残る）。図を切り替えると、ページが作り直す。
 // フォームの書きかけは、タブの中身を隠したまま残す形で持つ（SidePanel の Activity）。
@@ -156,15 +156,8 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
     const view = viewRef.current
     return placeNear(view?.center() ?? { x: 0, y: 0 }, view?.rects() ?? [])
   }
-  const positions = (n: number) => {
-    const view = viewRef.current
-    return placeMany(view?.center() ?? { x: 0, y: 0 }, view?.rects() ?? [], n)
-  }
-  // 実物を、この図に載せる（一覧の行、詳細、一覧の下の部屋ごと。位置は、見えている範囲の空いている所に、互いに重ならないように）
-  const putItems = (itemIds: number[]) => {
-    const at = positions(itemIds.length)
-    return actions.putOn(itemIds.map((id, i) => ({ id, ...at[i] })))
-  }
+  // 実物を、この図に載せる（一覧の行、詳細。位置は、見えている範囲の空いている所）
+  const putItem = (itemId: number) => actions.putOn([{ id: itemId, ...position() }])
   const offIds = useMemo(() => new Set(off.map((i) => i.id)), [off])
   // 定義の登録のモーダルの「保存して置く」：作った定義で実物を作り、上の入力から足すときと同じく、いまの図の見えている所に載せる（選ばない）
   usePlaceTarget((d) => actions.addItem({ definition_id: d.id, name: null, ...position() }))
@@ -193,13 +186,10 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
           onSort={setSort}
           selectedId={selectedId}
           onSelect={(row) => selected.chooseFromList(rowSelection(row))}
-          putOn={(itemId) => putItems([itemId])}
+          putOn={putItem}
           actions={actions}
           position={position}
           onReveal={() => reveal('list')}
-          graph={graph}
-          off={off}
-          putMany={putItems}
         />
       ),
     },
@@ -225,7 +215,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
           paneRef={selected.paneRef}
           emptyRef={selected.emptyRef}
           paneFocusedRef={selected.paneFocusedRef}
-          putOn={(itemId) => putItems([itemId])}
+          putOn={putItem}
           canPutOn={(itemId) => offIds.has(itemId)}
         />
       ),

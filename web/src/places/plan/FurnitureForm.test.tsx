@@ -21,7 +21,7 @@ async function fill(r: ReturnType<typeof renderCreate>, name: string, width: str
   await r.user.type(await screen.findByLabelText('家具の名前'), name)
   await r.user.type(screen.getByLabelText('幅（cm）'), width)
   await r.user.type(screen.getByLabelText('奥行き（cm）'), depth)
-  await r.user.click(screen.getByRole('button', { name: '家具を足す' }))
+  await r.user.click(screen.getByRole('button', { name: '足す' }))
 }
 
 describe('FurnitureForm', () => {

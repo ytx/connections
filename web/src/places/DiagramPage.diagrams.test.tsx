@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { failure, json, signedIn, stubApi, summaryOf } from '../test/definitions'
-import { connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, onDiagram, roomOf } from '../test/places'
+import { connectionOf, graphDefinitionOf, graphOf, itemOf, onDiagram } from '../test/places'
 import { ManageHarness } from '../test/manage'
 import { expectUniqueNames } from '../test/names'
 import { renderWithProviders } from '../test/render'
@@ -371,37 +371,6 @@ describe('DiagramPage（結線図が何枚でも）', () => {
     expect(await within(panel()).findByText(/実物が見つかりません/)).toBeInTheDocument()
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1))
     expect(within(list).queryByRole('button', { name: /をこの図に載せる$/ })).not.toBeInTheDocument()
-  })
-
-  test('部屋を選んで、その部屋の実物のうち、この図に無いものを 1 回でまとめて載せる。位置は互いに重ならない', async () => {
-    const graph = twoDiagrams({
-      definitions: [graphDefinitionOf(), monitorDefinition()],
-      items: [
-        itemOf({ room_id: 4 }),
-        itemOf({ id: 2, definition_id: 2, room_id: 4 }),
-        itemOf({ id: 3, definition_id: 2, name: '予備', room_id: 4 }),
-        itemOf({ id: 5, name: '居間の PC', room_id: 6 }),
-      ],
-      rooms: [roomOf({ id: 4, name: '書斎' }), roomOf({ id: 6, name: '居間' })],
-    })
-    const calls = stubApi({
-      'GET /api/places/1/graph': () => json(graph),
-      'GET /api/places': () => json({ places: [] }),
-      'GET /api/definitions': () => json({ definitions: [] }),
-      'POST /api/diagrams/2/items': () => json({ ok: true }),
-    })
-    const r = renderAt('/places/1/diagrams/2')
-    const group = await screen.findByRole('region', { name: '部屋の実物をまとめて載せる' })
-    await r.user.click(within(group).getByRole('button', { name: '部屋の実物をまとめて載せる' }))
-    await r.user.selectOptions(within(group).getByRole('combobox', { name: '部屋' }), '書斎')
-    await r.user.click(within(group).getByRole('button', { name: 'この部屋の実物を載せる（2 個）' }))
-    await waitFor(() => expect(calls.map((c) => c.key)).toContain('POST /api/diagrams/2/items'))
-    const body = calls.find((c) => c.key === 'POST /api/diagrams/2/items')?.body as { items: { id: number; x: number; y: number }[] }
-    // 実物 1 は、すでに載っているので送らない。居間の実物 5 も送らない
-    expect(body.items.map((i) => i.id)).toEqual([2, 3])
-    const [a, b] = body.items
-    const apart = Math.abs(a.x - b.x) >= 200 || Math.abs(a.y - b.y) >= 110
-    expect(apart).toBe(true)
   })
 
   test('「詳細」の「この図から外す」：実物を消さずに図から外す（実物を消すのは別のボタン）。外すと一覧の行が薄くなり、相手の箱に印', async () => {

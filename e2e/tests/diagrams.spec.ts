@@ -8,9 +8,7 @@ import {
   createDefinition,
   createDiagram,
   createPlace,
-  createRoom,
   HEADERS,
-  placeItem,
   firstDiagram,
   getGraph,
   portOf,
@@ -120,15 +118,9 @@ test('同じ実物が 2 枚の図に別の位置で出る。相手が図に無�
   expect(positionOn(graph, monitor.item.id, desk)).toBeDefined()
 })
 
-test('「この図から外す」は、実物を消さない。外した実物は「一覧」の行から載せ直せる。部屋の実物をまとめて載せる', async ({ page, signIn }) => {
+test('「この図から外す」は、実物を消さない。外した実物は「一覧」の行から載せ直せる。図に無い実物は、行のボタンで 1 つずつ載せる', async ({ page, signIn }) => {
   await signIn(page)
   const { placeId, whole, desk, router } = await prepare(page)
-  // 3 台とも、部屋「書斎」に置く（配置図）
-  const roomId = await createRoom(page, placeId, '書斎', 400, 300)
-  for (const [i, item] of (await getGraph(page, placeId)).items.entries()) {
-    await placeItem(page, item.id, { room_id: roomId, x_cm: 80 + 100 * i, y_cm: 150 })
-  }
-
   await page.goto(`/places/${placeId}/diagrams/${whole}`)
   await expect(boxes(page)).toHaveCount(3)
   await waitFitted(diagram(page))
@@ -152,27 +144,26 @@ test('「この図から外す」は、実物を消さない。外した実物�
   await expect(boxes(page)).toHaveCount(3)
   await expect(lines(page)).toHaveCount(2)
 
-  // 「机」（PC だけ）で、部屋（書斎）の実物を 1 回でまとめて載せる → 3 台と線 2 本
-  // 節は「一覧」の、実物の表の下。はじめは閉じていて、見出しのボタンで開く
+  // 「机」（PC だけ）で、図に無い 2 台を、一覧の行のボタンで 1 つずつ載せる → 3 台と線 2 本。
+  // 部屋の実物をまとめて載せる節は無い（設計書 5.18）
+  const putAll = async (count: number) => {
+    const puts = list.getByRole('button', { name: /をこの図に載せる$/ })
+    await expect(puts).toHaveCount(count)
+    for (let left = count; left > 0; left--) {
+      await puts.first().click()
+      await expect(puts).toHaveCount(left - 1)
+    }
+  }
   await chooseDiagram(page, '机')
   await openTab(page, '一覧')
-  const rooms = sidePanel(page).getByRole('region', { name: '部屋の実物をまとめて載せる' })
-  const roomsToggle = rooms.getByRole('button', { name: '部屋の実物をまとめて載せる', exact: true })
-  const unfoldRooms = async () => {
-    if ((await roomsToggle.getAttribute('aria-expanded')) !== 'true') await roomsToggle.click()
-    await expect(roomsToggle).toHaveAttribute('aria-expanded', 'true')
-  }
-  await expect(roomsToggle).toHaveAttribute('aria-expanded', 'false')
-  await expect(rooms.getByRole('combobox', { name: '部屋' })).toHaveCount(0)
-  await unfoldRooms()
-  await rooms.getByRole('combobox', { name: '部屋' }).selectOption({ label: '書斎' })
-  await rooms.getByRole('button', { name: 'この部屋の実物を載せる（2 個）' }).click()
+  await expect(sidePanel(page).getByRole('region', { name: '部屋の実物をまとめて載せる' })).toHaveCount(0)
+  await putAll(2)
   await expect(boxes(page)).toHaveCount(3)
   await expect(lines(page)).toHaveCount(2)
   const g = await getGraph(page, placeId)
   expect(g.diagram_items.filter((r) => r.diagram_id === desk)).toHaveLength(3)
 
-  // 管理のモーダルで作ったばかりの空の図に、部屋（書斎）の実物をまとめて載せる → 3 台と線 2 本
+  // 管理のモーダルで作ったばかりの空の図にも、行のボタンで 1 つずつ載せる → 3 台と線 2 本
   const created = await openManage(page, 'diagram')
   await created.getByRole('region', { name: '新しい結線図' }).getByRole('textbox', { name: '結線図の名前' }).fill('書斎の図')
   await created.getByRole('button', { name: '結線図を作る' }).click()
@@ -180,9 +171,7 @@ test('「この図から外す」は、実物を消さない。外した実物�
   await expect(menuButton(page)).toHaveText(/書斎の図/)
   await expect(boxes(page)).toHaveCount(0)
   await openTab(page, '一覧')
-  await unfoldRooms()
-  await rooms.getByRole('combobox', { name: '部屋' }).selectOption({ label: '書斎' })
-  await rooms.getByRole('button', { name: 'この部屋の実物を載せる（3 個）' }).click()
+  await putAll(3)
   await expect(boxes(page)).toHaveCount(3)
   await expect(lines(page)).toHaveCount(2)
   const fresh = (await getGraph(page, placeId)).diagrams.find((d) => d.name === '書斎の図')!

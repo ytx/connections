@@ -120,7 +120,8 @@ export default function FurnitureForm({ room, furniture, actions, onDone }: Prop
       </p>
       <div className="actions">
         <button type="submit" className="primary" aria-disabled={actions.busy}>
-          {furniture ? '保存する' : '家具を足す'}
+          {/* 足すときは「足す」（節の開け閉めのボタン「家具を足す」と、同じ名前を並べない） */}
+          {furniture ? '保存する' : '足す'}
         </button>
         {saved && (
           <span role="status" className="small">

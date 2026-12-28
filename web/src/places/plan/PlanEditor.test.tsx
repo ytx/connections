@@ -84,7 +84,8 @@ async function openAddBox(r: { user: { click: (e: Element) => Promise<void> } })
   return within(screen.getByRole('listbox', { name: '候補' }))
 }
 // 家具のフォームの「家具を足す」（送るボタン。節の開け閉めのボタンと同じ名前なので、aria-expanded の無い方）
-const submitOf = (form: HTMLElement) => within(form).getAllByRole('button', { name: '家具を足す' }).find((b) => !b.hasAttribute('aria-expanded'))!
+// 家具を足す節の、送るボタン（節を開け閉めするボタン「家具を足す」とは、名前を分ける）
+const submitOf = (form: HTMLElement) => within(form).getByRole('button', { name: '足す' })
 const CATALOG_EMPTY = () => json({ definitions: [], page: 1, has_more: false })
 const nodeOf = (container: HTMLElement, id: string) => container.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)
 
@@ -260,6 +261,21 @@ describe('PlanEditor', () => {
     await waitFor(() => expect(heading).toHaveFocus())
   })
 
+  test('狭い画面：一覧の「家具」の名前を押すと、「詳細」のタブに切り替わり、見出しへフォーカス', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }))
+    stubApi({ 'GET /api/places/1/graph': () => json(full()) })
+    const r = renderAt('/places/1/plan/4')
+    await screen.findByRole('region', { name: '配置図' })
+    const barTab = (name: string) => screen.getByRole('tab', { name })
+    await r.user.click(barTab('一覧'))
+    const furniture = within(screen.getByRole('tabpanel', { name: '一覧' })).getByRole('region', { name: '家具' })
+    await r.user.click(within(furniture).getByRole('button', { name: '机' }))
+    expect(barTab('詳細')).toHaveAttribute('aria-selected', 'true')
+    const panel = within(screen.getByRole('tabpanel', { name: '詳細' })).getByRole('region', { name: '選んだもの' })
+    const heading = within(panel).getByRole('heading', { name: '家具 机' })
+    await waitFor(() => expect(heading).toHaveFocus())
+  })
+
   test('「家具を足す」の節を開いたまま、図で家具を選ぶと、詳細に出る（上の段の一覧と、節は開いたまま）。詳細の中で Esc を押すと、詳細は空', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(full()) })
     const r = renderAt('/places/1/plan/4')
@@ -315,7 +331,7 @@ describe('PlanEditor', () => {
     expect(within(screen.getByRole('region', { name: '家具を足す' })).getByRole('button', { name: '家具を足す', expanded: true })).toBeInTheDocument()
   })
 
-  test('「一覧」の並び：入力（足す）、実物の表、開け閉めする節「家具を足す」（最初は閉じている）。定義の節（定義から置く、探して取り込む）と「置けるもの」は無い', async () => {
+  test('「一覧」の並び：入力（足す）、実物の表、家具の表、開け閉めする節「家具を足す」（最初は閉じている）。定義の節（定義から置く、探して取り込む）と「置けるもの」は無い', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(full()), 'GET /api/definitions': () => json({ definitions: [] }) })
     renderAt('/places/1/plan/4')
     await screen.findByRole('region', { name: '配置図' })
@@ -323,7 +339,7 @@ describe('PlanEditor', () => {
     const names = within(shownTab())
       .getAllByRole('region')
       .map((el) => document.getElementById(el.getAttribute('aria-labelledby') ?? '')?.textContent)
-    expect(names).toEqual(['実物', '家具を足す'])
+    expect(names).toEqual(['実物', '家具', '家具を足す'])
     const table = within(shownTab()).getByRole('region', { name: '実物' })
     expect(box.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const furniture = within(shownTab()).getByRole('region', { name: '家具を足す' })
@@ -778,13 +794,15 @@ describe('PlanEditor', () => {
       await screen.findByRole('region', { name: '配置図' })
       await openList()
       expect(rowTexts()).toEqual([
-        'HDMI ケーブル（150 cm） PC — モニター、直線 233.2 cm ⚠',
-        'PC 左から 100 cm、奥から 80 cm、0 度、高さの指定なし、机の上 ⚠',
-        'モニター 左から 300 cm、奥から 200 cm、0 度、高さの指定なし、床 ⚠',
+        'HDMI ケーブル（150 cm） ⚠',
+        'PC ⚠',
+        'モニター ⚠',
         '古いモニター 置いていません',
         '予備の PC 居間にあります',
         '予備のケーブル（150 cm） この部屋に線がありません',
       ])
+      // 薄い行の理由の文は、読み上げだけ（見える所には出さない）
+      expect(within(rowOf('予備の PC')).getByText('居間にあります')).toHaveClass('visually-hidden')
       expect(rowOf('予備の PC')).toHaveClass('is-off')
       expect(rowOf('古いモニター')).toHaveClass('is-off')
       expect(rowOf('予備のケーブル')).toHaveClass('is-off')
@@ -792,10 +810,60 @@ describe('PlanEditor', () => {
       expect(rowOf('HDMI ケーブル')).not.toHaveClass('is-off')
       expect(within(rowOf('PC')).getByRole('img', { name: 'ケーブルが短い' })).toBeInTheDocument()
       for (const name of ['置いてあるもの', 'ケーブル', '別の部屋へ']) expect(listTab().queryByRole('heading', { name })).not.toBeInTheDocument()
-      expect(listTab().queryByText(/机/, { selector: '.list-name' })).not.toBeInTheDocument()
+      // 家具は、実物の表には出ない（下の「家具」の表に出る）
+      expect(within(listTab().getByRole('region', { name: '実物' })).queryByText(/机/, { selector: '.list-name' })).not.toBeInTheDocument()
       // 右のボタンは、置いていない実物だけ（名前に実物の名前）
       expect(listTab().getAllByRole('button', { name: /をこの部屋に置く$/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['古いモニターをこの部屋に置く'])
       expect(listTab().getByRole('button', { name: '古いモニターをこの部屋に置く' })).toHaveAttribute('title', 'この部屋に置く')
+    })
+
+    test('一覧で選ぶと、詳細の名前のすぐ下に、場所の文：置いてあれば位置、置いていなければ「置いていません」。ほかの部屋なら、居場所の文を 1 つだけ', async () => {
+      listServer()
+      const r = renderAt('/places/1/plan/4')
+      await screen.findByRole('region', { name: '配置図' })
+      await openList()
+      const noteUnder = (heading: HTMLElement) => heading.nextElementSibling
+      await r.user.click(listTab().getByRole('button', { name: /^機器 PC/ }))
+      expect(noteUnder(await selectedPanel().findByRole('heading', { name: '機器 PC' }))).toHaveTextContent('左から 100 cm、奥から 80 cm、0 度、高さの指定なし、机の上')
+      await r.user.click(listTab().getByRole('button', { name: /^機器 古いモニター/ }))
+      expect(noteUnder(await selectedPanel().findByRole('heading', { name: '機器 古いモニター' }))).toHaveTextContent('置いていません')
+      await r.user.click(listTab().getByRole('button', { name: /^機器 予備の PC/ }))
+      await selectedPanel().findByRole('heading', { name: '機器 予備の PC' })
+      expect(selectedPanel().getAllByText(/居間にあります/)).toHaveLength(1)
+    })
+
+    test('実物の表の下に「家具」の表（この部屋の家具。名前と大きさ）。その下に「家具を足す」。名前を押すと、詳細に家具のフォーム。図で選ぶと、行に印', async () => {
+      listServer({ furniture: [furnitureOf({ id: 8, room_id: 4 }), furnitureOf({ id: 9, room_id: 4, name: '棚', width_cm: 80, depth_cm: 30 }), furnitureOf({ id: 10, room_id: 5, name: '居間の机' })] })
+      const r = renderAt('/places/1/plan/4')
+      await screen.findByRole('region', { name: '配置図' })
+      await openList()
+      const items = listTab().getByRole('region', { name: '実物' })
+      const furniture = listTab().getByRole('region', { name: '家具' })
+      const add = listTab().getByRole('region', { name: '家具を足す' })
+      expect(items.compareDocumentPosition(furniture) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(furniture.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(within(furniture).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['机 120 × 60 cm', '棚 80 × 30 cm'])
+      await r.user.click(within(furniture).getByRole('button', { name: '机' }))
+      const panel = await selectedPanel().findByRole('heading', { name: '家具 机' })
+      expect(panel).toBeInTheDocument()
+      expect(selectedPanel().getByRole('textbox', { name: '家具の名前' })).toHaveValue('机')
+      expect(within(furniture).getByRole('button', { name: '机' })).toHaveAttribute('aria-current', 'true')
+      // 図の箱も選ばれる
+      await waitFor(() => expect(nodeOf(r.container, 'furniture-8')).toHaveClass('selected'))
+      // 図で別の家具を選ぶと、表の行の印も移る
+      await pick(r.container, 'furniture-9')
+      await waitFor(() => expect(within(furniture).getByRole('button', { name: '棚' })).toHaveAttribute('aria-current', 'true'))
+      expect(within(furniture).getByRole('button', { name: '机' })).not.toHaveAttribute('aria-current')
+    })
+
+    test('「家具を足す」の節の中で、同じ名前のボタンが 2 つ並ばない（送るボタンは「足す」）', async () => {
+      listServer()
+      const r = renderAt('/places/1/plan/4')
+      await screen.findByRole('region', { name: '配置図' })
+      await openList()
+      const section = await openFurniture(r)
+      expect(within(section).getAllByRole('button', { name: '家具を足す' })).toHaveLength(1)
+      expect(within(section).getByRole('button', { name: '足す' })).toHaveAttribute('type', 'submit')
     })
 
     test('並べ替えは、結線図で選んだものと同じ（覚えた「種類」の順）。替えると覚える', async () => {

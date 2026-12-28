@@ -29,8 +29,8 @@ const SORTS: { value: ListSort; label: string }[] = [
 ]
 
 // 左のパネルの「一覧」（結線図と配置図で共通。設計書 5.15）。この場所の実物の全部を、1 つの並びで出す。
-// 行は、種類の印、名前（押すと選ぶ）、その下に小さな文、⚠、右のボタン（図に載せる・部屋に置く）。
-// いまの図に出ていない行は薄く（is-off）し、理由の文を添える（色だけで伝えない）。
+// 行は、種類の印、名前（押すと選ぶ）、⚠、右のボタン（図に載せる・部屋に置く）。行の文（note）は、見える所には出さない（詳細に出す。設計書 5.18）。
+// いまの図に出ていない行は薄く（is-off）し、理由の文は、読み上げだけに残す（色だけで伝えない）。
 // 上に、並べ替え（名前｜種類）の切り替え。選んでいる行が変わったら、その行を見える所へ寄せる
 export default function ItemList({ rows, sort, onSort, selectedId, onSelect, onAction, actionLabel, busy, emptyAction }: Props) {
   const id = useId()
@@ -116,16 +116,16 @@ export default function ItemList({ rows, sort, onSort, selectedId, onSelect, onA
             const className = [!row.shown && 'is-off', current && 'is-current'].filter(Boolean).join(' ') || undefined
             return (
               <li key={row.itemId} className={className} data-item-id={row.itemId}>
-                {/* 読み上げの名前は、種類の印、名前、小さな文、警告の順（見える文字の順） */}
+                {/* 読み上げの名前は、種類の印、名前、（薄い行は）理由の文、警告の順。文は詳細に出すので、見える所には出さない */}
                 <button type="button" className="list-select" title={row.title} aria-current={current ? 'true' : undefined} onClick={() => onSelect(row)}>
                   <KindIcon kind={row.kind} />{' '}
                   <span className="list-text">
                     <span className="list-name">{row.title}</span>
-                    {/* 空白は、読み上げの名前の区切り（grid と flex の中の空白は、見た目には出ない） */}
-                    {row.note !== null && (
+                    {/* 薄い行の理由は、読み上げだけに残す（色だけで伝えない）。空白は、読み上げの名前の区切り */}
+                    {!row.shown && row.note !== null && (
                       <>
                         {' '}
-                        <span className="small list-note">{row.note}</span>
+                        <span className="visually-hidden">{row.note}</span>
                       </>
                     )}
                   </span>

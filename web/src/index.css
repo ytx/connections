@@ -2015,17 +2015,13 @@ input[type='checkbox'] {
   padding: 0.25rem 0;
 }
 
-/* いまの図に出ていない行：地をわずかに沈め、種類の印を薄く。文字は読める濃さのまま（理由の文を添える） */
+/* いまの図に出ていない行：地をわずかに沈め、種類の印を薄く。文字は読める濃さのまま（理由の文は、読み上げだけに残し、詳細に出す） */
 .list-rows li.is-off {
   background: color-mix(in srgb, var(--fg) 4%, transparent);
 }
 
 .item-list li.is-off .kind-icon {
   opacity: 0.55;
-}
-
-.list-note {
-  display: block;
 }
 
 /* 警告のある実物の印（読み上げは「警告があります」。中身は詳細に出す） */
@@ -2101,6 +2097,17 @@ input[type='checkbox'] {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 配置図の「一覧」の、家具の表（実物の表の下。行の見た目は、実物の一覧と同じ）。大きさは、行の右に 1 行で */
+.furniture-list {
+  margin-top: 1rem;
+}
+
+.furniture-size {
+  flex: none;
+  padding-right: 0.5rem;
   white-space: nowrap;
 }
 
@@ -2970,15 +2977,6 @@ input[type='checkbox'] {
   overflow-wrap: anywhere;
 }
 
-/* 結線図の「一覧」の下の節の、部屋の実物をまとめて載せる */
-.off-diagram-rooms {
-  margin-top: 0.75rem;
-}
-
-.off-diagram-rooms .field select {
-  max-width: 100%;
-}
-
 .stub-diagrams {
   margin: 0;
   padding-left: 1.25rem;
@@ -3155,7 +3153,7 @@ input[type='checkbox'] {
 
 /* ---- 左のパネルの、見出しを押して開け閉めする節（PanelFold） ---- */
 
-/* 一覧の表の下の節（「部屋の実物をまとめて載せる」「家具を足す」）は、表との間を空ける */
+/* 一覧の表の下の節（「家具を足す」）は、表との間を空ける */
 .panel-fold {
   margin-top: 1rem;
 }

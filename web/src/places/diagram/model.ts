@@ -276,7 +276,7 @@ export function allLines(graph: Graph): Line[] {
   return lines
 }
 
-// その図に載っていない実物（一覧の下の「部屋の実物をまとめて載せる」で、この図に載せられるもの）。並びは graph の順。
+// その図に載っていない実物（一覧の行と詳細の「この図に載せる」で、この図に載せられるもの）。並びは graph の順。
 // 線として描くケーブルは入れない（載せても箱にならない。両端の箱を載せれば、線として出る）
 export function offDiagram(graph: Graph, diagramId: number): Item[] {
   const { collapsed } = analyze(graph)
