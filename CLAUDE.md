@@ -17,6 +17,7 @@
 - 計画（区切り 10、一覧と結線の直し）: `docs/superpowers/plans/2026-12-27-list-and-reconnect.md`
 - 計画（区切り 11、ブラウザの鍵で見分ける）: `docs/superpowers/plans/2026-12-27-token-login.md`
 - 計画（区切り 12、一覧の入力から足す）: `docs/superpowers/plans/2026-12-28-quick-add.md`
+- 計画（区切り 12 の続き、確認の後の直し）: `docs/superpowers/plans/2026-12-28-after-quick-add.md`
 - 記録: `docs/journal/`（区切りごと。公開される。実名を書かない）
 - デプロイの手引き: `docs/setup-lolipop.md`
 
