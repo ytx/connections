@@ -2,7 +2,7 @@
 // DOM にも Service Worker にも寄らない形で書く（Vitest で確かめる）。
 // - 残すのは 3 つの GET だけ（/api/me、/api/places、/api/places/{id}/graph）。ほか（復元用のキー、公開の画面の応答など）には触らない
 // - いつも先にサーバ。応答が来たら、それを画面へ渡し、200 なら控えを取り替える。401・404 なら、その道の控えを消す
-// - サーバに届かない（通信の失敗、打ち切り）ときだけ、控えを返す。控えには、取得した時刻を付けて返す（画面が帯で知らせる）
+// - サーバに届かない（通信の失敗、打ち切り）ときだけ、控えを返す。打ち切るのは、控えがあるときだけ。控えには、取得した時刻を付けて返す（画面が帯で知らせる）
 
 // 置き場の名前と、残す道の判定は、画面と共通（api/kept.ts）
 export { API_CACHE, isKept } from '../api/kept'
@@ -20,7 +20,7 @@ type Deps = {
   // ＝利用者が替わった、遅れて届いた前の人の応答は、消された置き場に入るだけで、だれにも見えない。新しい置き場を作り直さない）
   open: () => Promise<KeptCache>
   now: () => Date
-  // この時間（ミリ秒）待っても応答が無ければ、打ち切って、控えを返す
+  // 控えがあるとき、この時間（ミリ秒）待っても応答が無ければ、打ち切って、控えを返す
   timeoutMs: number
 }
 
@@ -36,15 +36,24 @@ const isJson = (res: Response) => (res.headers.get('Content-Type') ?? '').toLowe
 
 // 控えを残す要求に答える（isKept のものだけを渡す）
 export async function answer(request: Request, deps: Deps): Promise<Response> {
-  const cache = await deps.open()
+  let cache: KeptCache
+  try {
+    cache = await deps.open()
+  } catch {
+    // 置き場を開けない（容量、ブラウザの保存の制限など）：控えなしで進む。サーバの応答を、そのまま返す
+    // （届かなければ、その例外のまま。ここで投げると、通信があっても、毎回、通信の失敗になる）
+    return deps.fetch(request)
+  }
+  // 先に、控えの有無を確かめる。探すのに失敗したら、控えは無いものとして扱う
+  const kept = await cache.match(request).catch(() => undefined)
+  // 控えがあるときだけ、待つ時間に上限を設ける（控えが無いときは、遅くても、サーバの応答を待つ）
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), deps.timeoutMs)
+  const timer = kept ? setTimeout(() => controller.abort(), deps.timeoutMs) : undefined
   let res: Response
   try {
     res = await deps.fetch(request, { signal: controller.signal })
   } catch (error) {
     // 届かない（通信の失敗、打ち切り）：控えがあれば、それを返す。無ければ、画面へは、通信の失敗のまま
-    const kept = await cache.match(request)
     if (!kept) throw error
     return withHeader(kept, CACHED_AT, kept.headers.get(FETCHED_AT) ?? '')
   } finally {

@@ -311,12 +311,27 @@ describe('SettingsModal', () => {
       expect(within(dialog).getByText('復元用のキーを無くし、ブラウザのデータも消すと、データには戻れません')).toBeInTheDocument()
     })
 
-    test('この端末に、最後に見た内容が残ることと、共有の機械では、ブラウザでこのサイトのデータを消すことを書く（退会と取り違えない）', () => {
-      const { dialog } = open()
+    const SITE_DATA_TEXT = 'この端末には、通信がないときのために、最後に見た内容が残ります。共有の機械では、使い終わったら、ブラウザの設定で、このサイトのデータを消してください（鍵と、残した内容が消えます。サーバのデータは残ります）'
+    const CAN_RESTORE_TEXT = '消した後は、復元用のキーで戻せます'
+    const MAKE_KEY_FIRST_TEXT = '消す前に、復元用のキーを作ってください。キーが無いと、サーバのデータへ戻れません'
+
+    test('キーを作ってある人：最後に見た内容が残ること、共有の機械ではブラウザでこのサイトのデータを消すこと、消した後はキーで戻せることを書く', () => {
+      const { dialog } = open(withKey)
       const region = within(dialog).getByRole('region', { name: '復元用のキー' })
-      expect(
-        within(region).getByText('この端末には、通信がないときのために、最後に見た内容が残ります。共有の機械では、使い終わったら、ブラウザの設定で、このサイトのデータを消してください（鍵と、残した内容が消えます。サーバのデータは残り、復元用のキーで戻せます）'),
-      ).toBeInTheDocument()
+      expect(within(region).getByText(SITE_DATA_TEXT)).toBeInTheDocument()
+      expect(within(region).getByText(CAN_RESTORE_TEXT)).toBeInTheDocument()
+      expect(within(region).queryByText(MAKE_KEY_FIRST_TEXT)).not.toBeInTheDocument()
+    })
+
+    test('キーを作っていない人：戻せるとは書かず、消す前にキーを作るよう、目立つ形（色だけに頼らない）で書く', () => {
+      const { dialog } = open(signedIn)
+      const region = within(dialog).getByRole('region', { name: '復元用のキー' })
+      expect(within(region).getByText(SITE_DATA_TEXT)).toBeInTheDocument()
+      expect(within(region).queryByText(CAN_RESTORE_TEXT)).not.toBeInTheDocument()
+      const warning = within(region).getByText(MAKE_KEY_FIRST_TEXT)
+      // 枠で囲み、太字にする（色だけで伝えない）
+      expect(warning.tagName).toBe('STRONG')
+      expect(warning.closest('p')).toHaveClass('notice')
     })
   })
 

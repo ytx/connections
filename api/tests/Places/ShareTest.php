@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Tests\Places;
 
+use App\Http\Request;
 use App\Http\Response;
 use App\Places\Connections;
 use App\Places\DiagramLines;
@@ -92,6 +93,36 @@ final class ShareTest extends PlaceCase
         $this->assertSame(401, $this->call('PUT', "/places/{$place['id']}/share")->status);
         $this->assertSame(401, $this->call('DELETE', "/places/{$place['id']}/share")->status);
         $this->assertNull($this->tokenInDb($place['id']));
+    }
+
+    public function testShareAndUnshareWithoutCsrfHeaderAreRejected(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        // 合言葉が無いときに、作れない
+        $this->assertError($this->callWithoutCsrf('PUT', "/places/{$place['id']}/share", $this->a['cookies']), 403, 'CSRF');
+        $this->assertNull($this->tokenInDb($place['id']));
+        // 合言葉があるときに、作り直せない・消せない
+        $token = $this->share($this->a['cookies'], $place['id']);
+        $this->assertError($this->callWithoutCsrf('PUT', "/places/{$place['id']}/share", $this->a['cookies']), 403, 'CSRF');
+        $this->assertError($this->callWithoutCsrf('DELETE', "/places/{$place['id']}/share", $this->a['cookies']), 403, 'CSRF');
+        $this->assertSame($token, $this->tokenInDb($place['id']));
+        $this->assertSame(200, $this->shared($token)->status);
+    }
+
+    public function testSharedNeverRenewsTheKeyCookie(): void
+    {
+        $place = $this->place($this->a['cookies']);
+        $token = $this->share($this->a['cookies'], $place['id']);
+        // 鍵を出し直す時期（残り 370 日を切る）まで進める
+        $this->clock->advance(31 * 86400);
+        $expires = $this->sessionExpiresOf('a');
+        $res = $this->shared($token, $this->a['cookies']);
+        $this->assertSame(200, $res->status);
+        $this->assertSame([], $res->cookies);
+        $this->assertSame($expires, $this->sessionExpiresOf('a'));
+        // 鍵を使う道なら、この時期には出し直す（上の確かめが、意味のある状態で行われたことの確かめ）
+        $this->assertCount(1, $this->call('GET', '/places', null, $this->a['cookies'])->cookies);
+        $this->assertNotSame($expires, $this->sessionExpiresOf('a'));
     }
 
     public function testSharedBodyHasSameKeysAsGraph(): void
@@ -310,6 +341,26 @@ final class ShareTest extends PlaceCase
     private function shared(string $token, array $cookies = []): Response
     {
         return $this->call('GET', "/shared/$token", null, $cookies);
+    }
+
+    /**
+     * 鍵（Cookie）は付けるが、CSRF のヘッダ（X-Connections-Request）を付けない要求
+     * @param array<string,string> $cookies
+     */
+    private function callWithoutCsrf(string $method, string $path, array $cookies): Response
+    {
+        ini_set('error_log', $this->logPath);
+        $headers = ['host' => \Tests\TestHost::HOST, 'content-type' => 'application/json'];
+        return $this->kernel->handle(new Request($method, $path, [], $headers, '', $cookies));
+    }
+
+    /** その利用者の鍵の期限（sessions.expires_at） */
+    private function sessionExpiresOf(string $who): string
+    {
+        $user = $who === 'a' ? $this->a : $this->b;
+        $st = $this->pdo->prepare('SELECT expires_at FROM sessions WHERE user_id = ?');
+        $st->execute([$user['id']]);
+        return (string) $st->fetchColumn();
     }
 
     private function assertNotFound(Response $res): void

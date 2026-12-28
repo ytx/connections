@@ -91,7 +91,7 @@ describe('answer', () => {
     expect(cache.put).not.toHaveBeenCalled()
   })
 
-  test('届かず、控えも無ければ、例外をそのまま投げる', async () => {
+  test('届かず（通信の失敗）、控えも無ければ、例外をそのまま投げる', async () => {
     const error = new TypeError('Failed to fetch')
     const { deps, request } = setup(async () => {
       throw error
@@ -118,6 +118,64 @@ describe('answer', () => {
     const res = await pending
     expect(res.headers.get('X-Connections-Cached-At')).toBe('2026-12-27T01:02:03.000Z')
     expect(await res.json()).toEqual({ v: 'old' })
+  })
+
+  test('控えが無いときは、8 秒を過ぎても打ち切らず、後から届いた応答を返し、控えに入れる', async () => {
+    vi.useFakeTimers()
+    let signal: AbortSignal | undefined
+    let deliver: ((res: Response) => void) | undefined
+    const { cache, deps, request } = setup(
+      (_req, init) =>
+        new Promise((resolve, reject) => {
+          signal = init?.signal ?? undefined
+          deliver = resolve
+          signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+        }),
+    )
+    const pending = answer(request, deps)
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(signal?.aborted ?? false).toBe(false)
+    deliver?.(new Response(body({ v: 'late' }), { status: 200, headers: JSON_HEADERS }))
+    const res = await pending
+    expect(res.status).toBe(200)
+    expect(res.headers.get('X-Connections-Cached-At')).toBeNull()
+    expect(await res.json()).toEqual({ v: 'late' })
+    expect(cache.put).toHaveBeenCalledTimes(1)
+    expect(await cache.store.get(URL_GRAPH)!.clone().json()).toEqual({ v: 'late' })
+  })
+
+  // 置き場を開けない（容量、ブラウザの保存の制限など）：控えなしで進む。サーバの応答を、そのまま返す
+  test.each([
+    [200, JSON_HEADERS],
+    [404, JSON_HEADERS],
+    [500, { 'Content-Type': 'text/html' }],
+  ])('置き場を開けなくても、サーバの応答（%i）が、そのまま返る', async (status, headers) => {
+    const { open, fetch, deps, request } = setup(async () => new Response(body({ s: status }), { status, headers }))
+    open.mockRejectedValue(new DOMException('denied', 'SecurityError'))
+    const res = await answer(request, deps)
+    expect(res.status).toBe(status)
+    expect(res.headers.get('X-Connections-Cached-At')).toBeNull()
+    expect(await res.json()).toEqual({ s: status })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  test('置き場を開けず、サーバにも届かないときは、届かなかった例外を投げる', async () => {
+    const error = new TypeError('Failed to fetch')
+    const { open, deps, request } = setup(async () => {
+      throw error
+    })
+    open.mockRejectedValue(new DOMException('denied', 'SecurityError'))
+    await expect(answer(request, deps)).rejects.toBe(error)
+  })
+
+  test('届かず、控えを探すのにも失敗したら、届かなかった例外を投げる', async () => {
+    const error = new TypeError('Failed to fetch')
+    const { cache, deps, request } = setup(async () => {
+      throw error
+    })
+    keep(cache, { v: 'old' })
+    cache.match.mockRejectedValue(new DOMException('broken', 'UnknownError'))
+    await expect(answer(request, deps)).rejects.toBe(error)
   })
 
   test.each([401, 404])('%i：控えを消し、応答はそのまま', async (status) => {
