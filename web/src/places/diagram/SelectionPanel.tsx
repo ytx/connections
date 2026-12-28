@@ -107,6 +107,14 @@ export default function SelectionPanel(props: Props) {
           ))}
         </ul>
         {warnings.length > 0 && <p className="line-warnings">{`注意: ${warnings.join('。')}`}</p>}
+        {/* 図のハンドルで動かした線を、元の位置へ戻す（ずれを 0 にする。失敗の文は、ページの知らせの場所に出る） */}
+        {line.shift !== 0 && (
+          <div className="actions">
+            <button type="button" onClick={() => void actions.shiftLine(line, 0)}>
+              線の位置を戻す
+            </button>
+          </div>
+        )}
       </>
     )
   }

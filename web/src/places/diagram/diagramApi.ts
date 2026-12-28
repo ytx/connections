@@ -4,7 +4,7 @@ import { apiFetch, parse } from '../../api/client'
 import { placeKeys } from '../keys'
 import { GraphDiagram, type Graph, type Position } from '../types'
 
-// 結線図の API（作る、名前を変える、消す、載せる、外す、図ごとの位置の保存）。結線図の画面と一緒に、後から読み込む。
+// 結線図の API（作る、名前を変える、消す、載せる、外す、図ごとの位置と線のずれの保存）。結線図の画面と一緒に、後から読み込む。
 // サーバはキーの組がちょうど合うものだけを受けるので、決まったキーだけを書き出す
 
 const DiagramBody = z.object({ diagram: GraphDiagram })
@@ -41,6 +41,13 @@ export async function saveDiagramLayout(diagramId: number, positions: Position[]
   await apiFetch<unknown>(`/diagrams/${diagramId}/layout`, { method: 'PUT', body: { items: rows(positions) } })
 }
 
+// その図の、線の縦の線分のずれを保存する（connectionId は線の 1 つ目の結線、dx は図の座標の整数、−2000〜2000）。
+// clear は、同じ線のほかの結線で、行を消すもの（同じ本文で dx 0 を送る。サーバは dx 0 の行を消す）
+export async function saveLineShift(diagramId: number, connectionId: number, dx: number, clear: number[] = []): Promise<void> {
+  const lines = [{ connection_id: connectionId, dx }, ...clear.map((id) => ({ connection_id: id, dx: 0 }))]
+  await apiFetch<unknown>(`/diagrams/${diagramId}/lines`, { method: 'PUT', body: { lines } })
+}
+
 // 図を作った・名前を変えた後。graph の図を足す・差し替えてから（移った先ですぐ描けるように）、graph を古い扱いにする
 export function afterDiagramSaved(client: QueryClient, placeId: number, diagram: GraphDiagram): Promise<void> {
   client.setQueryData<Graph>(placeKeys.graph(placeId), (g) => {
@@ -51,11 +58,16 @@ export function afterDiagramSaved(client: QueryClient, placeId: number, diagram:
   return client.invalidateQueries({ queryKey: placeKeys.graph(placeId), exact: true })
 }
 
-// 図を消した後。サーバと同じく、その図と、載っていた行を除いてから、graph を古い扱いにする
+// 図を消した後。サーバと同じく、その図と、載っていた行と、線のずれの行を除いてから、graph を古い扱いにする
 export function afterDiagramDeleted(client: QueryClient, placeId: number, diagramId: number): Promise<void> {
   client.setQueryData<Graph>(placeKeys.graph(placeId), (g) =>
     g
-      ? { ...g, diagrams: g.diagrams.filter((d) => d.id !== diagramId), diagram_items: g.diagram_items.filter((r) => r.diagram_id !== diagramId) }
+      ? {
+          ...g,
+          diagrams: g.diagrams.filter((d) => d.id !== diagramId),
+          diagram_items: g.diagram_items.filter((r) => r.diagram_id !== diagramId),
+          diagram_lines: g.diagram_lines.filter((r) => r.diagram_id !== diagramId),
+        }
       : g,
   )
   return client.invalidateQueries({ queryKey: placeKeys.graph(placeId), exact: true })

@@ -1,8 +1,8 @@
-import { fireEvent, render } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { SetStateAction } from 'react'
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import { connectionOf, graphDefinitionOf, graphOf, monitorDefinition, onDiagram } from '../../test/places'
-import Diagram from './Diagram'
+import Diagram, { type DiagramProps } from './Diagram'
 import { toDiagram, type Selection } from './model'
 
 beforeAll(() => {
@@ -25,14 +25,14 @@ function resultOf(fn: ReturnType<typeof vi.fn>, start: Selection | null): Select
   }, start)
 }
 
-function renderDiagram(selection: Selection | null, shown = content) {
+function renderDiagram(selection: Selection | null, shown = content, extra: Partial<DiagramProps> = {}) {
   const onSelectionChange = vi.fn()
-  const r = render(
+  const ui = (s: typeof shown) => (
     <div style={{ width: 800, height: 600 }}>
       <Diagram
-        boxes={shown.boxes}
-        lines={shown.lines}
-        stubs={shown.stubs}
+        boxes={s.boxes}
+        lines={s.lines}
+        stubs={s.stubs}
         onMove={() => {}}
         selection={selection}
         onSelectionChange={onSelectionChange}
@@ -42,11 +42,15 @@ function renderDiagram(selection: Selection | null, shown = content) {
         viewRef={{ current: null }}
         reveal={null}
         onRevealed={() => {}}
+        {...extra}
       />
-    </div>,
+    </div>
   )
+  const r = render(ui(shown))
   const pane = r.container.querySelector<HTMLElement>('.react-flow__pane')!
-  return { ...r, onSelectionChange, pane }
+  // 中身を替えて描き直す（graph を取り直した、など）
+  const redraw = (next: typeof shown) => r.rerender(ui(next))
+  return { ...r, onSelectionChange, pane, redraw }
 }
 
 describe('Diagram', () => {
@@ -115,7 +119,8 @@ describe('Diagram：線の端の掴む所（細かく指せる道具があると
   })
 })
 
-describe('Diagram：重なる線を、自動でずらす', () => {
+// 箱を測れるようにする（describe の中で呼ぶ）。
+function measurable() {
   // jsdom は大きさを測らないので、React Flow の手引き（Testing）にならい、箱を測れるようにする：
   // ResizeObserver は見張り始めると知らせ、要素の大きさは 100 × 50。端子の位置は測れない（どれも箱の左上）。
   // 差し替えはテストごとに戻される（vite.config.ts の unstubGlobals）ので、beforeEach で差し替える
@@ -158,6 +163,10 @@ describe('Diagram：重なる線を、自動でずらす', () => {
     Object.defineProperties(HTMLElement.prototype, { offsetWidth: sizes.offsetWidth, offsetHeight: sizes.offsetHeight })
     delete (SVGElement.prototype as { getBBox?: unknown }).getBBox
   })
+}
+
+describe('Diagram：重なる線を、自動でずらす', () => {
+  measurable()
 
   test('同じ 2 つの箱の間の、反対側の端子どうしの線 2 本は、違う x の縦の線分を持つ', async () => {
     // PC の出力 11、13 → モニターの入力 21、23（どれも、出力は右、入力は左の端子）。モニターは右下
@@ -193,5 +202,185 @@ describe('Diagram：重なる線を、自動でずらす', () => {
     const xs = await verticalXs()
     expect(xs[0]).not.toBe(xs[1])
     expect(Math.abs(xs[0] - xs[1])).toBe(8)
+  })
+})
+
+describe('Diagram：線のハンドルで、引っ張る', () => {
+  measurable()
+  beforeEach(() => {
+    // マウスなどがある（選んだ線の両端に、掴む所が出る）
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(any-pointer: fine)',
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+  })
+
+  // PC（0, 0）− モニター（300, 200）の線 c9（1 度折れる。縦の線分がある）。shift は、その図の線のずれ
+  const bent = (shift = 0, monitorY = 200) => {
+    const c = toDiagram(graphOf({ connections: [connectionOf({ id: 9 })], diagram_items: [onDiagram(1, 0, 0), onDiagram(2, 300, monitorY)] }), 1)
+    return { ...c, lines: c.lines.map((l) => ({ ...l, shift })) }
+  }
+  const slider = () => screen.findByRole('slider', { name: '線の位置' })
+  // 図の倍率（React Flow の viewport の scale）
+  const zoomOf = (container: HTMLElement) => {
+    const t = container.querySelector<HTMLElement>('.react-flow__viewport')!.style.transform
+    return Number(/scale\(([0-9.]+)\)/.exec(t)?.[1] ?? '1')
+  }
+  // 縦の線分の x（path の L の前後で x が同じ所）
+  const verticalX = (container: HTMLElement) => {
+    const d = container.querySelector('.react-flow__edge-path')!.getAttribute('d') ?? ''
+    const nums = [...d.matchAll(/-?[0-9.]+/g)].map((m) => Number(m[0]))
+    const pts: [number, number][] = []
+    for (let i = 0; i + 1 < nums.length; i += 2) pts.push([nums[i], nums[i + 1]])
+    return pts.find((p, i) => i > 0 && p[0] === pts[i - 1][0] && p[1] !== pts[i - 1][1])?.[0]
+  }
+
+  test('選んだ線に、ハンドル（slider「線の位置」）が出る。値はずれ、範囲は −2000〜2000、横向き。図を動かさない印', async () => {
+    renderDiagram({ type: 'line', key: 'c9' }, bent(24), { onShiftLine: vi.fn() })
+    const h = await slider()
+    expect(h).toHaveAttribute('aria-valuenow', '24')
+    expect(h).toHaveAttribute('aria-valuemin', '-2000')
+    expect(h).toHaveAttribute('aria-valuemax', '2000')
+    expect(h).toHaveAttribute('aria-orientation', 'horizontal')
+    expect(h).toHaveClass('nodrag', 'nopan')
+    expect(h).toHaveAttribute('tabindex', '0')
+  })
+
+  test('ずれの分だけ、縦の線分が動いて描かれる', async () => {
+    const { container, redraw } = renderDiagram(null, bent(0), { onShiftLine: vi.fn() })
+    const x0 = await vi.waitFor(() => {
+      const x = verticalX(container)
+      expect(x).toBeDefined()
+      return x!
+    })
+    redraw(bent(40))
+    await vi.waitFor(() => expect(verticalX(container)).toBe(x0 + 40))
+  })
+
+  test('選んでいない線、まっすぐな線（縦の線分が無い）、箱の大きさがまだ分からない線には、出さない', async () => {
+    const onShiftLine = vi.fn()
+    const notSelected = renderDiagram(null, bent(), { onShiftLine })
+    await vi.waitFor(() => expect(notSelected.container.querySelector('.react-flow__edge-path')).not.toBeNull())
+    await act(() => new Promise((r) => setTimeout(r, 20)))
+    expect(screen.queryByRole('slider')).toBeNull()
+    notSelected.unmount()
+    // モニターを同じ高さに置く：まっすぐな線（端子の位置は、どちらも箱の左上として測られる）
+    const straight = renderDiagram({ type: 'line', key: 'c9' }, bent(0, 0), { onShiftLine })
+    await vi.waitFor(() => expect(straight.container.querySelector('.react-flow__edge-path')).not.toBeNull())
+    await act(() => new Promise((r) => setTimeout(r, 20)))
+    expect(screen.queryByRole('slider')).toBeNull()
+    straight.unmount()
+    // 箱を測れない（ResizeObserver が知らせない）：落ちず、出さない
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    )
+    renderDiagram({ type: 'line', key: 'c9' }, bent(), { onShiftLine })
+    await act(() => new Promise((r) => setTimeout(r, 50)))
+    expect(screen.queryByRole('slider')).toBeNull()
+    expect(screen.getByRole('region', { name: '結線図' })).toBeInTheDocument()
+    expect(onShiftLine).not.toHaveBeenCalled()
+  })
+
+  test('→ を 2 回で 16。少し後に 1 回だけ保存する。Shift を押しながらで 1 ずつ。Home で 0', async () => {
+    const onShiftLine = vi.fn(() => Promise.resolve({ ok: true }))
+    const { redraw } = renderDiagram({ type: 'line', key: 'c9' }, bent(0), { onShiftLine })
+    const h = await slider()
+    fireEvent.keyDown(h, { key: 'ArrowRight' })
+    fireEvent.keyDown(h, { key: 'ArrowRight' })
+    expect(h).toHaveAttribute('aria-valuenow', '16')
+    expect(onShiftLine).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(onShiftLine).toHaveBeenCalledTimes(1))
+    expect(onShiftLine).toHaveBeenCalledWith(expect.objectContaining({ key: 'c9' }), 16)
+    await act(() => new Promise((r) => setTimeout(r, 500)))
+    expect(onShiftLine).toHaveBeenCalledTimes(1)
+    // 保存した値が、graph に入った
+    redraw(bent(16))
+    expect(h).toHaveAttribute('aria-valuenow', '16')
+    fireEvent.keyDown(h, { key: 'ArrowLeft', shiftKey: true })
+    expect(h).toHaveAttribute('aria-valuenow', '15')
+    fireEvent.keyDown(h, { key: 'Home' })
+    expect(h).toHaveAttribute('aria-valuenow', '0')
+    await vi.waitFor(() => expect(onShiftLine).toHaveBeenCalledTimes(2))
+    expect(onShiftLine).toHaveBeenLastCalledWith(expect.objectContaining({ key: 'c9' }), 0)
+  })
+
+  test('引っ張った量は、図の座標（画面の px を倍率で割る）。離したら保存する', async () => {
+    const onShiftLine = vi.fn(() => Promise.resolve({ ok: true }))
+    const { container } = renderDiagram({ type: 'line', key: 'c9' }, bent(8), { onShiftLine })
+    const h = await slider()
+    const zoom = zoomOf(container)
+    expect(zoom).not.toBe(1)
+    fireEvent.pointerDown(h, { clientX: 100, clientY: 100, pointerId: 1, button: 0 })
+    fireEvent.pointerMove(h, { clientX: 160, clientY: 130, pointerId: 1 })
+    const moved = 8 + Math.round(60 / zoom)
+    expect(h).toHaveAttribute('aria-valuenow', String(moved))
+    expect(onShiftLine).not.toHaveBeenCalled()
+    fireEvent.pointerUp(h, { clientX: 160, clientY: 130, pointerId: 1 })
+    expect(onShiftLine).toHaveBeenCalledTimes(1)
+    expect(onShiftLine).toHaveBeenCalledWith(expect.objectContaining({ key: 'c9' }), moved)
+  })
+
+  test('引っ張っている最中の Esc で、動かす前へ戻す（保存しない。選ぶのもやめない）', async () => {
+    const onShiftLine = vi.fn(() => Promise.resolve({ ok: true }))
+    const { onSelectionChange } = renderDiagram({ type: 'line', key: 'c9' }, bent(8), { onShiftLine })
+    const h = await slider()
+    fireEvent.pointerDown(h, { clientX: 100, clientY: 100, pointerId: 1, button: 0 })
+    fireEvent.pointerMove(h, { clientX: 300, clientY: 100, pointerId: 1 })
+    expect(h).not.toHaveAttribute('aria-valuenow', '8')
+    const seen = vi.fn()
+    document.addEventListener('keydown', seen)
+    fireEvent.keyDown(h, { key: 'Escape' })
+    document.removeEventListener('keydown', seen)
+    expect(seen).not.toHaveBeenCalled()
+    expect(h).toHaveAttribute('aria-valuenow', '8')
+    fireEvent.pointerUp(h, { clientX: 300, clientY: 100, pointerId: 1 })
+    expect(onShiftLine).not.toHaveBeenCalled()
+    expect(onSelectionChange).not.toHaveBeenCalled()
+  })
+
+  test('引っ張っている最中に graph が取り直されても、手の中の値は戻らない', async () => {
+    const onShiftLine = vi.fn(() => Promise.resolve({ ok: true }))
+    const { container, redraw } = renderDiagram({ type: 'line', key: 'c9' }, bent(0), { onShiftLine })
+    const h = await slider()
+    const zoom = zoomOf(container)
+    fireEvent.pointerDown(h, { clientX: 100, clientY: 100, pointerId: 1, button: 0 })
+    fireEvent.pointerMove(h, { clientX: 140, clientY: 100, pointerId: 1 })
+    const held = Math.round(40 / zoom)
+    redraw(bent(0))
+    expect(await slider()).toHaveAttribute('aria-valuenow', String(held))
+    // 別の画面で変わった値が届いても、手の中の値のまま
+    redraw(bent(-80))
+    expect(await slider()).toHaveAttribute('aria-valuenow', String(held))
+  })
+
+  test('離した後は、保存が終わるまで、その値のまま。保存に失敗したら（控えは元のまま）、元の位置へ戻る', async () => {
+    let finish: (v: unknown) => void = () => {}
+    const onShiftLine = vi.fn(() => new Promise((r) => (finish = r)))
+    const { container } = renderDiagram({ type: 'line', key: 'c9' }, bent(0), { onShiftLine })
+    const h = await slider()
+    const zoom = zoomOf(container)
+    fireEvent.pointerDown(h, { clientX: 100, clientY: 100, pointerId: 1, button: 0 })
+    fireEvent.pointerMove(h, { clientX: 140, clientY: 100, pointerId: 1 })
+    fireEvent.pointerUp(h, { clientX: 140, clientY: 100, pointerId: 1 })
+    expect(h).toHaveAttribute('aria-valuenow', String(Math.round(40 / zoom)))
+    await act(async () => {
+      finish({ ok: false, fields: {}, top: null, closed: true })
+      await Promise.resolve()
+    })
+    expect(await slider()).toHaveAttribute('aria-valuenow', '0')
+  })
+
+  test('ハンドルを押しても、線の選択はやめない（図の空いた所の扱いにしない）', async () => {
+    const { onSelectionChange } = renderDiagram({ type: 'line', key: 'c9' }, bent(0), { onShiftLine: vi.fn() })
+    const h = await slider()
+    fireEvent.click(h)
+    expect(onSelectionChange).not.toHaveBeenCalled()
   })
 })

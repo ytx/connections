@@ -3,17 +3,22 @@ import {
   EdgeLabelRenderer,
   Position,
   useNodesStore,
+  useReactFlow,
   useShallow,
   type Edge,
   type EdgeProps,
   type NodesStore,
 } from '@xyflow/react'
-import { memo, useMemo } from 'react'
+import { memo, use, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { warningTexts } from './labels'
 import type { Line } from './model'
 import { useLane } from './laneStore'
+import { LineShiftContext, type ShiftLine } from './lineShiftContext'
 import {
+  clampLane,
   corridor,
+  handleSpot,
+  labelRect,
   mainVertical,
   oppositeSideRoute,
   routeArea,
@@ -46,6 +51,156 @@ function GrabMark({ x, y }: { x: number; y: number }) {
   )
 }
 export type LineEdgeType = Edge<LineEdgeData, 'line'>
+
+// 線のずれの範囲（サーバと同じ）
+const MAX_SHIFT = 2000
+// キーボードで動かす量（Shift を押しながらは SMALL_STEP）と、続けて押す間をまとめてから保存するまで（ミリ秒）
+const KEY_STEP = 8
+const SMALL_STEP = 1
+const KEY_SAVE_DELAY = 400
+const clampShift = (v: number) => Math.min(MAX_SHIFT, Math.max(-MAX_SHIFT, Math.round(v))) || 0
+
+// 線のずれの、手元の値（引っ張っている最中、キーボードで動かして保存を待つ間、保存が終わるまで）。
+// 手元の値がある間は、graph を取り直しても、それで描く（指の下から戻らない）。保存が終わったら、手元の値を捨てて、
+// graph の値（うまくいけば同じ値、失敗すれば、控えが戻した元の値）で描く
+function useHeldShift(line: Line | undefined, save: ShiftLine | null) {
+  const [held, setHeld] = useState<number | null>(null)
+  const heldRef = useRef<number | null>(null)
+  const lineRef = useRef(line)
+  useEffect(() => {
+    lineRef.current = line
+  })
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hold = useCallback((v: number | null) => {
+    heldRef.current = v
+    setHeld(v)
+  }, [])
+  const stopTimer = () => {
+    if (timer.current !== null) clearTimeout(timer.current)
+    timer.current = null
+  }
+  // 保存する（いまの線で。graph の値と同じなら、送らない）
+  const commit = useCallback(
+    (v: number) => {
+      const l = lineRef.current
+      if (!save || !l || v === l.shift) return hold(null)
+      hold(v)
+      void save(l, v).finally(() => {
+        if (heldRef.current === v) hold(null)
+      })
+    },
+    [save, hold],
+  )
+  // キーボード：手元の値を変え、少し後に保存する（続けて押した分は 1 回にまとめる）
+  const nudge = useCallback(
+    (v: number) => {
+      hold(v)
+      stopTimer()
+      timer.current = setTimeout(() => {
+        timer.current = null
+        commit(v)
+      }, KEY_SAVE_DELAY)
+    },
+    [hold, commit],
+  )
+  // 手元の値を捨てる（動かす前へ戻す。保存を待っていれば、送らない）
+  const cancel = useCallback(() => {
+    stopTimer()
+    hold(null)
+  }, [hold])
+  // 外れるときに、保存を待っている値があれば送る
+  const commitRef = useRef(commit)
+  useEffect(() => {
+    commitRef.current = commit
+  })
+  useEffect(
+    () => () => {
+      if (timer.current !== null && heldRef.current !== null) {
+        clearTimeout(timer.current)
+        commitRef.current(heldRef.current)
+      }
+    },
+    [],
+  )
+  const pending = () => timer.current !== null
+  return { held, heldRef, hold, commit, nudge, cancel, pending, stopTimer }
+}
+
+type HeldShift = ReturnType<typeof useHeldShift>
+
+// 線のハンドル（選んでいる線の、縦の線分の上）。左右に引っ張るか、←・→（Shift を押しながらで 1 ずつ）、Home で 0。
+// 引っ張っている最中の Esc で、動かす前へ戻す。図の座標で動かす（画面の px を、倍率で割る：screenToFlowPosition）。
+// 当たりは 44 px の四角（見た目は小さな縦長のつまみ）。React Flow の箱の移動・図の移動は起こさない（nodrag nopan）
+function LineHandle({ x, y, value, shift }: { x: number; y: number; value: number; shift: HeldShift }) {
+  const { screenToFlowPosition } = useReactFlow()
+  const drag = useRef<{ startX: number; base: number; pointerId: number } | null>(null)
+  const flowX = (e: PointerEvent) => screenToFlowPosition({ x: e.clientX, y: e.clientY }).x
+  const end = (e: PointerEvent) => {
+    const el = e.currentTarget as HTMLElement
+    if (drag.current && el.hasPointerCapture?.(drag.current.pointerId)) el.releasePointerCapture(drag.current.pointerId)
+    drag.current = null
+  }
+  const onKeyDown = (e: KeyboardEvent) => {
+    let next: number | null = null
+    const step = e.shiftKey ? SMALL_STEP : KEY_STEP
+    if (e.key === 'ArrowRight') next = value + step
+    else if (e.key === 'ArrowLeft') next = value - step
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'Escape' && (drag.current || shift.pending())) {
+      drag.current = null
+      shift.cancel()
+      e.preventDefault()
+      e.stopPropagation()
+      return
+    }
+    if (next === null || drag.current) return
+    e.preventDefault()
+    e.stopPropagation()
+    shift.nudge(clampShift(next))
+  }
+  return (
+    <div
+      role="slider"
+      aria-label="線の位置"
+      aria-valuenow={value}
+      aria-valuemin={-MAX_SHIFT}
+      aria-valuemax={MAX_SHIFT}
+      aria-orientation="horizontal"
+      tabIndex={0}
+      className="line-handle nodrag nopan"
+      style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        // 焦点は、ブラウザが移す（押した所に。キーボードの焦点の輪は出ない）
+        e.currentTarget.setPointerCapture?.(e.pointerId)
+        // キーボードで動かして保存を待っている値は、ここから引き継ぐ（保存は、離したときに 1 回）
+        shift.stopTimer()
+        drag.current = { startX: flowX(e), base: value, pointerId: e.pointerId }
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current
+        if (!d || e.pointerId !== d.pointerId) return
+        shift.hold(clampShift(d.base + flowX(e) - d.startX))
+      }}
+      onPointerUp={(e) => {
+        const d = drag.current
+        if (!d || e.pointerId !== d.pointerId) return
+        end(e)
+        shift.commit(shift.heldRef.current ?? d.base)
+      }}
+      onPointerCancel={(e) => {
+        if (!drag.current) return
+        end(e)
+        shift.cancel()
+      }}
+      onKeyDown={onKeyDown}
+      // 図の空いた所を押したことにしない（線の選択をやめない）
+      onClick={(e) => e.stopPropagation()}
+    >
+      <span className="line-handle-knob" aria-hidden="true" />
+    </div>
+  )
+}
 
 // 箱の位置と大きさ（測る前は空の並び）。[x, y, 幅, 高さ] の数の並びで返す。
 // 線ごとに、関わる箱だけの数の並びを作って useShallow で比べるので、関わらない箱が動いても、その線は描き直さない
@@ -112,7 +267,8 @@ const LABEL_TRANSFORM: Record<LabelSide, string> = {
 // 両端が反対側の線は、1 度だけ折れる線（stepRoute）で描く。それが箱を通るときは、箱の外を回る折れ線で描き、ラベルは箱と重ならない所に置く（route.ts）。
 // 線は全部、角を弧で丸めた、縦と横の線分。
 // 同じ所で重なる縦の線分は、線ごとに左右へ少しずつずらす（route.ts の lanes。laneStore で図の中の線をまとめる）。
-// 選んでいる線の両端には、掴んで挿し直す所の印（GrabMark）
+// 利用者が引っ張ったずれ（Line.shift）は、車線のずらす量に足す（車線に届け出るのは、ずらす前の縦の線分のまま）。
+// 選んでいる線の両端には、掴んで挿し直す所の印（GrabMark）。縦の線分の上には、引っ張るハンドル（LineHandle）
 function CableEdge(props: EdgeProps<LineEdgeType>) {
   const { id, source, target, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data } = props
   const sameSide = sourcePosition === targetPosition
@@ -141,7 +297,27 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
   // 重なる線は、左右へずらす（laneStore）。届け出るのは、ずらす前の縦の線分
   const vertical = useMemo(() => (routed.measured ? mainVertical(routed.route.points) : null), [routed])
   const lane = useLane(id, vertical)
-  const route = useMemo(() => shiftRoute(routed.route, lane), [routed, lane])
+  // 利用者が引っ張ったずれ（手元の値があれば、それ）。自動の車線は、横の線分が逆を向かない分までに抑えるが、
+  // 利用者のずれは抑えない（利用者が決めた位置）
+  const line = data?.line
+  const save = use(LineShiftContext)
+  const held = useHeldShift(line, save)
+  const shift = held.held ?? line?.shift ?? 0
+  const offset = clampLane(routed.route.points, lane) + shift
+  const route = useMemo(() => shiftRoute(routed.route, offset), [routed, offset])
+  const warnings = line ? warningTexts(line) : []
+  const label = line?.label ?? ''
+  const labeled = label !== '' || warnings.length > 0
+  // ハンドル：選んでいる線で、縦の線分があり（箱の大きさが分かっている）、保存できるとき。
+  // 掴む所の印の当たりと重ならない所。ラベルとも重ならない所を探し、無ければ、ラベルの上に重ねる（ハンドルが上に描かれる）
+  const sourceGrab = grabCenter(sourceX, sourceY, sourcePosition)
+  const targetGrab = grabCenter(targetX, targetY, targetPosition)
+  let spot = null
+  if (data?.grab && vertical && save && line) {
+    const v = { x: vertical.x + offset, y0: vertical.y0, y1: vertical.y1 }
+    const grabs = [sourceGrab, targetGrab].map((p) => ({ x: p.x - GRAB_RADIUS, y: p.y - GRAB_RADIUS, width: 2 * GRAB_RADIUS, height: 2 * GRAB_RADIUS }))
+    spot = (labeled ? handleSpot(v, [...grabs, labelRect(route)]) : null) ?? handleSpot(v, grabs)
+  }
 
   const path = route.path
   let labelX = route.labelX
@@ -154,19 +330,16 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
     labelTransform = LABEL_TRANSFORM[route.labelSide]
   }
 
-  const line = data?.line
-  const warnings = line ? warningTexts(line) : []
-  const label = line?.label ?? ''
   return (
     <>
       <BaseEdge id={id} path={path} />
       {data?.grab && (
         <>
-          <GrabMark {...grabCenter(sourceX, sourceY, sourcePosition)} />
-          <GrabMark {...grabCenter(targetX, targetY, targetPosition)} />
+          <GrabMark {...sourceGrab} />
+          <GrabMark {...targetGrab} />
         </>
       )}
-      {(label !== '' || warnings.length > 0) && (
+      {labeled && (
         <EdgeLabelRenderer>
           <div
             className={warnings.length > 0 ? 'line-label line-label-warning nodrag nopan' : 'line-label nodrag nopan'}
@@ -180,6 +353,11 @@ function CableEdge(props: EdgeProps<LineEdgeType>) {
               </span>
             ))}
           </div>
+        </EdgeLabelRenderer>
+      )}
+      {spot && (
+        <EdgeLabelRenderer>
+          <LineHandle x={spot.x} y={spot.y} value={shift} shift={held} />
         </EdgeLabelRenderer>
       )}
     </>

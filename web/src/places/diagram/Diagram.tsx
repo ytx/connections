@@ -5,6 +5,7 @@ import { kindLabel } from '../../definitions/format'
 import CableEdge, { GRAB_RADIUS, type LineEdgeType } from './CableEdge'
 import { GrabContext, grabKey } from './grabContext'
 import { createLaneStore, LaneContext } from './laneStore'
+import { LineShiftContext, type ShiftLine } from './lineShiftContext'
 import ItemNode, { type ItemNodeType } from './ItemNode'
 import { lineText } from './labels'
 import type { End } from '../types'
@@ -28,7 +29,8 @@ export type DiagramView = {
 
 // 結線図（React Flow）。ページと一緒に、後から読み込む（routes.tsx の React.lazy）。
 // 箱を動かす、箱や線を選ぶ、端子から端子へ引いてつなぐ（マウスで引く、または端子を順にタップ）、
-// 選んでいる線の端を掴んで、別の端子へ挿し直す（マウスなどがあるときだけ、両端に掴む所が出る）
+// 選んでいる線の端を掴んで、別の端子へ挿し直す（マウスなどがあるときだけ、両端に掴む所が出る）、
+// 選んでいる線の縦の線分を、ハンドルで左右へ引っ張る（同じく、マウスなどがあるときだけ）
 export type DiagramProps = {
   boxes: Box[]
   lines: Line[]
@@ -57,6 +59,9 @@ export type DiagramProps = {
   show?: ShowRequest | null
   // 線を引いている途中か（ここが書く。ページの Esc が、引いている途中に、選ぶのをやめないように）
   connectingRef?: RefObject<boolean>
+  // 選んでいる線のハンドルで、線の縦の線分を動かした（離した、キーボードで動かして少し待った）。
+  // 終わったら解決する Promise を返す（それまで、線は動かした位置のまま）。無ければ、ハンドルを出さない
+  onShiftLine?: ShiftLine
 }
 
 // 最初に箱だけで収めるときの余白。線とラベルも含めた収め直しは useDiagramView が行う
@@ -93,7 +98,7 @@ const selectedNodeId = (s: Selection | null) => (s?.type === 'item' ? nodeId(s.i
 const selectedEdgeId = (s: Selection | null) => (s?.type === 'line' ? s.key : null)
 
 export default function Diagram(props: DiagramProps) {
-  const { boxes, lines, stubs, onMove, selection, onSelectionChange, onConnect, onReplug, connectable, viewRef, reveal, onRevealed, onPick, show, connectingRef } = props
+  const { boxes, lines, stubs, onMove, selection, onSelectionChange, onConnect, onReplug, connectable, viewRef, reveal, onRevealed, onPick, show, connectingRef, onShiftLine } = props
   const [nodes, setNodes] = useState<ItemNodeType[]>(() => syncNodes([], boxes, stubs))
   // 箱の内容（サーバの位置）や印が変わったら、node を合わせる（描く中で合わせる。effect を待つと、古い位置が一度描かれる）
   const [shown, setShown] = useState({ boxes, stubs })
@@ -243,6 +248,7 @@ export default function Diagram(props: DiagramProps) {
       <StubContext value={stubContext}>
       <GrabContext value={grabbed}>
       <LaneContext value={laneStore}>
+      <LineShiftContext value={onShiftLine ?? null}>
       <ReactFlow<ItemNodeType, LineEdgeType>
         nodes={shownNodes}
         edges={edges}
@@ -293,6 +299,7 @@ export default function Diagram(props: DiagramProps) {
           <FitViewButton onClick={view.fit} />
         </Controls>
       </ReactFlow>
+      </LineShiftContext>
       </LaneContext>
       </GrabContext>
       </StubContext>

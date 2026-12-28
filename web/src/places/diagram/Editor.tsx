@@ -306,6 +306,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
             reveal={actions.placed}
             onRevealed={actions.clearPlaced}
             connectingRef={connectingRef}
+            onShiftLine={actions.shiftLine}
           />
         </div>
       )}

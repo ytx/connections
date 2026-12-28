@@ -11,6 +11,7 @@ import {
   putOnDiagram,
   renameDiagram,
   saveDiagramLayout,
+  saveLineShift,
   takeOffDiagram,
 } from './diagramApi'
 
@@ -50,11 +51,15 @@ describe('結線図の API', () => {
     ])
   })
 
-  test('作った・変えた後は graph の図を足す・差し替える。消した後は、図と、載っていた行を除く', () => {
+  test('作った・変えた後は graph の図を足す・差し替える。消した後は、図と、載っていた行と、線のずれを除く', () => {
     stubApi({ 'GET /api/places/1/graph': () => json(graphOf()) })
     const client = createQueryClient()
     const key = placeKeys.graph(1)
-    client.setQueryData(key, graphOf({ diagram_items: [onDiagram(1), onDiagram(1, 0, 0, 2), onDiagram(2, 0, 0, 2)] }))
+    const lineRows = [
+      { diagram_id: 1, connection_id: 5, dx: 8 },
+      { diagram_id: 2, connection_id: 5, dx: -16 },
+    ]
+    client.setQueryData(key, graphOf({ diagram_items: [onDiagram(1), onDiagram(1, 0, 0, 2), onDiagram(2, 0, 0, 2)], diagram_lines: lineRows }))
     void afterDiagramSaved(client, 1, { id: 2, name: '書斎' })
     void afterDiagramSaved(client, 1, { id: 1, name: '全体（改）' })
     let g = client.getQueryData<ReturnType<typeof graphOf>>(key)
@@ -66,5 +71,13 @@ describe('結線図の API', () => {
     g = client.getQueryData<ReturnType<typeof graphOf>>(key)
     expect(g?.diagrams.map((d) => d.id)).toEqual([1])
     expect(g?.diagram_items).toEqual([onDiagram(1)])
+    // 消えた図の線のずれも除く
+    expect(g?.diagram_lines).toEqual([lineRows[0]])
+  })
+
+  test('線のずれの保存（本文は lines の 1 行）', async () => {
+    const calls = stubApi({ 'PUT /api/diagrams/7/lines': ok })
+    await saveLineShift(7, 5, -24)
+    expect(calls.map((c) => [c.key, c.body])).toEqual([['PUT /api/diagrams/7/lines', { lines: [{ connection_id: 5, dx: -24 }] }]])
   })
 })

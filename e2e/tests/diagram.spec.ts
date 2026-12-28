@@ -945,3 +945,53 @@ test('最初の読み込みに、図のライブラリが入らない', async ({
   expect(later.length).toBeGreaterThan(0)
   expect((await hasFlow(later)).length).toBeGreaterThan(0)
 })
+
+test('線を選び、ハンドルを → で動かす・マウスで引っ張ると、線が動く。読み込み直しても同じ。「線の位置を戻す」で 0', async ({ page, signIn }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'ハンドルは、マウスなどがあるときだけ（掴む所と同じ）')
+  await signIn(page)
+  const [pcDef, monitorDef] = await Promise.all([PC, MONITOR].map((d) => createDefinition(page, d)))
+  const placeId = await createPlace(page, '居間')
+  const pc = await addItem(page, placeId, { definition_id: pcDef.id, x: 0, y: 0 })
+  const monitor = await addItem(page, placeId, { definition_id: monitorDef.id, x: 400, y: 200 })
+  expect((await connect(page, placeId, portOf(pc, 'HDMI 出力'), portOf(monitor, 'HDMI 入力'))).status).toBe(201)
+  await openDiagram(page, placeId, 2)
+  const name = 'PC の HDMI 出力 — モニター の HDMI 入力。注意: オスとメスの組み合わせが合いません'
+  const handle = diagram(page).getByRole('slider', { name: '線の位置' })
+  // 選んでいない線には、ハンドルが無い
+  await expect(handle).toHaveCount(0)
+  await selectLine(page, name)
+  await expect(handle).toHaveAttribute('aria-valuenow', '0')
+  const path = line(page, name).locator('.react-flow__edge-path')
+  const before = await path.getAttribute('d')
+
+  await handle.focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await expect(handle).toHaveAttribute('aria-valuenow', '16')
+  await expect(path).not.toHaveAttribute('d', before ?? '')
+  const shifts = async () => (await getGraph(page, placeId)).diagram_lines.map((r) => r.dx)
+  await expect.poll(shifts).toEqual([16])
+
+  // マウスで右へ引っ張る（図の倍率で割った分だけ動く）
+  const r = await handle.boundingBox()
+  if (!r) throw new Error('ハンドルが見えません')
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(r.x + r.width / 2 + 30, r.y + r.height / 2, { steps: 5 })
+  await page.mouse.up()
+  const dragged = Number(await handle.getAttribute('aria-valuenow'))
+  expect(dragged).toBeGreaterThan(16)
+  await expect.poll(shifts).toEqual([dragged])
+  // 引っ張っても、線は選んだまま
+  await expect(panel(page).getByRole('heading', { name: '直接の線' })).toBeVisible()
+
+  await page.reload()
+  await waitFitted(diagram(page))
+  await selectLine(page, name)
+  await expect(handle).toHaveAttribute('aria-valuenow', String(dragged))
+
+  await panel(page).getByRole('button', { name: '線の位置を戻す' }).click()
+  await expect(handle).toHaveAttribute('aria-valuenow', '0')
+  await expect.poll(shifts).toEqual([])
+  await expect(panel(page).getByRole('button', { name: '線の位置を戻す' })).toHaveCount(0)
+})

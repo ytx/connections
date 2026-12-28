@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'vitest'
 import {
+  clampLane,
   corridor,
+  handleSpot,
+  HANDLE_SIZE,
   labelRect,
   lanes,
   LANE_STEP,
@@ -666,5 +669,81 @@ describe('lanes', () => {
   test('右上の箱から左下の箱への平行な 3 本も、交わらない', () => {
     const routes = [0, 1, 2].map((i) => ({ key: `c${i + 1}`, route: stepRoute({ x: 415, y: 65 + 23 * i }, { x: 150, y: 325 + 23 * i }) }))
     expect(crossings(laid(routes))).toBe(0)
+  })
+
+  test('同じ側を回り込む入れ子の 2 本（上下に並んだ箱の、右の端子どうし）も、ずらした後に交わらない', () => {
+    const a: Rect = { x: 0, y: 0, width: 100, height: 70 }
+    const b: Rect = { x: 0, y: 200, width: 100, height: 70 }
+    // 外側：a の上の端子 → b の下の端子。内側：a の下の端子 → b の上の端子
+    const outer = sameSideRoute({ x: 100, y: 10 }, { x: 100, y: 260 }, 'right', a, b)
+    const inner = sameSideRoute({ x: 100, y: 40 }, { x: 100, y: 220 }, 'right', a, b)
+    // ずらす前は、同じ x の縦の線分（同じ組になる）
+    expect(mainVertical(outer.points)!.x).toBe(mainVertical(inner.points)!.x)
+    const routes = [
+      { key: 'c1', route: outer },
+      { key: 'c2', route: inner },
+    ]
+    const entries = routes.map(({ key, route }) => ({ key, ...mainVertical(route.points)! }))
+    const m = lanes(entries)
+    const points = routes.map(({ key, route }) => shiftRoute(route, clampLane(route.points, m.get(key)!)).points)
+    expect(crossings(points)).toBe(0)
+    // 外側の線が、外（右）の車線
+    expect(points[0][1].x).toBeGreaterThan(points[1][1].x)
+  })
+})
+
+describe('clampLane（自動の車線で、横の線分が逆を向かないようにする）', () => {
+  test('縮む側の横の線分の長さから、角の半径 8 を引いた分までに抑える', () => {
+    // 縦の線分は x 10。前の横の線分は左から 10、後ろは右へ 10
+    const points = stepRoute({ x: 0, y: 0 }, { x: 20, y: 80 }).points
+    expect(clampLane(points, 8)).toBe(2)
+    expect(clampLane(points, -8)).toBe(-2)
+    expect(clampLane(points, 1)).toBe(1)
+  })
+
+  test('伸びる側には抑えない（同じ側を回る線の、外へ向かうずれ）', () => {
+    const a: Rect = { x: 0, y: 0, width: 100, height: 70 }
+    const b: Rect = { x: 0, y: 200, width: 100, height: 70 }
+    const points = sameSideRoute({ x: 100, y: 10 }, { x: 100, y: 260 }, 'right', a, b).points
+    // 前後の横の線分は、どちらも左から来る（長さ 24）
+    expect(clampLane(points, 40)).toBe(40)
+    expect(clampLane(points, -40)).toBe(-16)
+  })
+
+  test('短すぎる横の線分では 0。縦の線分が無ければ、そのまま', () => {
+    const points = stepRoute({ x: 0, y: 0 }, { x: 10, y: 80 }).points
+    expect(clampLane(points, 8)).toBe(0)
+    expect(clampLane(points, -8)).toBe(0)
+    const straight = stepRoute({ x: 0, y: 0 }, { x: 200, y: 0 }).points
+    expect(clampLane(straight, 8)).toBe(8)
+  })
+})
+
+describe('handleSpot（線のハンドルを置く所）', () => {
+  test('HANDLE_SIZE は 44', () => {
+    expect(HANDLE_SIZE).toBe(44)
+  })
+
+  test('避ける所が無ければ、縦の線分の中ほど', () => {
+    expect(handleSpot({ x: 100, y0: 0, y1: 200 }, [])).toEqual({ x: 100, y: 100 })
+  })
+
+  // 点を中心にした、当たりの大きさの四角（掴む所の当たり）
+  const around = (x: number, y: number): Rect => ({ x: x - 22, y: y - 22, width: 44, height: 44 })
+
+  test('中ほどが、掴む所の当たりやラベルと重なるなら、縦の線分の上で、重ならない所へずらす', () => {
+    const spot = handleSpot({ x: 100, y0: 0, y1: 200 }, [around(110, 90)])!
+    expect(spot.x).toBe(100)
+    expect(spot.y).toBeGreaterThanOrEqual(0)
+    expect(spot.y).toBeLessThanOrEqual(200)
+    expect(Math.abs(spot.y - 90)).toBeGreaterThanOrEqual(HANDLE_SIZE)
+    // ラベル（縦の線分の中ほどの右、高さ 48）
+    const label: Rect = { x: 100, y: 76, width: 192, height: 48 }
+    const beside = handleSpot({ x: 100, y0: 0, y1: 200 }, [label])!
+    expect(beside.y <= 76 - 22 || beside.y >= 124 + 22).toBe(true)
+  })
+
+  test('どこに置いても重なるなら、null（出さない）', () => {
+    expect(handleSpot({ x: 100, y0: 0, y1: 40 }, [around(100, 0), around(100, 40)])).toBeNull()
   })
 })

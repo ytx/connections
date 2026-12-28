@@ -539,7 +539,7 @@ export function shiftRoute(route: Route, dx: number): Route {
 export const LANE_STEP = 8
 
 // 縦の線分を組にして、線ごとのずらす量を返す。x の差が LANE_STEP より小さく、y の範囲が重なるものを、同じ組にする
-// （つながりは、たどって広げる）。組の中は、x の小さいほうから top * y0 の小さい順（同じなら key の順）に並べ、
+// （つながりは、たどって広げる）。組の中は、top * y0 の小さい順（同じなら key の順）に、左の車線から並べ、
 // 真ん中を 0 にして LANE_STEP ずつ離す。1 本だけの組は 0。
 // 上の端で左から来る線（top −1）は、上にあるほど右の車線、右へ出る線（top 1）は、上にあるほど左の車線になる。
 // こうすると、同じ 2 つの箱の間の平行な線も、同じ側を回り込む入れ子の線も、交わらない
@@ -570,4 +570,41 @@ export function lanes(entries: { key: string; x: number; y0: number; y1: number;
     keys.forEach((key, i) => out.set(key, (i - (keys.length - 1) / 2) * LANE_STEP))
   }
   return out
+}
+
+// 角の半径（roundedPath の既定）
+const CORNER = 8
+
+// 自動の車線（lanes のずらす量）を、横の線分が逆を向かない分までに抑える。
+// mainVertical の線分の前後の横の線分のうち、ずらすと縮むほう（隣の点が、ずらす向きにある）の長さから、
+// 角の半径を引いた分まで（0 より小さければ 0）。伸びるほうには抑えない。縦の線分が無ければ、そのまま。
+// 利用者が引っ張ったずれ（Line.shift）には使わない（利用者が決めた位置）
+export function clampLane(points: Point[], lane: number): number {
+  if (lane === 0) return lane
+  const v = mainVertical(points)
+  if (!v) return lane
+  let limit = Infinity
+  for (const n of [points[v.index - 1], points[v.index + 2]]) {
+    const d = n.x - v.x
+    if (Math.sign(d) === Math.sign(lane)) limit = Math.min(limit, Math.max(0, Math.abs(d) - CORNER))
+  }
+  return Math.sign(lane) * Math.min(Math.abs(lane), limit) || 0
+}
+
+// 線のハンドルの当たりの大きさ（四角の 1 辺）
+export const HANDLE_SIZE = 44
+
+// 線のハンドルを置く所。縦の線分（x、y0〜y1）の上で、中ほどにいちばん近く、当たり（HANDLE_SIZE の四角）が
+// avoid の箱（線の端を掴む所の当たり、ラベル）と重ならない所。どこでも重なるなら null
+export function handleSpot(v: { x: number; y0: number; y1: number }, avoid: Rect[]): Point | null {
+  const mid = (v.y0 + v.y1) / 2
+  const h = HANDLE_SIZE / 2
+  const clear = (y: number) => avoid.every((r) => !overlaps({ x: v.x - h, y: y - h, width: HANDLE_SIZE, height: HANDLE_SIZE }, r))
+  if (clear(mid)) return { x: v.x, y: mid }
+  // 中ほどから上下へ 2 px ずつ探す
+  for (let d = 2; d <= (v.y1 - v.y0) / 2; d += 2) {
+    if (clear(mid - d)) return { x: v.x, y: mid - d }
+    if (clear(mid + d)) return { x: v.x, y: mid + d }
+  }
+  return null
 }
