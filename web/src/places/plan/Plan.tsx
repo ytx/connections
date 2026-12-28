@@ -13,6 +13,7 @@ import '@xyflow/react/dist/style.css'
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { ariaLabelConfig } from '../diagram/a11y'
 import FitViewButton from '../diagram/FitViewButton'
+import { useReadOnly } from '../readOnly'
 import { useShowNodes, type ShowRequest } from '../workspace/useShowNodes'
 import FurnitureNode, { type FurnitureNodeType } from './FurnitureNode'
 import PlanEdge, { type PlanEdgeType } from './PlanEdge'
@@ -169,8 +170,11 @@ function itemAt(n: PlanItemNodeType): PlacedItem['item'] {
 // 家具と実物は、部屋の中だけを動く（node の extent）。家具を動かすと、乗っている実物も同じだけ動いて見える
 // （「乗っている」は、動かし始めた時点の位置で決める。React Flow の親子（parentId）は使わない。乗っているかは
 // 位置で決まり、動かすたびに変わるうえ、親子にすると実物の動ける範囲が家具の中に限られるため）。
-// 線は、つなげない・選べない・Tab で止まらない（一覧や「つながり」でケーブルを選ぶと、その線に印が付く）
+// 線は、つなげない・選べない・Tab で止まらない（一覧や「つながり」でケーブルを選ぶと、その線に印が付く）。
+// 読み取り専用（readOnly.ts）のときは、家具と実物を動かせず（引いても、矢印キーでも）、位置を onMove に渡さない。
+// 選ぶ・図を動かす・拡大する・全体を収めるは、できる
 export default function Plan({ plan, onMove, onSelectionChange, selection, onPick, selectedLinkKey = null, show = null, flushRef }: PlanProps) {
+  const readOnly = useReadOnly()
   const [nodes, setNodes] = useState<PlanNode[]>(() => toNodes(plan))
   const [shownPlan, setShownPlan] = useState(plan)
   if (shownPlan !== plan) {
@@ -264,7 +268,8 @@ export default function Plan({ plan, onMove, onSelectionChange, selection, onPic
 
   const onNodesChange = useCallback(
     (changes: NodeChangeset<PlanNode>) => {
-      const positions = changes.getByType('position')
+      // 読み取り専用では、位置の変化を受け取らない（箱は動かず、渡す動きも残らない）
+      const positions = readOnly ? [] : changes.getByType('position')
       let moved = false
       for (const c of positions) {
         if (c.dragging === false && c.position) {
@@ -320,7 +325,7 @@ export default function Plan({ plan, onMove, onSelectionChange, selection, onPic
         timer.current = setTimeout(flush, KEYBOARD_SAVE_DELAY)
       }
     },
-    [flush],
+    [flush, readOnly],
   )
 
   const instance = useRef<ReactFlowInstance<PlanNode, PlanEdgeType> | null>(null)
@@ -373,6 +378,7 @@ export default function Plan({ plan, onMove, onSelectionChange, selection, onPic
         onNodeDragStart={flush}
         onNodeDragStop={flush}
         connectionMode={ConnectionMode.Loose}
+        nodesDraggable={!readOnly}
         nodesConnectable={false}
         edgesFocusable={false}
         edgesReconnectable={false}

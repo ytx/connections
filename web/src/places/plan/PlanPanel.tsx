@@ -10,6 +10,7 @@ import { allLines } from '../diagram/model'
 import { NOT_PLACED_NOTE, NO_LINE_NOTE, positionText } from '../listRows'
 import { itemLinks, type ItemLink } from '../links'
 import { usePlacePaths } from '../placePaths'
+import { useReadOnly } from '../readOnly'
 import { unplacedText, type Outcome } from '../outcome'
 import type { Furniture, Graph, GraphDefinition, Item, Room } from '../types'
 import type { PlanSelection } from './Plan'
@@ -199,6 +200,7 @@ function ItemBody({ graph, room, placed, def, actions, finish, onSelect }: BodyP
   const placeId = graph.place.id
   const size = sizeText(def)
   const paths = usePlacePaths()
+  const readOnly = useReadOnly()
   const { links, free } = itemLinks(graph, item.id)
   return (
     <>
@@ -206,7 +208,8 @@ function ItemBody({ graph, room, placed, def, actions, finish, onSelect }: BodyP
         <>
           <p>大きさの登録がありません</p>
           <p className="field-hint">
-            図では、直径 {MARK_CM} cm の丸で描きます。<ModalLink to={{ kind: 'def-edit', id: def.id }}>定義に大きさを入れる</ModalLink>
+            図では、直径 {MARK_CM} cm の丸で描きます。
+            {!readOnly && <ModalLink to={{ kind: 'def-edit', id: def.id }}>定義に大きさを入れる</ModalLink>}
           </p>
         </>
       ) : (
@@ -214,15 +217,19 @@ function ItemBody({ graph, room, placed, def, actions, finish, onSelect }: BodyP
       )}
       <div className="actions">
         <span>向き：{item.rotation} 度</span>
-        <IconButton icon={IconRotate} label="90 度回す" showLabel busy={actions.busy} onClick={() => void actions.rotateItem(item).then((o) => finish(o, false))} />
+        {!readOnly && (
+          <IconButton icon={IconRotate} label="90 度回す" showLabel busy={actions.busy} onClick={() => void actions.rotateItem(item).then((o) => finish(o, false))} />
+        )}
       </div>
-      <HeightForm key={item.id} item={item} actions={actions} />
+      {!readOnly && <HeightForm key={item.id} item={item} actions={actions} />}
       <LinkList links={links} free={free} extra={(link) => whereText(graph, room, item, link)} {...pickCable(onSelect)} />
-      <p className="field-hint">外しても、実物は消えません。結線図と結線は、そのまま残ります</p>
+      {!readOnly && <p className="field-hint">外しても、実物は消えません。結線図と結線は、そのまま残ります</p>}
       <div className="actions">
-        <button type="button" aria-disabled={actions.busy} onClick={() => void actions.unplaceItem(item.id).then((o) => finish(o, true))}>
-          部屋から外す
-        </button>
+        {!readOnly && (
+          <button type="button" aria-disabled={actions.busy} onClick={() => void actions.unplaceItem(item.id).then((o) => finish(o, true))}>
+            部屋から外す
+          </button>
+        )}
         <Link to={paths.diagram(placeId)} className="button-link">
           結線図で見る
         </Link>
@@ -235,12 +242,13 @@ function ItemBody({ graph, room, placed, def, actions, finish, onSelect }: BodyP
 // 「この部屋へ移す」（ほかの部屋）か「この部屋に置く」。どちらも、この部屋の真ん中に置き、選んだまま（図の箱も選ばれる）
 function OffRoomBody({ graph, room, item, def, actions, finish, onSelect }: BodyProps & { item: Item; def: GraphDefinition }) {
   const id = useId()
+  const readOnly = useReadOnly()
   const { links, free } = itemLinks(graph, item.id)
   const roomName = item.room_id === null || item.room_id === room.id ? null : (graph.rooms.find((r) => r.id === item.room_id)?.name ?? null)
   const place = () => void actions.placeItem(item.id).then((o) => finish(o, false))
   return (
     <ItemDetail form={false} item={item} definition={def} actions={actions} links={links} free={free} linkExtra={(link) => whereText(graph, room, item, link)} {...pickCable(onSelect)}>
-      {roomName !== null ? (
+      {readOnly ? null : roomName !== null ? (
         // 説明は、ボタンの上（「部屋から外す」と同じ並べ方）
         <div className="take-off">
           <p id={`${id}-move`} className="field-hint">
@@ -267,6 +275,7 @@ function OffRoomBody({ graph, room, item, def, actions, finish, onSelect }: Body
 // 結線を変える操作（外す、替える、はさむ）と、実物を消すは、結線図で行う
 function CableBody({ graph, whole, item, def, actions }: { graph: Graph; whole: Plan; item: Item; def: GraphDefinition; actions: PlanActions }) {
   const paths = usePlacePaths()
+  const readOnly = useReadOnly()
   const titleOf = (itemId: number) => {
     const end = graph.items.find((i) => i.id === itemId)
     const d = end && graph.definitions.find((x) => x.id === end.definition_id)
@@ -286,7 +295,7 @@ function CableBody({ graph, whole, item, def, actions }: { graph: Graph; whole: 
         : ends.map(titleOf).join(' — ')
   return (
     <>
-      <ItemForm key={item.id} item={item} definition={def} withName={false} actions={actions} />
+      {!readOnly && <ItemForm key={item.id} item={item} definition={def} withName={false} actions={actions} />}
       <p>{endsText}</p>
       {link ? (
         <>
@@ -302,9 +311,11 @@ function CableBody({ graph, whole, item, def, actions }: { graph: Graph; whole: 
         <p className="small">{NO_LINE_NOTE}</p>
       )}
       <div className="actions">
-        <ModalLink to={{ kind: 'def', id: def.id }} className="button-link">
-          定義を見る
-        </ModalLink>
+        {!readOnly && (
+          <ModalLink to={{ kind: 'def', id: def.id }} className="button-link">
+            定義を見る
+          </ModalLink>
+        )}
         <Link to={paths.diagram(graph.place.id)} className="button-link">
           結線図で開く
         </Link>
@@ -313,9 +324,13 @@ function CableBody({ graph, whole, item, def, actions }: { graph: Graph; whole: 
   )
 }
 
-// 選んだもの（家具、実物、ケーブル）の操作。左のパネルの「詳細」に出す
+// 選んだもの（家具、実物、ケーブル）の操作。左のパネルの「詳細」に出す。
+// 読み取り専用（readOnly.ts）のときは、読む所だけ：場所の文、大きさ、向き、つながり（直線の距離と、足りないときの警告）、
+// ケーブルの両端・直線の距離・長さの目安、結線図へのリンク。名前・長さ・高さ・家具のフォーム、回す、外す、置く・移す、消す、
+// 定義へのリンク（見る、大きさを入れる）を描かない
 export default function PlanPanel({ graph, plan, whole = plan, selection, actions, onClose, onSelect, panelRef, headingRef }: Props) {
   const id = useId()
+  const readOnly = useReadOnly()
   const [error, setError] = useState<string | null>(null)
 
   // 外した・消したものは図から無くなるので、閉じる。ページの側で扱った誤り（404 など）でも閉じる。ほかの失敗は、パネルの上に出す
@@ -354,7 +369,7 @@ export default function PlanPanel({ graph, plan, whole = plan, selection, action
         <>
           {/* 名前（結線図の「詳細」と同じ欄）。置いてある・無いの枝の外の、同じ位置・同じ key に置く
               （部屋に無い実物を置いた・移した後も、書きかけが残る）。分けるのは、その下だけ */}
-          <ItemForm key={item.id} item={item} definition={def} withName actions={actions} />
+          {!readOnly && <ItemForm key={item.id} item={item} definition={def} withName actions={actions} />}
           {placed ? <ItemBody {...props} placed={placed} def={def} /> : <OffRoomBody {...props} item={item} def={def} />}
         </>
       )
@@ -369,7 +384,12 @@ export default function PlanPanel({ graph, plan, whole = plan, selection, action
         {furniture.name}
       </>
     )
-    body = (
+    body = readOnly ? (
+      // 読み取り専用：名前（見出し）と大きさだけ
+      <p>
+        大きさ：{furniture.width_cm} × {furniture.depth_cm} cm
+      </p>
+    ) : (
       <>
         <FurnitureForm key={furniture.id} room={plan.room} furniture={furniture} actions={actions} />
         <RotateFurniture furniture={furniture} plan={plan} actions={actions} />

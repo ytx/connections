@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { useMe } from '../../app/useMe'
 import { useCreateDefinition } from '../../definitions/draft'
 import type { ListRow, ListSort } from '../listRows'
 import { unplacedText, type Outcome } from '../outcome'
+import { useReadOnly } from '../readOnly'
 import type { DefinitionPick } from '../types'
 import AddBox from '../workspace/AddBox'
 import ItemList from '../workspace/ItemList'
@@ -47,7 +48,9 @@ type Props = {
 // 実物が 1 つも無いときの「実物を足す」は、上の入力へ焦点を移す。
 // 実物の表の下に、この部屋の家具の表（名前を押すと選ぶ。設計書 5.18）。
 // その下に、開け閉めする節「家具を足す」（最初は閉じている。開け閉めは覚えない。部屋の真ん中に足し、足した家具は選ばれて「詳細」に出る。
-// 欄は、足したら空に戻す）
+// 欄は、足したら空に戻す）。
+// 読み取り専用（readOnly.ts）のときは、上の入力と「家具を足す」の節を描かない（行の「置く」と、空のときの「実物を足す」は、
+// ItemList が描かない）。実物の表と家具の表、並べ替え、選ぶは、そのまま
 export default function PlanListTab(props: Props) {
   const { rows, sort, onSort, selectedId, onSelect, place, add, busy, onReveal, room, actions } = props
   const [error, setError] = useState<string | null>(null)
@@ -59,8 +62,7 @@ export default function PlanListTab(props: Props) {
     onReveal()
     input.current?.focus()
   }
-  const onCreate = useCreateDefinition()
-  const draftAi = useMe().data?.user?.draft_ai === true
+  const readOnly = useReadOnly()
   const act = async (row: ListRow) => {
     const outcome = await place(row.itemId)
     setError(outcome.ok || outcome.closed ? null : unplacedText(outcome))
@@ -68,14 +70,7 @@ export default function PlanListTab(props: Props) {
   }
   return (
     <>
-      <AddBox
-        busy={busy}
-        onPick={add}
-        cannotPlace={(d) => (d.kind === 'cable' ? CABLE_NOT_PLACEABLE_TEXT : null)}
-        onCreate={onCreate}
-        draftAi={draftAi}
-        inputRef={input}
-      />
+      {!readOnly && <AddRow busy={busy} add={add} inputRef={input} />}
       {error && (
         <p role="alert" className="error">
           {error}
@@ -100,9 +95,27 @@ export default function PlanListTab(props: Props) {
         }
       />
       <FurnitureList furniture={props.furniture} selectedId={props.selectedFurnitureId} onSelect={props.onSelectFurniture} />
-      <PanelFold title="家具を足す" open={furnitureOpen} onOpenChange={setFurnitureOpen}>
-        <FurnitureForm key={added} room={room} actions={actions} onDone={() => setAdded((n) => n + 1)} />
-      </PanelFold>
+      {!readOnly && (
+        <PanelFold title="家具を足す" open={furnitureOpen} onOpenChange={setFurnitureOpen}>
+          <FurnitureForm key={added} room={room} actions={actions} onDone={() => setAdded((n) => n + 1)} />
+        </PanelFold>
+      )}
     </>
+  )
+}
+
+// 上の入力（足す）。鍵の情報（/api/me）と定義を作る関数は、ここでだけ使う（読み取り専用では描かないので、読まない）
+function AddRow({ busy, add, inputRef }: { busy: boolean; add: (pick: DefinitionPick) => Promise<Outcome>; inputRef: RefObject<HTMLInputElement | null> }) {
+  const onCreate = useCreateDefinition()
+  const draftAi = useMe().data?.user?.draft_ai === true
+  return (
+    <AddBox
+      busy={busy}
+      onPick={add}
+      cannotPlace={(d) => (d.kind === 'cable' ? CABLE_NOT_PLACEABLE_TEXT : null)}
+      onCreate={onCreate}
+      draftAi={draftAi}
+      inputRef={inputRef}
+    />
   )
 }

@@ -111,7 +111,7 @@ export default function PlanPage() {
   return (
     <PlanFrameOnly graph={graph.data} panel={panel} notice={noticeNode}>
       {params.roomId === undefined ? (
-        <EmptyFrame createLabel="部屋を作る" />
+        <EmptyFrame createLabel="部屋を作る" readOnlyText="部屋は、まだありません" />
       ) : (
         <section>
           <h2>部屋が見つかりません</h2>

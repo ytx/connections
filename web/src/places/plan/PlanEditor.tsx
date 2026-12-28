@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { usePlaceTarget } from '../../app/placeTarget'
 import { planRows, sortRows } from '../listRows'
+import { useReadOnly } from '../readOnly'
 import type { Graph } from '../types'
 import { useEscapeDeselect } from '../workspace/useEscapeDeselect'
 import { useListSort } from '../workspace/useListSort'
@@ -37,6 +38,9 @@ type Props = {
   notice?: ReactNode
   // 選んでいる実物を、部屋を切り替えても持ち越す置き場（PlanPage が持つ。家具は持ち越さない）
   carry?: SelectionCarry
+  // 上の帯（TopBar）へ渡す。manage={false} で「部屋を管理…」「結線図を管理…」を出さない。places={false} で、場所の名前を見出しの文だけにする
+  manage?: boolean
+  places?: boolean
 }
 
 // 1 つの部屋の配置図を編集する。図の画面の骨組み（Workspace）に載せる。図は画面いっぱい、操作は左のパネル：
@@ -47,8 +51,11 @@ type Props = {
 // 部屋を変える・消す・足すは、管理のモーダル。
 // 選んでいるものは、ここで持つ（タブを替えても残る）。部屋を切り替えると、ページが作り直す（実物を選んでいれば、選んだまま）。選ぶと「詳細」に出し、選んだ箱を図の枠の中に見せる
 // （結線図と同じ部品。workspace/useSelection、useShowNodes）。
-// 部屋が別の画面で消されていたときは、どの操作でも、usePlanActions の recheck が、理由の文を持って入口へ移る
-export default function PlanEditor({ graph, plan, panel, notice, carry }: Props) {
+// 部屋が別の画面で消されていたときは、どの操作でも、usePlanActions の recheck が、理由の文を持って入口へ移る。
+// 読み取り専用（readOnly.ts）のときは、変える操作を描かず（各部品が useReadOnly で決める）、図は動かせず、位置を保存しない。
+// 定義の登録のモーダルの「保存して置く」の先にもならない
+export default function PlanEditor({ graph, plan, panel, notice, carry, manage, places }: Props) {
+  const readOnly = useReadOnly()
   const placeId = graph.place.id
   // 位置の保存の失敗も、部屋が消されていないかを確かめる（recheck は、保存の取り直しを待つ refresh を使うので、後で作る）
   const recheck = useRef(() => {})
@@ -118,10 +125,13 @@ export default function PlanEditor({ graph, plan, panel, notice, carry }: Props)
   const sortedRows = useMemo(() => sortRows(rows, sort), [rows, sort])
   // 定義の登録のモーダルの「保存して置く」：作った定義で実物を作り、この部屋の真ん中に置く（選ばない）。
   // ケーブルは、部屋に置けないので、送らずに理由を返す（モーダルは、保存だけして、定義の画面で理由を出す）
-  usePlaceTarget((d) =>
-    d.kind === 'cable'
-      ? Promise.resolve({ ok: false, fields: {}, top: CABLE_NOT_PLACEABLE_TEXT, closed: false })
-      : actions.createFromDefinition({ definition_id: d.id }, false),
+  usePlaceTarget(
+    readOnly
+      ? null
+      : (d) =>
+          d.kind === 'cable'
+            ? Promise.resolve({ ok: false, fields: {}, top: CABLE_NOT_PLACEABLE_TEXT, closed: false })
+            : actions.createFromDefinition({ definition_id: d.id }, false),
   )
 
   const tabs: PanelTab[] = [
@@ -178,6 +188,8 @@ export default function PlanEditor({ graph, plan, panel, notice, carry }: Props)
       roomId={plan.room.id}
       tabs={tabs}
       noticeLabel="配置図の知らせ"
+      manage={manage}
+      places={places}
       tab={panel.tab}
       onTab={panel.setTab}
       open={panel.open}
