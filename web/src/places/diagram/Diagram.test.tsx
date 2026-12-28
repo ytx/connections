@@ -360,6 +360,24 @@ describe('Diagram：線のハンドルで、引っ張る', () => {
     expect(await slider()).toHaveAttribute('aria-valuenow', String(held))
   })
 
+  test.each([
+    // 「線の位置を戻す」に当たる変化（0 でない値から 0 へ）
+    [24, 0],
+    // 別の画面などで、保存済みの値から別の値へ
+    [0, -40],
+  ])('キーボードで動かして保存を待つ間に、線のずれが %i から %i へ外から変わったら、待ちを捨てて、その値で描く（待っていた値を送らない）', async (before, after) => {
+    const onShiftLine = vi.fn(() => Promise.resolve({ ok: true }))
+    const { redraw } = renderDiagram({ type: 'line', key: 'c9' }, bent(before), { onShiftLine })
+    const h = await slider()
+    fireEvent.keyDown(h, { key: 'ArrowRight' })
+    expect(h).toHaveAttribute('aria-valuenow', String(before + 8))
+    redraw(bent(after))
+    expect(await slider()).toHaveAttribute('aria-valuenow', String(after))
+    await act(() => new Promise((r) => setTimeout(r, 500)))
+    expect(onShiftLine).not.toHaveBeenCalled()
+    expect(await slider()).toHaveAttribute('aria-valuenow', String(after))
+  })
+
   test('離した後は、保存が終わるまで、その値のまま。保存に失敗したら（控えは元のまま）、元の位置へ戻る', async () => {
     let finish: (v: unknown) => void = () => {}
     const onShiftLine = vi.fn(() => new Promise((r) => (finish = r)))

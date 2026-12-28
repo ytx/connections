@@ -636,6 +636,19 @@ describe('SelectionPanel：線の位置を戻す', () => {
     expect(r.sent('PUT /api/diagrams/1/lines')[0].body).toEqual({ lines: [{ connection_id: connectionId, dx: 0 }] })
   })
 
+  test('押すと、焦点を見出しへ移してから送る（ボタンは、控えが替わるとすぐ消える）', async () => {
+    const g = shifted(3)
+    const calls = stubApi({ 'GET /api/definitions': () => json({ definitions: [] }), 'PUT /api/diagrams/1/lines': ok })
+    const { boxes, lines, stubs } = toDiagram(g, 1)
+    const headingRef = createRef<HTMLHeadingElement>()
+    const r = renderWithActions(g, (actions) => (
+      <SelectionPanel graph={g} boxes={boxes} lines={lines} stubs={stubs} selection={{ type: 'line', key: 'c3' }} actions={actions} onClose={vi.fn()} onSelect={vi.fn()} headingRef={headingRef} />
+    ))
+    await r.user.click(screen.getByRole('button', { name: '線の位置を戻す' }))
+    expect(screen.getByRole('heading', { level: 2 })).toHaveFocus()
+    await waitFor(() => expect(calls.filter((c) => c.key === 'PUT /api/diagrams/1/lines')).toHaveLength(1))
+  })
+
   test('ずれが 0 なら出さない', () => {
     renderPanel({ type: 'line', key: 'c3' })
     expect(screen.queryByRole('button', { name: '線の位置を戻す' })).not.toBeInTheDocument()

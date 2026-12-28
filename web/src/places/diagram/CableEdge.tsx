@@ -85,6 +85,18 @@ function useHeldShift(line: Line | undefined, save: ShiftLine | null) {
     if (timer.current !== null) clearTimeout(timer.current)
     timer.current = null
   }
+  // キーボードで動かして保存を待つ間に、graph の値が外から変わったら（「線の位置を戻す」、取り直しで届いた別の値）、
+  // 待ちと手元の値を捨てる（待っていた値で、後から上書きしない）。引っ張っている最中は、待っていない（掴んだときに
+  // 待ちを止める）ので、取り直しで手元の値は戻らない。保存を送った後に、控えが先に替わるのも、待ちが無いので捨てない
+  const seenShift = useRef(line?.shift)
+  useEffect(() => {
+    const now = line?.shift
+    if (now === seenShift.current) return
+    seenShift.current = now
+    if (timer.current === null) return
+    stopTimer()
+    hold(null)
+  }, [line?.shift, hold])
   // 保存する（いまの線で。graph の値と同じなら、送らない）
   const commit = useCallback(
     (v: number) => {

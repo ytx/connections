@@ -146,7 +146,7 @@ export function useDiagramActions(
     graphRef.current = graph
   }, [graph])
 
-  // 線のずれの保存（位置の保存と同じく、先に控えを書き替え、失敗したら戻して取り直す）
+  // 線のずれの保存（位置の保存と同じく、先に控えを書き替え、失敗したら戻して取り直す。場所ごとに、順に送る）
   const lineSave = useGraphSave<LineShift>(placeId, {
     send: ({ diagramId: id, rows }) =>
       saveLineShift(
@@ -167,6 +167,8 @@ export function useDiagramActions(
       setMessage(LINE_SHIFT_FAILED_TEXT)
       recheck()
     },
+    // 1 つずつ順に送る（前の保存の応答の後に、次を送る。続けて動かした保存が、サーバで入れ違わないように）
+    scope: `diagram-lines-${placeId}`,
   })
   const saveShift = lineSave.mutateAsync
   const shiftLine = useCallback(

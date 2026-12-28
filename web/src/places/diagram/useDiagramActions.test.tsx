@@ -424,6 +424,31 @@ describe('useDiagramActions：線のずれ（shiftLine）', () => {
     expect(lineRows(r)).toEqual([{ diagram_id: 1, connection_id: 3, dx: 16 }])
   })
 
+  test('続けて 2 回保存すると、2 回目は、1 回目の応答の後に送る（順に送る）', async () => {
+    const reply = deferred()
+    const r = renderActions({
+      'PUT /api/diagrams/1/lines': () => (r.sent('PUT /api/diagrams/1/lines').length === 1 ? reply.promise : json({ ok: true })),
+    })
+    r.client.setQueryData(placeKeys.graph(1), graph)
+    let first: Promise<unknown> = Promise.resolve()
+    let second: Promise<unknown> = Promise.resolve()
+    act(() => {
+      first = r.actions().shiftLine(directLine(), 16)
+    })
+    await waitFor(() => expect(r.sent('PUT /api/diagrams/1/lines')).toHaveLength(1))
+    act(() => {
+      second = r.actions().shiftLine(directLine(), 24)
+    })
+    await act(() => new Promise((res) => setTimeout(res, 20)))
+    expect(r.sent('PUT /api/diagrams/1/lines')).toHaveLength(1)
+    await act(async () => {
+      reply.resolve(json({ ok: true }))
+      await Promise.all([first, second])
+    })
+    expect(r.sent('PUT /api/diagrams/1/lines').map((c) => c.body)).toEqual([{ lines: [{ connection_id: 3, dx: 16 }] }, { lines: [{ connection_id: 3, dx: 24 }] }])
+    expect(lineRows(r)).toEqual([{ diagram_id: 1, connection_id: 3, dx: 24 }])
+  })
+
   test('ケーブルの線：1 つ目の結線で送る。2 つ目の結線に行があれば、同じ本文で dx 0 にして消す（控えからも）', async () => {
     const r = renderActions({ 'PUT /api/diagrams/1/lines': () => json({ ok: true }) })
     r.client.setQueryData(placeKeys.graph(1), { ...graph, diagram_lines: [{ diagram_id: 1, connection_id: 2, dx: 40 }] })

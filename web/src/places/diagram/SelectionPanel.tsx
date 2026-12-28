@@ -111,7 +111,14 @@ export default function SelectionPanel(props: Props) {
         {/* 図のハンドルで動かした線を、元の位置へ戻す（ずれを 0 にする。失敗の文は、ページの知らせの場所に出る） */}
         {line.shift !== 0 && (
           <div className="actions">
-            <button type="button" onClick={() => void actions.shiftLine(line, 0)}>
+            <button
+              type="button"
+              onClick={() => {
+                // 押したボタンは、控えが替わるとすぐ消えるので、先に見出しへ
+                headingRef?.current?.focus()
+                void actions.shiftLine(line, 0)
+              }}
+            >
               線の位置を戻す
             </button>
           </div>
