@@ -25,7 +25,7 @@ mode="$(stat -c '%a' "$envfile" 2> /dev/null || stat -f '%Lp' "$envfile")"
 [ "$mode" = 600 ] || die "$envfile の権限が 600 ではありません。chmod 600 $envfile を実行してください"
 required="FTP_HOST FTP_USER FTP_PASSWORD DEPLOY_DIR APP_URL DEPLOY_TOKEN DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD"
 # 任意のキー。GOOGLE_CLIENT_ID と ALLOWED_EMAILS は、区切り 11 でやめた（古い .env に残っていても誤りにせず、読まない）
-allowed="$required ACCOUNTS_OPEN ACCOUNTS_MAX ADMIN_USERS REVIEW_API_KEY REVIEW_MODEL REVIEW_DAILY_MAX GOOGLE_CLIENT_ID ALLOWED_EMAILS FTP_PORT FTP_INSECURE"
+allowed="$required ACCOUNTS_OPEN ACCOUNTS_MAX ADMIN_USERS REVIEW_API_KEY REVIEW_MODEL REVIEW_DAILY_MAX DRAFT_USER_DAILY_MAX DRAFT_DAILY_MAX GOOGLE_CLIENT_ID ALLOWED_EMAILS FTP_PORT FTP_INSECURE"
 conn=() # KEY=VALUE の並び。子のプロセスにだけ渡す（自分の環境には入れない）
 n=0
 while IFS= read -r line || [ -n "$line" ]; do
@@ -48,7 +48,7 @@ APP_URL="$(get APP_URL)"; DEPLOY_TOKEN="$(get DEPLOY_TOKEN)"
 [ "$(printf '%s' "$DEPLOY_TOKEN" | fold -w1 | sort -u | wc -l)" -ge 8 ] \
   || die "DEPLOY_TOKEN の文字の種類が少なすぎます。openssl rand -hex 32 で作り直してください"
 APP_URL="${APP_URL%/}"
-# 任意の設定（ACCOUNTS_* ADMIN_USERS REVIEW_*）の形は、道具の render-config が、サーバにつなぐ前に確かめる（値は出さない）
+# 任意の設定（ACCOUNTS_* ADMIN_USERS REVIEW_* DRAFT_*）の形は、道具の render-config が、サーバにつなぐ前に確かめる（値は出さない）
 # 子のプロセスに接続情報を渡して実行する（export は組み込みなので、引数に載らない）
 with_conn() { ( export "${conn[@]}"; exec "$@" ); }
 

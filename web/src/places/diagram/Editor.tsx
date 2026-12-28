@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { usePlaceTarget } from '../../app/placeTarget'
 import IconButton from '../../ui/IconButton'
 import { IconClose } from '../../ui/icons'
 import type { Family } from '../families'
@@ -11,12 +12,11 @@ import { useSelection, type SelectionCarry } from '../workspace/useSelection'
 import { useShowRequest } from '../workspace/useShowNodes'
 import Workspace from '../workspace/Workspace'
 import Diagram, { type DiagramView } from './Diagram'
-import DiagramAddTab from './DiagramAddTab'
 import DiagramListTab from './DiagramListTab'
 import DiagramSelectionTab from './DiagramSelectionTab'
 import type { Notice } from './notices'
 import { offDiagram, selectionKey, type Box, type DiagramContent, type Line, type Move, type Selection, type Stub } from './model'
-import { cableMidpoint, placeMany, placeNear } from './placement'
+import { cableMidpoint, placeNear } from './placement'
 import { useDiagramActions } from './useDiagramActions'
 
 type Props = {
@@ -60,7 +60,7 @@ function noticeClass(notices: Notice[]): string {
 }
 
 // 1 枚の結線図を編集する。図の画面の骨組み（Workspace）に載せる。図は画面いっぱい、操作は左のパネル：
-// 「一覧」（場所の実物の全部。この図に無いものは薄く、行から載せる）、「足す」（定義から実物を作る、部屋の実物をまとめて載せる）、
+// 「一覧」（いちばん上に、定義の候補から足す入力。場所の実物の全部。この図に無いものは薄く、行から載せる）、
 // 「詳細」（選んだものの操作、相手の印。広い幅では下の段、狭い幅ではタブ）。選ぶのをやめるのは、Esc と、図の空いた所。図を作る・名前を変える・消すは、管理のモーダル。
 // 選んでいるものは、ここで持つ（タブを替えても残る）。図を切り替えると、ページが作り直す。
 // フォームの書きかけは、タブの中身を隠したまま残す形で持つ（SidePanel の Activity）。
@@ -156,16 +156,11 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
     const view = viewRef.current
     return placeNear(view?.center() ?? { x: 0, y: 0 }, view?.rects() ?? [])
   }
-  const positions = (n: number) => {
-    const view = viewRef.current
-    return placeMany(view?.center() ?? { x: 0, y: 0 }, view?.rects() ?? [], n)
-  }
-  // 実物を、この図に載せる（一覧の行、詳細、足すの部屋ごと。位置は、見えている範囲の空いている所に、互いに重ならないように）
-  const putItems = (itemIds: number[]) => {
-    const at = positions(itemIds.length)
-    return actions.putOn(itemIds.map((id, i) => ({ id, ...at[i] })))
-  }
+  // 実物を、この図に載せる（一覧の行、詳細。位置は、見えている範囲の空いている所）
+  const putItem = (itemId: number) => actions.putOn([{ id: itemId, ...position() }])
   const offIds = useMemo(() => new Set(off.map((i) => i.id)), [off])
+  // 定義の登録のモーダルの「保存して置く」：作った定義で実物を作り、上の入力から足すときと同じく、いまの図の見えている所に載せる（選ばない）
+  usePlaceTarget((d) => actions.addItem({ definition_id: d.id, name: null, ...position() }))
 
   // 一覧の行（場所の実物の全部）。graph と中身が変わったときだけ作り、並べ替えが変わったときだけ並べ直す
   const [sort, setSort] = useListSort()
@@ -191,16 +186,12 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
           onSort={setSort}
           selectedId={selectedId}
           onSelect={(row) => selected.chooseFromList(rowSelection(row))}
-          putOn={(itemId) => putItems([itemId])}
+          putOn={putItem}
           actions={actions}
-          onAdd={() => reveal('add')}
+          position={position}
+          onReveal={() => reveal('list')}
         />
       ),
-    },
-    {
-      id: 'add',
-      label: '足す',
-      content: <DiagramAddTab graph={graph} off={off} actions={actions} position={position} putOn={putItems} />,
     },
     {
       id: 'selection',
@@ -224,7 +215,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
           paneRef={selected.paneRef}
           emptyRef={selected.emptyRef}
           paneFocusedRef={selected.paneFocusedRef}
-          putOn={(itemId) => putItems([itemId])}
+          putOn={putItem}
           canPutOn={(itemId) => offIds.has(itemId)}
         />
       ),
@@ -243,14 +234,8 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
       tab={panel.tab}
       onTab={(next) => {
         // 利用者が別のタブを開いたら、つないだ線を選ぶのをやめる（狭い幅で「詳細」へ引き戻さない。
-        // 広い幅の上の段のタブでも、同じにする：つないだ後に別の操作を始めたら、選択を勝手に替えない）
         clearJoined()
         panel.setTab(next)
-      }}
-      upper={panel.upper}
-      onUpper={(next) => {
-        clearJoined()
-        panel.setUpper(next)
       }}
       open={panel.open}
       onOpenChange={panel.setOpen}
@@ -283,7 +268,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
     >
       {boxes.length === 0 ? (
         <p className="empty workspace-empty">
-          {graph.items.length === 0 ? '実物を置いてください' : 'この図に載っている実物はありません。「一覧」から載せるか、「足す」で新しく作ってください'}
+          {graph.items.length === 0 ? '実物を置いてください' : 'この図に載っている実物はありません。「一覧」から載せるか、一覧の上の「足す」から新しく足してください'}
         </p>
       ) : (
         <div className="diagram-box" tabIndex={-1}>
@@ -311,6 +296,7 @@ export default function Editor({ graph, diagram, boxes, lines, stubs, whole, onl
             reveal={actions.placed}
             onRevealed={actions.clearPlaced}
             connectingRef={connectingRef}
+            onShiftLine={actions.shiftLine}
           />
         </div>
       )}

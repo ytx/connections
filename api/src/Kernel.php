@@ -4,10 +4,13 @@ declare(strict_types=1);
 namespace App;
 
 use App\Auth\AccountController;
+use App\Claude\ClaudeClient;
 use App\Definitions\DefinitionController;
 use App\Definitions\Definitions;
 use App\Definitions\GenericCatalog;
 use App\Definitions\ImportController;
+use App\Draft\DraftCalls;
+use App\Draft\DraftController;
 use App\Http\Guard;
 use App\Http\HttpError;
 use App\Http\Request;
@@ -29,11 +32,12 @@ use App\Places\Placement;
 use App\Places\PlacementController;
 use App\Places\DiagramController;
 use App\Places\DiagramItemController;
+use App\Places\DiagramLineController;
+use App\Places\DiagramLines;
 use App\Places\DiagramItems;
 use App\Places\Diagrams;
 use App\Places\RoomController;
 use App\Places\Rooms;
-use App\Review\ClaudeReviewer;
 use App\Review\ReviewController;
 use App\Review\Reviews;
 
@@ -73,11 +77,13 @@ final class Kernel
         $placeRepo = self::lazy(fn (): Places => new Places(($this->sharedPdo)(), $clock));
         $diagramRepo = self::lazy(fn (): Diagrams => new Diagrams(($this->sharedPdo)(), $clock, $placeRepo()));
         $diagramItemRepo = self::lazy(fn (): DiagramItems => new DiagramItems(($this->sharedPdo)(), $placeRepo(), $diagramRepo()));
+        $diagramLineRepo = self::lazy(fn (): DiagramLines => new DiagramLines(($this->sharedPdo)(), $placeRepo(), $diagramRepo()));
         $itemRepo = self::lazy(fn (): Items => new Items(($this->sharedPdo)(), $clock, $placeRepo(), $diagramItemRepo()));
         $roomRepo = self::lazy(fn (): Rooms => new Rooms(($this->sharedPdo)(), $clock, $placeRepo()));
         $furnitureRepo = self::lazy(fn (): Furniture => new Furniture(($this->sharedPdo)(), $clock, $placeRepo(), $roomRepo()));
         $connectionRepo = self::lazy(fn (): Connections => new Connections(($this->sharedPdo)(), $clock, $placeRepo(), $itemRepo(), $diagramItemRepo()));
         $repo = self::lazy(fn (): Definitions => new Definitions(($this->sharedPdo)(), $clock, $connectionRepo(), $itemRepo()));
+        $claudePost ??= ClaudeClient::curlPost();
         $definitions = self::lazy(fn (): DefinitionController => new DefinitionController($repo(), $auth));
         $imports = self::lazy(fn (): ImportController => new ImportController($repo(), $auth, $definitions(), $connectionRepo()));
 
@@ -97,6 +103,14 @@ final class Kernel
 
         $this->router->add('GET', '/definitions', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->list($r)));
         $this->router->add('POST', '/definitions', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->create($r)));
+        // 入力の文から、Claude が定義の下書きを作る（区切り 12）。/definitions/{id} より先に置く
+        $drafts = self::lazy(fn (): DraftController => new DraftController(
+            $auth,
+            $config,
+            self::lazy(fn (): DraftCalls => new DraftCalls(($this->sharedPdo)(), $clock)),
+            $claudePost,
+        ));
+        $this->router->add('POST', '/definitions/draft', $this->authed($drafts, fn (DraftController $c, Request $r, array $p): Response => $c->draft($r)));
         $this->router->add('GET', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->show($r, $p['id'])));
         $this->router->add('PUT', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
         $this->router->add('DELETE', '/definitions/{id}', $this->authed($definitions, fn (DefinitionController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));
@@ -113,7 +127,7 @@ final class Kernel
             $config,
             self::lazy(fn (): Reviews => new Reviews(($this->sharedPdo)(), $clock, $repo())),
             $repo,
-            $claudePost ?? ClaudeReviewer::curlPost(),
+            $claudePost,
         );
         $this->router->add('GET', '/review/definitions', fn (Request $r, array $p): Response => $review->list($r));
         $this->router->add('POST', '/review/definitions/{id}/decide', fn (Request $r, array $p): Response => $review->decide($r, $p['id']));
@@ -133,7 +147,7 @@ final class Kernel
             $itemRepo(),
             $placeRepo(),
             $repo(),
-            new Graph(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $connectionRepo(), $roomRepo(), $furnitureRepo(), $diagramRepo()),
+            new Graph(($this->sharedPdo)(), $placeRepo(), $itemRepo(), $connectionRepo(), $roomRepo(), $furnitureRepo(), $diagramRepo(), $diagramLineRepo()),
             $auth,
             $placementRepo(),
         ));
@@ -141,6 +155,7 @@ final class Kernel
         $rooms = self::lazy(fn (): RoomController => new RoomController($roomRepo(), $placeRepo(), $auth));
         $diagrams = self::lazy(fn (): DiagramController => new DiagramController($diagramRepo(), $placeRepo(), $auth));
         $diagramItems = self::lazy(fn (): DiagramItemController => new DiagramItemController($diagramItemRepo(), $diagramRepo(), $placeRepo(), $auth));
+        $diagramLines = self::lazy(fn (): DiagramLineController => new DiagramLineController($diagramLineRepo(), $diagramRepo(), $placeRepo(), $auth));
         $furniture = self::lazy(fn (): FurnitureController => new FurnitureController($furnitureRepo(), $roomRepo(), $placeRepo(), $auth));
         $placement = self::lazy(fn (): PlacementController => new PlacementController(
             $placementRepo(),
@@ -169,6 +184,7 @@ final class Kernel
         $this->router->add('POST', '/diagrams/{id}/items', $this->authed($diagramItems, fn (DiagramItemController $c, Request $r, array $p): Response => $c->add($r, $p['id'])));
         $this->router->add('DELETE', '/diagrams/{id}/items/{itemId}', $this->authed($diagramItems, fn (DiagramItemController $c, Request $r, array $p): Response => $c->remove($r, $p['id'], $p['itemId'])));
         $this->router->add('PUT', '/diagrams/{id}/layout', $this->authed($diagramItems, fn (DiagramItemController $c, Request $r, array $p): Response => $c->layout($r, $p['id'])));
+        $this->router->add('PUT', '/diagrams/{id}/lines', $this->authed($diagramLines, fn (DiagramLineController $c, Request $r, array $p): Response => $c->save($r, $p['id'])));
         $this->router->add('POST', '/places/{id}/rooms', $this->authed($rooms, fn (RoomController $c, Request $r, array $p): Response => $c->create($r, $p['id'])));
         $this->router->add('PUT', '/rooms/{id}', $this->authed($rooms, fn (RoomController $c, Request $r, array $p): Response => $c->update($r, $p['id'])));
         $this->router->add('DELETE', '/rooms/{id}', $this->authed($rooms, fn (RoomController $c, Request $r, array $p): Response => $c->delete($r, $p['id'])));

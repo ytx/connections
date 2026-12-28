@@ -86,6 +86,8 @@ chmod 600 .env.staging
 | `REVIEW_API_KEY` | Claude の API キー（既定は空で、Claude を使わない） |
 | `REVIEW_MODEL` | 確認に使うモデル（既定 `claude-haiku-5-5`） |
 | `REVIEW_DAILY_MAX` | 1 日に Claude へ送る確認の上限（既定 200） |
+| `DRAFT_USER_DAILY_MAX` | 1 人が 1 日に Claude へ頼める、定義の下書きの上限（既定 10。0 で使わない。キーとモデルは `REVIEW_API_KEY`、`REVIEW_MODEL`） |
+| `DRAFT_DAILY_MAX` | 全員で 1 日に Claude へ頼める、定義の下書きの上限（既定 200。0 で使わない） |
 
 以前の `GOOGLE_CLIENT_ID` と `ALLOWED_EMAILS` は、もう使いません。`.env.<環境>` に書いたままでも、誤りにはならず、読まれません。消してかまいません。
 

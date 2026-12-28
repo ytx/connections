@@ -196,7 +196,7 @@ describe('AppShell（1 つの枠）', () => {
     expect(await screen.findByRole('dialog', { name: 'メーカー X-1 USB ハブ' })).toBeInTheDocument()
     await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/2?m=def:12'))
     // 後ろは図の画面（机の図。実物は載っていない）
-    expect(await screen.findByText('この図に載っている実物はありません。「一覧」から載せるか、「足す」で新しく作ってください')).toBeInTheDocument()
+    expect(await screen.findByText('この図に載っている実物はありません。「一覧」から載せるか、一覧の上の「足す」から新しく足してください')).toBeInTheDocument()
   })
 
   test.each([
@@ -224,26 +224,26 @@ describe('AppShell（1 つの枠）', () => {
     },
   )
 
-  test.each(['/definitions', '/catalog'])('古い URL %s：最後の図へ送り、左のパネルの「足す」のタブを開く', async (route) => {
+  test.each(['/definitions', '/catalog'])('古い URL %s：最後の図へ送り、「定義」のモーダルを開く（?m=defs。置き換えで移る）。「足す」のタブは無い', async (route) => {
     writeLast({ place: 1, view: 'diagram', id: 2 })
-    const r = renderApp(route)
-    const tab = await screen.findByRole('tab', { name: '足す' })
-    expect(tab).toHaveAttribute('aria-selected', 'true')
-    expect(await screen.findByRole('region', { name: '定義から置く' })).toBeInTheDocument()
-    expect(r.path()).toBe('/places/1/diagrams/2')
+    const r = renderApp(route, { 'GET /api/catalog?page=1': () => json({ definitions: [], page: 1, has_more: false }) })
+    const dialog = await screen.findByRole('dialog', { name: '定義' })
+    expect(within(dialog).getByRole('region', { name: '自分の定義' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('region', { name: '探して取り込む' })).toBeInTheDocument()
+    await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/2?m=defs'))
+    expect(screen.queryByRole('tab', { name: '足す' })).not.toBeInTheDocument()
   })
 
-  test('古い URL /catalog：最後の図が入口（図の id なし）でも、最初の図へ移った後に「足す」のタブが開いている。配置図でも同じ', async () => {
+  test('古い URL /catalog：最後の図が入口（図の id なし）でも、最初の図へ移った後に「定義」のモーダルが開いている。配置図でも同じ', async () => {
     writeLast({ place: 1, view: 'diagram', id: null })
-    const r = renderApp('/catalog')
-    expect(await screen.findByRole('tab', { name: '足す' })).toHaveAttribute('aria-selected', 'true')
-    await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/1'))
+    const r = renderApp('/catalog', { 'GET /api/catalog?page=1': () => json({ definitions: [], page: 1, has_more: false }) })
+    expect(await screen.findByRole('dialog', { name: '定義' })).toBeInTheDocument()
+    await waitFor(() => expect(r.path()).toBe('/places/1/diagrams/1?m=defs'))
     r.unmount()
     writeLast({ place: 1, view: 'plan', id: null })
-    const p = renderApp('/definitions')
-    expect(await screen.findByRole('tab', { name: '足す' })).toHaveAttribute('aria-selected', 'true')
-    await waitFor(() => expect(p.path()).toBe('/places/1/plan/4'))
-    expect(await screen.findByRole('region', { name: '定義から置く' })).toBeInTheDocument()
+    const p = renderApp('/definitions', { 'GET /api/catalog?page=1': () => json({ definitions: [], page: 1, has_more: false }) })
+    expect(await screen.findByRole('dialog', { name: '定義' })).toBeInTheDocument()
+    await waitFor(() => expect(p.path()).toBe('/places/1/plan/4?m=defs'))
   })
 
   test('知らないパスは、枠の中に「ページが見つかりません」と、図へ戻るリンク（/）', async () => {

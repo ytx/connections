@@ -5,9 +5,10 @@ import { cableDefinition, connectionOf, graphDefinitionOf, graphOf, itemOf, moni
 import { renderWithProviders } from '../../test/render'
 import { definitionKeys } from '../../definitions/api'
 import type { Graph, GraphDefinition } from '../types'
+import { placeKeys } from '../keys'
 import { toDiagram } from './model'
 import { GENDER_NOTICE } from './notices'
-import { JOINED_KEPT_TEXT, REPLUGGED_TEXT, TOO_MANY_ITEMS_TEXT, TOO_MANY_JOIN_TEXT, useDiagramActions, type DiagramActions } from './useDiagramActions'
+import { JOINED_KEPT_TEXT, LINE_SHIFT_FAILED_TEXT, REPLUGGED_TEXT, TOO_MANY_ITEMS_TEXT, TOO_MANY_JOIN_TEXT, useDiagramActions, type DiagramActions } from './useDiagramActions'
 import type { Family } from '../families'
 import { NOT_FOUND_TEXT } from '../outcome'
 import { useState } from 'react'
@@ -392,5 +393,117 @@ describe('useDiagramActions：挿し直す（replug）', () => {
     act(() => r.actions().clearJoined(true))
     expect(joined()).toHaveTextContent('null')
     expect(notices()).toHaveTextContent(`挿し直しました ${JOINED_KEPT_TEXT}`)
+  })
+})
+
+describe('useDiagramActions：線のずれ（shiftLine）', () => {
+  const lineRows = (r: ReturnType<typeof renderActions>) => r.client.getQueryData<Graph>(placeKeys.graph(1))?.diagram_lines
+  // 応答を、テストが決めた時に返す
+  function deferred() {
+    let resolve: (r: Response) => void = () => {}
+    const promise = new Promise<Response>((res) => (resolve = res))
+    return { promise, resolve }
+  }
+
+  test('PUT /diagrams/{id}/lines に、線の 1 つ目の結線と dx を送る。応答の前に、控えが替わる', async () => {
+    const reply = deferred()
+    const r = renderActions({ 'PUT /api/diagrams/1/lines': () => reply.promise })
+    r.client.setQueryData(placeKeys.graph(1), graph)
+    let done: Promise<unknown> = Promise.resolve()
+    act(() => {
+      done = r.actions().shiftLine(directLine(), 16)
+    })
+    await waitFor(() => expect(lineRows(r)).toEqual([{ diagram_id: 1, connection_id: 3, dx: 16 }]))
+    expect(r.sent('PUT /api/diagrams/1/lines').map((c) => c.body)).toEqual([{ lines: [{ connection_id: 3, dx: 16 }] }])
+    let outcome
+    await act(async () => {
+      reply.resolve(json({ ok: true }))
+      outcome = await done
+    })
+    expect(outcome).toEqual({ ok: true })
+    expect(lineRows(r)).toEqual([{ diagram_id: 1, connection_id: 3, dx: 16 }])
+  })
+
+  test('続けて 2 回保存すると、2 回目は、1 回目の応答の後に送る（順に送る）', async () => {
+    const reply = deferred()
+    const r = renderActions({
+      'PUT /api/diagrams/1/lines': () => (r.sent('PUT /api/diagrams/1/lines').length === 1 ? reply.promise : json({ ok: true })),
+    })
+    r.client.setQueryData(placeKeys.graph(1), graph)
+    let first: Promise<unknown> = Promise.resolve()
+    let second: Promise<unknown> = Promise.resolve()
+    act(() => {
+      first = r.actions().shiftLine(directLine(), 16)
+    })
+    await waitFor(() => expect(r.sent('PUT /api/diagrams/1/lines')).toHaveLength(1))
+    act(() => {
+      second = r.actions().shiftLine(directLine(), 24)
+    })
+    await act(() => new Promise((res) => setTimeout(res, 20)))
+    expect(r.sent('PUT /api/diagrams/1/lines')).toHaveLength(1)
+    await act(async () => {
+      reply.resolve(json({ ok: true }))
+      await Promise.all([first, second])
+    })
+    expect(r.sent('PUT /api/diagrams/1/lines').map((c) => c.body)).toEqual([{ lines: [{ connection_id: 3, dx: 16 }] }, { lines: [{ connection_id: 3, dx: 24 }] }])
+    expect(lineRows(r)).toEqual([{ diagram_id: 1, connection_id: 3, dx: 24 }])
+  })
+
+  test('ケーブルの線：1 つ目の結線で送る。2 つ目の結線に行があれば、同じ本文で dx 0 にして消す（控えからも）', async () => {
+    const r = renderActions({ 'PUT /api/diagrams/1/lines': () => json({ ok: true }) })
+    r.client.setQueryData(placeKeys.graph(1), { ...graph, diagram_lines: [{ diagram_id: 1, connection_id: 2, dx: 40 }] })
+    const line = { ...cableLine(), shift: 40 }
+    await act(async () => {
+      await r.actions().shiftLine(line, -8)
+    })
+    expect(r.sent('PUT /api/diagrams/1/lines').map((c) => c.body)).toEqual([
+      {
+        lines: [
+          { connection_id: 1, dx: -8 },
+          { connection_id: 2, dx: 0 },
+        ],
+      },
+    ])
+    expect(lineRows(r)).toEqual([{ diagram_id: 1, connection_id: 1, dx: -8 }])
+  })
+
+  test('2 つ目の結線に行が無ければ、送らない。0 は、行を消す', async () => {
+    const r = renderActions({ 'PUT /api/diagrams/1/lines': () => json({ ok: true }) })
+    r.client.setQueryData(placeKeys.graph(1), { ...graph, diagram_lines: [{ diagram_id: 1, connection_id: 1, dx: 24 }, { diagram_id: 2, connection_id: 1, dx: 8 }] })
+    await act(async () => {
+      await r.actions().shiftLine(cableLine(), 0)
+    })
+    expect(r.sent('PUT /api/diagrams/1/lines').map((c) => c.body)).toEqual([{ lines: [{ connection_id: 1, dx: 0 }] }])
+    // ほかの図の行は残す
+    expect(lineRows(r)).toEqual([{ diagram_id: 2, connection_id: 1, dx: 8 }])
+  })
+
+  test('−2000〜2000 に収め、整数に丸める', async () => {
+    const r = renderActions({ 'PUT /api/diagrams/1/lines': () => json({ ok: true }) })
+    await act(async () => {
+      await r.actions().shiftLine(directLine(), 2500)
+      await r.actions().shiftLine(directLine(), -2500)
+      await r.actions().shiftLine(directLine(), 7.6)
+    })
+    expect(r.sent('PUT /api/diagrams/1/lines').map((c) => c.body)).toEqual([
+      { lines: [{ connection_id: 3, dx: 2000 }] },
+      { lines: [{ connection_id: 3, dx: -2000 }] },
+      { lines: [{ connection_id: 3, dx: 8 }] },
+    ])
+  })
+
+  test('失敗したら、控えを元に戻し、ページに「線の位置を保存できませんでした」。図を確かめ直す', async () => {
+    const r = renderActions({ 'PUT /api/diagrams/1/lines': () => failure(422, 'VALIDATION', { lines: 'x' }) })
+    const before = [{ diagram_id: 1, connection_id: 3, dx: 24 }]
+    r.client.setQueryData(placeKeys.graph(1), { ...graph, diagram_lines: before })
+    let outcome
+    await act(async () => {
+      outcome = await r.actions().shiftLine({ ...directLine(), shift: 24 }, 48)
+    })
+    expect(outcome).toMatchObject({ ok: false, closed: true })
+    expect(lineRows(r)).toEqual(before)
+    expect(pageError()).toHaveTextContent(LINE_SHIFT_FAILED_TEXT)
+    expect(LINE_SHIFT_FAILED_TEXT).toBe('線の位置を保存できませんでした')
+    expect(r.recheck).toHaveBeenCalled()
   })
 })

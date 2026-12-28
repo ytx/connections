@@ -30,6 +30,12 @@ return [
         'model' => 'claude-haiku-5-5',
         'daily_max' => 200,
     ],
+    // Claude に定義の下書きを作ってもらう回数の上限（1 人と全員の、直近 24 時間）。既定のまま。
+    // キーとモデルは review を使う（手元ではキーが空なので、使わない）
+    'draft' => [
+        'user_daily_max' => 10,
+        'daily_max' => 200,
+    ],
     'db' => [
         'host' => 'db',
         'port' => 3306,

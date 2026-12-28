@@ -7,7 +7,7 @@ import { useBusy } from '../../app/useBusy'
 import { definitionKeys } from '../../definitions/api'
 import { CLOSED, NOT_FOUND_TEXT, ROOM_GONE_TEXT, SKIPPED, TOO_MANY_ITEMS_TEXT, type Outcome } from '../outcome'
 import { updateItem } from '../api'
-import type { FurnitureUpdate, Graph, Item, ItemUpdate, Room } from '../types'
+import type { DefinitionPick, FurnitureUpdate, Graph, Item, ItemUpdate, Room } from '../types'
 import { useRecheck } from '../workspace/useRecheck'
 import { placeKeys } from '../keys'
 import { createFurniture, createPlacedItem, deleteFurniture, placeItem, updateFurniture } from './editApi'
@@ -34,8 +34,9 @@ export type PlanActions = {
   // select が偽なら、置いた実物を選ばない（一覧の行の「この部屋に置く」。選んでいるものは変えない）
   placeItem: (itemId: number, select?: boolean) => Promise<Outcome>
   // 定義から新しい実物を作り、この部屋の真ん中に置く（向き 0、高さなし。どの結線図にも載らない）。
-  // 作った実物は、図に現れたら選ばれて「詳細」に出る（placeItem と同じ道）。ケーブルの定義はサーバが 422 で断る
-  createFromDefinition: (definitionId: number) => Promise<Outcome>
+  // 作った実物は、図に現れたら選ばれて「詳細」に出る（placeItem と同じ道）。ケーブルの定義はサーバが 422 で断る。
+  // 元は、自分の定義か、汎用・公開中の定義（DefinitionPick）。select が偽なら、作った実物を選ばない（一覧の上の入力から足す。設計書 5.17）
+  createFromDefinition: (pick: DefinitionPick, select?: boolean) => Promise<Outcome>
   // 置いてある実物を 90 度回す（位置と高さは、いまの値で送る。中心は動かない）
   rotateItem: (item: Item) => Promise<Outcome>
   // 床からの高さ（null は指定なし）。位置と向きは、いまの値で送る
@@ -96,7 +97,7 @@ export function usePlanActions(
       const fields = e instanceof ApiFailure ? e.error.fields : {}
       if (Object.keys(fields).length > 0) {
         if ('room_id' in fields) recheck()
-        // 定義から置く定義が、ほかの画面で消されていた（「足す」の一覧に残さない）
+        // 置く定義が、ほかの画面で消されていた（入力の候補に残さない）
         if ('definition_id' in fields) void client.invalidateQueries({ queryKey: definitionKeys.mine() })
         return { ok: false, fields, top: null, closed: false }
       }
@@ -203,11 +204,11 @@ export function usePlanActions(
             if (select) setPlaced({ type: 'item', id: item.id })
           },
         ),
-      createFromDefinition: (definitionId) =>
+      createFromDefinition: (pick, select = true) =>
         perform(
-          () => createPlacedItem(placeId, definitionId, { room_id: roomId, ...roomCenter(room), rotation: 0, height_cm: null }),
+          () => createPlacedItem(placeId, pick, { room_id: roomId, ...roomCenter(room), rotation: 0, height_cm: null }),
           (r) => {
-            setPlaced({ type: 'item', id: r.item.id })
+            if (select) setPlaced({ type: 'item', id: r.item.id })
             // 場所の一覧（実物の数）と、定義の内容（実物の数）を古い扱いにする（結線図で置くときと同じ）
             void client.invalidateQueries({ queryKey: placeKeys.list() })
             void client.invalidateQueries({ queryKey: [...definitionKeys.all, 'detail'] })

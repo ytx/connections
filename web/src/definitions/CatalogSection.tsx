@@ -1,23 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useId, useState, type FormEvent } from 'react'
-import { messageFor } from '../../api/session'
-import ModalLink from '../../app/ModalLink'
-import { codeOf } from '../../app/queryClient'
-import { useBusy } from '../../app/useBusy'
-import { useModal } from '../../app/useModal'
-import IconButton from '../../ui/IconButton'
-import { IconAdd, IconImport, IconSearch } from '../../ui/icons'
-import { afterSave, copyDefinition, definitionKeys, searchCatalog, type CatalogParams } from '../api'
-import { formatDate, kindLabel, titleOf } from '../format'
-import KindIcon from '../KindIcon'
-import { KINDS, type Kind, type Summary } from '../types'
+import { useId, useState, type FormEvent, type Ref } from 'react'
+import { messageFor } from '../api/session'
+import ModalLink from '../app/ModalLink'
+import { codeOf } from '../app/queryClient'
+import { useBusy } from '../app/useBusy'
+import { useModal } from '../app/useModal'
+import IconButton from '../ui/IconButton'
+import { IconAdd, IconImport, IconSearch } from '../ui/icons'
+import { afterSave, copyDefinition, definitionKeys, searchCatalog, type CatalogParams } from './api'
+import { formatDate, kindLabel, titleOf } from './format'
+import KindIcon from './KindIcon'
+import { KINDS, type Kind, type Summary } from './types'
 
 // サーバの上限（DefinitionController::MAX_QUERY_LENGTH、MAX_PAGE）
 const MAX_QUERY_LENGTH = 100
 const MAX_PAGE = 100
 
 // 語と種類の入力。「探す」で、条件を決める
-function SearchForm({ initial, onSearch }: { initial: CatalogParams; onSearch: (q: string, kind: Kind | '') => void }) {
+function SearchForm({ initial, onSearch, inputRef }: { initial: CatalogParams; onSearch: (q: string, kind: Kind | '') => void; inputRef?: Ref<HTMLInputElement> }) {
   const id = useId()
   const [q, setQ] = useState(initial.q)
   const [kind, setKind] = useState<Kind | ''>(initial.kind)
@@ -31,7 +31,7 @@ function SearchForm({ initial, onSearch }: { initial: CatalogParams; onSearch: (
         <label htmlFor={`${id}-q`} className="field-label">
           探す言葉
         </label>
-        <input id={`${id}-q`} type="search" value={q} maxLength={MAX_QUERY_LENGTH} onChange={(e) => setQ(e.target.value)} />
+        <input ref={inputRef} id={`${id}-q`} type="search" value={q} maxLength={MAX_QUERY_LENGTH} onChange={(e) => setQ(e.target.value)} />
       </div>
       <div className="field">
         <label htmlFor={`${id}-kind`} className="field-label">
@@ -54,15 +54,21 @@ function SearchForm({ initial, onSearch }: { initial: CatalogParams; onSearch: (
   )
 }
 
-// 「探して取り込む」の中身：ほかの人の定義と汎用の定義を探す（汎用が先頭。並びはサーバが決める）。
-// 言葉が空のときは、語なしの 1 ページ目（取り込まれた回数の多い順）。行に、題名（押すと内容のモーダル）と、取り込むボタン。
-// 取り込むと、自分の定義の一覧（「定義から置く」）に現れ、行の印が「取り込み済み」に変わる（問い合わせを取り直す）。
-// 条件とページは、この節の中に持つ（タブを替えても、パネルが残る間は保つ）
-export default function CatalogSection() {
+type Props = {
+  // 条件とページ（「定義」のモーダルが持つ。定義のモーダルを開いて戻ったときに、戻す）
+  params: CatalogParams
+  onParams: (params: CatalogParams) => void
+  // 「探す言葉」の欄（自分の定義が 0 件のときの案内から、焦点を移す）
+  inputRef?: Ref<HTMLInputElement>
+}
+
+// 「定義」のモーダルの「探して取り込む」：ほかの人の定義と汎用の定義を探す（汎用が先頭。並びはサーバが決める）。
+// 言葉が空のときは、語なしの 1 ページ目（取り込まれた回数の多い順）。行に、題名（押すと内容のモーダル。「定義」のモーダルの上に積む）と、
+// 取り込むボタン（置かずに、取り込むだけ）。取り込むと、自分の定義の一覧に現れ、行の印が「取り込み済み」に変わる（問い合わせを取り直す）
+export default function CatalogSection({ params, onParams, inputRef }: Props) {
   const id = useId()
   const client = useQueryClient()
-  const { open } = useModal()
-  const [params, setParams] = useState<CatalogParams>({ q: '', kind: '', page: 1 })
+  const { stack } = useModal()
   const result = useQuery({ queryKey: definitionKeys.catalog(params), queryFn: () => searchCatalog(params) })
   const found = result.data?.definitions
   const [status, setStatus] = useState<string | null>(null)
@@ -83,12 +89,12 @@ export default function CatalogSection() {
   }
   const go = (next: CatalogParams) => {
     setStatus(null)
-    setParams(next)
+    onParams(next)
   }
 
   return (
     <div className="catalog-section">
-      <SearchForm initial={params} onSearch={(q, kind) => go({ q, kind, page: 1 })} />
+      <SearchForm initial={params} inputRef={inputRef} onSearch={(q, kind) => go({ q, kind, page: 1 })} />
       <p role="status" className="def-panel-status small">
         {status ?? ''}
       </p>
@@ -110,7 +116,7 @@ export default function CatalogSection() {
         <div className="empty">
           <p>見つかりません。自分で登録できます</p>
           <div className="actions">
-            <IconButton icon={IconAdd} label="新しく登録する" showLabel onClick={() => open({ kind: 'def-new' })} />
+            <IconButton icon={IconAdd} label="新しく登録する" showLabel onClick={() => stack({ kind: 'def-new' })} />
           </div>
         </div>
       )}
@@ -125,7 +131,7 @@ export default function CatalogSection() {
               <li key={d.id}>
                 <KindIcon kind={d.kind} />
                 <span className="def-row-text">
-                  <ModalLink to={{ kind: 'def', id: d.id }} className="def-row-title" title={title} aria-describedby={metaId}>
+                  <ModalLink to={{ kind: 'def', id: d.id }} stack className="def-row-title" title={title} aria-describedby={metaId}>
                     <span className="def-row-title-text">{title}</span>
                   </ModalLink>
                   <span className="def-row-meta small">

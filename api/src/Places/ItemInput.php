@@ -26,10 +26,42 @@ final class ItemInput
     /** placement が、キーと値の組（JSON のオブジェクト）でない（placement の欄） */
     public const PLACEMENT_MESSAGE = '部屋に置く位置を送ってください';
 
-    /** 実物を置く本文の、一番上の段のキー（name と cable_length_cm は省いてもよい） */
-    private const CREATE_KEYS = ['diagram_id', 'definition_id', 'name', 'x', 'y', 'cable_length_cm'];
+    /**
+     * 実物を置く本文の、一番上の段のキー（name と cable_length_cm は省いてもよい）。
+     * definition_id と catalog_definition_id は、どちらか 1 つ（definitionChoice）
+     */
+    private const CREATE_KEYS = ['diagram_id', 'definition_id', 'catalog_definition_id', 'name', 'x', 'y', 'cable_length_cm'];
     /** 配置図から作る本文の、一番上の段のキー（name と cable_length_cm は省いてもよい。x、y は結線図の位置なので、送れない） */
-    private const CREATE_PLACED_KEYS = ['placement', 'definition_id', 'name', 'cable_length_cm'];
+    private const CREATE_PLACED_KEYS = ['placement', 'definition_id', 'catalog_definition_id', 'name', 'cable_length_cm'];
+
+    /**
+     * 実物を作る本文の、定義の選び方。definition_id（自分の定義）か、catalog_definition_id（汎用の定義か、ほかの人の公開中の定義。
+     * 区切り 12。サーバが自分の写しを決めてから置く）の、どちらか 1 つ。値は JSON の 1 以上の整数。
+     * 両方のキーがある（値が null でも）、どちらも無い、値の形が違う、は null（呼ぶ側が definition_id の欄の DEFINITION_MESSAGE にする）
+     *
+     * @param array<string,mixed> $body
+     * @return array{catalog:bool, id:int}|null
+     */
+    public static function definitionChoice(array $body): ?array
+    {
+        $own = array_key_exists('definition_id', $body);
+        if ($own === array_key_exists('catalog_definition_id', $body)) {
+            return null;
+        }
+        $id = $own ? $body['definition_id'] : $body['catalog_definition_id'];
+        return is_int($id) && $id >= 1 ? ['catalog' => !$own, 'id' => $id] : null;
+    }
+
+    /**
+     * 返す配列の、定義のキー。送られたほう（definition_id か catalog_definition_id）を、そのまま返す
+     *
+     * @param array{catalog:bool, id:int} $choice
+     * @return array{definition_id:int}|array{catalog_definition_id:int}
+     */
+    private static function choiceKey(array $choice): array
+    {
+        return $choice['catalog'] ? ['catalog_definition_id' => $choice['id']] : ['definition_id' => $choice['id']];
+    }
 
     /**
      * 図の位置。JSON の整数だけを受ける（1.5、"10"、1e3 は誤り。1e3 は PHP では float になる）
@@ -86,16 +118,18 @@ final class ItemInput
      * 実物を置く本文のうち、DB を見ずに確かめられるもの。cable_length_cm は含めない（種類を見てから cableLength で）。
      * 載せる結線図（diagram_id）と、その図の上の位置（x、y）は必須。一番上の段の知らないキーは誤り（body の欄）
      *
+     * 定義は definitionChoice。返す配列には、送られたほうのキー（definition_id か catalog_definition_id）が入る
+     *
      * @param array<string,mixed> $body
      * @param array<string,string> $extra 呼ぶ側が見つけた誤り（あれば一緒に投げる）
-     * @return array{definition_id:int, name:?string, x:int, y:int, diagram_id:int}
+     * @return array{definition_id?:int, catalog_definition_id?:int, name:?string, x:int, y:int, diagram_id:int}
      * @throws HttpError 422
      */
     public static function create(array $body, array $extra = []): array
     {
         $e = [];
-        $definitionId = $body['definition_id'] ?? null;
-        if (!is_int($definitionId) || $definitionId < 1) {
+        $choice = self::definitionChoice($body);
+        if ($choice === null) {
             $e['definition_id'] = self::DEFINITION_MESSAGE;
         }
         $name = self::field($e, 'name', static fn (): ?string => self::name($body['name'] ?? null));
@@ -110,10 +144,10 @@ final class ItemInput
             $e['body'] = ConnectionController::UNKNOWN_KEY_MESSAGE;
         }
         $e += $extra;
-        if ($e !== [] || !is_int($definitionId) || !is_int($x) || !is_int($y) || !is_int($diagramId)) {
+        if ($e !== [] || $choice === null || !is_int($x) || !is_int($y) || !is_int($diagramId)) {
             throw self::invalid($e);
         }
-        return ['definition_id' => $definitionId, 'name' => $name, 'x' => $x, 'y' => $y, 'diagram_id' => $diagramId];
+        return self::choiceKey($choice) + ['name' => $name, 'x' => $x, 'y' => $y, 'diagram_id' => $diagramId];
     }
 
     /**
@@ -123,16 +157,18 @@ final class ItemInput
      * placement がオブジェクトでないときは placement の欄。diagram_id も一緒に送ったときは body の欄（ONE_OF_MESSAGE）。
      * 一番上の段の知らないキー（x、y を含む）は body の欄
      *
+     * 定義は create と同じ（definitionChoice）
+     *
      * @param array<string,mixed> $body
      * @param array<string,string> $extra 呼ぶ側が見つけた誤り（あれば一緒に投げる）
-     * @return array{definition_id:int, name:?string, placement:array{room_id:int, x_cm:int, y_cm:int, rotation:int, height_cm:?float}}
+     * @return array{definition_id?:int, catalog_definition_id?:int, name:?string, placement:array{room_id:int, x_cm:int, y_cm:int, rotation:int, height_cm:?float}}
      * @throws HttpError 422
      */
     public static function createPlaced(array $body, array $extra = []): array
     {
         $e = [];
-        $definitionId = $body['definition_id'] ?? null;
-        if (!is_int($definitionId) || $definitionId < 1) {
+        $choice = self::definitionChoice($body);
+        if ($choice === null) {
             $e['definition_id'] = self::DEFINITION_MESSAGE;
         }
         $name = self::field($e, 'name', static fn (): ?string => self::name($body['name'] ?? null));
@@ -159,10 +195,10 @@ final class ItemInput
             $e['body'] = ConnectionController::UNKNOWN_KEY_MESSAGE;
         }
         $e += $extra;
-        if ($e !== [] || !is_int($definitionId) || $spot === null) {
+        if ($e !== [] || $choice === null || $spot === null) {
             throw self::invalid($e);
         }
-        return ['definition_id' => $definitionId, 'name' => $name, 'placement' => $spot];
+        return self::choiceKey($choice) + ['name' => $name, 'placement' => $spot];
     }
 
     /** @param array<string,string> $fields */

@@ -204,6 +204,7 @@ export type Graph = {
   diagrams: { id: number; name: string }[]
   // 結線図に載っている実物と、その図の上の位置
   diagram_items: { diagram_id: number; item_id: number; x: number; y: number }[]
+  diagram_lines: { diagram_id: number; connection_id: number; dx: number }[]
 }
 export type Room = { id: number; name: string; width_cm: number; depth_cm: number }
 export type Furniture = { id: number; room_id: number; name: string; x_cm: number; y_cm: number; width_cm: number; depth_cm: number }

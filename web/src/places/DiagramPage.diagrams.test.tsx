@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { failure, json, signedIn, stubApi, summaryOf } from '../test/definitions'
-import { connectionOf, graphDefinitionOf, graphOf, itemOf, monitorDefinition, onDiagram, roomOf } from '../test/places'
+import { connectionOf, graphDefinitionOf, graphOf, itemOf, onDiagram } from '../test/places'
 import { ManageHarness } from '../test/manage'
 import { expectUniqueNames } from '../test/names'
 import { renderWithProviders } from '../test/render'
@@ -170,7 +170,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
   test('新しい図に箱が無い実物を選んでいたら、選んだまま（図では選ばれず、詳細に「この図に載せる」）', async () => {
     stubApi({ 'GET /api/places/1/graph': () => json(twoDiagrams()), 'GET /api/definitions': () => json({ definitions: [] }) })
     const r = renderAt('/places/1/diagrams/1')
-    await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+    await screen.findByRole('heading', { name: '一覧', level: 2 })
     await r.user.click(within(within(panel()).getByRole('region', { name: '実物' })).getByRole('button', { name: '機器 メーカー MON-27 モニター' }))
     await r.user.click(within(await openMenu(r)).getByRole('link', { name: '書斎' }))
     await waitFor(() => expect(boxTexts()).toEqual(['メーカー PC-1 パソコン 40,50']))
@@ -283,11 +283,12 @@ describe('DiagramPage（結線図が何枚でも）', () => {
         ),
       'GET /api/places': () => json({ places: [] }),
       'GET /api/definitions': () => json({ definitions: [summaryOf({ id: 1, maker: 'メーカー', model: 'PC-1', name: 'パソコン' })] }),
+      'GET /api/catalog?page=1': () => json({ definitions: [], page: 1, has_more: false }),
       'POST /api/places/1/items': () => json({ item: itemOf({ id: 3 }), definition: graphDefinitionOf() }, 201),
     })
     const r = renderAt('/places/1/diagrams/2')
-    await r.user.click(await screen.findByRole('tab', { name: '足す' }))
-    await r.user.click(await screen.findByRole('button', { name: 'メーカー PC-1 パソコンを置く' }))
+    await r.user.click(await screen.findByRole('combobox', { name: '足す' }))
+    await r.user.click(await screen.findByRole('option', { name: /メーカー PC-1 パソコン/ }))
     await waitFor(() => expect(calls.map((c) => c.key)).toContain('POST /api/places/1/items'))
     expect(calls.find((c) => c.key === 'POST /api/places/1/items')?.body).toMatchObject({ diagram_id: 2, definition_id: 1 })
     await waitFor(() => expect(boxTexts()).toHaveLength(2))
@@ -315,8 +316,8 @@ describe('DiagramPage（結線図が何枚でも）', () => {
       'GET /api/places': () => json({ places: [] }),
       'GET /api/definitions': () => json({ definitions: [] }),
     })
-    const r = renderAt('/places/1/diagrams/2')
-    await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+    renderAt('/places/1/diagrams/2')
+    await screen.findByRole('heading', { name: '一覧', level: 2 })
     const list = within(within(panel()).getByRole('region', { name: '実物' })).getByRole('list')
     expect(within(list).getAllByRole('listitem')).toHaveLength(2)
     expect(within(list).getAllByRole('img', { name: '機器' })).toHaveLength(2)
@@ -334,7 +335,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
       'POST /api/diagrams/2/items': () => json({ ok: true }),
     })
     const r = renderAt('/places/1/diagrams/2')
-    await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+    await screen.findByRole('heading', { name: '一覧', level: 2 })
     const list = within(panel()).getByRole('region', { name: '実物' })
     const off = () => within(list).getAllByRole('listitem').filter((li) => li.classList.contains('is-off'))
     expect(off().map((li) => li.textContent)).toEqual([expect.stringContaining('メーカー MON-27 モニター')])
@@ -363,44 +364,13 @@ describe('DiagramPage（結線図が何枚でも）', () => {
       'POST /api/diagrams/2/items': () => failure(422, 'VALIDATION', { items: '実物が見つかりません' }),
     })
     const r = renderAt('/places/1/diagrams/2')
-    await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+    await screen.findByRole('heading', { name: '一覧', level: 2 })
     const list = within(panel()).getByRole('region', { name: '実物' })
     await r.user.click(within(list).getByRole('button', { name: /をこの図に載せる$/ }))
     await waitFor(() => expect(calls.map((c) => c.key)).toContain('POST /api/diagrams/2/items'))
     expect(await within(panel()).findByText(/実物が見つかりません/)).toBeInTheDocument()
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1))
     expect(within(list).queryByRole('button', { name: /をこの図に載せる$/ })).not.toBeInTheDocument()
-  })
-
-  test('部屋を選んで、その部屋の実物のうち、この図に無いものを 1 回でまとめて載せる。位置は互いに重ならない', async () => {
-    const graph = twoDiagrams({
-      definitions: [graphDefinitionOf(), monitorDefinition()],
-      items: [
-        itemOf({ room_id: 4 }),
-        itemOf({ id: 2, definition_id: 2, room_id: 4 }),
-        itemOf({ id: 3, definition_id: 2, name: '予備', room_id: 4 }),
-        itemOf({ id: 5, name: '居間の PC', room_id: 6 }),
-      ],
-      rooms: [roomOf({ id: 4, name: '書斎' }), roomOf({ id: 6, name: '居間' })],
-    })
-    const calls = stubApi({
-      'GET /api/places/1/graph': () => json(graph),
-      'GET /api/places': () => json({ places: [] }),
-      'GET /api/definitions': () => json({ definitions: [] }),
-      'POST /api/diagrams/2/items': () => json({ ok: true }),
-    })
-    const r = renderAt('/places/1/diagrams/2')
-    await r.user.click(await screen.findByRole('tab', { name: '足す' }))
-    const group = within(panel()).getByRole('region', { name: '部屋の実物をまとめて載せる' })
-    await r.user.selectOptions(within(group).getByRole('combobox', { name: '部屋' }), '書斎')
-    await r.user.click(within(group).getByRole('button', { name: 'この部屋の実物を載せる（2 個）' }))
-    await waitFor(() => expect(calls.map((c) => c.key)).toContain('POST /api/diagrams/2/items'))
-    const body = calls.find((c) => c.key === 'POST /api/diagrams/2/items')?.body as { items: { id: number; x: number; y: number }[] }
-    // 実物 1 は、すでに載っているので送らない。居間の実物 5 も送らない
-    expect(body.items.map((i) => i.id)).toEqual([2, 3])
-    const [a, b] = body.items
-    const apart = Math.abs(a.x - b.x) >= 200 || Math.abs(a.y - b.y) >= 110
-    expect(apart).toBe(true)
   })
 
   test('「詳細」の「この図から外す」：実物を消さずに図から外す（実物を消すのは別のボタン）。外すと一覧の行が薄くなり、相手の箱に印', async () => {
@@ -415,7 +385,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
       },
     })
     const r = renderAt('/places/1/diagrams/1')
-    await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+    await screen.findByRole('heading', { name: '一覧', level: 2 })
     const items = within(panel()).getByRole('region', { name: '実物' })
     await r.user.click(within(items).getByRole('button', { name: '機器 メーカー MON-27 モニター' }))
     const selected = within(panel()).getByRole('region', { name: '選んだもの' })
@@ -608,7 +578,7 @@ describe('DiagramPage（結線図が何枚でも）', () => {
         'POST /api/diagrams/2/items': () => failure(404, 'NOT_FOUND'),
       })
       const r = renderAt('/places/1/diagrams/2')
-      await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+      await screen.findByRole('heading', { name: '一覧', level: 2 })
       await r.user.click(within(panel()).getByRole('button', { name: /をこの図に載せる$/ }))
       await expectMoved(r)
     })
@@ -630,11 +600,12 @@ describe('DiagramPage（結線図が何枚でも）', () => {
       stubApi({
         'GET /api/places/1/graph': () => json(++n === 1 ? twoDiagrams() : gone()),
         'GET /api/definitions': () => json({ definitions: [summaryOf({ id: 1, maker: 'メーカー', model: 'PC-1', name: 'パソコン' })] }),
+        'GET /api/catalog?page=1': () => json({ definitions: [], page: 1, has_more: false }),
         'POST /api/places/1/items': () => failure(422, 'VALIDATION', { diagram_id: 'この場所の結線図を選んでください' }),
       })
       const r = renderAt('/places/1/diagrams/2')
-      await r.user.click(await screen.findByRole('tab', { name: '足す' }))
-      await r.user.click(await screen.findByRole('button', { name: 'メーカー PC-1 パソコンを置く' }))
+      await r.user.click(await screen.findByRole('combobox', { name: '足す' }))
+      await r.user.click(await screen.findByRole('option', { name: /メーカー PC-1 パソコン/ }))
       await expectMoved(r)
     })
 

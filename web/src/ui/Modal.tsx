@@ -14,6 +14,10 @@ type Props = {
   guard?: () => boolean
   // 送信中など、閉じられない間は真。Esc と閉じるボタンを無視し、閉じるボタンは aria-disabled
   busy?: boolean
+  // 中身の、ダイアログの説明にする要素の id（焦点は最初の欄に入るので、上の知らせを、読み上げで聞けるように）
+  describedBy?: string
+  // 開いたとき、最初の欄へ焦点を入れる（既定）。偽なら、閉じるボタンへ（一覧が先にあるモーダルで、下の欄へ飛ばないように）
+  focusField?: boolean
   children: ReactNode
 }
 
@@ -42,7 +46,7 @@ function focusFallback() {
 // - 送信中は busy を真にする（閉じると、送った結果を見る所が無くなるため）
 // - 中身から閉じるときに、書きかけの確かめと busy を通したいなら、useRequestClose（modalClose.ts）を使う。
 //   閉じる代わりの動き（モーダルからモーダルへ移る、など）を渡すと、同じ道で、その動きを行う
-export default function Modal({ title, onClose, size = 'narrow', guard, busy = false, children }: Props) {
+export default function Modal({ title, onClose, size = 'narrow', guard, busy = false, describedBy, focusField = true, children }: Props) {
   const titleId = useId()
   const box = useRef<HTMLDivElement>(null)
   const closeButton = useRef<HTMLDivElement>(null)
@@ -66,13 +70,15 @@ export default function Modal({ title, onClose, size = 'narrow', guard, busy = f
     latest.current = { requestClose, asking }
   })
 
+  // 最初の焦点の行き先は、開いたときの値だけを見る（後で替わっても、焦点は動かさない）
+  const focusFieldAtOpen = useRef(focusField)
   // 開いたとき：#root を inert にし、焦点を中へ（最初の欄、無ければ閉じるボタン）。
   // 閉じたとき：inert を外し、開いたもの（無ければページの本文）へ焦点を戻す
   useLayoutEffect(() => {
     const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
     const root = document.getElementById('root')
     root?.setAttribute('inert', '')
-    const field = box.current?.querySelector<HTMLElement>('.modal-body :is(input, select, textarea):not(:disabled)')
+    const field = focusFieldAtOpen.current ? box.current?.querySelector<HTMLElement>('.modal-body :is(input, select, textarea):not(:disabled)') : null
     ;(field ?? closeButton.current?.querySelector<HTMLElement>('button'))?.focus()
     return () => {
       root?.removeAttribute('inert')
@@ -138,7 +144,7 @@ export default function Modal({ title, onClose, size = 'narrow', guard, busy = f
 
   return createPortal(
     <div className="modal-backdrop">
-      <div ref={box} className={`modal modal-${size}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div ref={box} className={`modal modal-${size}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy}>
         <div className="modal-header">
           <h2 id={titleId}>{title}</h2>
           <div ref={closeButton}>

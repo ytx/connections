@@ -19,6 +19,7 @@ import {
   type Via,
   type ViaItem,
   type ViaNew,
+  pickBody,
 } from './types'
 
 // 問い合わせのキーは keys.ts（定義の API も使うので、別のファイルに置く）。これまでどおり、ここからも使える
@@ -39,7 +40,7 @@ export async function getGraph(id: number): Promise<Graph> {
 export async function addItem(placeId: number, input: NewItem, diagramId: number): Promise<AddedItem> {
   const body = {
     diagram_id: diagramId,
-    definition_id: input.definition_id,
+    ...pickBody(input),
     name: input.name ?? null,
     x: input.x,
     y: input.y,

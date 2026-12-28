@@ -24,6 +24,17 @@ const fill = async (r: ReturnType<typeof renderForm>, name: string, width: strin
 const SIZE_MESSAGE = '50 から 5000 の整数（cm）で入れてください'
 
 describe('RoomForm', () => {
+  test('欄の順は、名前 → 幅 → 奥行き。名前は 1 行（ひとりで）、幅と奥行きは、次の行に 2 つで並ぶ（同じ入れ物）', () => {
+    renderForm(() => Promise.resolve())
+    const [name, width, depth] = ['部屋の名前', '幅（cm）', '奥行き（cm）'].map((l) => screen.getByLabelText(l))
+    expect(name.compareDocumentPosition(width) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(width.compareDocumentPosition(depth) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const row = width.closest('.room-form-sizes')
+    expect(row).not.toBeNull()
+    expect(row).toContainElement(depth)
+    expect(row).not.toContainElement(name)
+  })
+
   test('名前と大きさ（整数の cm）を送る。全角の数字も受ける。欄は inputMode="numeric"', async () => {
     const save = vi.fn<(input: RoomInput) => Promise<unknown>>(() => Promise.resolve())
     const r = renderForm(save)

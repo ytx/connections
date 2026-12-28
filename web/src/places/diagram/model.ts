@@ -39,6 +39,9 @@ export type Line = {
   directionWarning: string | null
   // 線の仲間（種類で絞る）。両端の箱の端子の形の仲間。両端で違えば両方（FAMILIES の順）
   families: Family[]
+  // その図の、その線の縦の線分のずれ（利用者が引っ張った量。図の座標。無ければ 0）。
+  // 図によらない線（allLines）では、いつも 0
+  shift: number
 }
 
 // 箱を動かした先（図の座標。小数のことがある）
@@ -164,6 +167,9 @@ export function toDiagram(graph: Graph, diagramId: number): { boxes: Box[]; line
     diagramsOf.set(row.item_id, [...(diagramsOf.get(row.item_id) ?? []), row.diagram_id].sort((a, b) => a - b))
   }
   const shown = (itemId: number) => positions.has(itemId) && !collapsed.has(itemId)
+  // その図の線のずれ（結線の id → dx）
+  const shifts = new Map<number, number>()
+  for (const row of graph.diagram_lines) if (row.diagram_id === diagramId) shifts.set(row.connection_id, row.dx)
 
   const boxes: Box[] = []
   for (const { item, definition } of items.values()) {
@@ -205,7 +211,9 @@ export function toDiagram(graph: Graph, diagramId: number): { boxes: Box[]; line
   const add = (line: Line) => {
     const a = shown(line.from.item_id)
     const b = shown(line.to.item_id)
-    if (a && b) lines.push(line)
+    // ずれは、線の結線のどれかの行（2 つあれば、先の結線のもの）
+    const id = line.connectionIds.find((c) => shifts.has(c))
+    if (a && b) lines.push(id === undefined ? line : { ...line, shift: shifts.get(id) ?? 0 })
     else if (a) stubAt(line.from, line.to, line.families)
     else if (b) stubAt(line.to, line.from, line.families)
   }
@@ -236,6 +244,7 @@ function eachLine(graph: Graph, { items, collapsed, directionOf, shapeOf }: Anal
         warning: c.warning,
         directionWarning: directionWarningAt(c.a, c.b),
         families: familiesAt(c.a, c.b),
+        shift: 0,
       })
       continue
     }
@@ -255,6 +264,7 @@ function eachLine(graph: Graph, { items, collapsed, directionOf, shapeOf }: Anal
       warning: c0.warning ?? c1.warning,
       directionWarning: directionWarningAt(from, to),
       families: familiesAt(from, to),
+      shift: 0,
     })
   }
 }
@@ -266,7 +276,7 @@ export function allLines(graph: Graph): Line[] {
   return lines
 }
 
-// その図に載っていない実物（「足す」の、この図に載せられるもの）。並びは graph の順。
+// その図に載っていない実物（一覧の行と詳細の「この図に載せる」で、この図に載せられるもの）。並びは graph の順。
 // 線として描くケーブルは入れない（載せても箱にならない。両端の箱を載せれば、線として出る）
 export function offDiagram(graph: Graph, diagramId: number): Item[] {
   const { collapsed } = analyze(graph)

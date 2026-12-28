@@ -1,13 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiFailure } from '../../api/client'
-import { messageFor } from '../../api/session'
+import { MAX_DEFINITIONS, messageFor } from '../../api/session'
 import { codeOf } from '../../app/queryClient'
 import { useBusy } from '../../app/useBusy'
 import { definitionKeys } from '../../definitions/api'
 import { addItem, bypassCable, connect, deleteItem, disconnect, insertCable, moveConnection, placeKeys, swapCable, updateItem } from '../api'
 import type { End, Graph, ItemUpdate, NewItem, Position, SwapWith } from '../types'
-import { putOnDiagram, takeOffDiagram } from './diagramApi'
+import { useGraphSave } from '../useGraphSave'
+import { putOnDiagram, saveLineShift, takeOffDiagram } from './diagramApi'
 import { familyLabel, type Family } from '../families'
 import { allLines, type Line } from './model'
 import { CLOSED, MAX_ITEMS, NOT_FOUND_TEXT, SKIPPED, TOO_MANY_ITEMS_TEXT, unplacedText, type Outcome } from '../outcome'
@@ -54,10 +55,31 @@ export type DiagramActions = {
   // （from の側が 1 つ目）。うまくいったら、取り直した後に、その線を選び直す（joined。直接の線は key が変わる）。
   // 失敗の文は、つなぐと同じく、ページの知らせの場所（message）に出す
   replug: (line: Line, end: 'from' | 'to', to: End) => Promise<Outcome>
+  // 線の縦の線分のずれ（dx。図の座標）を、開いている図に保存する。−2000〜2000 に収め、整数に丸める。
+  // 線の 1 つ目の結線で保存し、ほかの結線に行があれば、同じ本文で消す。先に graph の控えを書き替え、失敗したら戻して、
+  // ページの知らせの場所に LINE_SHIFT_FAILED_TEXT を出す（位置の保存と同じ流儀）。送っている最中の印（busy）は立てない
+  shiftLine: (line: Line, dx: number) => Promise<Outcome>
 }
 
-// サーバの上限（Definitions::MAX_PER_OWNER。実物の数は ../outcome）
-const MAX_DEFINITIONS = 500
+// 線のずれの範囲（サーバの DiagramLineInput と同じ）
+export const MAX_LINE_SHIFT = 2000
+
+export const LINE_SHIFT_FAILED_TEXT = '線の位置を保存できませんでした'
+
+// 線のずれの保存の値（送り先の図と、結線ごとの dx。dx 0 は行を消す）。先頭が線の 1 つ目の結線
+type LineShift = { diagramId: number; rows: { connection_id: number; dx: number }[] }
+
+// graph の線のずれの行を、value のとおりに書き替える（dx 0 は消す。並びは diagram_id、connection_id の順）
+function withLineShift(graph: Graph, { diagramId, rows }: LineShift): Graph {
+  const touched = new Set(rows.map((r) => r.connection_id))
+  const kept = graph.diagram_lines.filter((r) => r.diagram_id !== diagramId || !touched.has(r.connection_id))
+  const added = rows.filter((r) => r.dx !== 0).map((r) => ({ diagram_id: diagramId, connection_id: r.connection_id, dx: r.dx }))
+  return {
+    ...graph,
+    diagram_lines: [...kept, ...added].sort((a, b) => a.diagram_id - b.diagram_id || a.connection_id - b.connection_id),
+  }
+}
+
 // サーバの TOO_MANY は、場所の数（20 個）と実物の数（300 個）で同じコード。ここは実物（TOO_MANY_ITEMS_TEXT。../outcome）
 // 線を引いてつなぐ（自動）ときの TOO_MANY は、実物の数か、定義の数（汎用のケーブルの写しを作るとき）。
 // 画面からは、どちらの上限かが確実には分からない（取り違えると、要らない定義を消しに行かせてしまう）ので、両方に当てはまる文にする
@@ -124,6 +146,50 @@ export function useDiagramActions(
     graphRef.current = graph
   }, [graph])
 
+  // 線のずれの保存（位置の保存と同じく、先に控えを書き替え、失敗したら戻して取り直す。場所ごとに、順に送る）
+  const lineSave = useGraphSave<LineShift>(placeId, {
+    send: ({ diagramId: id, rows }) =>
+      saveLineShift(
+        id,
+        rows[0].connection_id,
+        rows[0].dx,
+        rows.slice(1).map((r) => r.connection_id),
+      ),
+    apply: withLineShift,
+    previous: (g, { diagramId: id, rows }) => ({
+      diagramId: id,
+      rows: rows.map((r) => ({
+        connection_id: r.connection_id,
+        dx: g?.diagram_lines.find((x) => x.diagram_id === id && x.connection_id === r.connection_id)?.dx ?? 0,
+      })),
+    }),
+    onFailed: () => {
+      setMessage(LINE_SHIFT_FAILED_TEXT)
+      recheck()
+    },
+    // 1 つずつ順に送る（前の保存の応答の後に、次を送る。続けて動かした保存が、サーバで入れ違わないように）
+    scope: `diagram-lines-${placeId}`,
+  })
+  const saveShift = lineSave.mutateAsync
+  const shiftLine = useCallback(
+    async (line: Line, dx: number): Promise<Outcome> => {
+      const [first, ...rest] = line.connectionIds
+      if (first === undefined) return SKIPPED
+      const value = Math.min(MAX_LINE_SHIFT, Math.max(-MAX_LINE_SHIFT, Math.round(dx))) || 0
+      // 線のほかの結線で、行があるものは消す（控えの graph で見る。取り直す前の、先に書き替えた行も入る）
+      const current = client.getQueryData<Graph>(placeKeys.graph(placeId)) ?? graphRef.current
+      const clear = rest.filter((id) => current.diagram_lines.some((r) => r.diagram_id === diagramId && r.connection_id === id))
+      setMessage(null)
+      try {
+        await saveShift({ diagramId, rows: [{ connection_id: first, dx: value }, ...clear.map((id) => ({ connection_id: id, dx: 0 }))] })
+        return { ok: true }
+      } catch {
+        return CLOSED
+      }
+    },
+    [client, placeId, diagramId, saveShift],
+  )
+
   const failed = useCallback(
     (e: unknown, tooManyText: string): Outcome => {
       if (e instanceof PartlyUnplugged) {
@@ -147,9 +213,9 @@ export function useDiagramActions(
       const fields = e instanceof ApiFailure ? e.error.fields : {}
       if (Object.keys(fields).length > 0) {
         if ('diagram_id' in fields) recheck()
-        // 載せる実物が、ほかの画面で消されていた（「足す」の一覧に残さない）
+        // 載せる実物が、ほかの画面で消されていた（一覧に残さない）
         else if ('items' in fields) refresh()
-        // 載せる・はさむ定義が、ほかの画面で消されていた（「足す」の一覧に残さない）
+        // 載せる・はさむ定義が、ほかの画面で消されていた（入力の候補に残さない）
         if ('definition_id' in fields) void client.invalidateQueries({ queryKey: definitionKeys.mine() })
         return { ok: false, fields, top: null, closed: false }
       }
@@ -332,7 +398,8 @@ export function useDiagramActions(
               (result) =>
                 showNotices(joinedNotices(result, { a: line.from, b: line.to }, graphRef.current), result.connections.map((c) => c.id), true),
             ),
+      shiftLine,
     }),
-    [busy, notices, message, placed, clearPlaced, joined, clearJoined, perform, placeId, diagramId, showNotices, client, afterJoin],
+    [busy, notices, message, placed, clearPlaced, joined, clearJoined, perform, placeId, diagramId, showNotices, client, afterJoin, shiftLine],
   )
 }

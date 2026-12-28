@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Tests\Places;
 
 use App\Places\Connections;
+use App\Places\DiagramLines;
 use App\Places\Diagrams;
 use App\Places\Furniture;
 use App\Places\Graph;
@@ -32,7 +33,7 @@ final class GraphEndpointTest extends PlaceCase
             [
                 'place' => ['id' => $place['id'], 'name' => '書斎'], 'definitions' => [], 'items' => [], 'connections' => [], 'rooms' => [], 'furniture' => [],
                 // 場所を作ると「全体」の図が 1 枚できる
-                'diagrams' => [['id' => $this->wholeOf($place['id']), 'name' => '全体']], 'diagram_items' => [],
+                'diagrams' => [['id' => $this->wholeOf($place['id']), 'name' => '全体']], 'diagram_items' => [], 'diagram_lines' => [],
             ],
             $this->graph($this->a['cookies'], $place['id']),
         );
@@ -218,9 +219,13 @@ final class GraphEndpointTest extends PlaceCase
         foreach ([$this->wholeOf($place['id']), $second] as $d) {
             $this->pdo->prepare('INSERT INTO diagram_items (diagram_id, item_id, x, y) SELECT ?, id, 0, 0 FROM items WHERE place_id = ?')->execute([$d, $place['id']]);
         }
+        // 「全体」の図で、すべての結線に線のずれを付ける（線のずれ 150 個）
+        $this->pdo->prepare('INSERT INTO diagram_lines (diagram_id, connection_id, dx) SELECT ?, id, 8 FROM connections WHERE place_id = ?')
+            ->execute([$this->wholeOf($place['id']), $place['id']]);
         $places = new Places($this->pdo, $this->clock->closure());
         $items = new Items($this->pdo, $this->clock->closure(), $places);
         $rooms = new Rooms($this->pdo, $this->clock->closure(), $places);
+        $diagrams = new Diagrams($this->pdo, $this->clock->closure(), $places);
         $graph = new Graph(
             $this->pdo,
             $places,
@@ -228,7 +233,8 @@ final class GraphEndpointTest extends PlaceCase
             new Connections($this->pdo, $this->clock->closure(), $places, $items),
             $rooms,
             new Furniture($this->pdo, $this->clock->closure(), $places, $rooms),
-            new Diagrams($this->pdo, $this->clock->closure(), $places),
+            $diagrams,
+            new DiagramLines($this->pdo, $places, $diagrams),
         );
         $before = $this->questions();
         $result = $graph->load($place['id'], $this->a['id']);
@@ -240,8 +246,9 @@ final class GraphEndpointTest extends PlaceCase
         $this->assertCount(150, $result['connections']);
         $this->assertCount(2, $result['diagrams']);
         $this->assertCount(600, $result['diagram_items']);
-        // 区切り 7 で、図と、図に載っている行の 2 回が増えた
-        $this->assertLessThanOrEqual(11, $used, "問い合わせ $used 回");
+        $this->assertCount(150, $result['diagram_lines']);
+        // 区切り 7 で、図と、図に載っている行の 2 回が増えた。区切り 12 の直しで、線のずれの 1 回が増えた
+        $this->assertLessThanOrEqual(12, $used, "問い合わせ $used 回");
         $this->assertNull($graph->load($place['id'], $this->b['id']));
     }
 

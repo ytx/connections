@@ -1,26 +1,29 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
-import { detailOf, failure, json, signedIn, stubApi, summaryOf } from '../../test/definitions'
-import { expectUniqueNames } from '../../test/names'
-import { renderWithProviders } from '../../test/render'
-import DefinitionPanels from './DefinitionPanels'
+import { detailOf, failure, json, signedIn, stubApi, summaryOf } from '../test/definitions'
+import { expectUniqueNames } from '../test/names'
+import { renderWithProviders } from '../test/render'
+import DefinitionsModal from './DefinitionsModal'
 
 const ROUTE = '/places/1/diagrams/1'
 
+// 「定義」のモーダル（?m=defs）を描く（本物と同じく #root の中。モーダルは body の直下に出る）
+const renderDefs = () => renderWithProviders(<DefinitionsModal />, { route: `${ROUTE}?m=defs`, me: signedIn, root: true })
+
 const page = (definitions: ReturnType<typeof summaryOf>[], n = 1, has_more = false) => json({ definitions, page: n, has_more })
 
-// 「足す」の定義の 2 つの節を描き、「探して取り込む」を開く
+// 「定義」のモーダルを描く（「探して取り込む」は、見出しの下に、はじめから出ている）
 async function renderCatalog(handlers: Parameters<typeof stubApi>[0]) {
   const calls = stubApi({ 'GET /api/definitions': () => json({ definitions: [] }), ...handlers })
-  const r = renderWithProviders(<DefinitionPanels busy={false} onPlace={() => Promise.resolve({ ok: true })} />, { route: ROUTE, me: signedIn })
-  await r.user.click(screen.getByRole('button', { name: '探して取り込む', expanded: false }))
+  const r = renderDefs()
+  await screen.findByRole('dialog', { name: '定義' })
   return { ...r, calls }
 }
 
 const section = () => screen.getByRole('region', { name: '探して取り込む' })
 const results = () => within(within(section()).getByRole('list', { name: '検索の結果' })).getAllByRole('listitem')
 
-// 区切り 8 までの探すページ（/catalog）の確かめを、パネルの節へ移した
+// 区切り 8 までの探すページ（/catalog）の確かめを、「定義」のモーダルの節へ移した（区切り 12 まで、左のパネルの「足す」の節）
 describe('「探して取り込む」', () => {
   test('開いた直後は、語なしの 1 ページ目を出す。種類のアイコン、名前（押すと内容のモーダル）、ポートの数、直した日、取り込まれた回数、取り込むボタン', async () => {
     const { calls } = await renderCatalog({
@@ -109,8 +112,8 @@ describe('「探して取り込む」', () => {
     expect(await within(section()).findByRole('link', { name: 'メーカー X-1 2 ページ目' })).toBeInTheDocument()
     expect(within(section()).getByRole('button', { name: '次へ' })).toBeDisabled()
     expect(within(section()).getByRole('button', { name: '前へ' })).toBeEnabled()
-    // パネルの中の条件なので、ページの URL は変えない
-    expect(r.path()).toBe(ROUTE)
+    // モーダルの中の条件なので、ページの URL は変えない
+    expect(r.path()).toBe(`${ROUTE}?m=defs`)
   })
 
   test('0 件なら「見つかりません。自分で登録できます」と「新しく登録する」（登録のモーダル）', async () => {
@@ -141,7 +144,7 @@ describe('「探して取り込む」', () => {
     expect(await within(section()).findAllByRole('listitem')).toHaveLength(1)
   })
 
-  test('取り込むと、写しを作り、「定義から置く」の一覧に現れ、行の印が「取り込み済み」に変わる', async () => {
+  test('取り込むと、写しを作り、「自分の定義」の一覧に現れ、行の印が「取り込み済み」に変わる', async () => {
     let copied = false
     const copy = summaryOf({ id: 20, name: 'ほかの', source: { id: 3, version: 1, latest_version: 1, has_update: false, generic: false } })
     const calls = stubApi({
@@ -152,15 +155,14 @@ describe('「探して取り込む」', () => {
         return json({ definition: detailOf({ id: 20, name: 'ほかの' }) }, 201)
       },
     })
-    const r = renderWithProviders(<DefinitionPanels busy={false} onPlace={() => Promise.resolve({ ok: true })} />, { route: ROUTE, me: signedIn })
+    const r = renderDefs()
     expect(await screen.findByText(/まだ、定義がありません/)).toBeInTheDocument()
-    await r.user.click(screen.getByRole('button', { name: '探して取り込む', expanded: false }))
     await r.user.click(await within(section()).findByRole('button', { name: 'メーカー X-1 ほかのを取り込む' }))
     expect(await within(section()).findByRole('status')).toHaveTextContent('取り込みました：メーカー X-1 ほか')
     await waitFor(() => expect(within(results()[0]).getByText('取り込み済み')).toBeInTheDocument())
     expect(within(results()[0]).queryByRole('button', { name: /を取り込む$/ })).not.toBeInTheDocument()
-    const mine = screen.getByRole('region', { name: '定義から置く' })
-    expect(await within(mine).findByRole('button', { name: 'メーカー X-1 ほかのを置く' })).toBeInTheDocument()
+    const mine = screen.getByRole('region', { name: '自分の定義' })
+    expect(await within(mine).findByRole('link', { name: 'メーカー X-1 ほかの' })).toBeInTheDocument()
     expect(calls.filter((c) => c.key === 'POST /api/definitions/3/copy')).toHaveLength(1)
   })
 

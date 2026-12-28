@@ -47,7 +47,7 @@ const graphWith = (connections: Graph['connections']) =>
 
 // 左のパネルの「一覧」のタブを開き、線として描くケーブル 4 の行の名前を押す（その線が選ばれ、詳細に出る）
 async function selectFirstLine(user: ReturnType<typeof renderAt>['user']) {
-  await user.click(await screen.findByRole('tab', { name: '一覧' }))
+  await screen.findByRole('heading', { name: '一覧', level: 2 })
   const list = await screen.findByRole('region', { name: '実物' })
   await user.click(within(list).getByRole('button', { name: 'ケーブル HDMI ケーブル（150 cm）' }))
   return screen.getByRole('region', { name: '選んだもの' })
@@ -128,7 +128,7 @@ describe('結線図の選択と、途中までの失敗', () => {
     await waitFor(() => expect(screen.getByText('選択 なし')).toBeInTheDocument())
     expect(screen.queryByText('線 k4')).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '選んだもの' })).not.toBeInTheDocument()
-    expect(screen.getByRole('region', { name: '詳細' })).toHaveTextContent(/^図の中の箱か線を選んでください$/)
+    expect(screen.getByRole('region', { name: '詳細' })).toHaveTextContent(/^詳細図の中の箱か線を選んでください$/) // 見出し「詳細」と、読み上げだけの案内
     expect(screen.getByText('図の中の箱か線を選んでください')).toHaveClass('visually-hidden')
   })
 
@@ -136,7 +136,7 @@ describe('結線図の選択と、途中までの失敗', () => {
     stubApi({ 'GET /api/places/1/graph': () => json(graphWith(via(4))) })
     // 電源に絞ると、線は無く、PC もモニターも薄い
     const r = renderAt('/places/1/diagrams/1?only=power')
-    await r.user.click(await screen.findByRole('tab', { name: '一覧' }))
+    await screen.findByRole('heading', { name: '一覧', level: 2 })
     const rows = within(await screen.findByRole('region', { name: '実物' })).getAllByRole('listitem')
     const monitorRow = rows.find((li) => li.textContent?.includes('モニター'))
     if (!monitorRow) throw new Error('モニターの行がありません')

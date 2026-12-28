@@ -47,6 +47,17 @@ export async function dragIn(page: Page, frame: Locator, from: Locator, to: Loca
   await page.mouse.down()
   await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 5 })
   await page.mouse.move(b.x, b.y, { steps: 5 })
+  // 引いている間に、図が動くことがある（端の近くから引くと、React Flow が図を自動で送る。遅い機械ほど、大きく動く）。
+  // 行き先が端子なら、離す前に測り直して、動いていたら追う（人も、動いた端子を追う）
+  if (!('dx' in to)) {
+    let at = b
+    for (let i = 0; i < 5; i++) {
+      const now = await centerIn(frame, to)
+      if (Math.abs(now.x - at.x) < 1 && Math.abs(now.y - at.y) < 1) break
+      at = now
+      await page.mouse.move(at.x, at.y, { steps: 2 })
+    }
+  }
   await page.mouse.up()
 }
 
@@ -167,17 +178,24 @@ export async function tabUntil(page: Page, target: Locator, o: { back?: boolean;
 
 export const sidePanel = (page: Page) => page.getByRole('complementary', { name: 'パネル' })
 
-// パネルのタブ（1 組だけ。広い画面はパネルの上の端、幅 768 px 未満は下の帯）
+// パネルのタブ（幅 768 px 未満の下の帯の「一覧」「詳細」だけ。広い画面にタブの並びは無く、上の段は見出し「一覧」の付いたまとまり）
 export const panelTabs = (page: Page) => page.getByRole('tablist', { name: 'パネルのタブ' })
 export const panelTab = (page: Page, name: string) => panelTabs(page).getByRole('tab', { name, exact: true })
 
 const isNarrow = (page: Page) => (page.viewportSize()?.width ?? 0) < 768
 
-// 詳細（選んだものの内容）。広い画面ではパネルの下の段（名前「詳細」のまとまり）、幅 768 px 未満では「詳細」のタブの中身
+// 一覧（実物の一覧と、その上の入力）。広い画面ではパネルの上の段（見出し「一覧」の付いたまとまり）、幅 768 px 未満では「一覧」のタブの中身
+export const listPane = (page: Page) =>
+  isNarrow(page)
+    ? sidePanel(page).getByRole('tabpanel', { name: '一覧', exact: true })
+    : sidePanel(page).getByRole('region', { name: '一覧', exact: true })
+
+// 詳細（選んだものの内容）。広い画面ではパネルの下の段（名前「詳細」のまとまり）の、見出し「詳細」の帯を除いた中身、
+// 幅 768 px 未満では「詳細」のタブの中身（どちらも、同じ要素）
 export const detailPane = (page: Page) =>
   isNarrow(page)
     ? sidePanel(page).getByRole('tabpanel', { name: '詳細', exact: true })
-    : sidePanel(page).getByRole('region', { name: '詳細', exact: true })
+    : sidePanel(page).getByRole('region', { name: '詳細', exact: true }).locator('.side-panel-content')
 
 // 選んだものが、詳細に出ている（広い画面：下の段が見えている。幅 768 px 未満：「詳細」のタブに切り替わって開いている）
 export async function expectDetailShown(page: Page) {
@@ -213,15 +231,15 @@ export async function expectEmptyFocusVisible(page: Page) {
   expect(outline.offset).toBeLessThanOrEqual(-outline.width)
 }
 
-// 左のパネルのタブを開く（name は「一覧」「足す」「詳細」）。たたんであれば、開いてから選ぶ。
-// 広い画面の「詳細」はタブではなく、下の段（開いていれば、いつも見えている）なので、パネルを開くだけ。
+// 左のパネルの「一覧」か「詳細」を見せる。たたんであれば、開いてから選ぶ。
+// 広い画面はタブではなく、上の段（一覧）と下の段（詳細）が、開いていれば、いつも見えているので、パネルを開くだけ。
 // 幅 768 px 未満（下から出す形）では、タブを押すとパネルが開く。開いているタブを押すと閉じるので、そのときは押さない
-export async function openTab(page: Page, name: string) {
+export async function openTab(page: Page, name: '一覧' | '詳細') {
   const panel = sidePanel(page)
   const opener = panel.getByRole('button', { name: 'パネルを開く' })
-  if (name === '詳細' && !isNarrow(page)) {
+  if (!isNarrow(page)) {
     if (await opener.isVisible()) await opener.click()
-    await expect(detailPane(page)).toBeVisible()
+    await expect(name === '詳細' ? detailPane(page) : listPane(page)).toBeVisible()
     return
   }
   const tab = panelTab(page, name)
@@ -274,9 +292,9 @@ export async function pressable(frame: Locator, b: Locator): Promise<boolean> {
   }, f)
 }
 
-// 箱を引いて動かすだけでは、パネルを開かない（幅 768 px 未満）・タブを切り替えない（広い画面。「一覧」のまま）。
+// 箱を引いて動かすだけでは、パネルを開かない（幅 768 px 未満）・上の段を変えない（広い画面。「一覧」のまま）。
 // 詳細は空のまま（選び方の案内 empty は、読み上げだけ）。その後、同じ箱（grip）を押すと、詳細に出て（幅 390 では「詳細」に
-// 切り替わって開き）、見出し（heading）が出る。広い画面では、上の段のタブは「一覧」のまま。
+// 切り替わって開き）、見出し（heading）が出る。広い画面では、上の段の「一覧」は出たまま。
 // moved は、箱が動いたことを確かめる。結線図（diagram.spec.ts）と配置図（plan.spec.ts）で使う
 export async function expectDragKeepsPanel(
   page: Page,
@@ -285,7 +303,6 @@ export async function expectDragKeepsPanel(
   o: { moved: () => Promise<void>; empty: string; heading: string },
 ) {
   const panel = sidePanel(page)
-  const listTab = panelTab(page, '一覧')
   const chosen = page.getByRole('region', { name: '選んだもの' })
   const narrow = isNarrow(page)
   // 閉じたパネル（幅 390）か、「一覧」のタブ（広い画面）から始める
@@ -298,7 +315,7 @@ export async function expectDragKeepsPanel(
   await dragIn(page, frame, grip, { dx: 60, dy: 80 })
   await o.moved()
   if (narrow) await expectSheetClosed(page)
-  else await expect(listTab).toHaveAttribute('aria-selected', 'true')
+  else await expect(listPane(page)).toBeVisible()
   await expect(chosen).toHaveCount(0)
   // 詳細を見ると、空（選び方の案内は、読み上げだけ）
   await openTab(page, '詳細')
@@ -310,35 +327,58 @@ export async function expectDragKeepsPanel(
   await settle()
   await grip.click()
   await expectDetailShown(page)
-  if (!narrow) await expect(listTab).toHaveAttribute('aria-selected', 'true')
+  if (!narrow) await expect(listPane(page)).toBeVisible()
   await expect(detailPane(page).getByRole('region', { name: '選んだもの' }).getByRole('heading', { name: o.heading })).toBeVisible()
   if (narrow) await expect(panel.getByRole('button', { name: 'パネルをたたむ' })).toBeVisible()
 }
 
-// ---- 定義（左のパネルの「足す」の節と、図の上のモーダル。web/src/definitions/panel/、DefinitionModals.tsx） ----
+// ---- 一覧の上の入力（足す。web/src/places/workspace/AddBox.tsx） ----
 
-// 「足す」のタブの、自分の定義の節（「定義から置く」）と、ほかの人の定義の節（「探して取り込む」）
-export const defSection = (page: Page) => sidePanel(page).getByRole('region', { name: '定義から置く', exact: true })
-export const catalogSection = (page: Page) => sidePanel(page).getByRole('region', { name: '探して取り込む', exact: true })
+export const addInput = (page: Page) => listPane(page).getByRole('combobox', { name: '足す', exact: true })
+export const addCandidates = (page: Page) => listPane(page).getByRole('listbox', { name: '候補' })
+// 候補（題名で探す。名前は「種類 題名 ポート n」）
+const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+// group を渡すと、その群（「自分の定義」「汎用」「みんなの定義」）の中だけを探す
+export const addCandidate = (page: Page, title: string, group?: '自分の定義' | '汎用' | 'みんなの定義') =>
+  (group ? addCandidates(page).getByRole('group', { name: group, exact: true }) : addCandidates(page)).getByRole('option', {
+    name: new RegExp(`^(機器|ケーブル|アダプタ) ${escapeRe(title)} ポート`),
+  })
 
-// 節の見出しのボタンで、節を開く（開いていれば、そのまま）
-async function unfold(section: Locator, name: string) {
-  const toggle = section.getByRole('button', { name, exact: true }).first()
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+// 一覧の上の入力に言葉を打ち、題名の候補を選んで足す（結線図なら図に載せ、配置図なら部屋の真ん中に置く）。
+// 足し終わって、「○○ を足しました」が出るのを待つ
+// 候補は「自分の定義」の群から選ぶ（ほかのテストが公開した同じ名前の定義や、汎用の定義と混ざらないように）
+export async function addFromBox(page: Page, title: string, query = title) {
+  await openTab(page, '一覧')
+  await addInput(page).fill(query)
+  const option = addCandidate(page, title, '自分の定義')
+  await expect(option).toHaveCount(1)
+  await option.click()
+  await expect(listPane(page).getByRole('status').filter({ hasText: 'を足しました' })).toContainText(`${title} を足しました`)
 }
 
-// 「足す」のタブを開き、「定義から置く」の節を返す（閉じていれば開く）
+// ---- 定義（メニュー ☰ の「定義」のモーダル。web/src/definitions/DefinitionsModal.tsx。定義の内容は、その上に積むモーダル） ----
+
+// 「定義」のモーダル（題名「定義」。読み込み中のモーダルも同じ題名なので、中身の「自分の定義」の節で見分ける）
+export const defsDialog = (page: Page) => page.getByRole('dialog', { name: '定義', exact: true }).filter({ has: page.getByRole('region', { name: '自分の定義', exact: true }) })
+// 「定義」のモーダルの、自分の定義の節（「自分の定義」）と、ほかの人の定義の節（「探して取り込む」）
+export const defSection = (page: Page) => defsDialog(page).getByRole('region', { name: '自分の定義', exact: true })
+export const catalogSection = (page: Page) => defsDialog(page).getByRole('region', { name: '探して取り込む', exact: true })
+
+// メニュー（☰）の「定義」で、定義のモーダルを開く（開いていれば、そのまま）。自分の定義の節を返す
+// （URL が ?m=defs なら、もう開いている。読み込み直した直後は、まだ描かれていないので、URL で見分ける）
 export async function openDefinitions(page: Page): Promise<Locator> {
-  await openTab(page, '足す')
-  await unfold(defSection(page), '定義から置く')
+  if (new URL(page.url()).searchParams.get('m') !== 'defs') {
+    const menu = await openMainMenu(page)
+    await menu.getByRole('menuitem', { name: '定義', exact: true }).click()
+  }
+  await expect(defSection(page)).toBeVisible()
   return defSection(page)
 }
 
-// 「足す」のタブを開き、「探して取り込む」の節を開いて返す
+// 定義のモーダルを開き、「探して取り込む」の節を返す（折り畳みは無い）
 export async function openCatalog(page: Page): Promise<Locator> {
-  await openTab(page, '足す')
-  await unfold(catalogSection(page), '探して取り込む')
+  await openDefinitions(page)
+  await expect(catalogSection(page)).toBeVisible()
   return catalogSection(page)
 }
 
@@ -349,7 +389,7 @@ export const defRow = (page: Page, title: string) =>
 // 図の上のモーダル（名前は見出し。定義の内容なら題名、登録なら「定義を登録」）
 export const dialog = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true })
 
-// 自分の定義の内容を、「足す」の一覧の題名から開く（モーダル）
+// 自分の定義の内容を、「定義」のモーダルの一覧の題名から開く（定義のモーダルの上に積む。閉じると、定義のモーダルへ戻る）
 export async function openDefinition(page: Page, title: string): Promise<Locator> {
   await (await openDefinitions(page)).getByRole('link', { name: title, exact: true }).click()
   await expect(dialog(page, title)).toBeVisible()

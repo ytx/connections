@@ -7,7 +7,7 @@ import { IconFurniture, IconRotate } from '../../ui/icons'
 import DeleteButton from '../diagram/DeleteButton'
 import { cableLabel, distanceText, itemTitle } from '../diagram/labels'
 import { allLines } from '../diagram/model'
-import { NO_LINE_NOTE } from '../listRows'
+import { NOT_PLACED_NOTE, NO_LINE_NOTE, positionText } from '../listRows'
 import { itemLinks, type ItemLink } from '../links'
 import { usePlacePaths } from '../placePaths'
 import { unplacedText, type Outcome } from '../outcome'
@@ -326,6 +326,8 @@ export default function PlanPanel({ graph, plan, whole = plan, selection, action
 
   // 見出し：印（読み上げでは「機器」「家具」など）と名前
   let heading: ReactNode
+  // 見出しのすぐ下の、場所の文（一覧の行の文。一覧には出さないので、ここに出す。設計書 5.18）
+  let note: string | null = null
   let body
   if (selection.type === 'item') {
     const item = graph.items.find((i) => i.id === selection.id)
@@ -338,6 +340,12 @@ export default function PlanPanel({ graph, plan, whole = plan, selection, action
         <KindIcon kind={def.kind} /> {def.kind === 'cable' ? cableLabel(item, def) : (placed?.title ?? itemTitle(item, def))}
       </>
     )
+    // 置いてあれば位置、ほかの部屋なら「（部屋）にあります」、どこにも置いていなければ「置いていません」（一覧の行の文と同じ。巻かずに見える所に出す。
+    // 下の「この部屋へ移す」の説明は、そのまま残す）。ケーブルの両端と距離（と、線が無いこと）は、CableBody が長さの欄のすぐ下に出すので重ねない
+    if (def.kind !== 'cable') {
+      const elsewhere = item.room_id === null || item.room_id === plan.room.id ? null : (graph.rooms.find((r) => r.id === item.room_id)?.name ?? null)
+      note = placed ? positionText(placed) : elsewhere !== null ? `${elsewhere}にあります` : NOT_PLACED_NOTE
+    }
     const props = { graph, room: plan.room, actions, finish, onSelect }
     body =
       def.kind === 'cable' ? (
@@ -382,6 +390,7 @@ export default function PlanPanel({ graph, plan, whole = plan, selection, action
       <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1} className="selection-panel-head">
         {heading}
       </h2>
+      {note !== null && <p className="small selection-note">{note}</p>}
       {error && (
         <p role="alert" className="error">
           {error}

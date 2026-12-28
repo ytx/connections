@@ -95,6 +95,7 @@ describe('toDiagram の箱と線', () => {
         warning: null,
         directionWarning: null,
         families: ['video'],
+        shift: 0,
       },
     ])
   })
@@ -115,6 +116,7 @@ describe('toDiagram の箱と線', () => {
         warning: null,
         directionWarning: null,
         families: ['video'],
+        shift: 0,
       },
     ])
   })
@@ -486,5 +488,42 @@ describe('selectionKey（選んでいるものを見分ける文字。Editor と
     expect(selectionKey({ type: 'item', itemId: 3 })).toBe('i3')
     expect(selectionKey({ type: 'line', key: 'k4' })).toBe('k4')
     expect(selectionKey({ type: 'stub', key: 's1-11' })).toBe('s1-11')
+  })
+})
+
+describe('toDiagram の線のずれ（diagram_lines）', () => {
+  const row = (diagram_id: number, connection_id: number, dx: number) => ({ diagram_id, connection_id, dx })
+  test('その図のその線の行の dx が shift に入る。行が無い線は 0', () => {
+    const g = graphWith([conn(1, [1, 11], [2, 21]), conn(2, [3, 12], [2, 22])], [pc1, monitor, pc3], { diagram_lines: [row(1, 1, 16)] })
+    const { lines } = toDiagram(g)
+    expect(lines.find((l) => l.key === 'c1')?.shift).toBe(16)
+    expect(lines.find((l) => l.key === 'c2')?.shift).toBe(0)
+  })
+
+  test('別の図の行は入らない', () => {
+    const g = graphWith([conn(1, [1, 11], [2, 21])], [pc1, monitor], {
+      diagrams: [
+        { id: 1, name: '全体' },
+        { id: 2, name: '書斎' },
+      ],
+      diagram_items: [onDiagram(1), onDiagram(2, 300, 0), onDiagram(1, 0, 0, 2), onDiagram(2, 300, 0, 2)],
+      diagram_lines: [row(2, 1, -24)],
+    })
+    expect(toDiagramOn(g, 1).lines[0].shift).toBe(0)
+    expect(toDiagramOn(g, 2).lines[0].shift).toBe(-24)
+  })
+
+  test('ケーブルの線は、2 つの結線のどちらの行でも入る。両方あれば、先の結線のもの', () => {
+    const connections = [conn(1, [1, 11], [4, 31]), conn(2, [4, 32], [2, 21])]
+    const items = [pc1, monitor, cable4]
+    expect(toDiagram(graphWith(connections, items, { diagram_lines: [row(1, 2, 40)] })).lines[0].shift).toBe(40)
+    expect(toDiagram(graphWith(connections, items, { diagram_lines: [row(1, 1, -8)] })).lines[0].shift).toBe(-8)
+    expect(toDiagram(graphWith(connections, items, { diagram_lines: [row(1, 1, -8), row(1, 2, 40)] })).lines[0].shift).toBe(-8)
+  })
+
+  test('結線が替わる（挿し直した・ケーブルをはさんだ）と、古い結線の行は、新しい線に付かない', () => {
+    // 結線 3 の行が残ったまま、線は結線 70 になった（取り直す前の控え）。ほかの線にも付かない
+    const g = graphWith([conn(70, [3, 12], [2, 22]), conn(1, [1, 11], [2, 21])], [pc1, monitor, pc3], { diagram_lines: [row(1, 3, 32)] })
+    expect(toDiagram(g).lines.map((l) => l.shift)).toEqual([0, 0])
   })
 })

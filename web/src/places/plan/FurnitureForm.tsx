@@ -99,20 +99,22 @@ export default function FurnitureForm({ room, furniture, actions, onDone }: Prop
         </p>
       )}
       <div className="room-form-fields">
-        <div className="field room-form-name">
+        <div className="field">
           <label htmlFor={`${id}-name`}>家具の名前</label>
           <input id={`${id}-name`} value={name} maxLength={NAME_MAX} onChange={(e) => nameField.set(e.target.value)} {...fieldProps('name')} />
           {fieldError('name')}
         </div>
-        <div className="field room-form-size">
-          <label htmlFor={`${id}-width`}>幅（cm）</label>
-          <input id={`${id}-width`} inputMode="numeric" value={width} onChange={(e) => widthField.set(e.target.value)} {...fieldProps('width_cm')} />
-          {fieldError('width_cm')}
-        </div>
-        <div className="field room-form-size">
-          <label htmlFor={`${id}-depth`}>奥行き（cm）</label>
-          <input id={`${id}-depth`} inputMode="numeric" value={depth} onChange={(e) => depthField.set(e.target.value)} {...fieldProps('depth_cm')} />
-          {fieldError('depth_cm')}
+        <div className="room-form-sizes">
+          <div className="field">
+            <label htmlFor={`${id}-width`}>幅（cm）</label>
+            <input id={`${id}-width`} inputMode="numeric" value={width} onChange={(e) => widthField.set(e.target.value)} {...fieldProps('width_cm')} />
+            {fieldError('width_cm')}
+          </div>
+          <div className="field">
+            <label htmlFor={`${id}-depth`}>奥行き（cm）</label>
+            <input id={`${id}-depth`} inputMode="numeric" value={depth} onChange={(e) => depthField.set(e.target.value)} {...fieldProps('depth_cm')} />
+            {fieldError('depth_cm')}
+          </div>
         </div>
       </div>
       <p className="field-hint">
@@ -120,7 +122,8 @@ export default function FurnitureForm({ room, furniture, actions, onDone }: Prop
       </p>
       <div className="actions">
         <button type="submit" className="primary" aria-disabled={actions.busy}>
-          {furniture ? '保存する' : '家具を足す'}
+          {/* 足すときは「足す」（節の開け閉めのボタン「家具を足す」と、同じ名前を並べない） */}
+          {furniture ? '保存する' : '足す'}
         </button>
         {saved && (
           <span role="status" className="small">

@@ -15,6 +15,8 @@ function setup(initial: FormState = emptyForm()) {
   return { ...r, user: userEvent.setup(), onSubmit, onReload, rerenderWith }
 }
 
+const TOP_NOTE = '登録した定義は、あなただけが使えます。『みんなに公開する』を押して、確認を通ると、メモとリンクも含めて、ほかの人が探して見られます'
+const MEMO_NOTE = '公開すると、メモも、ほかの人に見えます'
 const NAME_HINT = '空なら、型番を名前として使います'
 const LABEL_HINT = '空なら、形と向きから名前を作ります'
 
@@ -260,13 +262,19 @@ describe('DefinitionForm', () => {
     expect(r.onReload).toHaveBeenCalledTimes(1)
   })
 
-  test('ほかの利用者に見えることの案内が、フォームの上に 1 回と、メモの欄の下にある', () => {
+  test('新しく登録するとき（creating）：見える範囲の案内（いまの公開の決まり）が、フォームの上に 1 回と、メモの欄の下にある', () => {
+    render(<DefinitionForm initial={emptyForm()} submitLabel="登録する" error={null} onSubmit={vi.fn()} creating />)
+    expect(screen.getAllByText(TOP_NOTE)).toHaveLength(1)
+    expect(screen.queryByText(/ほかの利用者が検索して見られます|名前やメールアドレス/)).toBeNull()
+    expect(screen.getByText(MEMO_NOTE)).toBeInTheDocument()
+    expect(screen.getByLabelText('メモ')).toHaveAccessibleDescription(MEMO_NOTE)
+    expect(screen.queryByText('メモも、ほかの利用者に見えます')).toBeNull()
+  })
+
+  test('定義を変えるとき（creating なし）：フォームの上の案内は出さない。メモの欄の下の文は出す', () => {
     setup()
-    expect(
-      screen.getAllByText('登録した定義は、メモとリンクも含めて、ほかの利用者が検索して見られます。あなたの名前やメールアドレスは出ません'),
-    ).toHaveLength(1)
-    expect(screen.getByText('メモも、ほかの利用者に見えます')).toBeInTheDocument()
-    expect(screen.getByLabelText('メモ')).toHaveAccessibleDescription('メモも、ほかの利用者に見えます')
+    expect(screen.queryByText(TOP_NOTE)).toBeNull()
+    expect(screen.getByLabelText('メモ')).toHaveAccessibleDescription(MEMO_NOTE)
   })
 })
 

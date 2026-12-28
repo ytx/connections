@@ -1,4 +1,6 @@
 export type ReviewSettings = { apiKey: string; model: string; dailyMax: number };
+// Claude に定義の下書きを作ってもらう回数の上限（1 人と全体の、1 日）。どちらかが 0 なら、使わない。キーとモデルは review を使う
+export type DraftSettings = { userDailyMax: number; dailyMax: number };
 
 // 任意の設定（.env.<環境> → config.php）。書かなければ、サーバの既定と同じ値になる
 export type OptionalSettings = {
@@ -6,6 +8,7 @@ export type OptionalSettings = {
   accountsMax: number;
   adminUsers: string;   // カンマ区切りの public_id。'' は管理者なし
   review: ReviewSettings;   // apiKey が '' なら、Claude を使わない
+  draft: DraftSettings;
 };
 
 export type ConfigValues = {
@@ -19,6 +22,8 @@ export type ConfigValues = {
 export const DEFAULT_ACCOUNTS_MAX = 1000;
 export const DEFAULT_REVIEW_MODEL = 'claude-haiku-5-5';
 export const DEFAULT_REVIEW_DAILY_MAX = 200;
+export const DEFAULT_DRAFT_USER_DAILY_MAX = 10;
+export const DEFAULT_DRAFT_DAILY_MAX = 200;
 
 const PUBLIC_ID_PATTERN = /^[0-9a-z]{12}$/;
 const MODEL_PATTERN = /^[A-Za-z0-9._-]{1,100}$/;
@@ -40,6 +45,11 @@ function checkReview(r: ReviewSettings): void {
   if (/[\s\x00-\x1f\x7f]/.test(r.apiKey)) throw new Error('REVIEW_API_KEY に空白や制御文字は使えない');
   if (!MODEL_PATTERN.test(r.model)) throw new Error('REVIEW_MODEL の形が正しくない');
   checkNat('REVIEW_DAILY_MAX', r.dailyMax);
+}
+
+function checkDraft(d: DraftSettings): void {
+  checkNat('DRAFT_USER_DAILY_MAX', d.userDailyMax);
+  checkNat('DRAFT_DAILY_MAX', d.dailyMax);
 }
 
 // 環境変数から、任意の設定を読む。空の値は、書かなかったのと同じ（既定）。
@@ -64,7 +74,12 @@ export function settingsFromEnv(env: Record<string, string | undefined>): Option
     dailyMax: nat('REVIEW_DAILY_MAX', DEFAULT_REVIEW_DAILY_MAX),
   };
   checkReview(review);
-  return { accountsOpen: open !== 'false', accountsMax: nat('ACCOUNTS_MAX', DEFAULT_ACCOUNTS_MAX), adminUsers: admin, review };
+  const draft: DraftSettings = {
+    userDailyMax: nat('DRAFT_USER_DAILY_MAX', DEFAULT_DRAFT_USER_DAILY_MAX),
+    dailyMax: nat('DRAFT_DAILY_MAX', DEFAULT_DRAFT_DAILY_MAX),
+  };
+  checkDraft(draft);
+  return { accountsOpen: open !== 'false', accountsMax: nat('ACCOUNTS_MAX', DEFAULT_ACCOUNTS_MAX), adminUsers: admin, review, draft };
 }
 
 // PHP の単一引用符の文字列。\ と ' だけを逃がせばよい（$ や改行はそのまま入る）
@@ -83,6 +98,7 @@ export function renderConfigPhp(v: ConfigValues): string {
   checkNat('ACCOUNTS_MAX', v.accountsMax);
   checkAdminUsers(v.adminUsers);
   checkReview(v.review);
+  checkDraft(v.draft);
   return `<?php
 // deploy の道具が生成した設定。手で編集しない
 return [
@@ -108,6 +124,10 @@ return [
         'api_key' => ${q(v.review.apiKey)},
         'model' => ${q(v.review.model)},
         'daily_max' => ${v.review.dailyMax},
+    ],
+    'draft' => [
+        'user_daily_max' => ${v.draft.userDailyMax},
+        'daily_max' => ${v.draft.dailyMax},
     ],
 ];
 `;

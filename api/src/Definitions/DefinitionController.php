@@ -357,9 +357,10 @@ final class DefinitionController
         return $this->auth->requireUser($request)['id'];
     }
 
-    public static function tooMany(): HttpError
+    /** @param string $code 実物を置く途中で写しを作るとき（実物の上限の TOO_MANY と見分ける）は DEFINITIONS_FULL */
+    public static function tooMany(string $code = 'TOO_MANY'): HttpError
     {
-        return new HttpError(409, 'TOO_MANY', '定義は ' . Definitions::MAX_PER_OWNER . ' 個までです');
+        return new HttpError(409, $code, '定義は ' . Definitions::MAX_PER_OWNER . ' 個までです');
     }
 
     public static function versionConflict(): HttpError

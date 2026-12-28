@@ -8,6 +8,7 @@ import type { Connection, DiagramItem, Furniture, Graph, GraphDefinition, GraphP
 // roomOf() の既定は「書斎」400 × 300、furnitureOf() の既定は、その部屋の「机」（50, 50）120 × 60。
 // 結線図は、既定では「全体」（id 1）の 1 枚。diagram_items を渡さなければ、すべての実物が「全体」に載り、
 // 位置は、並びの順に (0, 0)、(300, 0)、(600, 0)…（onDiagram() で、位置や図を決めて渡せる）
+// 線のずれ（diagram_lines）は、既定では無い
 
 export function placeOf(over: Partial<Place> = {}): Place {
   return { id: 1, name: '自宅', item_count: 0, updated_at: '2026-01-01T12:00:00Z', ...over }
@@ -109,6 +110,7 @@ export function graphOf(over: Partial<Graph> = {}): Graph {
     rooms: [],
     furniture: [],
     diagrams: [{ id: 1, name: '全体' }],
+    diagram_lines: [],
     ...over,
     items,
     diagram_items: over.diagram_items ?? items.map((item, i) => onDiagram(item.id, 300 * i, 0)),

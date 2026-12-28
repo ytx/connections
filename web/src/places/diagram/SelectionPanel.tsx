@@ -3,6 +3,7 @@ import KindIcon from '../../definitions/KindIcon'
 import IconButton from '../../ui/IconButton'
 import { IconDelete } from '../../ui/icons'
 import { itemLinks, type ItemLink } from '../links'
+import { OFF_DIAGRAM_NOTE } from '../listRows'
 import type { Graph, SwapWith } from '../types'
 import ItemDetail from '../workspace/ItemDetail'
 import CableChooser from './CableChooser'
@@ -107,6 +108,21 @@ export default function SelectionPanel(props: Props) {
           ))}
         </ul>
         {warnings.length > 0 && <p className="line-warnings">{`注意: ${warnings.join('。')}`}</p>}
+        {/* 図のハンドルで動かした線を、元の位置へ戻す（ずれを 0 にする。失敗の文は、ページの知らせの場所に出る） */}
+        {line.shift !== 0 && (
+          <div className="actions">
+            <button
+              type="button"
+              onClick={() => {
+                // 押したボタンは、控えが替わるとすぐ消えるので、先に見出しへ
+                headingRef?.current?.focus()
+                void actions.shiftLine(line, 0)
+              }}
+            >
+              線の位置を戻す
+            </button>
+          </div>
+        )}
       </>
     )
   }
@@ -126,6 +142,8 @@ export default function SelectionPanel(props: Props) {
 
   // 見出し：種類の印（読み上げでは「機器」など）と、名前
   let heading: ReactNode = ''
+  // 見出しのすぐ下の文（箱の無い実物の「この図に無い」。一覧の行の文は、一覧には出さないので、ここに出す。設計書 5.18）
+  let note: string | null = null
   let body = null
   if (box && item && definition) {
     const count = box.ports.filter((p) => p.connectionId !== null).length
@@ -190,6 +208,8 @@ export default function SelectionPanel(props: Props) {
         : onBoard(own.from.item_id) && onBoard(own.to.item_id)
           ? LINE_FILTERED_TEXT
           : LINE_OFF_DIAGRAM_TEXT
+    // 線として描くケーブルは、lineNote が同じことを言うので重ねない
+    if (own === undefined) note = OFF_DIAGRAM_NOTE
     const put = async () => {
       if (!putOn) return
       const outcome = await putOn(item.id)
@@ -327,6 +347,7 @@ export default function SelectionPanel(props: Props) {
       <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1} className="selection-panel-head">
         {heading}
       </h2>
+      {note !== null && <p className="small selection-note">{note}</p>}
       {error && (
         <p role="alert" className="error">
           {error}

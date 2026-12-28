@@ -622,3 +622,36 @@ describe('SelectionPanel：挿し直す', () => {
     expect(screen.queryByRole('button', { name: /挿し直す/ })).not.toBeInTheDocument()
   })
 })
+
+describe('SelectionPanel：線の位置を戻す', () => {
+  const shifted = (connectionId: number): Graph => ({ ...graph, diagram_lines: [{ diagram_id: 1, connection_id: connectionId, dx: 24 }] })
+
+  test.each<[string, string, number]>([
+    ['直接の線', 'c3', 3],
+    ['ケーブルの線', 'k4', 1],
+  ])('%s：ずれが 0 でないときだけ「線の位置を戻す」。押すと、ずれを 0 にして送る', async (_name, key, connectionId) => {
+    const r = renderPanel({ type: 'line', key }, { 'PUT /api/diagrams/1/lines': ok }, shifted(connectionId))
+    await r.user.click(screen.getByRole('button', { name: '線の位置を戻す' }))
+    await waitFor(() => expect(r.sent('PUT /api/diagrams/1/lines')).toHaveLength(1))
+    expect(r.sent('PUT /api/diagrams/1/lines')[0].body).toEqual({ lines: [{ connection_id: connectionId, dx: 0 }] })
+  })
+
+  test('押すと、焦点を見出しへ移してから送る（ボタンは、控えが替わるとすぐ消える）', async () => {
+    const g = shifted(3)
+    const calls = stubApi({ 'GET /api/definitions': () => json({ definitions: [] }), 'PUT /api/diagrams/1/lines': ok })
+    const { boxes, lines, stubs } = toDiagram(g, 1)
+    const headingRef = createRef<HTMLHeadingElement>()
+    const r = renderWithActions(g, (actions) => (
+      <SelectionPanel graph={g} boxes={boxes} lines={lines} stubs={stubs} selection={{ type: 'line', key: 'c3' }} actions={actions} onClose={vi.fn()} onSelect={vi.fn()} headingRef={headingRef} />
+    ))
+    await r.user.click(screen.getByRole('button', { name: '線の位置を戻す' }))
+    expect(screen.getByRole('heading', { level: 2 })).toHaveFocus()
+    await waitFor(() => expect(calls.filter((c) => c.key === 'PUT /api/diagrams/1/lines')).toHaveLength(1))
+  })
+
+  test('ずれが 0 なら出さない', () => {
+    renderPanel({ type: 'line', key: 'c3' })
+    expect(screen.queryByRole('button', { name: '線の位置を戻す' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '線を消す' })).toBeInTheDocument()
+  })
+})

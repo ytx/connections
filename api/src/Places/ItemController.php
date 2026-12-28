@@ -4,7 +4,10 @@ declare(strict_types=1);
 namespace App\Places;
 
 use App\Auth\AccountController;
+use App\Definitions\DefinitionController;
 use App\Definitions\Definitions;
+use App\Definitions\SourceUnavailable;
+use App\Definitions\TooManyDefinitions;
 use App\Http\HttpError;
 use App\Http\Ids;
 use App\Http\Request;
@@ -15,9 +18,13 @@ use App\Http\Response;
  * ほかの人の場所と実物は、あることも教えない（無いものと同じ 404）。
  * 持ち主を確かめてから本文を読む（ほかの人のものに誤った本文を送っても 404）。
  * 実物を作るときは、結線図に載せる（diagram_id、x、y）か、配置図の部屋に置く（placement。区切り 9 から）かの、どちらか 1 つ。
+ * 定義は、自分の定義（definition_id）か、汎用・ほかの人の公開中の定義（catalog_definition_id。区切り 12）の、どちらか 1 つ。
+ * catalog_definition_id では、本文を確かめた後、場所のトランザクションの外で自分の写しを決め（Definitions::copyForPlacing）、
+ * その写しの実物を作る。実物を作るのに失敗しても、写しは残す（自分の定義として、害は無い）。
  *
  * @phpstan-import-type Found from Items
  * @phpstan-import-type Item from Items
+ * @phpstan-import-type Row from Definitions
  */
 final class ItemController
 {
@@ -43,12 +50,16 @@ final class ItemController
         $place = $this->places->ownedBy(Ids::path($placeId), $viewerId) ?? throw self::notFound();
         $body = $request->json();
 
-        // 定義は、自分のものだけ（隠したものも置ける）。ほかの人の、無い、形が違う、は同じ文にする（あるかを教えない）
+        // 定義は、自分のものだけ（隠したものも置ける）。ほかの人の、無い、形が違う、は同じ文にする（あるかを教えない）。
+        // catalog_definition_id のときは、使う写し（あれば）か、写しの元を、検査のために読む（写しは、本文を確かめた後に作る）
         $extra = [];
-        $definitionId = $body['definition_id'] ?? null;
-        $definition = is_int($definitionId) && $definitionId >= 1 ? $this->definitions->find($definitionId) : null;
+        $choice = ItemInput::definitionChoice($body);
+        $definition = null;
+        if ($choice !== null) {
+            $definition = $choice['catalog'] ? $this->catalogDefinition($choice['id'], $viewerId) : $this->definitions->find($choice['id']);
+        }
         $length = null;
-        if ($definition === null || $definition['owner_id'] !== $viewerId) {
+        if ($definition === null || ($choice !== null && !$choice['catalog'] && $definition['owner_id'] !== $viewerId)) {
             $extra['definition_id'] = ItemInput::DEFINITION_MESSAGE;
             $definition = null;
         } else {
@@ -68,8 +79,11 @@ final class ItemController
         }
         $input = $placed ? ItemInput::createPlaced($body, $extra) : ItemInput::create($body, $extra);
         // ItemInput は、$extra があれば投げる。型を絞るために書く
-        if ($definition === null) {
+        if ($definition === null || $choice === null) {
             throw ItemInput::invalid(['definition_id' => ItemInput::DEFINITION_MESSAGE]);
+        }
+        if ($choice['catalog']) {
+            [$definition, $length] = $this->placingCopy($choice['id'], $viewerId, $body, $placed);
         }
 
         try {
@@ -89,6 +103,56 @@ final class ItemController
         }
         $item = $this->items->find($id) ?? throw self::notFound();
         return Response::json(['item' => self::item($item), 'definition' => Graph::definition($definition)], 201);
+    }
+
+    /**
+     * catalog_definition_id の、検査に使う定義。自分の写し（Definitions::placingCopyOf）があれば、それ（元の状態は見ない）。
+     * 無ければ、元の定義。ただし、汎用か公開中で、隠されていない、ほかの人のものだけ。そのほかは null（あるかを教えない）
+     *
+     * @return Row|null
+     */
+    private function catalogDefinition(int $sourceId, int $viewerId): ?array
+    {
+        $copyId = $this->definitions->placingCopyOf($viewerId, $sourceId);
+        if ($copyId !== null) {
+            return $this->definitions->find($copyId);
+        }
+        $source = $this->definitions->find($sourceId);
+        if ($source === null || $source['owner_id'] === $viewerId || $source['hidden'] || $source['publish_state'] !== Definitions::PUBLISHED) {
+            return null;
+        }
+        return $source;
+    }
+
+    /**
+     * 自分の写しを決め（場所のトランザクションの外）、その定義と、実物のケーブルの長さを返す。
+     * 長さと、部屋に置けるかは、写しの種類で確かめ直す（検査の後に、元の種類が変わったとき）
+     *
+     * @param array<string,mixed> $body
+     * @return array{0:Row, 1:?float}
+     * @throws HttpError
+     */
+    private function placingCopy(int $sourceId, int $viewerId, array $body, bool $placed): array
+    {
+        try {
+            $copyId = $this->definitions->copyForPlacing($viewerId, $sourceId);
+        } catch (SourceUnavailable) {
+            // 確かめた後に、元の定義が、公開をやめた・隠された・消された
+            throw ItemInput::invalid(['definition_id' => ItemInput::DEFINITION_MESSAGE]);
+        } catch (TooManyDefinitions) {
+            // 画面が「実物の上限」の文と取り違えないよう、TOO_MANY とは別のコード
+            throw DefinitionController::tooMany('DEFINITIONS_FULL');
+        }
+        $definition = $this->definitions->find($copyId) ?? throw ItemInput::invalid(['definition_id' => ItemInput::DEFINITION_MESSAGE]);
+        if ($placed && $definition['kind'] === 'cable') {
+            throw ItemInput::invalid(['definition_id' => Placement::CABLE_DEFINITION_MESSAGE]);
+        }
+        try {
+            $length = ItemInput::cableLength($body['cable_length_cm'] ?? null, $definition['kind']);
+        } catch (\InvalidArgumentException $e) {
+            throw ItemInput::invalid(['cable_length_cm' => $e->getMessage()]);
+        }
+        return [$definition, $length];
     }
 
     public function update(Request $request, string $itemId): Response

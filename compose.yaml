@@ -3,7 +3,12 @@ name: connections
 services:
   db:
     image: mysql:8.4
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+    # 手元の DB は、速さを優先して、ディスクへの確実な書き込みをしない（テストが、テーブルを何度も作り直すため）。
+    # 機械が落ちると、手元の DB が壊れることがある。そのときは、ボリューム db-data を消して、作り直す。本番とは関係ない。
+    command: >-
+      --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
+      --skip-log-bin --innodb-flush-log-at-trx-commit=0 --innodb-doublewrite=OFF
+      --innodb-flush-method=nosync
     environment:
       MYSQL_ROOT_PASSWORD: root
       MYSQL_DATABASE: connections

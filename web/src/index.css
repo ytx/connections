@@ -779,7 +779,7 @@ button.primary {
   font-size: 0.85rem;
 }
 
-/* ほかの利用者に見えることの案内 */
+/* 見える範囲の案内（登録のフォームの上） */
 .form-note {
   margin: 0;
   font-size: 0.9rem;
@@ -1281,19 +1281,17 @@ input[type='checkbox'] {
   margin-top: 0;
 }
 
-/* 部屋のフォーム。名前は広く、幅と奥行きは狭く並べる。狭いときは、名前を 1 行に、幅と奥行きを次の行に並べる */
+/* 部屋と家具のフォーム。名前は 1 行いっぱい。次の行に、幅と奥行きを同じ幅で並べる（パネルがいちばん狭くても 1 行に収まる。
+   収まらないときだけ折り返す）。ほかの欄は、その下 */
 .room-form-fields {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 0.75rem;
 }
 
-.room-form-name {
-  flex: 2 1 16rem;
-}
-
-.room-form-size {
-  flex: 1 1 7rem;
+.room-form-sizes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(5.5rem, 100%), 1fr));
+  gap: 0.75rem;
 }
 
 .room-form .field-hint {
@@ -1760,14 +1758,9 @@ input[type='checkbox'] {
   border-radius: 0.5rem;
 }
 
-/* 左のパネルのタブの中の欄（実物を置く） */
+/* 左のパネルの節（PanelFold） */
 .panel-section:focus {
   outline: none;
-}
-
-.panel-section h3 {
-  margin: 0.75rem 0 0.25rem;
-  font-size: 0.95rem;
 }
 
 .panel-section .field input,
@@ -2020,17 +2013,13 @@ input[type='checkbox'] {
   padding: 0.25rem 0;
 }
 
-/* いまの図に出ていない行：地をわずかに沈め、種類の印を薄く。文字は読める濃さのまま（理由の文を添える） */
+/* いまの図に出ていない行：地をわずかに沈め、種類の印を薄く。文字は読める濃さのまま（理由の文は、読み上げだけに残し、詳細に出す） */
 .list-rows li.is-off {
   background: color-mix(in srgb, var(--fg) 4%, transparent);
 }
 
 .item-list li.is-off .kind-icon {
   opacity: 0.55;
-}
-
-.list-note {
-  display: block;
 }
 
 /* 警告のある実物の印（読み上げは「警告があります」。中身は詳細に出す） */
@@ -2109,6 +2098,17 @@ input[type='checkbox'] {
   white-space: nowrap;
 }
 
+/* 配置図の「一覧」の、家具の表（実物の表の下。行の見た目は、実物の一覧と同じ）。大きさは、行の右に 1 行で */
+.furniture-list {
+  margin-top: 1rem;
+}
+
+.furniture-size {
+  flex: none;
+  padding-right: 0.5rem;
+  white-space: nowrap;
+}
+
 .list-actions {
   display: flex;
   gap: 0.5rem;
@@ -2145,6 +2145,127 @@ input[type='checkbox'] {
 @media (max-width: 767.98px) {
   .list-select,
   .segmented button {
+    min-height: 44px;
+  }
+}
+
+/* 一覧の上の入力と候補（設計書 5.17）。候補は、入力のすぐ下に、パネルの流れの中で開く（重ねて出さない）。
+   狭い画面でも、下の帯やキーボードに隠れず、パネルの中で送れる。候補の中も、縦に送る */
+.add-box {
+  display: grid;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.add-box input {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+/* 候補の高さは、パネルの中身の見えている高さ（上の段の高さは、境目で変わる）から、ラベルと入力の分を引いた分まで。
+   中身の入れ物は、親が高さを決める（flex: 1）ので、大きさの入れ物（container-type: size）にしても、高さは変わらない */
+.side-panel-content:has(> .add-box) {
+  container-type: size;
+}
+
+.add-box-list {
+  max-height: max(8rem, min(20rem, 45dvh, calc(100cqh - 6.5rem)));
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.add-box-list[hidden] {
+  display: none;
+}
+
+.add-box-group + .add-box-group {
+  border-top: 1px solid var(--line);
+}
+
+/* 群の見出し。候補を送っても、上に残す */
+.add-box-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--bg);
+}
+
+.add-box-option {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 36px;
+  padding: 0.25rem 0.5rem;
+  cursor: pointer;
+}
+
+.add-box-option .kind-icon {
+  flex: none;
+}
+
+.add-box-text {
+  display: grid;
+  min-width: 0;
+}
+
+/* 題名は 1 行。長い題名は「…」で切る（title に全文） */
+.add-box-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.add-box-option:hover {
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+
+/* 選びかけている行：薄い地と、左の端の線（色だけにしない） */
+.add-box-option[aria-selected='true'] {
+  background: color-mix(in srgb, var(--brand) 18%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* 地が明るくなる行では、小さな文（灰色）を、ふつうの文字の色にして、文字と地の比 4.5 を保つ */
+.add-box-option[aria-selected='true'] .small,
+.add-box-option:hover .small {
+  color: var(--fg);
+}
+
+/* 置けない行（配置図のケーブル）。押せないことは、理由の文で伝える */
+.add-box-option[aria-disabled='true'] {
+  cursor: default;
+  color: var(--muted);
+}
+
+.add-box-more {
+  padding: 0.25rem 0.5rem 0.5rem;
+}
+
+.add-box-notice,
+.add-box-privacy,
+.add-box-asking {
+  margin: 0;
+}
+
+/* 「作る」の行。定義の群との境目に線 */
+.add-box-group + .add-box-create {
+  border-top: 1px solid var(--line);
+}
+
+/* 作るの行は、動詞が文の終わりにあるので、切らずに折り返す */
+.add-box-create .add-box-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767.98px) {
+  .add-box input,
+  .add-box-option {
     min-height: 44px;
   }
 }
@@ -2357,28 +2478,27 @@ input[type='checkbox'] {
   border-bottom-color: var(--accent);
 }
 
-/* 広い幅のタブ：アイコンと文字を横に並べる。右の端は「パネルをたたむ」の場所 */
-.side-panel:not(.side-panel-sheet) > .side-panel-tabs {
-  padding-right: 2.75rem;
-}
-
-.side-panel:not(.side-panel-sheet) > .side-panel-tabs [role='tab'] {
-  display: inline-flex;
-  gap: 0.3rem;
+/* 広い幅の段の見出し「一覧」（タブの並びの代わり。上の段のタブは 1 つなので）と「詳細」（下の段のいちばん上）。
+   アイコンと文字を横に並べる */
+.side-panel-heading {
+  display: flex;
+  flex: none;
+  gap: 0.4rem;
   align-items: center;
-  justify-content: center;
-  min-width: 0;
-  padding: 0 0.25rem;
-  white-space: nowrap;
+  min-height: 52px;
+  margin: 0;
+  padding: 0 1rem;
+  font-size: 1rem;
+  border-bottom: 1px solid var(--line);
 }
 
-.side-panel:not(.side-panel-sheet) > .side-panel-tabs [role='tab'] svg {
+.side-panel-heading svg {
   width: 1.125rem;
   height: 1.125rem;
   flex: none;
 }
 
-/* 上の段（「一覧」「足す」の中身）と、下の段（詳細）。広い幅では縦に並べ、高さは --panel-split の割合（上の段。SidePanel が
+/* 上の段（「一覧」の中身）と、下の段（詳細）。広い幅では縦に並べ、高さは --panel-split の割合（上の段。SidePanel が
    style で渡す）。中身の量によらず、割合どおり（flex-basis は 0）。それぞれの中で巻く。
    狭い幅では、見せている 1 つだけが、パネルの高さいっぱい（もう 1 つは hidden） */
 .side-panel-upper,
@@ -2403,7 +2523,7 @@ input[type='checkbox'] {
 }
 
 /* 境目（パネルの幅、上の段と下の段の分け方）。当たりは 7 px、見た目は 1 px の線（いままでの区切りの線と同じ所）。
-   重ねたとき・焦点・引いている間は、3 px の --accent の線 */
+   上の段と下の段の境目は、真ん中に、つまみ（短い横棒）も出す。重ねたとき・焦点・引いている間は、3 px の --accent の線 */
 .splitter {
   position: relative;
   z-index: 3;
@@ -2449,6 +2569,25 @@ input[type='checkbox'] {
   height: 3px;
 }
 
+/* つまみ。線の真ん中に、幅 32 px、高さ 5 px（当たりの 7 px の中） */
+.splitter-horizontal::after {
+  position: absolute;
+  top: 1px;
+  left: 50%;
+  width: 32px;
+  height: 5px;
+  background: var(--muted);
+  border-radius: 999px;
+  transform: translateX(-50%);
+  content: '';
+}
+
+.splitter-horizontal:hover::after,
+.splitter-horizontal:focus-visible::after,
+.splitter-horizontal[data-dragging='true']::after {
+  background: var(--accent);
+}
+
 /* パネルの幅の境目：パネルの右の線（border-right）に重ねる。図の枠へ 3 px はみ出す */
 .splitter-vertical {
   position: absolute;
@@ -2485,15 +2624,29 @@ input[type='checkbox'] {
   display: none;
 }
 
-/* 広い幅の「パネルをたたむ」：タブの並びの右の端（DOM は中身の後） */
-.side-panel-open:not(.side-panel-sheet) > .side-panel-toggle {
-  position: absolute;
-  top: 0.25rem;
-  right: 0.25rem;
+/* 広い幅の「たたむ」「開く」の置き場。ボタンは、開いていても、たたんでいても、画面の左下の同じ位置
+   （置き場の左と下から 0.5rem）。開いているときは、パネルの下の端の帯（詳細の中身に重ならない。DOM は中身の後）。
+   当たりは 44 px */
+.side-panel-foot {
+  display: flex;
+  flex: none;
+  padding: 0.5rem;
+}
+
+.side-panel-foot .side-panel-toggle {
+  width: 44px;
+  height: 44px;
+}
+
+.side-panel-open:not(.side-panel-sheet) > .side-panel-foot {
+  border-top: 1px solid var(--line);
+}
+
+.side-panel-open:not(.side-panel-sheet) .side-panel-toggle {
   border-color: transparent;
 }
 
-/* 横に置く形でたたんだとき：開くボタンだけを、図の左下に重ねる */
+/* 横に置く形でたたんだとき：開くボタンだけを、図の左下に重ねる（図の操作と著作の表示は右下） */
 .side-panel-closed:not(.side-panel-sheet) {
   position: absolute;
   bottom: 0;
@@ -2504,7 +2657,6 @@ input[type='checkbox'] {
 }
 
 .side-panel-closed:not(.side-panel-sheet) .side-panel-toggle {
-  margin: 0.5rem;
   background: var(--bg);
 }
 
@@ -2689,7 +2841,7 @@ input[type='checkbox'] {
   border-color: transparent;
 }
 
-/* 下の帯（幅 768 px 未満。BottomBar）。左に「結線図」「配置図」、区切り、パネルの 3 つのタブ（「一覧」「足す」「詳細」）。
+/* 下の帯（幅 768 px 未満。BottomBar）。左に「結線図」「配置図」、区切り、パネルの 2 つのタブ（「一覧」「詳細」）。
    どれも、アイコンと、その下の小さな文字。高さ 56 px に、端末の下の余白を足す */
 .bottom-bar {
   order: 1;
@@ -2853,15 +3005,6 @@ input[type='checkbox'] {
 
 .link-main {
   overflow-wrap: anywhere;
-}
-
-/* 結線図の「足す」の、部屋の実物をまとめて載せる */
-.off-diagram-rooms {
-  margin-top: 0.75rem;
-}
-
-.off-diagram-rooms .field select {
-  max-width: 100%;
 }
 
 .stub-diagrams {
@@ -3040,8 +3183,8 @@ input[type='checkbox'] {
 
 /* ---- 左のパネルの、見出しを押して開け閉めする節（PanelFold） ---- */
 
-.panel-fold + .panel-section,
-.panel-section + .panel-fold {
+/* 一覧の表の下の節（「家具を足す」）は、表との間を空ける */
+.panel-fold {
   margin-top: 1rem;
 }
 
@@ -3095,7 +3238,18 @@ input[type='checkbox'] {
   }
 }
 
-/* ---- 「足す」の定義の一覧（DefinitionsSection、CatalogSection） ---- */
+/* ---- 「定義」のモーダル（DefinitionsModal）：自分の定義（DefinitionsSection）と、探して取り込む（CatalogSection） ---- */
+
+.defs-part > h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.defs-part + .defs-part {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
 
 .def-panel-status:empty {
   display: none;
@@ -3204,7 +3358,7 @@ input[type='checkbox'] {
   border-top: 1px solid var(--line);
 }
 
-/* 「足す」の行の、開くリンク（題名）と「更新があります」は、狭い画面では、押せる範囲だけを 44px の高さに広げる
+/* 定義の一覧の行の、開くリンク（題名）と「更新があります」は、狭い画面では、押せる範囲だけを 44px の高さに広げる
    （見た目の大きさと、題名を 2 行で切る形は変えない。::after は、そのリンクとして押される）。
    ::after は、リンクの縦の真ん中に、高さ max(リンクの高さ, 44px) で置く（上下に (44px − 高さ) ÷ 2 ずつはみ出す）。
    押せる範囲どうしが重ならないよう、行の上下の余白（12px）と、札のある行の題名と札の間（22px）を空ける
@@ -3240,7 +3394,7 @@ input[type='checkbox'] {
   }
 }
 
-/* 「足す」の自分の定義の行の、公開中の印（アイコン。読み上げの名前は「公開中」） */
+/* 自分の定義の行の、公開中の印（アイコン。読み上げの名前は「公開中」） */
 .def-row-published {
   display: inline-flex;
   align-items: center;
@@ -3377,4 +3531,40 @@ input[type='checkbox'] {
 .review-messages {
   margin: 0.25rem 0;
   border-radius: 0.375rem;
+}
+
+/* 線のハンドル（選んでいる線の縦の線分の上。CableEdge の LineHandle）。当たりは 44 px の四角（見えない）、
+   見た目は、掴む所の印と同じ色の、小さな縦長のつまみ。左右に引っ張れることを、手の形でも示す */
+.diagram .line-handle {
+  position: absolute;
+  /* 図の倍率を打ち消す縮め方（CableEdge の LineHandle の style）の基準は、左上 */
+  transform-origin: 0 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  pointer-events: all;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  border-radius: 0.5rem;
+}
+
+.diagram .line-handle-knob {
+  width: 10px;
+  height: 24px;
+  background: var(--accent);
+  border: 2.5px solid var(--bg);
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.diagram .line-handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* 送っている最中のハンドル（消さずに、動かせないだけ） */
+.diagram .line-handle[aria-disabled='true'] {
+  cursor: not-allowed;
 }

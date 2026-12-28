@@ -15,7 +15,7 @@ function ownsEscape(el: Element | null): boolean {
 // document の keydown を聞く。効くのは、何か選んでいて（active）、ほかの部品が先に扱っていない（defaultPrevented でない）、
 // 焦点が欄・メニュー・確かめ・自前の一覧の中でない、モーダルが開いていない、blocked（線を引いている途中など）でないとき。
 // やめた後、焦点が詳細（detailRef）の中にあったら、focusEmpty（空の詳細の焦点の置き場へ）。図や一覧にあった焦点は、そのまま
-// 効く範囲は、焦点が図・一覧・詳細にあるときに限らず、上の帯や「足す」のタブ、body でも効く（分かりやすさを優先した進行役の決め、2026-12-27）
+// 効く範囲は、焦点が図・一覧・詳細にあるときに限らず、上の帯や一覧の上の入力、body でも効く（分かりやすさを優先した進行役の決め、2026-12-27）
 export function useEscapeDeselect(
   active: boolean,
   deselect: () => void,

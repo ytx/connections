@@ -35,6 +35,15 @@ describe('fetchMe', () => {
     expect(await fetchMe(recorder(bad).fetchImpl)).toEqual({ user: { ...user, is_admin: true }, accounts_open: true })
   })
 
+  test('draft_ai（Claude に定義の下書きを作ってもらえるか。全員に来る）を持ち込む。真偽でなければ捨てる', async () => {
+    const on = { user: { ...user, draft_ai: true }, accounts_open: true }
+    expect(await fetchMe(recorder(on).fetchImpl)).toEqual(on)
+    const off = { user: { ...user, draft_ai: false }, accounts_open: true }
+    expect(await fetchMe(recorder(off).fetchImpl)).toEqual(off)
+    const bad = { user: { ...user, draft_ai: 1 }, accounts_open: true }
+    expect(await fetchMe(recorder(bad).fetchImpl)).toEqual({ user, accounts_open: true })
+  })
+
   test('余計な欄は捨てる', async () => {
     const body = { user: { ...user, email: 'x' }, accounts_open: true, extra: 1 }
     expect(await fetchMe(recorder(body).fetchImpl)).toEqual({ user, accounts_open: true })
@@ -109,6 +118,7 @@ describe('messageFor', () => {
     expect(messageFor('BLOCKED')).toBe(
       '送れませんでした。入力した文に、サーバの防御のしくみが攻撃と見なす並び（SQL の文、HTML のタグなど）が含まれている可能性があります。言い回しを変えて試してください',
     )
+    expect(messageFor('DEFINITIONS_FULL')).toBe('定義は 500 個までです。使っていない定義を消してから、試してください')
     expect(messageFor('VERSION_CONFLICT')).toBe('ほかの画面で、この定義が変更されています。読み込み直してください')
     expect(messageFor('OTHER_CHANGED')).toBe('相手の定義が、いま変更されました。差分を見直してください')
     expect(messageFor('FORBIDDEN')).toBe('この操作は、できません')

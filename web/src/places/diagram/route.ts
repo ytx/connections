@@ -497,3 +497,114 @@ export function oppositeSideRoute(s: Point, t: Point, a: Rect, b: Rect, allObsta
     ...placeLabel(points, one ? [a, ...nearby] : [a, b, ...nearby], preferAbove),
   }
 }
+
+// ---- 重なる線を、自動でずらす（車線）
+// 同じ 2 つの箱の間の線は、同じ所で縦に折れて重なる。そこで、線ごとに、いちばん長い縦の線分（mainVertical）を取り出し、
+// x が近くて y の範囲が重なるものを組にして（lanes）、組の中で少しずつ左右へずらす（shiftRoute）
+
+// 縦の線分。points[index] と points[index + 1] が、その線分（y0 <= y1）。
+// top は、上の端で横の線分がどちらへ出るか（−1 は左へ、1 は右へ）。車線の並びを決めるのに使う
+export type Vertical = { index: number; x: number; y0: number; y1: number; top: -1 | 1 }
+
+// いちばん長い縦の線分（同じ長さなら先のもの）。両端の点に触れる線分（端子から直に縦へ出るもの。動かすと端子から離れる）と、
+// 長さ 0 のものは数えない。無ければ null。
+// top は、上の端の点の、縦の線分でない側の隣の点の x が小さければ −1（左へ出る）。隣が無い・同じ x なら 1
+export function mainVertical(points: Point[]): Vertical | null {
+  let best: Vertical | null = null
+  for (let i = 1; i + 2 < points.length; i++) {
+    const p = points[i]
+    const q = points[i + 1]
+    if (p.x !== q.x || p.y === q.y) continue
+    const y0 = Math.min(p.y, q.y)
+    const y1 = Math.max(p.y, q.y)
+    if (best && y1 - y0 <= best.y1 - best.y0) continue
+    const beside = p.y < q.y ? points[i - 1] : points[i + 2]
+    const top = beside !== undefined && beside.x < p.x ? -1 : 1
+    best = { index: i, x: p.x, y0, y1, top }
+  }
+  return best
+}
+
+// mainVertical の線分の x を dx だけ動かす（前後の横の線分が伸び縮みする）。ラベルも dx だけ動かす。
+// dx が 0、または縦の線分が無ければ、同じ route を返す
+export function shiftRoute(route: Route, dx: number): Route {
+  if (dx === 0) return route
+  const v = mainVertical(route.points)
+  if (!v) return route
+  const points = route.points.map((p, i) => (i === v.index || i === v.index + 1 ? { x: p.x + dx, y: p.y } : p))
+  return { ...route, points, path: roundedPath(points), labelX: route.labelX + dx }
+}
+
+// 車線の幅（ずらす間隔）
+export const LANE_STEP = 8
+
+// 縦の線分を組にして、線ごとのずらす量を返す。x の差が LANE_STEP より小さく、y の範囲が重なるものを、同じ組にする
+// （つながりは、たどって広げる）。組の中は、top * y0 の小さい順（同じなら key の順）に、左の車線から並べ、
+// 真ん中を 0 にして LANE_STEP ずつ離す。1 本だけの組は 0。
+// 上の端で左から来る線（top −1）は、上にあるほど右の車線、右へ出る線（top 1）は、上にあるほど左の車線になる。
+// こうすると、同じ 2 つの箱の間の平行な線も、同じ側を回り込む入れ子の線も、交わらない
+export function lanes(entries: { key: string; x: number; y0: number; y1: number; top: -1 | 1 }[]): Map<string, number> {
+  const sorted = [...entries].sort((a, b) => a.top * a.y0 - b.top * b.y0 || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+  const parent = sorted.map((_, i) => i)
+  const find = (i: number): number => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]]
+      i = parent[i]
+    }
+    return i
+  }
+  for (let i = 0; i < sorted.length; i++) {
+    for (let j = i + 1; j < sorted.length; j++) {
+      const a = sorted[i]
+      const b = sorted[j]
+      if (Math.abs(a.x - b.x) < LANE_STEP && a.y0 < b.y1 && b.y0 < a.y1) parent[find(j)] = find(i)
+    }
+  }
+  const groups = new Map<number, string[]>()
+  sorted.forEach((e, i) => {
+    const root = find(i)
+    groups.set(root, [...(groups.get(root) ?? []), e.key])
+  })
+  const out = new Map<string, number>()
+  for (const keys of groups.values()) {
+    keys.forEach((key, i) => out.set(key, (i - (keys.length - 1) / 2) * LANE_STEP))
+  }
+  return out
+}
+
+// 角の半径（roundedPath の既定）
+const CORNER = 8
+
+// 自動の車線（lanes のずらす量）を、横の線分が逆を向かない分までに抑える。
+// mainVertical の線分の前後の横の線分のうち、ずらすと縮むほう（隣の点が、ずらす向きにある）の長さから、
+// 角の半径を引いた分まで（0 より小さければ 0）。伸びるほうには抑えない。縦の線分が無ければ、そのまま。
+// 利用者が引っ張ったずれ（Line.shift）には使わない（利用者が決めた位置）
+export function clampLane(points: Point[], lane: number): number {
+  if (lane === 0) return lane
+  const v = mainVertical(points)
+  if (!v) return lane
+  let limit = Infinity
+  for (const n of [points[v.index - 1], points[v.index + 2]]) {
+    const d = n.x - v.x
+    if (Math.sign(d) === Math.sign(lane)) limit = Math.min(limit, Math.max(0, Math.abs(d) - CORNER))
+  }
+  return Math.sign(lane) * Math.min(Math.abs(lane), limit) || 0
+}
+
+// 線のハンドルの当たりの大きさ（四角の 1 辺）
+export const HANDLE_SIZE = 44
+
+// 線のハンドルを置く所。縦の線分（x、y0〜y1）の上で、中ほどにいちばん近く、当たり（1 辺 size の四角。図の座標）が
+// avoid の箱（線の端を掴む所の当たり、ラベル）と重ならない所。どこでも重なるなら null
+export function handleSpot(v: { x: number; y0: number; y1: number }, avoid: Rect[], size = HANDLE_SIZE): Point | null {
+  const mid = (v.y0 + v.y1) / 2
+  const h = size / 2
+  const clear = (y: number) => avoid.every((r) => !overlaps({ x: v.x - h, y: y - h, width: size, height: size }, r))
+  if (clear(mid)) return { x: v.x, y: mid }
+  // 中ほどから上下へ 2 px ずつ探す
+  for (let d = 2; d <= (v.y1 - v.y0) / 2; d += 2) {
+    if (clear(mid - d)) return { x: v.x, y: mid - d }
+    if (clear(mid + d)) return { x: v.x, y: mid + d }
+  }
+  return null
+}

@@ -65,7 +65,7 @@ final class RecoveryEndpointTest extends AccountCase
         $this->clock->advance(60);
         $back = $this->restore($k, "  {$res->body['key']}\r\n");
         $this->assertSame(200, $back->status, json_encode($back->body, JSON_UNESCAPED_UNICODE) ?: '');
-        $this->assertSame(['user' => ['public_id' => $u['public_id'], 'has_key' => true, 'is_admin' => false]], $back->body);
+        $this->assertSame(['user' => ['public_id' => $u['public_id'], 'has_key' => true, 'is_admin' => false, 'draft_ai' => false]], $back->body);
         $token = $this->tokenOf($back);
         $this->assertNotSame($u['cookies'][self::COOKIE], $token);
         foreach (['HttpOnly', 'SameSite=Lax', 'Max-Age=34560000', 'Path=/', '; Secure'] as $attr) {

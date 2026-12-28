@@ -4,7 +4,7 @@ import { detailOf, failure, json, stubApi } from '../test/definitions'
 import { BASE, renderDefModal } from '../test/defModals'
 import { registerBehindPresenter, tellBehind, useBehindNotice } from './behindNotice'
 
-// 後ろ（「足す」の一覧）に出す知らせの、いまの値
+// 戻った先（「定義」のモーダルの一覧）に出す知らせの、いまの値
 function getBehind() {
   const { result, unmount } = renderHook(() => useBehindNotice())
   const v = result.current
@@ -115,7 +115,7 @@ describe('定義の内容のモーダル', () => {
     expect(memo.querySelector('b')).toBeNull()
   })
 
-  test('「定義を消す」を押すと確認の文（焦点は「やめる」）。もう 1 回押すと消して、モーダルを閉じる。知らせは後ろに出す', async () => {
+  test('「定義を消す」を押すと確認の文（焦点は「やめる」）。もう 1 回押すと消して、モーダルを閉じる。「定義」のモーダルから積んで開いたのでなければ、戻る先に知らせは書かない', async () => {
     const calls = stubApi({
       'GET /api/definitions/1': () => json({ definition: detailOf() }),
       'DELETE /api/definitions/1': () => json({ ok: true }),
@@ -131,7 +131,8 @@ describe('定義の内容のモーダル', () => {
     // 消した後に、内容を取り直さない（「見つかりません」を出さない）
     expect(calls.map((c) => c.key)).toEqual(['GET /api/definitions/1', 'DELETE /api/definitions/1'])
     expect(r.client.getQueryData(['definitions', 'detail', 1])).toBeUndefined()
-    expect(getBehind()).toBe('「メーカー X-1 USB ハブ」を消しました')
+    // 「定義」のモーダルから積んで開いたときの知らせは、app/definitionsFlow.test.tsx で確かめる
+    expect(getBehind()).toBeNull()
   })
 
   test('削除に失敗したら、文を出して、ページに残る', async () => {

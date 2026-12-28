@@ -4,7 +4,7 @@ import { useSheet } from './media'
 import SidePanel from './SidePanel'
 import Splitter from './Splitter'
 import TopBar, { type DiagramChoice, type RoomChoice } from './TopBar'
-import type { PanelTab, PanelTabId, UpperTabId } from './usePanel'
+import type { PanelTab, PanelTabId } from './usePanel'
 import { clamp, useStoredSize, useWindowWidth } from './useResize'
 
 // パネルの幅（設計書 5.14「境目のドラッグ」）。240 px から、窓の幅の 6 割まで。最初は 360 px。端末ごとに覚える。
@@ -41,13 +41,10 @@ type Props = {
   // 場所の結線図（帯の結線図のメニュー。結線図だけ）と、見ている図（無ければ null）
   diagrams?: DiagramChoice[]
   diagramId?: number | null
-  // 左のパネルのタブ（狭い幅の並びの順。空なら、パネルを出さない）と、選んでいるタブ（狭い幅のタブ、広い幅の上の段のタブ）、
-  // 開閉（usePanel の値を渡す）
+  // 左のパネルのタブ（狭い幅の並びの順。空なら、パネルを出さない）と、選んでいる狭い幅のタブ、開閉（usePanel の値を渡す）
   tabs: PanelTab[]
   tab: PanelTabId
   onTab: (tab: PanelTabId) => void
-  upper: UpperTabId
-  onUpper: (tab: UpperTabId) => void
   open: boolean
   onOpenChange: (open: boolean) => void
   // 図の枠の上の端に重ねて出す知らせ（図を押し下げない。図の大きさは、知らせの有無で変わらない）と、そのまとまりの名前
@@ -64,7 +61,7 @@ type Props = {
 // 幅 768 px 未満では、いちばん下に下の帯（BottomBar。切り替えと、パネルのタブ）を置き、パネルは、その上に下から出る。
 // 幅が変わっても、図の枠とパネルの中身は作り直さない（下の帯を足し引きするだけ。タブは SidePanel が描く場所を替える）
 export default function Workspace(props: Props) {
-  const { placeId, placeName, current, rooms, roomId = null, diagrams, diagramId = null, tabs, tab, onTab, upper, onUpper, open, onOpenChange, notice, noticeLabel, children } = props
+  const { placeId, placeName, current, rooms, roomId = null, diagrams, diagramId = null, tabs, tab, onTab, open, onOpenChange, notice, noticeLabel, children } = props
   usePageTitle(placeName, current)
   const sheet = useSheet()
   // 下の帯の、タブの置き場（描かれたら入る）
@@ -95,7 +92,7 @@ export default function Workspace(props: Props) {
       {sheet && <BottomBar placeId={placeId} current={current} tabsRef={hasPanel ? setTabSlot : undefined} />}
       <div className={open && hasPanel ? 'workspace-body' : 'workspace-body workspace-panel-closed'} style={{ '--panel-w': `${width}px` } as CSSProperties}>
         {hasPanel && (
-          <SidePanel tabs={tabs} tab={tab} onTab={onTab} upper={upper} onUpper={onUpper} open={open} onOpenChange={onOpenChange} tabSlot={tabSlot} widthHandle={widthHandle} />
+          <SidePanel tabs={tabs} tab={tab} onTab={onTab} open={open} onOpenChange={onOpenChange} tabSlot={tabSlot} widthHandle={widthHandle} />
         )}
         <div className="workspace-frame">
           {/* 図より前に置く（Tab の順で、知らせを閉じるボタンが図の前に来る）。見た目は、図の上の端に重ねる */}

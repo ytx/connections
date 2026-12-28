@@ -32,10 +32,11 @@ final class AccountEndpointTest extends AccountCase
         $res = $this->start($k);
         $this->assertSame(201, $res->status);
         $this->assertSame(['user'], array_keys($res->body));
-        $this->assertSame(['public_id', 'has_key', 'is_admin'], array_keys($res->body['user']));
+        $this->assertSame(['public_id', 'has_key', 'is_admin', 'draft_ai'], array_keys($res->body['user']));
         $this->assertMatchesRegularExpression('/\A[0-9a-z]{12}\z/', $res->body['user']['public_id']);
         $this->assertFalse($res->body['user']['has_key']);
         $this->assertFalse($res->body['user']['is_admin']);
+        $this->assertFalse($res->body['user']['draft_ai'], 'Claude の API キーが無い');
         $this->assertCount(1, $res->cookies);
         $this->assertStringStartsWith(self::COOKIE . '=', $res->cookies[0]);
         foreach (['HttpOnly', 'SameSite=Lax', 'Max-Age=34560000', 'Path=/', '; Secure'] as $attr) {

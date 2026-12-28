@@ -5,7 +5,7 @@ import { placeKeys } from '../places/keys'
 import { listPlaces, newestPlace } from '../places/placesApi'
 import type { Place } from '../places/placeTypes'
 import { diagramPath } from '../places/diagram/paths'
-import { FROM_LANDING, lastPath, OPEN_TAB, readLast } from './lastOpened'
+import { FROM_LANDING, lastPath, readLast } from './lastOpened'
 import { codeOf } from './queryClient'
 import { carryModal, formatModal, useModal, type ModalState } from './useModal'
 
@@ -18,12 +18,10 @@ function targetOf(places: Place[]): string | null {
 }
 
 type Props = {
-  // 送り先で開くモーダル（/account は settings、/places は places、/definitions/… は定義のモーダル）
+  // 送り先で開くモーダル（/account は settings、/places は places、/definitions と /catalog は defs、/definitions/… は定義のモーダル）
   modal?: ModalState
   // 差分のモーダルの相手（/definitions/{id}/merge?other=）
   other?: number
-  // 送り先で開く、左のパネルのタブ（/definitions、/catalog は「足す」）
-  tab?: 'add'
 }
 
 // 送り先で開くモーダルの、検索の値
@@ -36,7 +34,7 @@ function modalSearch(modal: ModalState, other?: number): string {
 // /、/places、/account、/definitions…、/catalog：最後に開いていた図へ送る（設計書 5.14）。履歴は置き換える（「戻る」で、ここへ戻って送られる輪を作らない）。
 // 場所の一覧は、前に読んだものが残っていても、読み直してから決める（別のタブで消された場所へ送らない）。
 // いまの URL の ?m= は、送り先にも付ける（modal を指定した道では、そちらを付ける）
-export default function Landing({ modal, other, tab }: Props) {
+export default function Landing({ modal, other }: Props) {
   const list = useQuery({ queryKey: placeKeys.list(), queryFn: listPlaces })
   const { search } = useLocation()
   const { open } = useModal()
@@ -68,5 +66,5 @@ export default function Landing({ modal, other, tab }: Props) {
     )
   }
   const to = carryModal(target, modal ? modalSearch(modal, other) : search)
-  return <Navigate to={to} replace state={{ [FROM_LANDING]: true, ...(tab ? { [OPEN_TAB]: tab } : {}) }} />
+  return <Navigate to={to} replace state={{ [FROM_LANDING]: true }} />
 }

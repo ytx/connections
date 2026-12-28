@@ -9,6 +9,8 @@ const pc: ListRow = { itemId: 1, kind: 'device', title: 'PC', shown: true, note:
 const spare: ListRow = { itemId: 3, kind: 'device', title: '予備の PC', shown: false, note: 'この図に無い', warning: null, action: 'put' }
 const cable: ListRow = { itemId: 4, kind: 'cable', title: 'HDMI ケーブル（2 m）', shown: true, note: null, warning: '警告があります', action: null }
 const router: ListRow = { itemId: 5, kind: 'device', title: 'ルーター', shown: false, note: 'この図に無い', warning: null, action: 'put' }
+// 出ている行の文（配置図の位置）。一覧には出さない（詳細に出す）
+const desk: ListRow = { itemId: 6, kind: 'device', title: '机の PC', shown: true, note: '左から 100 cm、奥から 80 cm', warning: null, action: null }
 
 type Props = ComponentProps<typeof ItemList>
 
@@ -37,7 +39,7 @@ const rows = () => within(screen.getByRole('list')).getAllByRole('listitem')
 describe('ItemList', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  test('行は、種類の印、名前のボタン、小さな文、⚠。名前のボタンは list-select', () => {
+  test('行は、種類の印、名前のボタン、⚠。名前のボタンは list-select', () => {
     renderList()
     expect(rows()).toHaveLength(4)
     const [first, second, third] = rows()
@@ -48,13 +50,20 @@ describe('ItemList', () => {
     // 出ている行には、文もボタンも無い
     expect(first).not.toHaveClass('is-off')
     expect(within(first).getAllByRole('button')).toHaveLength(1)
-    // 出ていない行は is-off。理由の文を添える（色だけで伝えない）
+    // 出ていない行は is-off。理由の文は、見える所には出さず、読み上げだけに残す（色だけで伝えない）
     expect(second).toHaveClass('is-off')
-    expect(within(second).getByText('この図に無い')).toHaveClass('small')
+    expect(within(second).getByText('この図に無い')).toHaveClass('visually-hidden')
+    expect(second.querySelector('.list-note')).toBeNull()
     expect(within(second).getByRole('button', { name: /^機器 予備の PC/ })).toHaveAccessibleName('機器 予備の PC この図に無い')
     // 警告は ⚠ と、読み上げの文
     expect(within(third).getByText('⚠')).toBeInTheDocument()
     expect(within(third).getByRole('button', { name: /^ケーブル HDMI/ })).toHaveAccessibleName('ケーブル HDMI ケーブル（2 m） 警告があります')
+  })
+
+  test('出ている行の文（配置図の位置）は、一覧に出さない（読み上げの名前にも入らない）', () => {
+    renderList({ rows: [desk] })
+    expect(screen.queryByText('左から 100 cm、奥から 80 cm')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^機器 机の PC/ })).toHaveAccessibleName('機器 机の PC')
   })
 
   test('選んでいる行に is-current と aria-current="true"。ほかの行には付かない', () => {

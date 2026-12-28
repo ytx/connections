@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { usePlaceTarget } from '../../app/placeTarget'
 import { planRows, sortRows } from '../listRows'
 import type { Graph } from '../types'
 import { useEscapeDeselect } from '../workspace/useEscapeDeselect'
@@ -8,8 +9,7 @@ import { useSelection, type SelectionCarry } from '../workspace/useSelection'
 import { useShowRequest } from '../workspace/useShowNodes'
 import Workspace from '../workspace/Workspace'
 import Plan, { type PlanSelection } from './Plan'
-import PlanAddTab from './PlanAddTab'
-import PlanListTab from './PlanListTab'
+import PlanListTab, { CABLE_NOT_PLACEABLE_TEXT } from './PlanListTab'
 import { toPlan, type Plan as PlanData } from './planModel'
 import PlanSelectionTab from './PlanSelectionTab'
 import { usePlanActions } from './usePlanActions'
@@ -40,7 +40,8 @@ type Props = {
 }
 
 // 1 つの部屋の配置図を編集する。図の画面の骨組み（Workspace）に載せる。図は画面いっぱい、操作は左のパネル：
-// 「一覧」（場所の実物の全部。結線図と同じ部品・同じ並び。この部屋に無いものは薄く、行から置く）、「足す」（家具を足す、定義から置く）、
+// 「一覧」（いちばん上に、定義の候補から足す入力。場所の実物の全部。結線図と同じ部品・同じ並び。この部屋に無いものは薄く、行から置く。
+// 下に、この部屋の家具の表（名前を押すと選ぶ）と、家具を足す）、
 // 「詳細」（選んだ家具・実物・ケーブルの操作。何も選んでいなければ空。広い幅では下の段、狭い幅ではタブ）。選ぶのをやめるのは、Esc と、図の空いた所。
 // ケーブルを選ぶと、その線（この部屋に描かれていて、種類で絞って消えていなければ）に印を付ける。
 // 部屋を変える・消す・足すは、管理のモーダル。
@@ -115,6 +116,13 @@ export default function PlanEditor({ graph, plan, panel, notice, carry }: Props)
   const [sort, setSort] = useListSort()
   const rows = useMemo(() => planRows(graph, whole, whole.room.id), [graph, whole])
   const sortedRows = useMemo(() => sortRows(rows, sort), [rows, sort])
+  // 定義の登録のモーダルの「保存して置く」：作った定義で実物を作り、この部屋の真ん中に置く（選ばない）。
+  // ケーブルは、部屋に置けないので、送らずに理由を返す（モーダルは、保存だけして、定義の画面で理由を出す）
+  usePlaceTarget((d) =>
+    d.kind === 'cable'
+      ? Promise.resolve({ ok: false, fields: {}, top: CABLE_NOT_PLACEABLE_TEXT, closed: false })
+      : actions.createFromDefinition({ definition_id: d.id }, false),
+  )
 
   const tabs: PanelTab[] = [
     {
@@ -128,12 +136,17 @@ export default function PlanEditor({ graph, plan, panel, notice, carry }: Props)
           selectedId={current?.type === 'item' ? current.id : null}
           onSelect={(row) => selected.chooseFromList({ type: 'item', id: row.itemId })}
           place={(itemId) => actions.placeItem(itemId, false)}
+          add={(pick) => actions.createFromDefinition(pick, false)}
           busy={actions.busy}
-          onAdd={() => reveal('add')}
+          onReveal={() => reveal('list')}
+          furniture={plan.furniture}
+          selectedFurnitureId={current?.type === 'furniture' ? current.id : null}
+          onSelectFurniture={(id) => selected.chooseFromList({ type: 'furniture', id })}
+          room={plan.room}
+          actions={actions}
         />
       ),
     },
-    { id: 'add', label: '足す', content: <PlanAddTab plan={plan} actions={actions} /> },
     {
       id: 'selection',
       label: '詳細',
@@ -167,8 +180,6 @@ export default function PlanEditor({ graph, plan, panel, notice, carry }: Props)
       noticeLabel="配置図の知らせ"
       tab={panel.tab}
       onTab={panel.setTab}
-      upper={panel.upper}
-      onUpper={panel.setUpper}
       open={panel.open}
       onOpenChange={panel.setOpen}
       notice={

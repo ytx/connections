@@ -3,12 +3,13 @@ import { useLocation, useNavigate } from 'react-router'
 
 // 図のページの上に開くモーダル（設計書 5.14）。開閉は URL の ?m= に持つ。
 // manage は、いま見ているほう（結線図か配置図）の、図・部屋の管理（作る、名前を変える、消す）。
-// review は、管理者の「管理」（設計書 5.16。中身は、まだ無い）
+// review は、管理者の「管理」（設計書 5.16）。defs は、メニューの「定義」（自分の定義の一覧と、探して取り込む。設計書 5.17）
 export type ModalState =
   | { kind: 'places' }
   | { kind: 'review' }
   | { kind: 'settings' }
   | { kind: 'manage' }
+  | { kind: 'defs' }
   | { kind: 'def-new' }
   | { kind: 'def'; id: number }
   | { kind: 'def-edit'; id: number }
@@ -21,10 +22,15 @@ const OTHER = 'other'
 export type ModalExtra = { other?: number }
 // open で開いた履歴の印（location.state）。この印があれば、close は 1 つ戻る
 const OPENED = 'cxModal'
+// stack で、ほかのモーダルの上に積んだ履歴の印（location.state）。閉じると、下のモーダルへ戻る
+const STACKED = 'cxStacked'
+// モーダルへ渡す値（履歴の state に足す。URL には入れない。登録のモーダルへの下書きなど）
+type Carried = Record<string, unknown>
+const stateOf = (state: unknown): Carried => (typeof state === 'object' && state !== null ? (state as Carried) : {})
 
 // ?m= の値を読む。知らない値・読めない値は null（id は正の整数だけ。先頭の 0、指数、小数は読まない）
 export function parseModal(value: string | null): ModalState | null {
-  if (value === 'places' || value === 'settings' || value === 'manage' || value === 'review' || value === 'def-new') return { kind: value }
+  if (value === 'places' || value === 'settings' || value === 'manage' || value === 'review' || value === 'def-new' || value === 'defs') return { kind: value }
   const m = /^(def|def-edit|def-merge):([1-9][0-9]*)$/.exec(value ?? '')
   if (!m) return null
   const id = Number(m[2])
@@ -88,6 +94,17 @@ export function carryModal(to: string, search: string, { leaveManage = false }: 
   return path + searchOf(params) + hash
 }
 
+// 最後に stack で積んだときの、下の履歴の項目の key（下のモーダルが、無くなるときに、積んだためか（戻ってくるか）を知るため）
+let stackedFrom: string | null = null
+export function lastStackedFrom(): string | null {
+  return stackedFrom
+}
+
+// いまのモーダルが、ほかのモーダルの上に積んで開いたもの（stack）か。swap で移っても、印は残る
+export function isStacked(state: unknown): boolean {
+  return stateOf(state)[STACKED] === true
+}
+
 // 閉じる処理を送ったときの location（ルーターの location の値。移るたびに新しい値になる）。
 // 戻る処理（history.go(-1)）は非同期なので、location が変わるまでの 2 度目の close を無視する
 // （Esc の連打、閉じるボタンの 2 度押し、保存の成功と Esc が重なる、など。useModal を使う部品のどれから呼ばれても効くよう、モジュールに持つ。
@@ -113,11 +130,12 @@ export function useModal() {
   const opened = (location.state as Record<string, unknown> | null)?.[OPENED] === true
 
   // 開く。閉じているときは履歴を 1 つ足す（ブラウザの「戻る」で閉じる）。
-  // 開いているときは置き換える（2 つ重ねない。閉じると、最初に開く前に戻る）
+  // 開いているときは置き換える（2 つ重ねない。閉じると、最初に開く前に戻る）。
+  // carried は、履歴の state に足して、開いたモーダルへ渡す値（受け取った側が、読んだ後に消す）
   const open = useCallback(
-    (m: ModalState, extra?: ModalExtra) => {
-      if (current) void navigate(urlWith(m, extra), { replace: true, state: location.state })
-      else void navigate(urlWith(m, extra), { state: { [OPENED]: true } })
+    (m: ModalState, extra?: ModalExtra, carried?: Carried) => {
+      if (current) void navigate(urlWith(m, extra), { replace: true, state: carried ? { ...stateOf(location.state), ...carried } : location.state })
+      else void navigate(urlWith(m, extra), { state: { [OPENED]: true, ...carried } })
     },
     [current, navigate, urlWith, location.state],
   )
@@ -127,11 +145,23 @@ export function useModal() {
   // close・leaveTo を送った後、移り終わる前の swap は無視する（閉じたモーダルを開き直さない）。
   // swap 自身は見張りに入らない（swap の直後の close は効く）
   const swap = useCallback(
-    (m: ModalState, extra?: ModalExtra) => {
+    (m: ModalState, extra?: ModalExtra, carried?: Carried) => {
       if (closingAt === location) return
-      void navigate(urlWith(m, extra), { replace: true, state: location.state })
+      void navigate(urlWith(m, extra), { replace: true, state: carried ? { ...stateOf(location.state), ...carried } : location.state })
     },
     [navigate, urlWith, location],
+  )
+
+  // いまのモーダルの上に、次のモーダルを積む（履歴を 1 つ足す）。閉じる・ブラウザの「戻る」で、いまのモーダルへ戻る
+  // （「定義」のモーダルの行から、定義のモーダルを開くとき）。1 度に描くモーダルは 1 つなので、下のモーダルは、戻ったときに作り直す。
+  // モーダルが閉じているときは、open と同じ。close・leaveTo を送った後、移り終わる前は無視する
+  const stack = useCallback(
+    (m: ModalState, extra?: ModalExtra) => {
+      if (closingAt === location) return
+      stackedFrom = current ? location.key : null
+      void navigate(urlWith(m, extra), { state: current ? { [OPENED]: true, [STACKED]: true } : { [OPENED]: true } })
+    },
+    [current, navigate, urlWith, location],
   )
 
   // 閉じる。open で開いたなら、開く前の履歴へ戻る。URL を直接開いたなら、?m= を外して置き換える（どちらも履歴を足さない）
@@ -172,5 +202,5 @@ export function useModal() {
 
   const hrefFor = useCallback((m: ModalState, extra?: ModalExtra) => urlWith(m, extra), [urlWith])
 
-  return { current, open, swap, close, hrefFor, leaveTo, moveBehind }
+  return { current, open, swap, stack, close, hrefFor, leaveTo, moveBehind }
 }

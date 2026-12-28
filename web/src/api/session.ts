@@ -1,8 +1,9 @@
 import { ApiFailure, apiFetch } from './client'
 
 // いまの利用者（設計書 5.16）。名前、メールアドレス、写真は、持たない。public_id は、秘密でない短い番号。
-// review_ai は、管理者にだけ来る（Claude による確認が使えるか。API キーがあるか）
-export type User = { public_id: string; has_key: boolean; is_admin: boolean; review_ai?: boolean }
+// review_ai は、管理者にだけ来る（Claude による確認が使えるか。API キーがあるか）。
+// draft_ai は、全員に来る（Claude に定義の下書きを作ってもらえるか。設計書 5.17）
+export type User = { public_id: string; has_key: boolean; is_admin: boolean; review_ai?: boolean; draft_ai?: boolean }
 // accounts_open は、新しく始められるか（false なら、案内の画面に「はじめる」を出さない）
 export type Me = { user: User | null; accounts_open: boolean }
 
@@ -18,6 +19,7 @@ const pick = (u: User): User => ({
   has_key: u.has_key,
   is_admin: u.is_admin,
   ...(typeof u.review_ai === 'boolean' ? { review_ai: u.review_ai } : {}),
+  ...(typeof u.draft_ai === 'boolean' ? { draft_ai: u.draft_ai } : {}),
 })
 
 function unknownShape(): ApiFailure {
@@ -62,6 +64,9 @@ export async function deleteAccount(fetchImpl?: typeof fetch): Promise<void> {
   await apiFetch<unknown>('/account', { method: 'DELETE' }, fetchImpl)
 }
 
+// 1 人の定義の数の上限（サーバの Definitions::MAX_PER_OWNER）
+export const MAX_DEFINITIONS = 500
+
 const MESSAGES: Record<string, string> = {
   INVALID_KEY: 'キーが正しくありません',
   INVALID_KEY_FORMAT: 'キーの形が正しくありません',
@@ -77,6 +82,8 @@ const MESSAGES: Record<string, string> = {
   FORBIDDEN: 'この操作は、できません',
   NOT_FOUND: '見つかりません',
   TOO_MANY: '登録できる数の上限です',
+  // 実物を置く途中で、汎用・みんなの定義の写しを作れなかった（定義の数が上限。サーバは Definitions::MAX_PER_OWNER）
+  DEFINITIONS_FULL: `定義は ${MAX_DEFINITIONS} 個までです。使っていない定義を消してから、試してください`,
   OWN_DEFINITION: '自分の定義は、取り込めません',
   VALIDATION: '入力を確かめてください',
   PORT_IN_USE: '結線で使っているポートは消せません',
