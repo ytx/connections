@@ -11,6 +11,12 @@ RewriteRule ^ index.html [L]
   Header setifempty Cache-Control "no-cache"
 </IfModule>
 
+# ホーム画面に置くための情報（manifest.webmanifest）の種類。サーバが .webmanifest を知らないと、
+# Content-Type の無い応答になる（確認用の環境で確かめた。2026-12-29）
+<IfModule mod_mime.c>
+  AddType application/manifest+json .webmanifest
+</IfModule>
+
 # 公開リンクの画面（/s/…）は、検索に載せない（設計書 5.19。画面の <meta name="robots"> と同じ指定を、応答のヘッダにも）。
 # 画面は index.html への書き換えで返すので、書き換えの前の道（要求の行 THE_REQUEST）で見分ける
 <IfModule mod_headers.c>

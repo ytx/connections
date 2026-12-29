@@ -63,6 +63,10 @@ header_has() {
   report "$ok" "$1"
 }
 header_has "GET / に Cache-Control: no-cache が付く" / cache-control no-cache
+header_has "GET /sw.js に Cache-Control: no-cache が付く" /sw.js cache-control no-cache
+header_has "GET /sw.js は JavaScript" /sw.js content-type javascript
+header_has "GET /manifest.webmanifest は manifest+json" /manifest.webmanifest content-type application/manifest+json
+header_has "GET /s/… に X-Robots-Tag: noindex が付く" /s/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA x-robots-tag noindex
 header_has "GET /api/health は no-store" /api/health cache-control no-store
 check "GET /api/health は ok と db" GET /api/health 200 '"ok":true' '"db":true'
 check "GET /api/nope は NOT_FOUND" GET /api/nope 404 '"code":"NOT_FOUND"'
